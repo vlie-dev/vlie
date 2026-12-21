@@ -1,0 +1,20 @@
+## Source
+//! options: -XDrawDiagnostics -Xdiags:compact
+//! verdict: javac 25.0.5 reject h=19e38b4bdb77fb2c compiler.err.cant.resolve.args(-,kindname.constructor)@10:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:17
+class Job {
+    Job(Integer id) {
+    }
+}
+
+class Scheduler {
+    void schedule() {
+        new Job("one") {};
+//      ^ J11015 compact-over-raw-diagnostics
+//              ^ J11003
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J11015    AnonymousClassConstructorNotFound    The anonymous class has no constructor taking (String), because the constructor of 'Job' it would call rejects an argument. Fix that argument.  10:9..10:23   "new Job("one")"
+J11003    ArgumentTypeMismatch                 Argument 1 of 'Job' requires 'Integer' but 'String' was passed. Convert the argument, or pick a matching overload.  10:17..10:22  ""one""

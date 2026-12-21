@@ -1,0 +1,252 @@
+## Source
+// ===== file: lib/Formatter.kt =====
+package com.example.lib
+
+class Formatter {
+    fun format(value: String): String = value.trim()
+}
+
+// ===== file: app/Report.java =====
+package com.example.app;
+
+import com.example.lib.Formatter;
+
+class Report {
+    Formatter formatter = new Formatter();
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer [lib/Formatter.kt]
+KT_PACKAGE_KW                7  "package"
+WHITESPACE                   1  " "
+IDENT                        3  "com"
+DOT                          1  "."
+IDENT                        7  "example"
+DOT                          1  "."
+IDENT                        3  "lib"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        9  "Formatter"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        6  "format"
+L_PAREN                      1  "("
+IDENT                        5  "value"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        5  "value"
+DOT                          1  "."
+IDENT                        4  "trim"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+
+## CST [lib/Formatter.kt]
+KT_SOURCE_FILE
+  KT_PACKAGE_DIRECTIVE
+    KT_PACKAGE_KW "package"
+    KT_NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    KT_NAME_REF
+      IDENT "example"
+    DOT "."
+    KT_NAME_REF
+      IDENT "lib"
+  KT_CLASS_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Formatter"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "format"
+        KT_PARAM_LIST
+          L_PAREN "("
+          KT_PARAM
+            KT_NAME
+              IDENT "value"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "String"
+          R_PAREN ")"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+        WHITESPACE " "
+        EQ "="
+        KT_CALL_EXPR
+          KT_DOT_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "value"
+            DOT "."
+            KT_NAME_REF
+              IDENT "trim"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            R_PAREN ")"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+  NEWLINE "\n"
+
+## Lexer [app/Report.java]
+PACKAGE_KW                   7  "package"
+WHITESPACE                   1  " "
+IDENT                        3  "com"
+DOT                          1  "."
+IDENT                        7  "example"
+DOT                          1  "."
+IDENT                        3  "app"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+IMPORT_KW                    6  "import"
+WHITESPACE                   1  " "
+IDENT                        3  "com"
+DOT                          1  "."
+IDENT                        7  "example"
+DOT                          1  "."
+IDENT                        3  "lib"
+DOT                          1  "."
+IDENT                        9  "Formatter"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        6  "Report"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        9  "Formatter"
+WHITESPACE                   1  " "
+IDENT                        9  "formatter"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+NEW_KW                       3  "new"
+WHITESPACE                   1  " "
+IDENT                        9  "Formatter"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST [app/Report.java]
+SOURCE_FILE
+  PACKAGE_DECL
+    PACKAGE_KW "package"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    DOT "."
+    NAME_REF
+      IDENT "app"
+    SEMICOLON ";"
+  IMPORT_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    DOT "."
+    NAME_REF
+      IDENT "lib"
+    DOT "."
+    NAME_REF
+      IDENT "Formatter"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Report"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Formatter"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "formatter"
+          WHITESPACE " "
+          EQ "="
+          NEW_EXPR
+            WHITESPACE " "
+            NEW_KW "new"
+            CLASS_TYPE
+              NAME_REF
+                WHITESPACE " "
+                IDENT "Formatter"
+            ARG_LIST
+              L_PAREN "("
+              R_PAREN ")"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: com.example.app
+
+explicit:
+  Formatter -> Type(<resolved>)
+
+on_demand:
+  Package(java.lang)

@@ -1,0 +1,22 @@
+## Source
+//! tests: J08026 parameter-count
+//! tests: J08026 declared-type
+//! verdict: javac 25.0.5 reject h=597ccbc24f63bd60 compiler.err.prob.found.req(compiler.misc.incompatible.arg.types.in.lambda,-)@7:22 compiler.err.prob.found.req(compiler.misc.incompatible.arg.types.in.lambda,-)@10:31 compiler.err.prob.found.req(compiler.misc.incompatible.arg.types.in.lambda,-)@13:31
+import java.util.function.Consumer;
+
+class Targets {
+    Runnable extra = x -> { };
+//~^ J08026 parameter-count
+
+    Consumer<Integer> twice = (x, y) -> { };
+//~^ J08026 parameter-count
+
+    Consumer<Integer> other = (String s) -> { };
+//~^ J08026 declared-type
+}
+
+## Diagnostics
+  (count: 3)
+J08026    LambdaParameterTypesMismatch         The parameters of this lambda don't match those of 'Runnable''s function type. Declare one parameter per parameter of the method, of its type.  7:22..7:30    "x -> { }"
+J08026    LambdaParameterTypesMismatch         The parameters of this lambda don't match those of 'Consumer<Integer>''s function type. Declare one parameter per parameter of the method, of its type.  10:31..10:44  "(x, y) -> { }"
+J08026    LambdaParameterTypesMismatch         The parameters of this lambda don't match those of 'Consumer<Integer>''s function type. Declare one parameter per parameter of the method, of its type.  13:31..13:48  "(String s) -> { }"

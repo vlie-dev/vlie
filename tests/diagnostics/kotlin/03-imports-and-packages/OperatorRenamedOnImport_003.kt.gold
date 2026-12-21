@@ -1,0 +1,13 @@
+## Source
+// ===== file: lib.kt =====
+package m
+object N {
+    fun get() {}
+}
+// ===== file: main.kt =====
+import m.N.get as set
+//~^ K03006
+
+## Diagnostics
+  (count: 1)
+K03006    KOperatorRenamedOnImport             An operator function cannot be renamed to a different operator on import. Remove the 'as' alias, or use a non-operator name.  7:1..7:22     "import m.N.get as set"

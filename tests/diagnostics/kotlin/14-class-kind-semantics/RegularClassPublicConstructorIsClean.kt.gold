@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+class C public constructor(val n: Int)
+
+## Diagnostics
+  (count: 0)

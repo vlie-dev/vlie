@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=adf5cf85c64f0c38 compiler.err.preview.feature.disabled.plural(compiler.misc.feature.primitive.patterns,-)@4:16
+class PrimitiveInstanceofOperandPreviewOff {
+    boolean f(int i) {
+        return i instanceof Integer;
+//~^ J27011 primitive-instanceof-operand-preview-off
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J27011    JPreviewFeatureDisabled              This feature is a preview in this Java release and preview features are not enabled. Enable preview, or target the release that finalized it.  4:16..4:17    "i"

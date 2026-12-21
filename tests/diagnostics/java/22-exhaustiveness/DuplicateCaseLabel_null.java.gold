@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5df18b36530d5028 compiler.err.duplicate.case.label@6:18
+class T {
+    void a(Integer i) {
+        switch (i) {
+            case null -> {}
+            case null, default -> {}
+//          ^^^^^^^^^ J22004 repeated-null-label
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J22004    DuplicateCaseLabel                   Duplicate case label: an earlier case of this switch already has this value. Remove one of the labels, or give it a different value.  6:13..6:22    "case null"

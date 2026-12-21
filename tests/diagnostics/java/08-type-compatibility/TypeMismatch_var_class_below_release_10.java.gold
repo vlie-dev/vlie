@@ -1,0 +1,33 @@
+## Source
+//! tests: J08001 local-of-type-var-below-release-10
+//! release: 8
+//! compilation: J33005 J33006 J33007
+//! verdict: javac 25.0.5 reject h=9227126ab1385b88 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.warn.restricted.type.not.allowed@5:7 compiler.warn.restricted.type.not.allowed@10:13 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:21 compiler.warn.restricted.type.not.allowed@13:13 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@13:20
+class var {}
+//~^ J27015 type-declared-with-restricted-name
+
+class Locals {
+    void f() {
+        var count = 1;
+        //~^ J08001 local-of-type-var-below-release-10
+        //~^^ J27015 restricted-name-as-a-type
+        var name = "name";
+        //~^ J08001 local-of-type-var-below-release-10
+        //~^^ J27015 restricted-name-as-a-type
+    }
+}
+
+## Diagnostics
+  (count: 5)
+J27015    RestrictedTypeNameBelowRelease       'var' names a type here, which a later release forbids: it is a restricted identifier from Java 10 ('var') or 14 ('yield'). Choose another name.  5:7..5:10     "var"
+J27015    RestrictedTypeNameBelowRelease       'var' names a type here, which a later release forbids: it is a restricted identifier from Java 10 ('var') or 14 ('yield'). Choose another name.  10:9..10:12   "var"
+          reported  10:13
+J08001    TypeMismatch                         Incompatible types: 'int' cannot be converted to 'var'. Convert the value, or change the declared type.  10:21..10:22  "1"
+J27015    RestrictedTypeNameBelowRelease       'var' names a type here, which a later release forbids: it is a restricted identifier from Java 10 ('var') or 14 ('yield'). Choose another name.  13:9..13:12   "var"
+          reported  13:13
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'var'. Convert the value, or change the declared type.  13:20..13:26  ""name""
+
+## Compilation diagnostics
+J33005 Source level 8 is obsolete, and a future javac will refuse it. Compile at a newer level.
+J33006 Target level 8 is obsolete, and a future javac will refuse it. Compile for a newer release.
+J33007 This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.

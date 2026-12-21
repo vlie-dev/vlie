@@ -1,0 +1,11 @@
+## Source
+interface Named {
+    fun name(): String
+}
+
+expect class Holder : Named by delegate
+                   // ^^^^^ K16005
+
+## Diagnostics
+  (count: 1)
+K16005    KDelegationInExpectClass             An 'expect class' cannot implement a supertype by delegation. Remove the 'by' clause delegating to 'Named'.  5:23..5:28    "Named"

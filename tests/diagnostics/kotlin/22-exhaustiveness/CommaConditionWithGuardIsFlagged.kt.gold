@@ -1,0 +1,10 @@
+## Source
+fun f(v: Int, flag: Boolean) = when (v) {
+    1, 2 if flag -> "a"
+ // ^^^^^^^^^^^^^^^^^^^ K22007
+    else -> "b"
+}
+
+## Diagnostics
+  (count: 1)
+K22007    KWhenStructureError                  This 'when' is structurally invalid. A comma-separated condition needs a subject, and a guard cannot stand without one.  2:5..2:24     "1, 2 if flag -> "a""

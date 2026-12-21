@@ -1,0 +1,27 @@
+## Source
+//! tests: J11003 verbose-diags-at-the-invocation
+//! options: -Xdiags:verbose
+//! verdict: javac 25.0.5 reject h=6e04a35969be532b compiler.err.cant.apply.symbol(compiler.misc.no.conforming.assignment.exists,kindname.constructor)@10:9 compiler.err.cant.apply.symbol(compiler.misc.no.conforming.assignment.exists,kindname.constructor)@12:9 compiler.err.cant.apply.symbol(compiler.misc.no.conforming.assignment.exists,kindname.method)@14:9 compiler.err.cant.apply.symbol(compiler.misc.no.conforming.assignment.exists,kindname.method)@16:15
+class Target {
+    Target(Integer x) {}
+
+    static void take(Integer x) {}
+
+    void run() {
+        new Target("");
+        //~^ J11003 verbose-diags-at-the-invocation
+        new Target("") {};
+        //~^ J11003 verbose-diags-at-the-invocation
+        take("");
+        //~^ J11003 verbose-diags-at-the-invocation
+        Target.take("");
+        //~^ J11003 verbose-diags-at-the-invocation
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J11003    ArgumentTypeMismatch                 Argument 1 of 'Target' requires 'Integer' but 'String' was passed. Convert the argument, or pick a matching overload.  10:9..10:23   "new Target("")"
+J11003    ArgumentTypeMismatch                 Argument 1 of 'Target' requires 'Integer' but 'String' was passed. Convert the argument, or pick a matching overload.  12:9..12:23   "new Target("")"
+J11003    ArgumentTypeMismatch                 Argument 1 of 'take' requires 'Integer' but 'String' was passed. Convert the argument, or pick a matching overload.  14:9..14:17   "take("")"
+J11003    ArgumentTypeMismatch                 Argument 1 of 'take' requires 'Integer' but 'String' was passed. Convert the argument, or pick a matching overload.  16:15..16:24  ".take("")"

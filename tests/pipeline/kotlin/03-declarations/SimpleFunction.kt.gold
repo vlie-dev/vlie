@@ -1,0 +1,148 @@
+## Source
+fun add(a: Int, b: Int): Int {
+    return a + b
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        3  "add"
+L_PAREN                      1  "("
+IDENT                        1  "a"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "add"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "a"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "b"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_BINARY_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "a"
+          WHITESPACE " "
+          PLUS "+"
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "b"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (add)
+Body {
+  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "a" @Some(CstPtr { range: 8..14, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "b" @Some(CstPtr { range: 15..22, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 8..14, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 15..22, kind: KT_PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 41..43, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 45..47, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Add, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 41..47, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Return(value: Idx::<Expr<'_>>(2), target: None) @Some(CstPtr { range: 30..47, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(3)), ) @Some(CstPtr { range: 28..49, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (add)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+}
+
+## Inference: add
+  41..43      " a"                  Path                Int
+  45..47      " b"                  Path                Int
+  41..47      " a + b"              BinaryOp            Int
+  30..47      ""                    Return              Nothing
+  28..49      " {"                  Block               Nothing
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

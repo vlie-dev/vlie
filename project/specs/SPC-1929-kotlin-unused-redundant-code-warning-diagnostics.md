@@ -1,0 +1,106 @@
+---
+id: SPC-1929
+artifact: spec
+status: live
+revised: 2026-12-20
+states: [REQ-3427, REQ-6596, REQ-6597, REQ-6598, REQ-6599, REQ-9721]
+---
+
+# Kotlin unused and redundant code warning diagnostics (theme 29)
+
+## Status
+
+| Field             | Value                                                                                                                                                                                                                        |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `29` (`unused-and-redundant-code-warnings`), `ThemeKind::CompilerRule`                                                                                                                                                       |
+| Implemented codes | `4` (`0 Error`, `4 Warning`: `K29001` `KUnusedVariable`, `K29002` `KVariableNeverRead`, `K29003` `KAssignedValueIsNeverRead`, `K29004` `KVariableInitializerIsRedundant`; `11` theme-29 fixtures, `5` flagged and `6` clean) |
+| Emitting crates   | `vlie-cfg` (`crates/vlie-cfg/src/{liveness,unused_locals}.rs`)                                                                                                                                                               |
+
+## Scope
+
+Theme `29` holds the Kotlin compiler-parity warnings about locals whose values nothing reads, numbered `K29NNN`, each mirroring a kotlinc warning that kotlinc reports only under `-Wextra`. The Java codes of the same theme are in `SPC-1829`, and Java's unread-local and dead-store advice is in theme `50` (`SPC-1850`). The whole-catalog contract is `SPC-1500`.
+
+## Boundary
+
+- A user turns each code on, off or to another level under `[lint.rules]` in `.vlie.toml` (`SPC-0770`); naming a default-off code there with a level turns it on (`SPC-0250`). Setting `unused-and-redundant-code-warnings` to `"off"` under `[lint.categories]` turns every code of the theme off, a per-code level included, while a category level alone turns no code on, and a code turned on keeps its own level.
+- Every code in the theme is off by default, because kotlinc reports none of them without `-Wextra` (`REQ-9721`).
+- A gold fixture turns the codes on with an `//! enable:` header line (`SPC-0790`).
+- `@Suppress("UNUSED_VARIABLE")` suppresses `K29001` within the annotated declaration. Sibling declarations remain eligible. `@file:Suppress("UNUSED_VARIABLE")` covers every declaration in the file (`REQ-3427`, `SPC-0240`).
+
+## Behaviour
+
+### Kind
+
+Compiler rule (`ThemeKind::CompilerRule`). Each code names its kotlinc counterpart (`Counterpart::Kotlinc`), is a configurable `Warning` (`LevelRule::Fixed(Severity::Warning)`) off by default (`default = off`), and is tagged `DiagnosticTag::Unnecessary` so editors fade the marked code.
+
+### Liveness and candidates
+
+`flow_diagnostics` runs the backward liveness analysis over a body's CFG (`vlie_cfg::liveness`, `SPC-0620`) only when at least one theme-29 code is enabled for the file and the body parses cleanly, and records one check execution per enabled code (`REQ-3915`). A local is a candidate when all of these hold:
+
+- A `Stmt::Let` binding a plain name, from a `KT_PROPERTY_DECL` or a `KT_DESTRUCTURING_COMPONENT`, without a property delegate, declares it in a block reachable from the body's entry or the entry of a lambda reachable from it. A destructuring component is a candidate in a `for` loop's header as in a declaration. A `for` loop's single variable, a catch parameter, a parameter and a local function are never candidates.
+- Its name isn't `_`.
+- A name in an object literal, a local class body or a local function parameter default, as an identifier or a string template reference, can refer to a captured local. Flow excludes those names using `BodySourceMap::unlowered_capture_names` because the graph omits those expressions.
+
+A call without a receiver whose name resolves to a local in scope, `f()` for a local `f`, reads that local, because it calls the local's `invoke`. A call before the local's declaration, or one no local of its name is in scope for, calls a function and reads nothing. A `for` loop's iterator is a synthetic binding no name resolves to, so a source local named `` `$iter` `` is a local like any other.
+
+A read anywhere counts, in unreachable code and in lambdas too. A local that a read in unreachable code, or a read or write in a lambda, touches is never reported by `K29003` or `K29004` as read, because such an access may see any of its values; a local no expression reads reports each reachable assignment, a lambda's included, with `K29003`, as kotlinc does.
+
+A compound assignment `x op= e` writes `x` when inference selects the value operator (`plus` for `+=`, and so on) for it, and only reads `x` when it selects the assignment operator (`plusAssign`), which mutates the receiver. Inference selects the assignment operator when it alone applies to the operand, or when both apply and the value operator's result isn't assignable to `x`; the value operator when it alone applies and its result is assignable. Members and extension functions both count. When inference records no selection, a `var` is written and a `val` isn't.
+
+### K29001 UnusedVariable
+
+- **Rule** (`REQ-6596`): A candidate that is neither read nor assigned after its declaration fires on its name.
+- **Counterpart**: kotlinc `UNUSED_VARIABLE`.
+- **Message**: `"Variable '{0}' is never used. Remove it."`
+
+### K29002 VariableNeverRead
+
+- **Rule** (`REQ-6597`): A candidate that is never read but assigned after its declaration fires on its name, and each reachable assignment of it reports `K29003` when that code is enabled. Its initializer reports nothing.
+- **Counterpart**: kotlinc `VARIABLE_NEVER_READ`.
+- **Message**: `"Variable '{0}' is assigned but never read. Remove it and its assignments."`
+
+### K29003 AssignedValueIsNeverRead
+
+- **Rule** (`REQ-6598`): A reachable assignment, compound assignment or increment of a candidate some expression reads fires when the local is dead right after it in every reachable copy of its block, so every path overwrites the value or leaves the local's scope before reading it. A write in a block with an exception handler kills only the values that handler doesn't read, so a value a `catch` or `finally` may read after a later operation throws stays live, while one only the normal path could read is overwritten as anywhere else.
+- **Counterpart**: kotlinc `ASSIGNED_VALUE_IS_NEVER_READ`.
+- **Range**: The assigned local.
+- **Message**: `"The value assigned to '{0}' here is never read. Remove the assignment."`
+
+### K29004 VariableInitializerIsRedundant
+
+- **Rule** (`REQ-6599`): The initializer of a candidate some expression reads fires under the same rule as `K29003`.
+- **Counterpart**: kotlinc `VARIABLE_INITIALIZER_IS_REDUNDANT`.
+- **Range**: The initializer expression.
+- **Message**: `"The initializer of '{0}' is never read: '{0}' is assigned again before any read. Remove the initializer."`
+
+### Conditions
+
+Each condition the codes' rules have, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the rule accepts, tested by a fixture that names it with `//! tests:` and expects nothing. Every fixture's warnings match those kotlinc `-Wextra` reports on it.
+
+| Code     | Condition                        | What the fixture shows                                                                                                                                                                                                                                                                 |
+| -------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `K29001` | `never-used`                     | a `val` with an initializer, a `var` with none, a lambda's own local, and a local a nested lambda's local of its name shadows                                                                                                                                                          |
+| `K29001` | `destructuring-component-unused` | one component of `val (first, second) = pair`, and one of `for ((key, weight) in pairs)`, that nothing reads                                                                                                                                                                           |
+| `K29001` | `read-by-loop-or-nested-code`    | near miss: locals read by a `do`-`while` condition, after a `for` loop, by a `while` condition, a local function, an anonymous function, a callable reference, a string template, a `when` subject's branches, an indexed assignment, a `finally` and a backticked `` `$iter` `` local |
+| `K29001` | `captured-or-ignored`            | near miss: locals a lambda reads or writes, an object literal captures, a call invokes, `_`, a catch parameter, a for-loop variable and a local function                                                                                                                               |
+| `K29001` | `when-condition-read`            | A subject comparison, a range membership test, a comma-separated alternative and a subjectless condition each keep the local they read live.                                                                                                                                           |
+| `K29001` | `local-function-default`         | A local used only in a local function parameter default, as a name or a string template reference, counts as a possible capture.                                                                                                                                                       |
+| `K29001` | `unsuppressed-sibling`           | Suppressing `UNUSED_VARIABLE` on one local leaves a warning on the next unread local in the same function.                                                                                                                                                                             |
+| `K29001` | `file-suppression`               | A file annotation suppresses `UNUSED_VARIABLE` in two different functions.                                                                                                                                                                                                             |
+| `K29002` | `assigned-never-read`            | a `var` with an initializer assigned once, and a `val` assigned on both branches of an `if`, neither read                                                                                                                                                                              |
+| `K29003` | `overwritten-or-unread`          | assignments a later assignment overwrites, a compound assignment and an increment nothing reads after, and the assignments of a never-read local                                                                                                                                       |
+| `K29003` | `assignment-operator`            | A mutable collection, a member `plusAssign` or an extension `plusAssign` mutates the receiver without writing the local, whether `val` or `var`.                                                                                                                                       |
+| `K29003` | `value-operator`                 | A `var` whose `plusAssign` takes no operand of the right type, so `+=` assigns the result of `plus`, and nothing reads it after.                                                                                                                                                       |
+| `K29003` | `lambda-write-of-unread-local`   | A lambda's assignment of a local no expression reads, which also reports `K29002` on the local.                                                                                                                                                                                        |
+| `K29001` | `call-before-declaration`        | A local initialized by a call to the function its name shadows from the next statement on, and nothing reads after.                                                                                                                                                                    |
+| `K29001` | `recovery-in-file`               | A file with a syntax error in one function reports nothing in a sibling function.                                                                                                                                                                                                      |
+| `K29001` | `unicode-name-range`             | The name of a local after a supplementary character, and a non-ASCII name, each mark their name's range.                                                                                                                                                                               |
+| `K29004` | `overwritten-before-read`        | an initializer both branches of an `if` overwrite, and one a plain assignment overwrites before an increment reads it                                                                                                                                                                  |
+| `K29004` | `try-body-overwrite`             | An initializer overwritten in a `try` whose `finally` reads nothing.                                                                                                                                                                                                                   |
+| `K29004` | `function-value-reassigned`      | A function value reassigned before the call that invokes it.                                                                                                                                                                                                                           |
+
+## Failure paths
+
+- A body holding an `Expr::Missing` reports no theme-29 code, because recovery can drop the read that keeps a value live (`REQ-2723`). Kotlin also drops these findings throughout a file with any syntax diagnostic, since recovery can lose references across bodies (`SPC-0200`). Java keeps findings from other bodies under its independent reporting policy (`SPC-1850`).
+- A declaration in a dead block is never a candidate, including locals in dead `when` arms. Kotlinc can report `UNUSED_VARIABLE` there.
+- Captured values are kept live for dead-store analysis. A captured local with writes and no reads can still report `K29002` and `K29003`.

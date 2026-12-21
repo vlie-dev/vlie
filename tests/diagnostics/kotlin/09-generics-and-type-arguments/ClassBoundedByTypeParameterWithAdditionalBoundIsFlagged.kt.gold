@@ -1,0 +1,9 @@
+## Source
+open class A
+
+class Box<T, U : T>(val value: U) where U : A
+          // ^ K09011
+
+## Diagnostics
+  (count: 1)
+K09011    KBoundedByTypeParameterWithAdditionalBounds  Type parameter 'U' is already bounded by type parameter 'T' and cannot declare additional bounds. Remove the extra bounds.  3:14..3:15    "U"

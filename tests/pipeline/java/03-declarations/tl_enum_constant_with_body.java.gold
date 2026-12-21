@@ -1,0 +1,107 @@
+## Source
+enum E { A { void m() {} } }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+ENUM_KW                      4  "enum"
+WHITESPACE                   1  " "
+IDENT                        1  "E"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        1  "A"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "m"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  ENUM_DECL
+    MODIFIER_LIST
+    ENUM_KW "enum"
+    NAME
+      WHITESPACE " "
+      IDENT "E"
+    ENUM_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      ENUM_CONSTANT
+        NAME
+          WHITESPACE " "
+          IDENT "A"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          METHOD_DECL
+            MODIFIER_LIST
+            WHITESPACE " "
+            VOID_KW "void"
+            NAME
+              WHITESPACE " "
+              IDENT "m"
+            PARAM_LIST
+              L_PAREN "("
+              R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              R_BRACE "}"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (E.values)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (E.values)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (E.valueOf)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (E.valueOf)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## Inference: E.values
+  (no expressions)
+
+## Inference: E.valueOf
+  (no expressions)
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

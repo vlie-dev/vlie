@@ -1,0 +1,34 @@
+## Source
+//! tests: J10002 lambda-result-against-target-for-every-declaration-origin
+//! verdict: javac 25.0.5 reject h=8f96ccb985d2cbab compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@22:39 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@23:40
+// ===== file: classpath/lib/c/Cp.java =====
+package c;
+
+import java.util.concurrent.Callable;
+import java.util.concurrent.Future;
+
+public class Cp {
+    public static <T> Future<T> submit(Callable<T> task) { return null; }
+}
+// ===== file: Use.java =====
+import java.util.concurrent.Callable;
+import java.util.concurrent.Future;
+
+class Src {
+    static <T> Future<T> submit(Callable<T> task) { return null; }
+}
+
+class Use {
+    void target() {
+        Future<Integer> a = Src.submit(() -> "x"); //~ J10002 lambda-result-against-target-for-every-declaration-origin
+        Future<Integer> b = c.Cp.submit(() -> "x"); //~ J10002 lambda-result-against-target-for-every-declaration-origin
+        Future<String> e = c.Cp.submit(() -> "x");
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J10002    IncompatibleInferenceBounds          Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  22:29..22:50  "Src.submit(() -> "x")"
+          reported  22:39
+J10002    IncompatibleInferenceBounds          Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  23:29..23:51  "c.Cp.submit(() -> "x")"
+          reported  23:40

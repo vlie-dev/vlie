@@ -1,0 +1,18 @@
+//! tests: J09017 raw-supertype-argument
+//! xlint: unchecked
+//! verdict: javac 25.0.5 accept h=735a3715aa35a87b compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@14:14 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@14:15
+import java.util.ArrayList;
+import java.util.List;
+
+@SuppressWarnings("rawtypes")
+class RawSub extends ArrayList {}
+
+class Calls {
+    static void plain(List<String> l) {}
+
+    void run(RawSub sub) {
+        plain(sub);
+        //~^ J09017 raw-supertype-argument
+        //~^^ J09011 invocation-argument
+    }
+}

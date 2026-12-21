@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=644b560b8bb5a106 compiler.err.var.might.be.assigned.in.loop@2:49
+class T { void h(boolean c) { final int s; do { s = 1; } while (c); } }
+                                             // ^^^^^ J21003 assigned-in-do-loop
+
+## Diagnostics
+  (count: 1)
+J21003    FinalVariableAssignedInLoop          Variable 's' might be assigned more than once — its assignment is inside a loop. A 'final' variable can be assigned only once.  2:49..2:54    "s = 1"

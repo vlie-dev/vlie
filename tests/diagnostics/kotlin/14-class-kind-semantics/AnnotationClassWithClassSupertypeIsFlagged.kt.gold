@@ -1,0 +1,9 @@
+## Source
+open class Base
+
+annotation class Tag : Base()
+                  // ^^^^^^^^ K14012
+
+## Diagnostics
+  (count: 1)
+K14012    KAnnotationClassSupertype            An annotation class cannot declare supertypes. Remove the supertype from 'Tag', or convert it to a regular class.  3:22..3:30    ": Base()"

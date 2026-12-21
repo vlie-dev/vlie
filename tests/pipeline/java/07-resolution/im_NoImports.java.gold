@@ -1,0 +1,66 @@
+## Source
+package com.example.app;
+
+class Main {
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+PACKAGE_KW                   7  "package"
+WHITESPACE                   1  " "
+IDENT                        3  "com"
+DOT                          1  "."
+IDENT                        7  "example"
+DOT                          1  "."
+IDENT                        3  "app"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        4  "Main"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  PACKAGE_DECL
+    PACKAGE_KW "package"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    DOT "."
+    NAME_REF
+      IDENT "app"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Main"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: com.example.app
+
+explicit:
+
+on_demand:
+  Package(java.lang)

@@ -1,0 +1,94 @@
+## Source
+class FieldDeclarators {
+    static final int A = 1, B = A + 1;
+    int c, d[] = {1}, e = 2;
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "FieldDeclarators"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          STATIC_KW "static"
+          WHITESPACE " "
+          FINAL_KW "final"
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          INT_KW "int"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "A"
+          WHITESPACE " "
+          EQ "="
+          LITERAL_EXPR
+            WHITESPACE " "
+            INT_LITERAL "1"
+        COMMA ","
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "B"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "A"
+            WHITESPACE " "
+            PLUS "+"
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "1"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "c"
+        COMMA ","
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "d"
+          DIMENSIONS
+            L_BRACKET "["
+            R_BRACKET "]"
+          WHITESPACE " "
+          EQ "="
+          ARRAY_INIT_EXPR
+            WHITESPACE " "
+            L_BRACE "{"
+            LITERAL_EXPR
+              INT_LITERAL "1"
+            R_BRACE "}"
+        COMMA ","
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e"
+          WHITESPACE " "
+          EQ "="
+          LITERAL_EXPR
+            WHITESPACE " "
+            INT_LITERAL "2"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

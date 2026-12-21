@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+class A {
+    val self: A = this
+}
+
+## Diagnostics
+  (count: 0)

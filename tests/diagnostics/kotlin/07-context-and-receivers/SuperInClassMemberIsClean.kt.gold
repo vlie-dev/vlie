@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+class A {
+    val f = super.toString()
+}
+
+## Diagnostics
+  (count: 0)

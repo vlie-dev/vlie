@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=130f57eb8fcc2ef0 compiler.err.expected@4:14
+class Unnamed {
+    void f() {
+        int _;
+//~^ J01094 unnamed-local-without-initializer
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J01094    JUnnamedVariableWithoutInitializer   An unnamed local variable '_' needs an initializer. Add '= value', or name the variable.  4:13..4:14    "_"
+          reported  4:14

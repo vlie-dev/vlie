@@ -1,0 +1,7 @@
+## Source
+val n = 1e
+     // ^^ K00013
+
+## Diagnostics
+  (count: 1)
+K00013    KExpectedDigit                       expected digit                                      1:9..1:11     "1e"

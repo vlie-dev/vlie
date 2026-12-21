@@ -1,0 +1,61 @@
+## Source
+// ===== file: m/module-info.java =====
+module m { requires transitive java.logging; }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IDENT                        6  "module"
+WHITESPACE                   1  " "
+IDENT                        1  "m"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        8  "requires"
+WHITESPACE                   1  " "
+IDENT                       10  "transitive"
+WHITESPACE                   1  " "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        7  "logging"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "m"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "requires"
+        WHITESPACE " "
+        IDENT "transitive"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "java"
+        DOT "."
+        NAME_REF
+          IDENT "logging"
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

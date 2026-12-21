@@ -1,0 +1,392 @@
+## Source
+class UnaryOps {
+    int post_inc(int x) { return x++; }
+    int post_dec(int x) { return x--; }
+    int pre_inc(int x) { return ++x; }
+    int pre_dec(int x) { return --x; }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        8  "UnaryOps"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        8  "post_inc"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+PLUS_PLUS                    2  "++"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        8  "post_dec"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+MINUS_MINUS                  2  "--"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        7  "pre_inc"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+PLUS_PLUS                    2  "++"
+IDENT                        1  "x"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        7  "pre_dec"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+MINUS_MINUS                  2  "--"
+IDENT                        1  "x"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "UnaryOps"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "post_inc"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            POSTFIX_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "x"
+              PLUS_PLUS "++"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "post_dec"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            POSTFIX_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "x"
+              MINUS_MINUS "--"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "pre_inc"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            UNARY_EXPR
+              WHITESPACE " "
+              PLUS_PLUS "++"
+              NAME_EXPR
+                NAME_REF
+                  IDENT "x"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "pre_dec"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            UNARY_EXPR
+              WHITESPACE " "
+              MINUS_MINUS "--"
+              NAME_EXPR
+                NAME_REF
+                  IDENT "x"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (UnaryOps.post_inc)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 34..39, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 34..39, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 42..54, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 49..51, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::PostIncrement(Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 49..53, kind: POSTFIX_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 42..54, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 40..56, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (UnaryOps.post_inc)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (UnaryOps.post_dec)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 74..79, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 74..79, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 82..94, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 89..91, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::PostDecrement(Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 89..93, kind: POSTFIX_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 82..94, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 80..96, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (UnaryOps.post_dec)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (UnaryOps.pre_inc)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 113..118, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 113..118, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 121..133, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 131..132, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::PreIncrement(Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 128..132, kind: UNARY_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 121..133, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 119..135, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (UnaryOps.pre_inc)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (UnaryOps.pre_dec)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 152..157, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 152..157, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 160..172, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 170..171, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::PreDecrement(Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 167..171, kind: UNARY_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 160..172, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 158..174, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (UnaryOps.pre_dec)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: UnaryOps.post_inc
+  49..51      " x"                  Path                Int
+  49..53      " x++"                PostIncrement       Int
+  42..54      " return x++;"        Return              Nothing
+  40..56      " { return x++; }"    Block               Unit
+
+## Inference: UnaryOps.post_dec
+  89..91      " x"                  Path                Int
+  89..93      " x--"                PostDecrement       Int
+  82..94      " return x--;"        Return              Nothing
+  80..96      " { return x--; }"    Block               Unit
+
+## Inference: UnaryOps.pre_inc
+  131..132    "x"                   Path                Int
+  128..132    " ++x"                PreIncrement        Int
+  121..133    " return ++x;"        Return              Nothing
+  119..135    " { return ++x; }"    Block               Unit
+
+## Inference: UnaryOps.pre_dec
+  170..171    "x"                   Path                Int
+  167..171    " --x"                PreDecrement        Int
+  160..172    " return --x;"        Return              Nothing
+  158..174    " { return --x; }"    Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

@@ -1,0 +1,1060 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::*;
+
+#[test]
+fn category_derived_from_code_mm_digits() {
+    assert_eq!(
+        DiagnosticKind::JUnexpectedChar.category(),
+        Category::Lexical
+    );
+    assert_eq!(
+        DiagnosticKind::KUnterminatedString.category(),
+        Category::Lexical
+    );
+    assert_eq!(
+        DiagnosticKind::JUndefinedLabel.category(),
+        Category::Resolution
+    );
+    assert_eq!(
+        DiagnosticKind::UnresolvedImport.category(),
+        Category::ImportsAndPackages
+    );
+    assert_eq!(
+        DiagnosticKind::TypeMismatch.category(),
+        Category::TypeCompatibility
+    );
+}
+
+#[test]
+fn default_severity_is_error_for_most_codes() {
+    assert_eq!(
+        DiagnosticKind::JUnexpectedChar.default_severity(),
+        Severity::Error
+    );
+    assert_eq!(
+        DiagnosticKind::UnresolvedImport.default_severity(),
+        Severity::Error
+    );
+}
+
+#[test]
+fn liveness_warnings_preserve_the_compiler_keys_and_require_opt_in() {
+    use DiagnosticKind::*;
+
+    for (kind, code, counterpart) in [
+        (UnusedLocalVariable, "J50002", Counterpart::VlieOnly),
+        (DeadStore, "J50003", Counterpart::VlieOnly),
+        (
+            KUnusedVariable,
+            "K29001",
+            Counterpart::Kotlinc(&["UNUSED_VARIABLE"]),
+        ),
+        (
+            KVariableNeverRead,
+            "K29002",
+            Counterpart::Kotlinc(&["VARIABLE_NEVER_READ"]),
+        ),
+        (
+            KAssignedValueIsNeverRead,
+            "K29003",
+            Counterpart::Kotlinc(&["ASSIGNED_VALUE_IS_NEVER_READ"]),
+        ),
+        (
+            KVariableInitializerIsRedundant,
+            "K29004",
+            Counterpart::Kotlinc(&["VARIABLE_INITIALIZER_IS_REDUNDANT"]),
+        ),
+    ] {
+        assert_eq!(kind.code(), code);
+        assert_eq!(kind.counterpart(), counterpart, "{code}");
+        assert_eq!(kind.default_severity(), Severity::Warning, "{code}");
+        assert_eq!(kind.tag(), Some(DiagnosticTag::Unnecessary), "{code}");
+        assert!(kind.configurable() && !kind.enabled_by_default(), "{code}");
+    }
+}
+
+#[test]
+fn kotlin_warnings_keep_their_language_and_sequence() {
+    assert_eq!(DiagnosticKind::KNullableTypeMultiple.code(), "K12012");
+    assert_eq!(
+        DiagnosticKind::KNullableTypeMultiple.default_severity(),
+        Severity::Warning
+    );
+    assert_eq!(DiagnosticKind::KDuplicateLabel.code(), "K19008");
+    assert_eq!(
+        DiagnosticKind::KDuplicateLabel.default_severity(),
+        Severity::Warning
+    );
+}
+
+/// A hard compiler error ignores every
+/// override — `.vlie.toml` cannot disable or downgrade a diagnostic for code
+/// that did not compile. `TypeMismatch` (`J08001`) stays `Some(Error)` even
+/// though every override mechanism below is set to suppress or downgrade it.
+#[test]
+fn non_configurable_code_ignores_every_override() {
+    assert!(!DiagnosticKind::TypeMismatch.configurable());
+
+    let mut disabled_rules = BTreeSet::new();
+    disabled_rules.insert(DiagnosticKind::TypeMismatch.code().to_string());
+    let mut disabled_categories = BTreeSet::new();
+    disabled_categories.insert(Category::TypeCompatibility);
+    let mut severity_overrides = BTreeMap::new();
+    severity_overrides.insert(
+        DiagnosticKind::TypeMismatch.code().to_string(),
+        Severity::Hint,
+    );
+    let mut category_overrides = BTreeMap::new();
+    category_overrides.insert(Category::TypeCompatibility, Severity::Hint);
+
+    assert_eq!(
+        SeverityOverrides {
+            disabled_rules: &disabled_rules,
+            disabled_categories: &disabled_categories,
+            severity_overrides: &severity_overrides,
+            category_overrides: &category_overrides,
+            lint_enabled: true,
+            lint_default_severity: None,
+        }
+        .resolve(DiagnosticKind::TypeMismatch, Severity::Error),
+        Some(Severity::Error),
+        "a hard compiler error must ignore disable/override even when every mechanism targets it"
+    );
+}
+
+/// A warning takes its configured level.
+#[test]
+fn configurable_code_honors_overrides() {
+    assert!(DiagnosticKind::KNullableTypeMultiple.configurable());
+
+    let empty_rules = BTreeSet::new();
+    let empty_categories = BTreeSet::new();
+    let empty_severity = BTreeMap::new();
+    let empty_category = BTreeMap::new();
+    let overrides = SeverityOverrides {
+        disabled_rules: &empty_rules,
+        disabled_categories: &empty_categories,
+        severity_overrides: &empty_severity,
+        category_overrides: &empty_category,
+        lint_enabled: true,
+        lint_default_severity: None,
+    };
+    let kind = DiagnosticKind::KNullableTypeMultiple;
+    assert_eq!(
+        overrides.resolve(kind, kind.default_severity()),
+        Some(Severity::Warning)
+    );
+
+    let mut disabled_rules = BTreeSet::new();
+    disabled_rules.insert(kind.code().to_string());
+    assert_eq!(
+        SeverityOverrides {
+            disabled_rules: &disabled_rules,
+            ..overrides
+        }
+        .resolve(kind, kind.default_severity()),
+        None,
+        "a configurable code must still be disable-able"
+    );
+}
+
+/// Resolve with all override maps empty and the global lint tier enabled at
+/// its own default, except the fields a test populates.
+struct Overrides {
+    disabled_rules: BTreeSet<String>,
+    disabled_categories: BTreeSet<Category>,
+    severity_overrides: BTreeMap<String, Severity>,
+    category_overrides: BTreeMap<Category, Severity>,
+    lint_enabled: bool,
+    lint_default_severity: Option<Severity>,
+}
+
+impl Default for Overrides {
+    fn default() -> Self {
+        Self {
+            disabled_rules: BTreeSet::new(),
+            disabled_categories: BTreeSet::new(),
+            severity_overrides: BTreeMap::new(),
+            category_overrides: BTreeMap::new(),
+            lint_enabled: true,
+            lint_default_severity: None,
+        }
+    }
+}
+
+impl Overrides {
+    fn resolve(&self, kind: DiagnosticKind) -> Option<Severity> {
+        self.resolve_at(kind, kind.default_severity())
+    }
+
+    fn resolve_at(&self, kind: DiagnosticKind, base: Severity) -> Option<Severity> {
+        SeverityOverrides {
+            disabled_rules: &self.disabled_rules,
+            disabled_categories: &self.disabled_categories,
+            severity_overrides: &self.severity_overrides,
+            category_overrides: &self.category_overrides,
+            lint_enabled: self.lint_enabled,
+            lint_default_severity: self.lint_default_severity,
+        }
+        .resolve(kind, base)
+    }
+}
+
+#[test]
+fn resolve_severity_falls_back_to_default() {
+    assert_eq!(
+        Overrides::default().resolve(DiagnosticKind::KNullableTypeMultiple),
+        Some(Severity::Warning)
+    );
+}
+
+#[test]
+fn resolve_severity_per_code_disable_wins() {
+    let mut o = Overrides::default();
+    o.disabled_rules
+        .insert(DiagnosticKind::KNullableTypeMultiple.code().to_string());
+    assert_eq!(o.resolve(DiagnosticKind::KNullableTypeMultiple), None);
+}
+
+#[test]
+fn resolve_severity_per_category_disable_wins_over_default() {
+    let mut o = Overrides::default();
+    o.disabled_categories.insert(Category::Nullability);
+    assert_eq!(o.resolve(DiagnosticKind::KNullableTypeMultiple), None);
+}
+
+#[test]
+fn resolve_severity_per_code_override_wins_over_category() {
+    let mut o = Overrides::default();
+    o.severity_overrides.insert(
+        DiagnosticKind::KNullableTypeMultiple.code().to_string(),
+        Severity::Hint,
+    );
+    o.category_overrides
+        .insert(Category::Nullability, Severity::Information);
+    assert_eq!(
+        o.resolve(DiagnosticKind::KNullableTypeMultiple),
+        Some(Severity::Hint)
+    );
+}
+
+#[test]
+fn resolve_severity_category_override_applies_when_no_code_override() {
+    let mut o = Overrides::default();
+    o.category_overrides
+        .insert(Category::Nullability, Severity::Information);
+    assert_eq!(
+        o.resolve(DiagnosticKind::KNullableTypeMultiple),
+        Some(Severity::Information)
+    );
+}
+
+#[test]
+fn resolve_severity_global_disable_applies_with_no_more_specific_match() {
+    let o = Overrides {
+        lint_enabled: false,
+        ..Overrides::default()
+    };
+    assert_eq!(o.resolve(DiagnosticKind::KPlatformTypeCoercion), None);
+}
+
+/// REQ-3431: turning off the diagnostics with no compiler counterpart leaves a
+/// warning that mirrors a compiler warning reported.
+#[test]
+fn global_disable_keeps_compiler_mirror_warnings() {
+    let o = Overrides {
+        lint_enabled: false,
+        ..Overrides::default()
+    };
+    assert_eq!(
+        o.resolve(DiagnosticKind::KNullableTypeMultiple),
+        Some(Severity::Warning)
+    );
+}
+
+/// REQ-3417: a descriptor names its compiler counterpart, or says it has none.
+#[test]
+fn descriptor_names_its_compiler_counterpart() {
+    assert_eq!(
+        DiagnosticKind::KPlatformTypeCoercion.counterpart(),
+        Counterpart::VlieOnly
+    );
+    assert_eq!(
+        DiagnosticKind::KNullableTypeMultiple.counterpart(),
+        Counterpart::Kotlinc(&["REDUNDANT_NULLABLE"])
+    );
+}
+
+/// REQ-3425: a diagnostic the compiler doesn't report as an error can be
+/// silenced, and a compiler error can't.
+#[test]
+fn only_compiler_errors_are_fixed() {
+    assert!(!DiagnosticKind::TypeMismatch.configurable());
+    assert!(DiagnosticKind::KPlatformTypeCoercion.configurable());
+    assert!(DiagnosticKind::KNullableTypeMultiple.configurable());
+}
+
+/// REQ-3418: a level may depend on a language feature of the file.
+#[test]
+fn level_rule_follows_the_language_feature() {
+    let rule = LevelRule::Gated {
+        feature: "ProhibitSomething",
+        before: Severity::Warning,
+        after: Severity::Error,
+    };
+    assert_eq!(rule.resolve(|f| f == "ProhibitSomething"), Severity::Error);
+    assert_eq!(rule.resolve(|_| false), Severity::Warning);
+    assert_eq!(
+        LevelRule::Fixed(Severity::Hint).resolve(|_| true),
+        Severity::Hint
+    );
+}
+
+/// REQ-3424: the four levels are the Language Server Protocol's.
+#[test]
+fn levels_are_error_warning_information_hint() {
+    assert!(Severity::Error < Severity::Warning);
+    assert!(Severity::Warning < Severity::Information);
+    assert!(Severity::Information < Severity::Hint);
+}
+
+#[test]
+fn resolve_severity_global_default_severity_applies_with_no_more_specific_match() {
+    let o = Overrides {
+        lint_default_severity: Some(Severity::Hint),
+        ..Overrides::default()
+    };
+    assert_eq!(
+        o.resolve(DiagnosticKind::KNullableTypeMultiple),
+        Some(Severity::Hint)
+    );
+}
+
+#[test]
+fn resolve_severity_category_override_wins_over_global_disable() {
+    let mut o = Overrides {
+        lint_enabled: false,
+        ..Overrides::default()
+    };
+    o.category_overrides
+        .insert(Category::Nullability, Severity::Information);
+    assert_eq!(
+        o.resolve(DiagnosticKind::KNullableTypeMultiple),
+        Some(Severity::Information)
+    );
+}
+
+#[test]
+fn resolve_severity_global_disable_never_touches_non_configurable_codes() {
+    let o = Overrides {
+        lint_enabled: false,
+        ..Overrides::default()
+    };
+    assert_eq!(
+        o.resolve(DiagnosticKind::TypeMismatch),
+        Some(Severity::Error)
+    );
+}
+
+/// Every kind maps to a distinct code, so a copy-pasted descriptor shows up as
+/// a duplicate code.
+#[test]
+fn all_kinds_have_distinct_codes() {
+    let codes: BTreeSet<&str> = DiagnosticKind::ALL.iter().map(|k| k.code()).collect();
+    assert_eq!(
+        codes.len(),
+        DiagnosticKind::ALL.len(),
+        "two descriptors share a code"
+    );
+}
+
+/// The list is the catalog's denominator, so an empty or truncated one would
+/// quietly overstate corpus coverage.
+#[test]
+fn all_is_populated() {
+    assert!(
+        DiagnosticKind::ALL.len() > 500,
+        "the catalog has hundreds of codes; ALL has {}",
+        DiagnosticKind::ALL.len()
+    );
+}
+
+fn language_of(kind: DiagnosticKind) -> crate::Language {
+    match &kind.code()[..1] {
+        "J" => crate::Language::Java,
+        "K" => crate::Language::Kotlin,
+        other => unreachable!("code {} has language letter {other}", kind.code()),
+    }
+}
+
+/// ADR-0399: a number one language lacks stays unused in it.
+#[test]
+fn every_descriptor_sits_in_a_theme_of_its_language() {
+    // The internal band reports Vlie's own failures and belongs to no theme.
+    for &kind in DiagnosticKind::ALL
+        .iter()
+        .filter(|k| k.category() != Category::Internal)
+    {
+        assert!(
+            kind.category().languages().contains(&language_of(kind)),
+            "{} sits in {:?}, which has no {:?} diagnostics",
+            kind.code(),
+            kind.category(),
+            language_of(kind)
+        );
+    }
+}
+
+/// The counterpart decides the theme kind: a compiler mirror sits below
+/// theme 40 and a diagnostic no compiler reports sits at 40 or above. The one
+/// exception is `J33058`, the warning that a processor extension failed: no
+/// compiler reports it, and it sits in the compilation theme beside the
+/// processor diagnostics javac reports, because it describes the same
+/// compilation step (REQ-1448).
+#[test]
+fn the_counterpart_decides_the_theme_kind() {
+    for &kind in DiagnosticKind::ALL
+        .iter()
+        .filter(|k| k.category() != Category::Internal)
+        .filter(|&&k| k != DiagnosticKind::ExtensionFailed)
+    {
+        let expected = match kind.counterpart() {
+            Counterpart::Javac(_) | Counterpart::Kotlinc(_) => ThemeKind::CompilerRule,
+            Counterpart::VlieOnly => ThemeKind::Advisory,
+        };
+        assert_eq!(
+            kind.category().kind(),
+            Some(expected),
+            "{} has counterpart {:?} but sits in {:?}",
+            kind.code(),
+            kind.counterpart(),
+            kind.category()
+        );
+    }
+}
+
+/// ADR-0399 outcome 3: turning off one advisory theme never silences a
+/// diagnostic that mirrors a compiler: each one resolves as it does with no
+/// switch, on unless javac keeps it off by default (ADR-0394).
+#[test]
+fn an_advisory_theme_switch_keeps_every_compiler_mirror() {
+    let advisory = Category::ALL
+        .iter()
+        .filter(|c| c.kind() == Some(ThemeKind::Advisory));
+    for theme in advisory {
+        let mut o = Overrides::default();
+        o.disabled_categories.insert(theme.clone());
+        for &kind in DiagnosticKind::ALL {
+            if matches!(
+                kind.counterpart(),
+                Counterpart::Javac(_) | Counterpart::Kotlinc(_)
+            ) {
+                assert_eq!(
+                    o.resolve(kind),
+                    Overrides::default().resolve(kind),
+                    "turning off {theme:?} changed {}",
+                    kind.code()
+                );
+            }
+        }
+    }
+}
+
+/// ADR-0399 plan step 3: a theme holds at most 999 codes per language, and an
+/// advisory theme past about 60 is reported as a candidate to split.
+#[test]
+fn theme_sizes_stay_within_bounds() {
+    let mut sizes: BTreeMap<(&str, u8), usize> = BTreeMap::new();
+    for &kind in DiagnosticKind::ALL
+        .iter()
+        .filter(|k| k.category() != Category::Internal)
+    {
+        let mm = kind.category().as_mm().unwrap();
+        *sizes.entry((&kind.code()[..1], mm)).or_default() += 1;
+    }
+    for ((lang, mm), size) in sizes {
+        assert!(size <= 999, "{lang}{mm:02} holds {size} codes");
+        let advisory = Category::from_mm(mm).and_then(|c| c.kind()) == Some(ThemeKind::Advisory);
+        if advisory && size > 60 {
+            eprintln!("{lang}{mm:02} holds {size} codes; ADR-0399 says split it");
+        }
+    }
+}
+
+/// ADR-0384 outcome 4: an argument's own text is never substituted again, so
+/// a name containing `{1}` renders as written.
+#[test]
+fn message_substitutes_each_placeholder_once() {
+    let d = Diagnostic::with_args(
+        DiagnosticKind::InaccessibleMember,
+        rowan::TextRange::new(0.into(), 1.into()),
+        ["a{1}b".into(), "private".into(), "Owner".into()],
+    );
+    assert!(
+        d.message()
+            .starts_with("'a{1}b' has private access in 'Owner'"),
+        "{}",
+        d.message()
+    );
+}
+
+/// REQ-3421: a diagnostic marking code a user can delete fades it, and one
+/// about a live construct carries no tag.
+#[test]
+fn unnecessary_code_is_tagged() {
+    assert_eq!(
+        DiagnosticKind::UnreachableStatement.tag(),
+        Some(DiagnosticTag::Unnecessary)
+    );
+    assert_eq!(
+        DiagnosticKind::KRedundantProjection.tag(),
+        Some(DiagnosticTag::Unnecessary)
+    );
+    assert_eq!(DiagnosticKind::TypeMismatch.tag(), None);
+}
+
+/// REQ-1267, REQ-3412: a configurable diagnostic answers to its code, and a
+/// compiler error to nothing, because silencing it would let code that can't
+/// build pass.
+#[test]
+fn suppression_matches_configurable_codes_only() {
+    let warning = DiagnosticKind::KRedundantProjection;
+    assert!(warning.suppressed_by_code("K09018", warning.default_severity()));
+    assert!(!warning.suppressed_by_code("K09019", warning.default_severity()));
+    let error = DiagnosticKind::TypeMismatch;
+    assert!(!error.suppressed_by_code("J08001", error.default_severity()));
+    assert!(!error.suppressed_by_lint_or_code("J08001", error.default_severity()));
+}
+
+/// REQ-1268, REQ-3434: a comment names codes alone, because javac reads no
+/// comment, and an annotation also names javac lint categories.
+#[test]
+fn only_an_annotation_suppresses_by_lint_category() {
+    let removal = DiagnosticKind::ForRemovalApiUse;
+    let base = removal.default_severity();
+    assert!(removal.suppressed_by_lint_or_code("removal", base));
+    assert!(!removal.suppressed_by_code("removal", base));
+    assert!(removal.suppressed_by_code(removal.code(), base));
+}
+
+#[test]
+fn java_annotation_suppression_respects_lint_alias_and_exceptions() {
+    let identity = DiagnosticKind::SynchronizedOnValueBasedClass;
+    for name in ["identity", "synchronization"] {
+        assert!(identity.suppressed_by_lint_or_code(name, identity.default_severity()));
+    }
+
+    for (kind, category) in [
+        (
+            DiagnosticKind::InconsistentTextBlockIndentation,
+            "text-blocks",
+        ),
+        (DiagnosticKind::InternalProprietaryApiUse, "always"),
+    ] {
+        let base = kind.default_severity();
+        assert!(!kind.suppressed_by_lint_or_code(category, base));
+        assert!(kind.suppressed_by_lint_or_code(kind.code(), base));
+    }
+}
+
+#[test]
+fn kotlin_annotation_suppression_uses_descriptor_names_and_codes() {
+    let warning = DiagnosticKind::KRedundantProjection;
+    let base = warning.default_severity();
+    assert!(warning.suppressed_by_kotlinc_or_code("REDUNDANT_PROJECTION", base));
+    assert!(warning.suppressed_by_kotlinc_or_code("redundant_projection", base));
+    assert!(warning.suppressed_by_kotlinc_or_code("Redundant_Projection", base));
+    assert!(warning.suppressed_by_kotlinc_or_code("K09018", base));
+    assert!(!warning.suppressed_by_kotlinc_or_code("k09018", base));
+    assert!(!warning.suppressed_by_kotlinc_or_code("UNUSED_VARIABLE", base));
+    assert!(!warning.suppressed_by_lint_or_code("REDUNDANT_PROJECTION", base));
+
+    let java = DiagnosticKind::ForRemovalApiUse;
+    assert!(!java.suppressed_by_kotlinc_or_code("removal", java.default_severity()));
+
+    let advisory = DiagnosticKind::KPlatformTypeCoercion;
+    let base = advisory.default_severity();
+    assert!(advisory.suppressed_by_kotlinc_or_code("K46001", base));
+    assert!(!advisory.suppressed_by_kotlinc_or_code("k46001", base));
+    assert!(!advisory.suppressed_by_kotlinc_or_code("PLATFORM_TYPE_COERCION", base));
+
+    let internal = DiagnosticKind::KInternalError;
+    assert!(!internal.suppressed_by_kotlinc_or_code(internal.code(), internal.default_severity()));
+}
+
+#[test]
+fn kotlin_counterpart_names_suppress_only_at_configurable_levels() {
+    for &kind in DiagnosticKind::ALL {
+        let Counterpart::Kotlinc(names) = kind.counterpart() else {
+            continue;
+        };
+        let base = kind.default_severity();
+        for &name in names {
+            assert_eq!(
+                kind.suppressed_by_kotlinc_or_code(name, base),
+                kind.configurable_at(base),
+                "{} ({name})",
+                kind.code()
+            );
+        }
+    }
+
+    let gated = DiagnosticKind::KWrappedLhsInAssignment;
+    for name in [
+        gated.code(),
+        "WRAPPED_LHS_IN_ASSIGNMENT_WARNING",
+        "WRAPPED_LHS_IN_ASSIGNMENT_ERROR",
+    ] {
+        assert!(gated.suppressed_by_kotlinc_or_code(name, gated.level(|_| false)));
+        assert!(!gated.suppressed_by_kotlinc_or_code(name, gated.level(|_| true)));
+    }
+}
+
+/// ADR-0394: javac 25 reports these lint categories with no `-Xlint` option,
+/// and Vlie gives `always` to a warning key javac prints with no category.
+/// `Lint`'s constructor turns on all but `options` with no `-Xlint`; javac's
+/// `Arguments.validate` and `Modules` report the `options` warnings unless
+/// `Options.isLintDisabled` says the category is off. A change to the list
+/// is a change to Vlie's default output.
+#[test]
+fn javac_default_lints_are_javac_25s() {
+    let defaults: BTreeSet<_> = DiagnosticKind::ALL
+        .iter()
+        .filter_map(|kind| kind.javac_lint())
+        .chain(["incubating"])
+        .filter(|lint| javac_default_lint(lint, crate::JavaVersion::LATEST, false))
+        .collect();
+    assert_eq!(
+        defaults.into_iter().collect::<Vec<_>>(),
+        [
+            "always",
+            "dep-ann",
+            "identity",
+            "incubating",
+            "module",
+            "opens",
+            "options",
+            "preview",
+            "removal",
+            "requires-transitive-automatic",
+            "strictfp",
+        ]
+    );
+}
+
+/// ADR-0394: every Java warning that mirrors a javac warning names the javac
+/// lint category that switches it, `always` or `hidden`, and a diagnostic
+/// that names one is never an error, because javac's warnings never stop a
+/// build (REQ-9200). The exception is a category naming a javac option of
+/// its own, such as `-Xdoclint`, under which javac reports errors too.
+#[test]
+fn java_compiler_warnings_name_a_lint_category_and_are_never_errors() {
+    for kind in DiagnosticKind::ALL.iter().copied() {
+        let java = kind.code().starts_with('J');
+        let mirrors_javac = matches!(kind.counterpart(), Counterpart::Javac(_));
+        if java && mirrors_javac && kind.default_severity() == Severity::Warning {
+            assert!(
+                kind.javac_lint().is_some(),
+                "{} is a javac warning with no lint category",
+                kind.code()
+            );
+        }
+        if kind.javac_lint().is_some_and(|lint| !lint.starts_with('-')) {
+            assert_ne!(
+                kind.default_severity(),
+                Severity::Error,
+                "{} names a javac lint category but is an error",
+                kind.code()
+            );
+        }
+    }
+}
+
+/// A javac warning javac keeps off with no `-Xlint` option is off with no
+/// configuration, and one it reports is on: each descriptor's `default = off`
+/// agrees with javac 25's default lint categories. A warning of the `preview`
+/// category may still be off, because it arises only with preview on, where
+/// javac enables that category only while preview is off.
+#[test]
+fn enabled_by_default_follows_the_lint_category() {
+    for kind in DiagnosticKind::ALL.iter().copied() {
+        let Some(lint) = kind.javac_lint() else {
+            continue;
+        };
+        let javac_on = javac_default_lint(lint, crate::JavaVersion::LATEST, false);
+        if kind.enabled_by_default() {
+            assert!(
+                javac_on,
+                "{} is on, but javac keeps {lint} off",
+                kind.code()
+            );
+        } else {
+            assert!(
+                !javac_on || lint == "preview",
+                "{} is off, but javac reports {lint}",
+                kind.code()
+            );
+        }
+    }
+    assert!(!DiagnosticKind::PreviewFeatureUse.enabled_by_default());
+    assert!(!DiagnosticKind::PreviewClassFileUse.enabled_by_default());
+    assert!(DiagnosticKind::PreviewApiReflectiveUse.enabled_by_default());
+}
+
+/// A descriptor marks a javac warning mandatory exactly when javac's
+/// `MandatoryWarningHandler` reports its category (`deprecation`, `removal`,
+/// `unchecked` and `preview`), or `Check.checkSunAPI` logs it as mandatory.
+#[test]
+fn mandatory_warnings_follow_javacs_handlers() {
+    for kind in DiagnosticKind::ALL.iter().copied() {
+        let expected = kind == DiagnosticKind::InternalProprietaryApiUse
+            || kind.javac_lint().is_some_and(|lint| {
+                matches!(lint, "deprecation" | "removal" | "unchecked" | "preview")
+            });
+        assert_eq!(kind.mandatory_javac_warning(), expected, "{}", kind.code());
+    }
+}
+
+/// Exactly the diagnostics javac reports only under `-Xdoclint` name a doclint
+/// group, `syntax` for an error its comment parser reports and `missing` for a
+/// warning about a missing comment or tag.
+#[test]
+fn doclint_groups_belong_to_doclint_diagnostics() {
+    for kind in DiagnosticKind::ALL.iter().copied() {
+        let doclint = kind.javac_lint() == Some("-Xdoclint");
+        assert_eq!(kind.doclint_group().is_some(), doclint, "{}", kind.code());
+        match kind.doclint_group() {
+            Some("syntax") => assert_eq!(kind.default_severity(), Severity::Error),
+            Some("missing") => assert_eq!(kind.default_severity(), Severity::Warning),
+            Some(other) => panic!("{} names the unknown doclint group {other}", kind.code()),
+            None => {}
+        }
+    }
+}
+
+/// A kind's name is its variant identifier, which the descriptor table derives
+/// rather than stores.
+#[test]
+fn name_is_the_variant_identifier() {
+    assert_eq!(DiagnosticKind::JUnexpectedChar.name(), "JUnexpectedChar");
+    assert_eq!(
+        DiagnosticKind::KReturnNotAllowed.name(),
+        "KReturnNotAllowed"
+    );
+}
+
+/// A check may emit only the codes it declares.
+#[test]
+fn a_check_emitting_its_declared_codes_passes() {
+    let emitted = [Diagnostic::new(
+        DiagnosticKind::JUnexpectedChar,
+        rowan::TextRange::new(0.into(), 1.into()),
+    )];
+    debug_assert_declared_codes("check", &[DiagnosticKind::JUnexpectedChar], &emitted);
+}
+
+/// A check emitting a code its `codes()` leave out fails a debug build.
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "which its codes() leave out")
+)]
+fn a_check_emitting_an_undeclared_code_panics() {
+    let emitted = [Diagnostic::new(
+        DiagnosticKind::KReturnNotAllowed,
+        rowan::TextRange::new(0.into(), 1.into()),
+    )];
+    debug_assert_declared_codes("check", &[DiagnosticKind::JUnexpectedChar], &emitted);
+}
+
+/// Criterion 1, REQ-3415, REQ-3417: every descriptor states its code, name,
+/// message, theme, level, default state, configurability, language and
+/// compiler counterpart in its one entry. A counterpart names at least one
+/// compiler key, bare of javac's `compiler.err.`/`compiler.warn.` prefixes, or
+/// says the compiler has none, and a Java descriptor names only javac keys and
+/// a Kotlin one only kotlinc names.
+#[test]
+fn every_descriptor_states_every_field() {
+    let code_shape = |code: &str| {
+        code.len() == 6
+            && matches!(&code[..1], "J" | "K")
+            && code[1..].bytes().all(|b| b.is_ascii_digit())
+    };
+    for &kind in DiagnosticKind::ALL {
+        assert!(
+            code_shape(kind.code()),
+            "{} is no [JK]NNNNN code",
+            kind.code()
+        );
+        assert!(!kind.name().is_empty(), "{} has no name", kind.code());
+        assert!(!kind.message().is_empty(), "{} has no message", kind.code());
+        let _theme = kind.category();
+        let _level = kind.level_rule();
+        let _default = kind.enabled_by_default();
+        let _configurable = kind.configurable();
+        match (kind.language(), kind.counterpart()) {
+            (_, Counterpart::VlieOnly) => {}
+            (crate::Language::Java, Counterpart::Javac(keys)) => {
+                assert!(!keys.is_empty(), "{} names no javac key", kind.code());
+                for key in keys {
+                    assert!(
+                        !key.is_empty() && !key.starts_with("compiler."),
+                        "{} names the javac key {key:?}",
+                        kind.code()
+                    );
+                }
+            }
+            (crate::Language::Kotlin, Counterpart::Kotlinc(names)) => {
+                assert!(!names.is_empty(), "{} names no kotlinc name", kind.code());
+                for name in names {
+                    assert!(
+                        !name.is_empty()
+                            && name
+                                .bytes()
+                                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_'),
+                        "{} names the kotlinc diagnostic {name:?}",
+                        kind.code()
+                    );
+                }
+            }
+            (language, counterpart) => panic!(
+                "{} is a {language:?} diagnostic with counterpart {counterpart:?}",
+                kind.code()
+            ),
+        }
+    }
+}
+
+/// REQ-7710: a Kotlin descriptor names K2's diagnostics, never the K1 names
+/// K2 retired or folded into others.
+#[test]
+fn kotlin_counterparts_name_no_retired_k1_diagnostic() {
+    const RETIRED: &[&str] = &[
+        "IMPORT_FROM_SINGLETON",
+        "PACKAGE_OR_CLASSIFIER_REDECLARATION",
+        "STAR_PROJECTION_NOT_ALLOWED",
+        "CONSTANT_EXPECTED_TYPE_MISMATCH",
+        "NON_EXHAUSTIVE_WHEN_STATEMENT",
+    ];
+    for &kind in DiagnosticKind::ALL {
+        if let Counterpart::Kotlinc(names) = kind.counterpart() {
+            for name in names {
+                assert!(
+                    !RETIRED.contains(name) && !name.starts_with("TYPE_INFERENCE_"),
+                    "{} names the retired K1 diagnostic {name}",
+                    kind.code()
+                );
+            }
+        }
+    }
+}
+
+mod error_level {
+    use crate::diagnostics::descriptor::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
+    use crate::diagnostics::kind::diagnostics;
+    use crate::diagnostics::severity::Severity;
+
+    diagnostics! {
+        Probe = "J01999" => javac["probe"], "probe";
+    }
+}
+
+mod warning_level {
+    use crate::diagnostics::descriptor::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
+    use crate::diagnostics::kind::diagnostics;
+    use crate::diagnostics::severity::Severity;
+
+    diagnostics! {
+        Probe = "J01999" => javac["probe"], "probe", level = Warning;
+    }
+}
+
+mod default_off_probe {
+    use crate::diagnostics::descriptor::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
+    use crate::diagnostics::kind::diagnostics;
+    use crate::diagnostics::severity::Severity;
+
+    diagnostics! {
+        OffAdvisory = "K46999" => vlie_only, "off advisory", theme = UnusedCode, level = Hint, default = off;
+    }
+}
+
+/// REQ-3415, REQ-3417: `diagnostics!` supports `default = off` on any
+/// descriptor independently of `javac_lint` (advisories and Kotlin warnings).
+#[test]
+fn non_javac_lint_descriptor_can_declare_default_off() {
+    let off = default_off_probe::DiagnosticKind::OffAdvisory;
+    assert_eq!(default_off_probe::DiagnosticKind::ALL, &[off]);
+    assert_eq!(off.code(), "K46999");
+    // REQ-3416. Moving the rule leaves the original theme digits intact.
+    assert_eq!(off.category(), Category::UnusedCode);
+    assert_eq!(Category::from_mm(46), Some(Category::Nullness));
+    assert_eq!(off.name(), "OffAdvisory");
+    assert_eq!(off.message(), "off advisory");
+    assert_eq!(off.counterpart(), Counterpart::VlieOnly);
+    assert_eq!(off.javac_lint(), None);
+    assert_eq!(off.level_rule(), LevelRule::Fixed(Severity::Hint));
+    assert!(!off.enabled_by_default());
+    assert!(!off.mandatory_javac_warning());
+    assert_eq!(off.doclint_group(), None);
+    assert_eq!(off.tag(), None);
+    assert_eq!(off.javac_stage(), None);
+}
+
+/// Criterion 3, REQ-3400: a descriptor's level is a field of its own, so
+/// changing it from error to warning leaves the code, and every other field,
+/// as it was.
+#[test]
+fn changing_a_level_changes_no_code() {
+    let error = error_level::DiagnosticKind::Probe;
+    let warning = warning_level::DiagnosticKind::Probe;
+    assert_eq!(error.level_rule().base(), Severity::Error);
+    assert_eq!(warning.level_rule().base(), Severity::Warning);
+    assert_eq!(error_level::DiagnosticKind::ALL, &[error]);
+    assert_eq!(warning_level::DiagnosticKind::ALL, &[warning]);
+    assert_eq!(error.code(), warning.code());
+    assert_eq!(error.category(), Category::Syntax);
+    assert_eq!(warning.category(), error.category());
+    assert_eq!(error.name(), warning.name());
+    assert_eq!(error.message(), warning.message());
+    assert_eq!(error.counterpart(), warning.counterpart());
+    assert_eq!(error.enabled_by_default(), warning.enabled_by_default());
+    assert_eq!(
+        error.mandatory_javac_warning(),
+        warning.mandatory_javac_warning()
+    );
+    assert_eq!(error.doclint_group(), warning.doclint_group());
+    assert_eq!(error.tag(), warning.tag());
+    assert_eq!(error.javac_lint(), warning.javac_lint());
+    assert_eq!(error.javac_stage(), warning.javac_stage());
+}
+
+/// Criterion 4, REQ-3418: `K01066` mirrors kotlinc's
+/// `WRAPPED_LHS_IN_ASSIGNMENT`, a warning until the file enables
+/// `ForbidParenthesizedLhsInAssignments` and an error once it does.
+#[test]
+fn a_feature_gated_level_follows_the_files_features() {
+    let kind = DiagnosticKind::KWrappedLhsInAssignment;
+    assert_eq!(
+        kind.level_rule(),
+        LevelRule::Gated {
+            feature: "ForbidParenthesizedLhsInAssignments",
+            before: Severity::Warning,
+            after: Severity::Error,
+        }
+    );
+    assert_eq!(kind.default_severity(), Severity::Warning);
+    assert_eq!(kind.level(|_| false), Severity::Warning);
+    assert_eq!(
+        kind.level(|f| f == "ForbidParenthesizedLhsInAssignments"),
+        Severity::Error
+    );
+    assert_eq!(kind.level(|f| f == "SomethingElse"), Severity::Warning);
+}
+
+/// A feature-gated descriptor names a Kotlin feature the project model can
+/// turn on, so a file's arguments can reach its level, and only a Kotlin
+/// descriptor depends on a Kotlin feature.
+#[test]
+fn every_gated_level_names_a_known_kotlin_feature() {
+    for &kind in DiagnosticKind::ALL {
+        if let LevelRule::Gated { feature, .. } = kind.level_rule() {
+            assert_eq!(kind.language(), crate::Language::Kotlin, "{}", kind.code());
+            assert!(
+                crate::kotlin_feature(feature).is_some(),
+                "{} depends on {feature}, which KOTLIN_FEATURES doesn't list",
+                kind.code()
+            );
+        }
+    }
+}
+
+/// Criterion 5, REQ-3425: configuration silences a warning, and can't silence
+/// an error whose compiler counterpart is an error. A feature-gated
+/// diagnostic is silenced in a file where it is a warning and kept in one
+/// where it is a compiler error.
+#[test]
+fn configuration_silences_warnings_and_never_compiler_errors() {
+    let mut o = Overrides::default();
+    for kind in [
+        DiagnosticKind::KWrappedLhsInAssignment,
+        DiagnosticKind::KOperatorRenamedOnImport,
+        DiagnosticKind::KTailRecursionInTry,
+        DiagnosticKind::TypeMismatch,
+    ] {
+        o.disabled_rules.insert(kind.code().to_string());
+    }
+    assert_eq!(o.resolve(DiagnosticKind::KOperatorRenamedOnImport), None);
+    assert_eq!(o.resolve(DiagnosticKind::KTailRecursionInTry), None);
+    assert_eq!(
+        o.resolve(DiagnosticKind::TypeMismatch),
+        Some(Severity::Error)
+    );
+
+    let gated = DiagnosticKind::KWrappedLhsInAssignment;
+    let off = gated.level(|_| false);
+    let on = gated.level(|f| f == "ForbidParenthesizedLhsInAssignments");
+    assert!(gated.configurable_at(off));
+    assert!(!gated.configurable_at(on));
+    assert_eq!(o.resolve_at(gated, off), None);
+    assert_eq!(o.resolve_at(gated, on), Some(Severity::Error));
+    assert!(gated.suppressed_by_code(gated.code(), off));
+    assert!(!gated.suppressed_by_code(gated.code(), on));
+}
+
+/// REQ-9200: a Kotlin diagnostic that mirrors a kotlinc warning is a warning,
+/// because kotlinc's warnings never stop a build.
+#[test]
+fn kotlin_compiler_warnings_are_warnings() {
+    for kind in [
+        DiagnosticKind::KOperatorRenamedOnImport,
+        DiagnosticKind::KTailRecursionInTry,
+    ] {
+        assert_eq!(
+            kind.default_severity(),
+            Severity::Warning,
+            "{}",
+            kind.code()
+        );
+        assert!(kind.configurable(), "{}", kind.code());
+    }
+}
+
+/// REQ-3433: each language uses the four levels. Information and hint
+/// diagnostics are still few, so this records which (language, level) pairs
+/// some default level fills, and a new pair has to be added here; the pairs
+/// no descriptor fills yet are Java hints and Kotlin information and hints.
+#[test]
+fn default_levels_cover_the_recorded_pairs() {
+    let filled: BTreeSet<(&str, Severity)> = DiagnosticKind::ALL
+        .iter()
+        .filter(|k| k.category() != Category::Internal)
+        .map(|k| (&k.code()[..1], k.default_severity()))
+        .collect();
+    let expected: BTreeSet<(&str, Severity)> = [
+        ("J", Severity::Error),
+        ("J", Severity::Warning),
+        ("J", Severity::Information),
+        ("K", Severity::Error),
+        ("K", Severity::Warning),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(filled, expected);
+}
+
+#[test]
+fn j14006_is_named_record_instance_field() {
+    let kind = DiagnosticKind::RecordInstanceField;
+    assert_eq!(kind.code(), "J14006");
+    assert_eq!(kind.name(), "RecordInstanceField");
+    assert_eq!(kind.default_severity(), Severity::Error);
+    assert_eq!(
+        kind.message(),
+        "field declarations in records cannot declare instance fields"
+    );
+}

@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=55cabb984d47d627 compiler.err.type.var.may.not.be.followed.by.other.bounds@2:29
+class C<X> { <Y extends X & Cloneable> void f(Y y) {} }
+                     // ^ J09009 method-type-parameter
+
+## Diagnostics
+  (count: 1)
+J09009    MalformedTypeParameterBounds         Type variable 'X' may not be followed by other bounds. Put the class or interface bound first.  2:25..2:38    "X & Cloneable"

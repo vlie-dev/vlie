@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7a0cfa776bf17d4c compiler.err.var.might.already.be.assigned@2:58
+class T { void h(int n) { final int z; if (n > 0) z = n; z = 5; } }
+                                                      // ^^^^^ J21002 assigned-after-conditional-assignment
+
+## Diagnostics
+  (count: 1)
+J21002    FinalVariableMightAlreadyBeAssigned  Variable 'z' might already have been assigned. A 'final' variable can be assigned only once.  2:58..2:63    "z = 5"

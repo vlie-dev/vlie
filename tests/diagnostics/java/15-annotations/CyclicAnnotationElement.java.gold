@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e02e5735c6ea26ec compiler.err.cyclic.annotation.element@2:18
+@interface A { A value(); }
+            // ^ J15001 own-type-element
+
+## Diagnostics
+  (count: 1)
+J15001    CyclicAnnotationElement              The type of element 'value' is cyclic. An annotation element cannot have its own (or a mutually-referencing) annotation type.  2:16..2:23    "A value"

@@ -1,0 +1,43 @@
+## Source
+// ===== file: a/Owner.java =====
+package com.a;
+
+public class Owner {
+    static int hidden;
+    public static int shown;
+}
+
+// ===== file: b/User.java =====
+package com.b;
+
+import com.a.Owner;
+
+class User {
+    void test() {
+        int v = Owner.shown;
+        int h = Owner.hidden;
+    }
+}
+
+## FileImportMap
+language: Java
+package: com.b
+
+explicit:
+  Owner -> Type(<resolved>)
+
+on_demand:
+  Package(java.lang)
+
+## Resolution
+Owner -> Type
+Owner.shown -> Member(#1)
+Owner -> Type
+Owner.hidden -> <unresolved>
+
+## VisibleNames (Value)
+  test (Member(#0))
+
+## VisibleNames (Type)
+  Owner (Type)
+  User (Type)

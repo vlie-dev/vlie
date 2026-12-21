@@ -1,0 +1,88 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! J28001 to J28018 — the syntax problems javac's `-Xdoclint` reports in a
+//! documentation comment (SPC-1828).
+//!
+//! javac reads the comment of each declaration `-Xdoclint` checks, so a
+//! comment that documents nothing, or one on a local class, is never read.
+
+use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
+
+use crate::analysis::{ParentMap, SyntaxCheck};
+use crate::doc_comment;
+use crate::parser::SyntaxNode;
+
+/// Every syntax problem of a documentation comment.
+pub(super) struct DocCommentSyntax;
+
+const CODES: &[DiagnosticKind] = &[
+    DiagnosticKind::DocBadEntity,
+    DiagnosticKind::DocBadInlineTag,
+    DiagnosticKind::DocGtExpected,
+    DiagnosticKind::DocIdentifierExpected,
+    DiagnosticKind::DocInvalidHtml,
+    DiagnosticKind::DocMalformedHtml,
+    DiagnosticKind::DocMissingSemicolon,
+    DiagnosticKind::DocNoContent,
+    DiagnosticKind::DocNoTagName,
+    DiagnosticKind::DocNoTitle,
+    DiagnosticKind::DocNoUrl,
+    DiagnosticKind::DocRefAnnotationsNotAllowed,
+    DiagnosticKind::DocRefBadParens,
+    DiagnosticKind::DocRefSyntaxError,
+    DiagnosticKind::DocRefUnexpectedInput,
+    DiagnosticKind::DocUnexpectedContent,
+    DiagnosticKind::DocUnterminatedInlineTag,
+    DiagnosticKind::DocUnterminatedSignature,
+];
+
+impl SyntaxCheck for DocCommentSyntax {
+    fn codes(&self) -> &'static [DiagnosticKind] {
+        CODES
+    }
+
+    fn name(&self) -> &'static str {
+        "JavaDocCommentSyntax"
+    }
+
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Java]
+    }
+
+    fn visit(
+        &self,
+        node: &SyntaxNode,
+        _parent_map: &ParentMap,
+        _file: FileId,
+        _language: Language,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        if node.kind() != SyntaxKind::SOURCE_FILE {
+            return;
+        }
+        for code in CODES {
+            vlie_common::counters::record_check(*code);
+        }
+        let mut read = Vec::new();
+        for decl in doc_comment::documented_declarations(node) {
+            let Some(attached) = doc_comment::attached_comment(&decl) else {
+                continue;
+            };
+            let token = attached.first_token().clone();
+            // The variables of one field declaration share its comment,
+            // which javac reports once.
+            if read.contains(&token) {
+                continue;
+            }
+            let Some(comment) = attached.parse() else {
+                continue;
+            };
+            let start = token.text_range().start();
+            for problem in comment.problems {
+                out.push(Diagnostic::new(problem.kind, problem.range + start));
+            }
+            read.push(token);
+        }
+    }
+}

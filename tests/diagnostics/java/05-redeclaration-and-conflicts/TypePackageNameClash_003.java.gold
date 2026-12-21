@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e4e75762f0067179 compiler.err.pkg.clashes.with.class.of.same.name@3:1 compiler.err.class.public.should.be.in.file(-,kindname.class)@4:8 compiler.err.clash.with.pkg.of.same.name(-,kindname.class)@7:1
+// ===== file: inner.java =====
+package org.tool.util;
+public class Helper {}
+// ===== file: outer.java =====
+package org.tool;
+class util {}
+//~^ J05003 type-named-like-a-package
+
+## Diagnostics
+  (count: 1)
+J05003    TypePackageNameClash                 This type's fully-qualified name clashes with a package of the same name. Rename the type or the package so their fully-qualified names do not collide.  7:1..7:11     "class util"

@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+fun f(): Any {
+    return Unit
+}
+
+## Diagnostics
+  (count: 0)

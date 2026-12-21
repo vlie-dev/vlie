@@ -1,0 +1,676 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! [`Schedule::LongestFirst`](super::Schedule::LongestFirst): force function
+//! bodies most expensive first, and collect each file the moment its last body
+//! is forced.
+//!
+//! The unit of parallelism is the body, because `inference` is keyed on
+//! `FunctionLoc`: a single generated file with thousands of bodies divides as
+//! many ways as it has bodies, where file-level scheduling would leave one
+//! worker on it while the rest idle.
+//!
+//! Forcing and collection share one pool and one work list, with no barrier
+//! between them. Each file keeps a counter of its bodies still to force; the
+//! worker whose decrement takes it to zero collects that file at once. A
+//! barrier would idle every worker behind the slowest body before collecting
+//! anything, and would let the bounded memos of a file forced early be evicted
+//! before its collection read them. Collecting on the worker that forced the
+//! last body reads them while they are still hot.
+
+mod plan;
+
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use vlie_hir::FunctionLoc;
+use vlie_salsa::{Db, SourceFile};
+
+use self::plan::{Plan, Slot, Task, file_bodies};
+use super::{
+    BatchResult, DriverError, Jobs, UnitReport, Unwound, analysis_pool, catch_unit, log_panic,
+    panicked_unit, report_phase, run_unit,
+};
+
+/// Every report for `units` under the longest-first schedule, delivered to
+/// `on_report` on the calling thread in caller order.
+pub(super) fn diagnostics<D>(
+    db: &D,
+    units: &[SourceFile],
+    jobs: Jobs,
+    on_report: impl FnMut(usize, &UnitReport),
+) -> BatchResult
+where
+    D: Db + Clone + Send,
+{
+    let plan = Plan::estimate(db, units, |unit| file_bodies(db, unit))?;
+    let started = Instant::now();
+    let reports = run(
+        db,
+        &plan,
+        jobs,
+        |db, _, func| {
+            vlie_infer::inference(db, func);
+        },
+        run_unit,
+        on_report,
+    );
+    report_phase(
+        "analyze",
+        started.elapsed(),
+        vlie_infer::cycle_initials() as usize,
+    );
+    reports
+}
+
+/// The work a batch shares across workers: the plan, each slot's count of
+/// bodies still to force and whether its analysis panicked, and what forcing
+/// and collecting mean.
+struct Work<'p, 'db, F, C> {
+    plan: &'p Plan<'db>,
+    /// Atomic because the body that empties a slot can finish on any worker.
+    outstanding: Box<[AtomicUsize]>,
+    /// Whether costing or forcing panicked for each slot. Which body of a
+    /// file panics first, and with which message, depends on which worker
+    /// ran a shared query, so the slot keeps only that one did: its report
+    /// is then the same at every job count.
+    panicked: Box<[AtomicBool]>,
+    force: F,
+    collect: C,
+}
+
+/// A finished slot's report, or the cancellation that abandons the batch.
+type Completion = Result<(usize, UnitReport), DriverError>;
+
+impl<'p, 'db, F, C> Work<'p, 'db, F, C> {
+    fn new(plan: &'p Plan<'db>, force: F, collect: C) -> Self {
+        Work {
+            plan,
+            outstanding: plan.counts.iter().map(|&n| AtomicUsize::new(n)).collect(),
+            panicked: plan.panicked.iter().map(|&p| AtomicBool::new(p)).collect(),
+            force,
+            collect,
+        }
+    }
+
+    /// Run `task` and the collection it completes, if any.
+    ///
+    /// A body whose forcing panics still counts as forced, so the counter
+    /// never strands its file; its message is logged and its file marked. A
+    /// marked file is reported as one internal error for that file alone,
+    /// without collecting it: a retry that succeeded would hide the failure.
+    /// A cancellation returns at once and abandons the batch.
+    fn run<D>(&self, db: &D, task: Task<'_>) -> Option<Completion>
+    where
+        D: Db,
+        F: Fn(&D, SourceFile, FunctionLoc<'_>),
+        C: Fn(&D, SourceFile) -> Result<UnitReport, DriverError>,
+    {
+        let slot = match task {
+            Task::Force(body) => {
+                let unit = self.plan.slots[body.slot].unit;
+                match catch_unit(db, || (self.force)(db, unit, body.func)) {
+                    Ok(()) => {}
+                    Err(Unwound::Cancelled) => return Some(Err(DriverError::Cancelled)),
+                    Err(Unwound::Panicked(message)) => {
+                        if let Err(cancelled) = log_panic(db, unit, "forcing", &message) {
+                            return Some(Err(cancelled));
+                        }
+                        // Relaxed: the decrement below releases it to the
+                        // worker that empties the slot.
+                        self.panicked[body.slot].store(true, Ordering::Relaxed);
+                    }
+                }
+                // AcqRel makes the one worker that sees 1 here observe every
+                // other worker's forcing of this file's bodies, and the marks
+                // they left, as done.
+                if self.outstanding[body.slot].fetch_sub(1, Ordering::AcqRel) != 1 {
+                    return None;
+                }
+                body.slot
+            }
+            Task::Collect(slot) => slot,
+        };
+        let unit = self.plan.slots[slot].unit;
+        let report = if self.panicked[slot].load(Ordering::Relaxed) {
+            panicked_unit(db, unit, Duration::ZERO)
+        } else {
+            (self.collect)(db, unit)
+        };
+        Some(report.map(|report| (slot, report)))
+    }
+}
+
+/// Reports waiting to be delivered in caller order.
+///
+/// Files finish in work-list order, not caller order, on one thread as on a
+/// pool: a body-less file at index 0 is collected last. A finished report
+/// waits here until every index before it is delivered.
+struct Delivery<'p> {
+    slots: &'p [Slot],
+    ready: Vec<Option<UnitReport>>,
+    /// The first caller index not yet delivered.
+    next: usize,
+}
+
+impl<'p> Delivery<'p> {
+    fn new(plan: &'p Plan<'_>) -> Self {
+        Delivery {
+            slots: &plan.slots,
+            ready: vec![None; plan.len],
+            next: 0,
+        }
+    }
+
+    /// File `slot`'s report under each of its indices, then deliver every
+    /// contiguous index from the first undelivered one.
+    fn complete(
+        &mut self,
+        slot: usize,
+        report: UnitReport,
+        deliver: &mut impl FnMut(usize, &UnitReport),
+    ) {
+        if let Some((&first, rest)) = self.slots[slot].indices.split_first() {
+            for &index in rest {
+                self.ready[index] = Some(report.clone());
+            }
+            self.ready[first] = Some(report);
+        }
+        while let Some(Some(report)) = self.ready.get(self.next) {
+            deliver(self.next, report);
+            self.next += 1;
+        }
+    }
+
+    /// Every report, in caller order.
+    fn finish(self) -> Vec<UnitReport> {
+        self.ready.into_iter().flatten().collect()
+    }
+}
+
+/// Raises the stop flag when the coordinator leaves, however it leaves: a
+/// cancellation, a finished batch, or the delivery callback unwinding.
+struct StopOnDrop<'a>(&'a AtomicBool);
+
+impl Drop for StopOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Run `plan`, forcing bodies with `force` and collecting files with
+/// `collect`, and deliver each report on the calling thread in caller order.
+///
+/// `force` and `collect` are parameters so a test can observe and stall them;
+/// the batch passes inference and [`run_unit`].
+fn run<D, F, C>(
+    db: &D,
+    plan: &Plan<'_>,
+    jobs: Jobs,
+    force: F,
+    collect: C,
+    mut deliver: impl FnMut(usize, &UnitReport),
+) -> BatchResult
+where
+    D: Db + Clone + Send,
+    F: Fn(&D, SourceFile, FunctionLoc<'_>) + Sync,
+    C: Fn(&D, SourceFile) -> Result<UnitReport, DriverError> + Sync,
+{
+    let work = Work::new(plan, force, collect);
+    let mut delivery = Delivery::new(plan);
+    // Sized by tasks, not files: one file with many bodies uses every worker.
+    let threads = jobs.threads().min(plan.steps());
+    let pool = if threads > 1 {
+        analysis_pool(threads)
+    } else {
+        None
+    };
+    let Some(pool) = pool else {
+        let mut step = 0;
+        while let Some(task) = plan.task(step) {
+            if let Some(done) = work.run(db, task) {
+                let (slot, report) = done?;
+                delivery.complete(slot, report, &mut deliver);
+            }
+            step += 1;
+        }
+        return Ok(delivery.finish());
+    };
+
+    let handles: Vec<D> = (0..threads).map(|_| db.clone()).collect();
+    let cursor = AtomicUsize::new(0);
+    let stop = AtomicBool::new(false);
+    let (work, cursor, stop) = (&work, &cursor, &stop);
+    // The coordinator stays on the caller's thread, so the delivery callback
+    // need not be Send and runs where the caller expects it.
+    pool.in_place_scope(move |scope| {
+        // A full channel means the callback is behind; a worker that finished
+        // a file waits for it rather than buffering reports without bound.
+        let (sender, receiver) = std::sync::mpsc::sync_channel::<Completion>(threads);
+        for worker in handles {
+            let sender = sender.clone();
+            scope.spawn(move |_| {
+                while !stop.load(Ordering::Relaxed) {
+                    let step = cursor.fetch_add(1, Ordering::Relaxed);
+                    let Some(task) = plan.task(step) else {
+                        break;
+                    };
+                    let Some(done) = work.run(&worker, task) else {
+                        continue;
+                    };
+                    if done.is_err() {
+                        stop.store(true, Ordering::Relaxed);
+                    }
+                    if sender.send(done).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(sender);
+        let _stop = StopOnDrop(stop);
+        for done in receiver {
+            let (slot, report) = done?;
+            delivery.complete(slot, report, &mut deliver);
+        }
+        Ok(delivery.finish())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use parking_lot::{Condvar, Mutex};
+
+    use smol_str::SmolStr;
+    use vlie_salsa::TestDb;
+
+    use super::super::unit::{PANIC_SUMMARY, run_unit_with};
+    use super::*;
+
+    /// Long enough that only a missing worker reaches it.
+    const LATCH_TIMEOUT: Duration = Duration::from_secs(5);
+
+    fn files(sources: &[&str]) -> (TestDb, Vec<SourceFile>) {
+        let mut db = TestDb::new();
+        let units = sources.iter().map(|src| db.add_java(src).0).collect();
+        // An unsealed workspace analyzes every file clean, which would let the
+        // assertions below pass by comparing empty lists.
+        db.seal_workspace();
+        (db, units)
+    }
+
+    fn plan_of<'db>(db: &'db TestDb, units: &[SourceFile]) -> Plan<'db> {
+        Plan::estimate(db.db(), units, |unit| file_bodies(db.db(), unit)).unwrap()
+    }
+
+    fn render(reports: &[UnitReport]) -> Vec<Vec<String>> {
+        reports
+            .iter()
+            .map(|r| r.diagnostics.iter().map(|d| format!("{d:?}")).collect())
+            .collect()
+    }
+
+    /// Whether `report` is one internal error and nothing else.
+    fn is_internal_error(report: &UnitReport) -> bool {
+        matches!(
+            &report.diagnostics[..],
+            [only] if only.kind == vlie_common::DiagnosticKind::JInternalError
+                && only.args.get(1).map(SmolStr::as_str) == Some(PANIC_SUMMARY)
+        )
+    }
+
+    /// No barrier between forcing and collection: files whose bodies are
+    /// done are collected while another file's body is still forcing, and
+    /// reports still come back in caller order.
+    #[test]
+    fn a_file_is_collected_while_another_files_body_is_still_forcing() {
+        let (db, units) = files(&[
+            concat!(
+                "interface Heavy { default int h(int a) { ",
+                "int b = a + 1; int c = b * 2; return a + b + c; } }"
+            ),
+            "interface Light { default int l() { return 1; } }",
+            "interface Empty {}",
+        ]);
+        let (heavy, light, empty) = (units[0], units[1], units[2]);
+        let plan = plan_of(&db, &units);
+        assert_eq!(plan.counts, [1, 1, 0]);
+        assert_eq!(
+            plan.bodies[0].slot, 0,
+            "the heavy body must be claimed first"
+        );
+
+        let collected = Mutex::new(Vec::new());
+        let changed = Condvar::new();
+        let mut delivered = Vec::new();
+        let reports = run(
+            db.db(),
+            &plan,
+            Jobs::pool(2),
+            |db, unit, func| {
+                if unit == heavy {
+                    let mut guard = collected.lock();
+                    changed.wait_while_for(&mut guard, |done| done.len() < 2, LATCH_TIMEOUT);
+                    // Release the latch before a tracked function runs.
+                    drop(guard);
+                }
+                vlie_infer::inference(db, func);
+            },
+            |db, unit| {
+                let report = run_unit(db, unit);
+                collected.lock().push(unit);
+                changed.notify_all();
+                report
+            },
+            |index, _| delivered.push(index),
+        )
+        .unwrap();
+
+        let collected = collected.into_inner();
+        assert!(
+            collected == [light, empty, heavy],
+            "light and empty files must be collected before the heavy body finishes"
+        );
+        assert_eq!(delivered, [0, 1, 2]);
+        assert!(reports.iter().map(|r| r.unit).eq(units.iter().copied()));
+    }
+
+    /// Serially too, a file is collected the moment its last body is
+    /// forced, and a report waits for every index before it: the body-less
+    /// file at index 0 is collected last, so nothing is delivered until it
+    /// is, then everything at once, in caller order.
+    #[test]
+    fn serial_collection_is_immediate_and_delivery_waits_for_caller_order() {
+        let (db, units) = files(&[
+            "interface Empty {}",
+            "interface One { default int f() { return 1; } }",
+        ]);
+        let plan = plan_of(&db, &units);
+        let events = Mutex::new(Vec::new());
+        run(
+            db.db(),
+            &plan,
+            Jobs::Serial,
+            |db, _, func| {
+                vlie_infer::inference(db, func);
+            },
+            |db, unit| {
+                let index = units.iter().position(|&u| u == unit).unwrap();
+                events.lock().push(format!("collect {index}"));
+                run_unit(db, unit)
+            },
+            |index, _| events.lock().push(format!("deliver {index}")),
+        )
+        .unwrap();
+        assert_eq!(
+            events.into_inner(),
+            ["collect 1", "collect 0", "deliver 0", "deliver 1"]
+        );
+    }
+
+    /// A one-file batch is sized by its bodies, so two bodies of one file
+    /// force at the same time, and the file is collected once, after both.
+    #[test]
+    fn one_file_forces_its_bodies_in_parallel_and_collects_once() {
+        let (db, units) = files(&[
+            "interface Two { default int a() { return 1; } default int b() { return 2; } }",
+        ]);
+        let plan = plan_of(&db, &units);
+        assert_eq!(plan.counts, [2]);
+
+        let arrived = Mutex::new(0_usize);
+        let all_in = Condvar::new();
+        let met = AtomicUsize::new(0);
+        let collections = Mutex::new(Vec::new());
+        let reports = run(
+            db.db(),
+            &plan,
+            Jobs::pool(2),
+            |db, _, func| {
+                let mut count = arrived.lock();
+                *count += 1;
+                all_in.notify_all();
+                let waited = all_in.wait_while_for(&mut count, |count| *count < 2, LATCH_TIMEOUT);
+                if !waited.timed_out() {
+                    met.fetch_add(1, Ordering::SeqCst);
+                }
+                drop(count);
+                vlie_infer::inference(db, func);
+            },
+            |db, unit| {
+                collections.lock().push(met.load(Ordering::SeqCst));
+                run_unit(db, unit)
+            },
+            |_, _| {},
+        )
+        .unwrap();
+
+        assert_eq!(
+            met.load(Ordering::SeqCst),
+            2,
+            "both bodies must force at once"
+        );
+        assert_eq!(collections.into_inner(), [2]);
+        assert_eq!(reports.len(), 1);
+    }
+
+    /// A panic that happens once, while costing one file and while forcing
+    /// another's body, is reported for that file even though collecting it
+    /// again would succeed, and every sibling keeps its own diagnostics.
+    #[test]
+    fn a_one_time_panic_is_reported_even_when_a_retry_would_succeed() {
+        let (db, units) = files(&[
+            "interface Bad { default int f() { return 1; } }",
+            "interface Uncosted { default int g() { return 2; } }",
+            "interface Good { default void h() { undefined(); } }",
+        ]);
+        let (bad, uncosted) = (units[0], units[1]);
+        for jobs in [Jobs::Serial, Jobs::pool(2)] {
+            let costing_broke = AtomicBool::new(false);
+            let plan = Plan::estimate(db.db(), &units, |unit| {
+                if unit == uncosted && !costing_broke.swap(true, Ordering::SeqCst) {
+                    panic!("costing broke");
+                }
+                file_bodies(db.db(), unit)
+            })
+            .unwrap();
+            assert_eq!(plan.counts, [1, 0, 1]);
+
+            let forcing_broke = AtomicBool::new(false);
+            let reports = run(
+                db.db(),
+                &plan,
+                jobs,
+                |db, unit, func| {
+                    if unit == bad && !forcing_broke.swap(true, Ordering::SeqCst) {
+                        panic!("inference broke");
+                    }
+                    vlie_infer::inference(db, func);
+                },
+                run_unit,
+                |_, _| {},
+            )
+            .unwrap();
+
+            assert!(reports.iter().map(|r| r.unit).eq(units.iter().copied()));
+            assert!(is_internal_error(&reports[0]));
+            assert!(is_internal_error(&reports[1]));
+            assert!(!reports[2].diagnostics.is_empty());
+            assert!(!is_internal_error(&reports[2]));
+        }
+    }
+
+    /// Two bodies of one file that read one failing query: the worker that
+    /// runs the query unwinds with its panic, and the other, blocked on it,
+    /// with `PropagatedPanic`. Which body is which depends on the schedule,
+    /// so both orders, serially and on a pool, must report the same bytes.
+    #[test]
+    fn a_shared_failure_reports_the_same_whichever_body_owns_the_query() {
+        let (db, units) = files(&[concat!(
+            "interface Two { default int big(int a) { int b = a + 1; return a + b; } ",
+            "default int small() { return 1; } }"
+        )]);
+        let plan = plan_of(&db, &units);
+        let first = plan.bodies[0].func;
+        let mut seen = Vec::new();
+        for first_owns in [true, false] {
+            for jobs in [Jobs::Serial, Jobs::pool(2)] {
+                let reports = run(
+                    db.db(),
+                    &plan,
+                    jobs,
+                    |_, _, func| {
+                        if (func == first) == first_owns {
+                            panic!("the shared query broke");
+                        }
+                        std::panic::resume_unwind(Box::new(salsa::Cancelled::PropagatedPanic));
+                    },
+                    run_unit,
+                    |_, _| {},
+                )
+                .unwrap();
+                assert!(is_internal_error(&reports[0]));
+                seen.push(render(&reports));
+            }
+        }
+        assert!(seen.windows(2).all(|pair| pair[0] == pair[1]), "{seen:?}");
+    }
+
+    /// A cancellation while forcing abandons the whole batch, serially and
+    /// on a pool.
+    #[test]
+    fn a_cancelled_body_abandons_the_batch() {
+        let (db, units) = files(&[
+            "class A { int a() { return 1; } }",
+            "class B { int b() { return 2; } }",
+        ]);
+        let plan = plan_of(&db, &units);
+        for jobs in [Jobs::Serial, Jobs::pool(2)] {
+            let result = run(
+                db.db(),
+                &plan,
+                jobs,
+                |_, unit, _| {
+                    if unit == units[1] {
+                        std::panic::resume_unwind(Box::new(salsa::Cancelled::Local));
+                    }
+                },
+                run_unit,
+                |_, _| {},
+            );
+            assert!(matches!(result, Err(DriverError::Cancelled)));
+        }
+    }
+
+    /// A cancellation while collecting a file abandons the batch, serially
+    /// and on a pool, and delivers nothing past it.
+    #[test]
+    fn a_cancelled_collection_abandons_the_batch() {
+        let (db, units) = files(&[
+            "class A { int a() { return 1; } }",
+            "class B { int b() { return 2; } }",
+            "class C {}",
+        ]);
+        let plan = plan_of(&db, &units);
+        for jobs in [Jobs::Serial, Jobs::pool(2)] {
+            let mut delivered = Vec::new();
+            let result = run(
+                db.db(),
+                &plan,
+                jobs,
+                |db, _, func| {
+                    vlie_infer::inference(db, func);
+                },
+                |db, unit| {
+                    run_unit_with(db, unit, || {
+                        if unit == units[0] {
+                            std::panic::resume_unwind(Box::new(salsa::Cancelled::Local));
+                        }
+                        crate::all_diagnostics(db, unit)
+                    })
+                },
+                |index, _| delivered.push(index),
+            );
+            assert!(matches!(result, Err(DriverError::Cancelled)));
+            assert!(
+                delivered.is_empty(),
+                "nothing follows the cancelled first file"
+            );
+        }
+    }
+
+    /// A delivery callback that unwinds while workers still have reports
+    /// to send stops the batch: the coordinator drops the receiver and
+    /// raises the stop flag, so every worker blocked on the bounded channel
+    /// or claiming work exits, and the unwind reaches the caller.
+    #[test]
+    fn an_unwinding_callback_releases_every_worker() {
+        let sources: Vec<String> = (0..16)
+            .map(|i| format!("interface F{i} {{ default int f() {{ return {i}; }} }}"))
+            .collect();
+        let sources: Vec<&str> = sources.iter().map(String::as_str).collect();
+        let (db, units) = files(&sources);
+        let plan = plan_of(&db, &units);
+        let collected = AtomicUsize::new(0);
+        // `AssertUnwindSafe`: after the unwind the test reads only the
+        // counter, an atomic every write leaves whole, and drops the
+        // database, whose Salsa state survives an unwind through a query.
+        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run(
+                db.db(),
+                &plan,
+                Jobs::pool(2),
+                |db, _, func| {
+                    vlie_infer::inference(db, func);
+                },
+                |db, unit| {
+                    collected.fetch_add(1, Ordering::SeqCst);
+                    run_unit(db, unit)
+                },
+                |_, _| panic!("callback broke"),
+            )
+        }));
+        let Err(payload) = unwound else {
+            panic!("the callback's panic must reach the caller");
+        };
+        assert_eq!(payload.downcast_ref::<&str>(), Some(&"callback broke"));
+        assert!(collected.load(Ordering::SeqCst) <= units.len());
+    }
+
+    /// A file named twice is costed and collected once and reported at
+    /// both of its indices.
+    #[test]
+    fn a_repeated_file_is_collected_once_and_reported_at_each_index() {
+        let (db, units) = files(&["class A { void f() { undefined(); } }", "class B {}"]);
+        let batch = [units[0], units[1], units[0]];
+        let plan = plan_of(&db, &batch);
+
+        for jobs in [Jobs::Serial, Jobs::pool(2)] {
+            let collections = AtomicUsize::new(0);
+            let mut delivered = Vec::new();
+            let reports = run(
+                db.db(),
+                &plan,
+                jobs,
+                |db, _, func| {
+                    vlie_infer::inference(db, func);
+                },
+                |db, unit| {
+                    collections.fetch_add(1, Ordering::SeqCst);
+                    run_unit(db, unit)
+                },
+                |index, _| delivered.push(index),
+            )
+            .unwrap();
+            assert_eq!(collections.load(Ordering::SeqCst), 2);
+            assert_eq!(delivered, [0, 1, 2]);
+            assert!(reports.iter().map(|r| r.unit).eq(batch.iter().copied()));
+            assert!(Arc::ptr_eq(
+                &reports[0].diagnostics,
+                &reports[2].diagnostics
+            ));
+        }
+    }
+}

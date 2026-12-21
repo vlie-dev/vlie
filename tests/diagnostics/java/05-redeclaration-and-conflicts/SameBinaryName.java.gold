@@ -1,0 +1,14 @@
+## Source
+//! tests: J05013 member-type-with-a-taken-binary-name
+//! verdict: javac 25.0.5 reject h=34d49b325b43f18a compiler.err.same.binary.name@6:22
+class Catalog {
+    static final class Shelf$Box {}
+    static final class Shelf {
+        static final class Box {}
+//~^ J05013 member-type-with-a-taken-binary-name
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J05013    SameBinaryName                       Type 'Box' has the binary name 'Catalog$Shelf$Box', which another type of this file already has. Rename one of them.  6:9..6:31     "static final class Box"

@@ -1,0 +1,297 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Java method header rewrites for missing `@Override` (REQ-8772).
+
+use rowan::TextRange;
+use vlie_common::{Language, SyntaxKind};
+use vlie_def::{MemberItem, Modifiers, Name, TypeRef, Visibility};
+use vlie_hir::DefKind;
+use vlie_parser::ast::java::modifier_annotations;
+use vlie_parser::{AstNode, SyntaxNode};
+use vlie_salsa::{Db, SourceFile, WellKnownAnnotation};
+
+use crate::fixes::{ActionKind, FixData, FixProvider};
+use crate::navigation;
+use crate::symbol::SymbolId;
+use crate::transaction::{RefactoringTransaction, TransactionError};
+
+pub(crate) struct AddOverride;
+
+impl FixProvider for AddOverride {
+    fn kind(&self) -> ActionKind {
+        ActionKind::Rewrite
+    }
+
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Java]
+    }
+
+    fn offer_range(
+        &self,
+        db: &dyn Db,
+        file: SourceFile,
+        range: TextRange,
+    ) -> Vec<(String, FixData)> {
+        let Some(method) = at_header(db, file, range) else {
+            return Vec::new();
+        };
+        vec![(
+            "Add '@Override'".to_owned(),
+            FixData::AddOverride { method },
+        )]
+    }
+
+    fn compute(
+        &self,
+        db: &dyn Db,
+        file: SourceFile,
+        data: &FixData,
+    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
+        let FixData::AddOverride { method } = data else {
+            return None;
+        };
+        Some(insert(db, file, method))
+    }
+}
+
+fn at_header(db: &dyn Db, file: SourceFile, range: TextRange) -> Option<SymbolId> {
+    let parse = vlie_parser::queries::full_cst(db, file);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    if !root.text_range().contains_range(range) {
+        return None;
+    }
+    let method = root
+        .token_at_offset(range.start())
+        .right_biased()?
+        .parent_ancestors()
+        .find(|node| node.kind() == SyntaxKind::METHOD_DECL)?;
+    let header = header(&method)?;
+    if !header.contains(range.start()) || !header.contains_range(range) {
+        return None;
+    }
+    eligible(db, file, &method)
+}
+
+fn header(method: &SyntaxNode) -> Option<TextRange> {
+    let start = method
+        .descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .find(|token| !token.kind().is_trivia())?
+        .text_range()
+        .start();
+    let end = method
+        .children()
+        .find(|n| n.kind() == SyntaxKind::PARAM_LIST)?
+        .text_range()
+        .end();
+    Some(TextRange::new(start, end))
+}
+
+/// Match the declared method by its name range, so overloads and nested types stay distinct.
+fn eligible(db: &dyn Db, file: SourceFile, method: &SyntaxNode) -> Option<SymbolId> {
+    if file.language(db) != Language::Java || method.kind() != SyntaxKind::METHOD_DECL {
+        return None;
+    }
+    let class = method.parent()?.parent()?;
+    if !matches!(
+        class.kind(),
+        SyntaxKind::CLASS_DECL
+            | SyntaxKind::INTERFACE_DECL
+            | SyntaxKind::ENUM_DECL
+            | SyntaxKind::RECORD_DECL
+    ) {
+        return None;
+    }
+    let token = navigation::header_name(method)?;
+    let owner = navigation::source_type(db, file, &class)?;
+    let tree = vlie_def::queries::item_tree(db, file);
+    let item = vlie_def::class_item_for_fqn(tree, &owner.fqn(db))?;
+    let names = vlie_hir::decl_name_ranges(db, file);
+    let index = item.members.iter().position(|m| {
+        matches!(m, MemberItem::Method(f)
+        if names.get(f.ast_id.0 as usize) == Some(&token.text_range()))
+    })?;
+    let MemberItem::Method(function) = &item.members[index] else {
+        return None;
+    };
+    if function.modifiers.contains(Modifiers::STATIC)
+        || function.visibility == Visibility::Private
+        || (function.params.is_empty()
+            && item
+                .record_components
+                .iter()
+                .any(|c| c.name == function.name))
+    {
+        return None;
+    }
+    let enclosing = navigation::enclosing_class_path(&token);
+    for annotation in modifier_annotations(method) {
+        let segments = navigation::annotation_name(annotation.syntax());
+        if segments
+            .last()
+            .is_some_and(|name| name.text() == "Override")
+            && navigation::resolve_segments(db, file, &segments, &enclosing)
+                .is_none_or(|ty| ty.fqn(db).is_annotation(WellKnownAnnotation::Override))
+        {
+            return None;
+        }
+    }
+    let index = u32::try_from(index).ok()?;
+    let overrides = vlie_infer::overridden_methods(db, file.file_id(db), owner)?;
+    if overrides.get(&index)?.is_empty() {
+        return None;
+    }
+    SymbolId::of(
+        db,
+        &DefKind::Function(vlie_hir::MemberId::new(owner, index)),
+    )
+}
+
+fn current_method(db: &dyn Db, file: SourceFile, method: &SymbolId) -> Option<SyntaxNode> {
+    let symbol = method.resolve(db)?;
+    let location = navigation::def_location(db, &symbol)?;
+    if location.file != file.file_id(db) {
+        return None;
+    }
+    let node = navigation::declaration_node(db, location.file, location.ast_id)?;
+    (eligible(db, file, &node)?.eq(method)).then_some(node)
+}
+
+fn insert(
+    db: &dyn Db,
+    file: SourceFile,
+    method: &SymbolId,
+) -> Result<RefactoringTransaction, TransactionError> {
+    let id = file.file_id(db);
+    let stale = || TransactionError::StaleContent(id);
+    let node = current_method(db, file, method).ok_or_else(stale)?;
+    let name = navigation::header_name(&node).ok_or_else(stale)?;
+    let imports = vlie_resolve::file_import_map(db, file);
+    let binding = vlie_resolve::resolve_type_ref_to_id_in_class_scope(
+        db,
+        &imports,
+        &TypeRef::named([], Name::new("Override")),
+        &navigation::enclosing_class_path(&name),
+    );
+    let annotation =
+        if binding.is_some_and(|ty| !ty.fqn(db).is_annotation(WellKnownAnnotation::Override)) {
+            "@java.lang.Override"
+        } else {
+            "@Override"
+        };
+    let offset = header(&node).ok_or_else(stale)?.start();
+    let text = file.content(db);
+    let prefix = text.get(..usize::from(offset)).ok_or_else(stale)?;
+    let line = prefix.rsplit('\n').next().unwrap_or_default();
+    let indent = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut tx = RefactoringTransaction::new("Add '@Override'");
+    tx.insert(db, id, offset, format!("{annotation}{newline}{indent}"))?;
+    tx.validate(db)
+}
+
+#[cfg(test)]
+mod tests {
+    use rowan::{TextRange, TextSize};
+    use vlie_salsa::TestDb;
+
+    use crate::fixes::{ActionKind, code_actions, compute_fix};
+
+    fn rewrite(text: &str, at: &str) -> Option<String> {
+        let mut db = TestDb::new();
+        db.add_java(
+            "package java.lang; public class Object { public String toString(){return null;} }",
+        );
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let offset = TextSize::of(&text[..text.rfind(at).unwrap()]);
+        let actions = code_actions(
+            db.db(),
+            file,
+            Some(TextRange::empty(offset)),
+            &[],
+            &[],
+            &|kind| kind == ActionKind::Rewrite,
+        );
+        let action = actions.first()?;
+        assert_eq!(actions.len(), 1);
+        assert_eq!(action.title, "Add '@Override'");
+        assert_eq!(action.diagnostic, None);
+        let tx = compute_fix(db.db(), file, &action.data).unwrap();
+        Some(crate::transaction::apply(text, &tx.file_edits[0].edits))
+    }
+
+    #[test]
+    fn override_requires_the_entire_selection_to_be_in_the_header() {
+        let text = "interface I { void run(); } class A implements I { public void run() {} }";
+        let (mut db, file) = TestDb::single_java(text);
+        db.seal_workspace();
+        let start = TextSize::of(&text[..text.find("public").unwrap()]);
+        for (selection, expected) in [("public void run()", 1), ("public void run() {", 0)] {
+            let range = TextRange::at(start, TextSize::of(selection));
+            let actions = code_actions(db.db(), file, Some(range), &[], &[], &|_| true);
+            assert_eq!(actions.len(), expected, "{selection}");
+        }
+    }
+
+    #[test]
+    fn override_preserves_docs_annotations_indent_and_line_endings() {
+        let text = "class B { void run(int n) {} }\r\nclass C extends B {\r\n\t/** Doc. */\r\n\t@Deprecated public void run(int n) {}\r\n}";
+        for at in ["@Deprecated", "public", "void", "run", "int n"] {
+            assert_eq!(
+                rewrite(text, at),
+                Some(text.replace("@Deprecated", "@Override\r\n\t@Deprecated")),
+                "{at}"
+            );
+        }
+    }
+
+    #[test]
+    fn override_uses_the_matching_supertype_signature() {
+        for text in [
+            "interface I { void run(); } class A implements I { public void run() {} }",
+            "interface I { void run(); } interface J extends I { public void run(); }",
+            "class A { public String toString() { return null; } }",
+            "class B { void run() {} } class A extends B { void run(int x) {} public void run() {} }",
+        ] {
+            assert_eq!(
+                rewrite(text, "public"),
+                Some(text.replace("public", "@Override\npublic")),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn override_skips_ineligible_methods_and_bodies() {
+        for (declaration, at) in [
+            ("@Override void run() {}", "run"),
+            ("@java.lang.Override void run() {}", "run"),
+            ("static void run() {}", "run"),
+            ("private void run() {}", "run"),
+            ("void other() {}", "other"),
+            ("void run(int x) {}", "run"),
+            ("void run() { return; }", "return"),
+            ("C() {}", "C()"),
+            (
+                "void f() { class Local extends B { void run() {} } }",
+                "run",
+            ),
+            ("B b = new B() { void run() {} };", "run"),
+        ] {
+            let text =
+                format!("class B {{ void run() {{}} }} class C extends B {{ {declaration} }}");
+            assert_eq!(rewrite(&text, at), None, "{declaration}");
+        }
+    }
+
+    #[test]
+    fn override_qualifies_when_a_member_shadows_java_lang_override() {
+        let text = "interface I { void run(); } class C implements I { @interface Override {}\n    @Override public void run() {} }";
+        assert_eq!(
+            rewrite(text, "run"),
+            Some(text.replace("@Override", "@java.lang.Override\n    @Override"))
+        );
+    }
+}

@@ -1,0 +1,431 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The counterpart test: each Java code's descriptor names the javac key javac
+//! 25 reports for the code's rule (REQ-9783, ADR-0393).
+//!
+//! The evidence is the fixtures: on each line where an annotation targets a
+//! code by naming a condition of its rule, the fixture's recorded verdict
+//! (ADR-0401) holds the keys javac reports there. The test fails, naming the
+//! code, the keys javac reported and the fixtures, when a code's counterpart
+//! includes none of the keys javac reports on one of its targeted lines. A
+//! targeted line where javac reports nothing is a disagreement the verdict
+//! check owns, not a counterpart question, so it is left out here.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+use vlie_common::{Counterpart, DiagnosticKind};
+use vlie_gold::FixtureHeader;
+use vlie_gold::annotations::parse_annotations;
+use vlie_gold::layer::{collect_fixtures, workspace_root};
+
+/// What the fixtures show for one code.
+#[derive(Default)]
+struct Evidence {
+    /// Each javac key seen on a targeted line, with how many lines showed it.
+    keys: BTreeMap<String, usize>,
+    /// Each targeted line's keys, with its fixture.
+    lines: Vec<(PathBuf, usize, BTreeSet<String>)>,
+}
+
+fn bare(key: &str) -> &str {
+    key.strip_prefix("compiler.err.")
+        .or_else(|| key.strip_prefix("compiler.warn."))
+        .unwrap_or(key)
+}
+
+#[test]
+fn every_java_code_names_the_key_javac_reports() {
+    let root = workspace_root();
+    let mut evidence: BTreeMap<String, Evidence> = BTreeMap::new();
+    for fixture in collect_fixtures(&root.join("tests/diagnostics/java")) {
+        let Ok(source) = vlie_gold::read_fixture(&fixture) else {
+            continue;
+        };
+        let (Ok(header), Ok(expectations)) =
+            (FixtureHeader::parse(&source), parse_annotations(&source))
+        else {
+            continue;
+        };
+        let Some(verdict) = header.verdict else {
+            continue;
+        };
+        let relative = fixture.strip_prefix(root).unwrap_or(&fixture).to_path_buf();
+        // A position no line can carry is stated with `at:`, and its target
+        // is the code a `tests:` line names, because `at:` takes no condition.
+        let tested: BTreeSet<&str> = header.tests.iter().map(|(c, _)| c.as_str()).collect();
+        let targeted: Vec<(String, usize)> = expectations
+            .iter()
+            .filter(|e| e.condition.is_some())
+            .map(|e| (e.code.clone(), e.line))
+            .chain(
+                header
+                    .at
+                    .iter()
+                    .filter(|e| tested.contains(e.code.as_str()))
+                    .map(|e| (e.code.clone(), e.line)),
+            )
+            .collect();
+        for (code, line) in targeted {
+            let keys: BTreeSet<String> = verdict
+                .diagnostics
+                .iter()
+                .filter(|d| d.line == line)
+                .map(|d| bare(&d.key).to_string())
+                .collect();
+            if keys.is_empty() {
+                continue;
+            }
+            let entry = evidence.entry(code).or_default();
+            for key in &keys {
+                *entry.keys.entry(key.clone()).or_default() += 1;
+            }
+            entry.lines.push((relative.clone(), line, keys));
+        }
+    }
+
+    let mut problems = Vec::new();
+    for kind in DiagnosticKind::ALL {
+        let Some(found) = evidence.get(kind.code()) else {
+            continue;
+        };
+        let named: BTreeSet<&str> = match kind.counterpart() {
+            // A key narrowed by its fragment, `key(fragment)`, or by a
+            // symbol kind, `key[kind]`, still names `key` (ADR-0395).
+            Counterpart::Javac(keys) => keys
+                .iter()
+                .map(|k| k.split(['(', '[']).next().unwrap_or(k))
+                .collect(),
+            _ => BTreeSet::new(),
+        };
+        let missed: Vec<String> = found
+            .lines
+            .iter()
+            .filter(|(_, _, keys)| !keys.iter().any(|k| named.contains(k.as_str())))
+            .map(|(path, line, keys)| {
+                let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+                format!("{}:{line} [{}]", path.display(), keys.join(", "))
+            })
+            .collect();
+        if !missed.is_empty() {
+            let seen: Vec<String> = found
+                .keys
+                .iter()
+                .map(|(k, n)| format!("{k} ({n})"))
+                .collect();
+            problems.push(format!(
+                "{} names {:?}; javac reports {}; lines its counterpart misses:\n    {}",
+                kind.code(),
+                kind.counterpart(),
+                seen.join(", "),
+                missed.join("\n    ")
+            ));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// Each Java code reports on the line javac reports its key on (REQ-9783).
+///
+/// On a targeted line of a code whose descriptor names javac keys, javac
+/// reports nothing, while the fixture's verdict shows one of those keys on
+/// another line: Vlie found javac's problem and put it on the wrong line, as
+/// a method's name for javac's `@Override`.
+#[test]
+fn every_java_code_reports_on_the_line_javac_reports() {
+    let root = workspace_root();
+    let mut problems = Vec::new();
+    for fixture in collect_fixtures(&root.join("tests/diagnostics/java")) {
+        let Ok(source) = vlie_gold::read_fixture(&fixture) else {
+            continue;
+        };
+        let (Ok(header), Ok(expectations)) =
+            (FixtureHeader::parse(&source), parse_annotations(&source))
+        else {
+            continue;
+        };
+        let Some(verdict) = header.verdict else {
+            continue;
+        };
+        let relative = fixture.strip_prefix(root).unwrap_or(&fixture).to_path_buf();
+        for expectation in expectations.iter().filter(|e| e.condition.is_some()) {
+            let Some(kind) = DiagnosticKind::ALL
+                .iter()
+                .find(|k| k.code() == expectation.code)
+            else {
+                continue;
+            };
+            let Counterpart::Javac(keys) = kind.counterpart() else {
+                continue;
+            };
+            let named: BTreeSet<&str> = keys
+                .iter()
+                .map(|k| k.split(['(', '[']).next().unwrap_or(k))
+                .collect();
+            let on_line = verdict
+                .diagnostics
+                .iter()
+                .any(|d| d.line == expectation.line);
+            let elsewhere: Vec<usize> = verdict
+                .diagnostics
+                .iter()
+                .filter(|d| d.line != expectation.line && named.contains(bare(&d.key)))
+                .map(|d| d.line)
+                .collect();
+            if !on_line && !elsewhere.is_empty() {
+                problems.push(format!(
+                    "{}:{} {} where javac reports it on line {:?}",
+                    relative.display(),
+                    expectation.line,
+                    expectation.code,
+                    elsewhere
+                ));
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "{} targeted line(s) differ from javac's:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}
+
+/// One diagnostic row of a gold file: its code, its range as one-based
+/// `(line, column)` pairs with an exclusive end, and the position it records
+/// as javac's, when it records one apart from its start.
+struct GoldRow {
+    code: String,
+    start: (usize, usize),
+    end: (usize, usize),
+    reported: Option<(usize, usize)>,
+}
+
+fn line_col(text: &str) -> Option<(usize, usize)> {
+    let (line, column) = text.split_once(':')?;
+    Some((line.parse().ok()?, column.parse().ok()?))
+}
+
+/// The rows of a gold file's `## Diagnostics` block, with the `reported`
+/// line that follows a row which records javac's position.
+fn gold_rows(gold: &str) -> Vec<GoldRow> {
+    let Some((_, block)) = gold.split_once("## Diagnostics\n") else {
+        return Vec::new();
+    };
+    let mut rows: Vec<GoldRow> = Vec::new();
+    for line in block.lines() {
+        if line.starts_with("## ") {
+            break;
+        }
+        let trimmed = line.trim_start();
+        if let Some(position) = trimmed.strip_prefix("reported") {
+            if let (Some(row), Some(at)) = (rows.last_mut(), line_col(position.trim())) {
+                row.reported = Some(at);
+            }
+            continue;
+        }
+        let Some(code) = line
+            .split_whitespace()
+            .next()
+            .filter(|w| w.len() == 6 && w.starts_with('J'))
+        else {
+            continue;
+        };
+        let before_text = line.split(" \"").next().unwrap_or(line);
+        let Some(range) = before_text
+            .split_whitespace()
+            .rev()
+            .find_map(|w| w.split_once(".."))
+        else {
+            continue;
+        };
+        let (Some(start), Some(end)) = (line_col(range.0), line_col(range.1)) else {
+            continue;
+        };
+        rows.push(GoldRow {
+            code: code.to_string(),
+            start,
+            end,
+            reported: None,
+        });
+    }
+    rows
+}
+
+/// javac's one-based column on `line` as a one-based character column:
+/// javac advances a tab to the next multiple of 8.
+fn character_column(line: &str, javac_column: usize) -> usize {
+    let mut column = 1;
+    for (index, c) in line.chars().enumerate() {
+        if column >= javac_column {
+            return index + 1;
+        }
+        column = if c == '\t' {
+            (column - 1) / 8 * 8 + 9
+        } else {
+            column + 1
+        };
+    }
+    line.chars().count() + 1
+}
+
+/// Each Java diagnostic's range contains the position javac reports its key
+/// at, or records that position (REQ-5353, ADR-0531).
+///
+/// For each gold row whose code names javac keys, the fixture's verdict
+/// positions of those keys on the row's lines are its candidates; the row
+/// passes when its range holds one of them, its empty range starts at one,
+/// or its recorded position is one. A row with no candidate on its lines is
+/// left to the line test above.
+#[test]
+fn every_java_range_contains_the_position_javac_reports() {
+    let root = workspace_root();
+    let mut problems = Vec::new();
+    for fixture in collect_fixtures(&root.join("tests/diagnostics/java")) {
+        let Ok(source) = vlie_gold::read_fixture(&fixture) else {
+            continue;
+        };
+        let Ok(header) = FixtureHeader::parse(&source) else {
+            continue;
+        };
+        let Some(verdict) = header.verdict else {
+            continue;
+        };
+        let mut gold_path = fixture.clone().into_os_string();
+        gold_path.push(".gold");
+        let Ok(gold) = std::fs::read_to_string(&gold_path) else {
+            continue;
+        };
+        let lines: Vec<&str> = source.lines().collect();
+        let relative = fixture.strip_prefix(root).unwrap_or(&fixture).to_path_buf();
+        for row in gold_rows(&gold) {
+            let Some(kind) = DiagnosticKind::ALL.iter().find(|k| k.code() == row.code) else {
+                continue;
+            };
+            let Counterpart::Javac(keys) = kind.counterpart() else {
+                continue;
+            };
+            let named: BTreeSet<&str> = keys
+                .iter()
+                .map(|k| k.split(['(', '[']).next().unwrap_or(k))
+                .collect();
+            let candidates: Vec<(usize, usize)> = verdict
+                .diagnostics
+                .iter()
+                .filter(|d| {
+                    named.contains(bare(&d.key)) && (row.start.0..=row.end.0).contains(&d.line)
+                })
+                .map(|d| {
+                    let text = lines.get(d.line - 1).copied().unwrap_or("");
+                    (d.line, character_column(text, d.column))
+                })
+                .collect();
+            if candidates.is_empty() {
+                continue;
+            }
+            let holds = |p: &(usize, usize)| {
+                (row.start <= *p && *p < row.end)
+                    || (row.start == row.end && *p == row.start)
+                    || row.reported == Some(*p)
+            };
+            if !candidates.iter().any(holds) {
+                problems.push(format!(
+                    "{} {} {}:{}..{}:{} misses javac's {:?}",
+                    relative.display(),
+                    row.code,
+                    row.start.0,
+                    row.start.1,
+                    row.end.0,
+                    row.end.1,
+                    candidates
+                ));
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "{} range(s) miss javac's position:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}
+
+/// Each `javac ref:` key a Java theme specification gives under a code's
+/// `###` heading, with the specification it came from.
+fn specification_refs(root: &std::path::Path) -> BTreeMap<String, (BTreeSet<String>, String)> {
+    let mut refs: BTreeMap<String, (BTreeSet<String>, String)> = BTreeMap::new();
+    let Ok(entries) = std::fs::read_dir(root.join("project/specs")) else {
+        return refs;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+        if !(name.starts_with("SPC-1") && name.as_str() < "SPC-1500") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let mut code: Option<String> = None;
+        for line in text.lines() {
+            if let Some(heading) = line.strip_prefix("### ") {
+                code = heading
+                    .split_whitespace()
+                    .next()
+                    .filter(|w| w.len() == 6 && w.starts_with('J'))
+                    .map(str::to_string);
+                continue;
+            }
+            if line.starts_with("## ") {
+                code = None;
+                continue;
+            }
+            let (Some(code), Some(at)) = (&code, line.find("javac ref:")) else {
+                continue;
+            };
+            let entry = refs
+                .entry(code.clone())
+                .or_insert_with(|| (BTreeSet::new(), name.clone()));
+            for word in line[at..].split('`').skip(1).step_by(2) {
+                if word.starts_with("compiler.err.") || word.starts_with("compiler.warn.") {
+                    entry.0.insert(bare(word).to_string());
+                }
+            }
+        }
+    }
+    refs
+}
+
+#[test]
+fn every_java_specification_names_the_descriptor_counterpart() {
+    let refs = specification_refs(workspace_root());
+    let mut problems = Vec::new();
+    for kind in DiagnosticKind::ALL {
+        let Some((keys, spec)) = refs.get(kind.code()) else {
+            continue;
+        };
+        let Counterpart::Javac(named) = kind.counterpart() else {
+            continue;
+        };
+        let stray: Vec<&String> = keys
+            .iter()
+            .filter(|k| {
+                !named
+                    .iter()
+                    .any(|n| n.split(['(', '[']).next().unwrap_or(n) == k.as_str() || n == k)
+            })
+            .collect();
+        if !stray.is_empty() {
+            problems.push(format!(
+                "{spec}: {} names javac ref {stray:?}, and its descriptor names {named:?}",
+                kind.code()
+            ));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}

@@ -1,0 +1,10 @@
+## Source
+@JvmInline
+value class Id(val v: Int) {
+    val y: Int = 0
+     // ^ K14024
+}
+
+## Diagnostics
+  (count: 1)
+K14024    KValueClassInvalidMember             A 'value' class cannot declare 'y' in its body; it may only have its single primary-constructor property and computed members. Remove it.  3:9..3:10     "y"

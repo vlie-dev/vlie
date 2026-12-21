@@ -1,0 +1,8 @@
+## Source
+//! language-version: 2.2
+fun f(flag: Boolean): Int =
+    if (flag) return 5 else 0 //~ K20002 explicit-return
+
+## Diagnostics
+  (count: 1)
+K20002    KReturnInFunctionWithExpressionBody  An explicit 'return' is not allowed in an expression-body function. Drop 'return', or convert to a block body.  3:15..3:23    "return 5"

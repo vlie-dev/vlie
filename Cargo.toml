@@ -1,0 +1,202 @@
+[workspace]
+members = ["crates/vlie-common", "crates/vlie-parser", "crates/vlie-formatter", "crates/vlie-xtask", "crates/vlie-corpus", "crates/vlie-bench", "crates/vlie-oracle", "crates/vlie-vfs", "crates/vlie-salsa", "crates/vlie-def", "crates/vlie-project", "crates/vlie-stubs", "crates/vlie-hir", "crates/vlie-resolve", "crates/vlie-types", "crates/vlie-infer", "crates/vlie-cfg", "crates/vlie-workspace", "crates/vlie-gold", "crates/vlie-analysis", "crates/vlie-testsuite", "crates/vlie-store", "crates/vlie-lsp", "crates/vlie-service", "crates/vlie-starlark"]
+resolver = "2"
+
+[workspace.dependencies]
+# Locks a panic or a Salsa cancellation unwind can't poison; `clippy.toml`
+# bans the `std::sync` ones.
+parking_lot = "0.13"
+# The hasher of every map and set; `clippy.toml` bans the std SipHash ones.
+rustc-hash = "2"
+rkyv = { version = "0.8", features = ["bytecheck", "unaligned", "smol_str-0_3"] }
+mimalloc = { version = "0.1", default-features = false }
+base64 = "0.23"
+md-5 = { version = "0.11", default-features = false }
+serde_json = "1"
+smol_str = { version = "0.3", features = ["serde"] }
+text-size = { version = "1", features = ["serde"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "fmt", "env-filter", "registry"] }
+xxhash-rust = { version = "0.8", features = ["xxh3", "std"] }
+# A jar holds only stored and deflated entries, so no other codec is built.
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+# The workload is compiler-shaped: enormous match statements, deep call graphs,
+# and hot paths that cross crate boundaries constantly (parser -> HIR -> infer).
+# Fat LTO with a single codegen unit lets those inline across crates; the cost is
+# a slower release build, paid once in CI.
+#
+# `panic` MUST stay at its default (`unwind`). Salsa signals cancellation by
+# unwinding with `Cancelled`, and the analysis driver catches it; `panic = "abort"`
+# would turn every cancelled LSP request into a process death.
+# `release` stays fast to build, because it is inside the development loop:
+# `cargo xtask check-corpus` rebuilds it on every invocation, and during
+# diagnostic work something changes every iteration.
+[profile.release]
+lto = "thin"
+
+# Debug and test builds keep line tables for the workspace's own crates, so a
+# backtrace or a debugger still names the file and line, and no debug info for
+# dependencies, which nobody steps into. Full debug info made each of the
+# test binaries about 120 MiB and filled a CI runner's disk (BUG-0971).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 2
+
+# Full debug info for a debugger session that needs locals, such as nvim-dap or
+# lldb: `cargo build --profile debugging`. It builds into its own directory, so
+# the everyday dev tree stays small.
+[profile.debugging]
+inherits = "dev"
+debug = true
+
+[profile.debugging.package."*"]
+debug = true
+
+# `dist` is what ships and what published measurements are taken on. Fat LTO
+# with a single codegen unit lets the hot paths inline across crate boundaries —
+# worth 10-20% on this workload — at a substantial build-time cost that is fine
+# to pay once in CI and not fine to pay every iteration.
+#
+# Any figure quoted as a Vlie benchmark result should say which profile it came
+# from; they are not interchangeable.
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/vlie-dev/vlie"
+# Vlie ships binaries; no crate goes to crates.io.
+publish = false
+
+# Rules from CODING_GUIDELINES.md that a lint can check, so the gate enforces
+# them in place of review. Every crate opts in with `[lints] workspace = true`.
+[workspace.lints.clippy]
+# A suppression is an `expect` that names its reason, so it fails once the
+# code it excused changes.
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+# Every `unsafe` block carries a `// SAFETY:` comment.
+undocumented_unsafe_blocks = "deny"
+# Debugging leftovers.
+dbg_macro = "deny"
+todo = "deny"
+# `.unwrap()` only in tests (`clippy.toml` lets tests unwrap); elsewhere a
+# proven invariant uses `.expect("invariant: ...")`.
+unwrap_used = "deny"
+# `clippy.toml` bans the std SipHash maps and the poisoning std locks.
+disallowed_types = "deny"
+# `clippy.toml` bans `Type::new_raw` and the unchecked slice and string
+# accessors.
+disallowed_methods = "deny"
+# A library logs through `tracing`, because the language server owns stdout
+# and its client may own stderr. A command-line binary's crate root expects
+# both lints (`clippy.toml` lets tests print).
+print_stdout = "deny"
+print_stderr = "deny"
+# Only `fn main` ends the process, so every destructor below it runs.
+exit = "deny"
+mem_forget = "deny"
+unimplemented = "deny"
+# A `pub unsafe fn` states its contract under `# Safety`.
+missing_safety_doc = "deny"
+# A variant more than `enum-variant-size-threshold` bytes (`clippy.toml`)
+# bigger than the enum's second largest is cold and oversized, so it is boxed.
+large_enum_variant = "deny"
+# An error type of 128 bytes or more is boxed, so every `Result` carrying it
+# stays small on the happy path.
+result_large_err = "deny"
+# Incidental allocations and copies.
+redundant_clone = "deny"
+cloned_instead_of_copied = "deny"
+inefficient_to_string = "deny"
+# A parameter the function never consumes is borrowed, so the caller keeps
+# its value and clones only where it needs a second one.
+needless_pass_by_value = "deny"
+# Flat control flow and uniform statements.
+manual_let_else = "deny"
+semicolon_if_nothing_returned = "deny"
+
+[package]
+name = "vlie"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Headless semantic platform for the JVM ecosystem — zero JVM at runtime"
+default-run = "vlie"
+
+[[bin]]
+name = "vlie"
+path = "src/main.rs"
+
+
+[lints]
+workspace = true
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+globset = "0.4"
+mimalloc = { workspace = true }
+# `mi_collect`, which the language server calls to give freed pages back
+# once it drops memos (ADR-0871).
+libmimalloc-sys = { version = "0.1.49", default-features = false, features = ["extended"] }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+similar = "3"
+serde_json = { workspace = true }
+thiserror = "2"
+toml = "1"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+vlie-analysis = { path = "crates/vlie-analysis" }
+vlie-common = { path = "crates/vlie-common" }
+vlie-def = { path = "crates/vlie-def" }
+vlie-formatter = { path = "crates/vlie-formatter" }
+vlie-hir = { path = "crates/vlie-hir" }
+vlie-infer = { path = "crates/vlie-infer" }
+vlie-lsp = { path = "crates/vlie-lsp" }
+vlie-parser = { path = "crates/vlie-parser" }
+vlie-project = { path = "crates/vlie-project" }
+vlie-salsa = { path = "crates/vlie-salsa" }
+vlie-service = { path = "crates/vlie-service" }
+vlie-store = { path = "crates/vlie-store" }
+vlie-stubs = { path = "crates/vlie-stubs" }
+vlie-vfs = { path = "crates/vlie-vfs" }
+vlie-workspace = { path = "crates/vlie-workspace" }
+xxhash-rust = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# `vlie check --watch` ends on the console's Ctrl+C (REQ-8265).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+# The watch smoke test sends the console's Ctrl+Break to the child.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Threading"] }
+
+[lib]
+name = "vlie"
+path = "src/lib.rs"
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[features]
+## Forward `vlie-common`'s allocation counters, for `VLIE_ALLOC_STATS=1`.
+alloc-stats = ["vlie-common/alloc-stats"]

@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7cf8d6bc9b07f483 compiler.err.not.exhaustive.statement@3:25
+sealed interface S permits A, B {} final class A implements S {} final class B implements S {}
+class T { void f(S s) { switch (s) { case A a -> {} } } }
+                     // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ J22002 sealed-subtype-missing
+
+## Diagnostics
+  (count: 1)
+J22002    NonExhaustiveSwitchStatement         This switch statement does not cover all possible values. Add the missing cases, or a 'default'.  3:25..3:54    "switch (s) { case A a -> {} }"

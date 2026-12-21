@@ -1,0 +1,291 @@
+## Source
+class F { void f() { switch (x) { case 1: y(); break; default: z(); } } int x; void y() {} void z() {} }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "F"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+SWITCH_KW                    6  "switch"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+CASE_KW                      4  "case"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+BREAK_KW                     5  "break"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+DEFAULT_KW                   7  "default"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        1  "z"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "z"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "F"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "f"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          SWITCH_STMT
+            WHITESPACE " "
+            SWITCH_KW "switch"
+            WHITESPACE " "
+            L_PAREN "("
+            NAME_EXPR
+              NAME_REF
+                IDENT "x"
+            R_PAREN ")"
+            SWITCH_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              SWITCH_CASE
+                WHITESPACE " "
+                CASE_KW "case"
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "1"
+                COLON ":"
+                EXPR_STMT
+                  CALL_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "y"
+                    ARG_LIST
+                      L_PAREN "("
+                      R_PAREN ")"
+                  SEMICOLON ";"
+                BREAK_STMT
+                  WHITESPACE " "
+                  BREAK_KW "break"
+                  SEMICOLON ";"
+              SWITCH_CASE
+                WHITESPACE " "
+                DEFAULT_KW "default"
+                COLON ":"
+                EXPR_STMT
+                  CALL_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "z"
+                    ARG_LIST
+                      L_PAREN "("
+                      R_PAREN ")"
+                  SEMICOLON ";"
+              WHITESPACE " "
+              R_BRACE "}"
+          WHITESPACE " "
+          R_BRACE "}"
+      FIELD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          INT_KW "int"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "x"
+        SEMICOLON ";"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "y"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "z"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (F.f)
+Body {
+  params: []
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Literal(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 38..40, kind: LITERAL_EXPR })
+    Idx::<Pat<'_>>(1) = Pat::Wild @None
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @None
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(3)) @None
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(5)) @None
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 20..69, kind: SWITCH_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 29..30, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 38..40, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Call(method: "y", args: [], type_args: []) @Some(CstPtr { range: 41..45, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Break(, value: None) @Some(CstPtr { range: 46..53, kind: BREAK_STMT })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @None
+    Idx::<Expr<'_>>(5) = Expr::Call(method: "z", args: [], type_args: []) @Some(CstPtr { range: 62..66, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @None
+    Idx::<Expr<'_>>(7) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(0), guard: None, body: Idx::<Expr<'_>>(4), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(6), falls_through: false }]) @Some(CstPtr { range: 20..69, kind: SWITCH_STMT })
+    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3)], tail: None, ) @Some(CstPtr { range: 18..71, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(8))
+}
+
+## Scopes (F.f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(3) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(4) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+}
+
+## HIR (F.y)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 87..90, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (F.y)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (F.z)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 99..102, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (F.z)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: F.f
+  29..30      "x"                   Path                Int
+  38..40      " 1"                  Literal             Int
+  41..45      " y()"                Call                Unit
+  46..53      " break;"             Break               Nothing
+  <no range>  <?>                   Block               Unit
+  62..66      " z()"                Call                Unit
+  <no range>  <?>                   Block               Unit
+  20..69      " switch (x) { case 1: y(); break; default: z(); }"  Match               Unit
+  18..71      " { switch (x) { case 1: y(); break; default: z(); } }"  Block               Unit
+
+## Inference: F.y
+  87..90      " {}"                 Block               Unit
+
+## Inference: F.z
+  99..102     " {}"                 Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

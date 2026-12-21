@@ -1,0 +1,141 @@
+---
+id: SPC-0240
+artifact: spec
+status: live
+revised: 2026-12-20
+states:
+  [
+    REQ-1265,
+    REQ-1267,
+    REQ-1268,
+    REQ-1269,
+    REQ-1270,
+    REQ-1272,
+    REQ-1273,
+    REQ-3427,
+    REQ-3434,
+    REQ-5351,
+    REQ-5352,
+    REQ-8740,
+    REQ-8742,
+    REQ-8743,
+    REQ-8765,
+    REQ-9767,
+    REQ-9787,
+  ]
+---
+
+# Diagnostic composition, deduplication, and suppression
+
+## Status
+
+| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented** — per-file composition, deduplication, config and feature-level gating, source suppression, multi-compilation merging, and panic isolation are implemented                                                                                                                                                                                                                                                                                                                                 |
+| Owning crates / modules | `crates/vlie-analysis/src/lib.rs` (`all_diagnostics`), `crates/vlie-analysis/src/suppression.rs` (`suppressions`, `is_suppressed`), `crates/vlie-analysis/src/driver.rs` (`diagnostics_for`, `diagnostics_for_streaming`, `diagnostics_resuming`), `crates/vlie-salsa/src/lib.rs` (`check_enabled`), `crates/vlie-salsa/src/inputs.rs` (`DiagnosticsConfig`), `crates/vlie-lsp/src/diagnostics.rs`, `crates/vlie-lsp/src/delivery.rs`, `crates/vlie-lsp/src/registration.rs`, `src/lib.rs` (`merge_views`) |
+
+Core per-file composition (`vlie_analysis::all_diagnostics`), Java `javac`-aligned syntax-error mark filtering and one-Error-per-position deduplication, unlimited per-file reporting, configuration and compiler-option gating (`vlie_salsa::check_enabled`), source suppression (`@SuppressWarnings`, Java `@Deprecated` and `@deprecated`, `@Suppress`, `@file:Suppress`, `// noinspection`), multi-compilation view merging, and unit-level panic isolation are implemented across the crates listed above.
+
+## Scope
+
+This specification defines how Vlie composes per-stage diagnostic queries into one deterministic diagnostic list per file, applies deduplication, configuration gating, source suppression, and multi-compilation view merging, and isolates analysis panics. The `Diagnostic` struct, descriptor table, and stage ownership live in `SPC-0230`; code naming lives in `SPC-0780`; `.vlie.toml` configuration parsing lives in `SPC-0770`; and LSP pull/push transport lives in `SPC-0262`.
+
+## Boundary
+
+Per-file diagnostic composition lives in `vlie-analysis`:
+
+```rust
+// crates/vlie-analysis/src/lib.rs
+pub fn compute_file_diagnostics(db: &dyn Db, file: SourceFile, level: AvailabilityLevel) -> Arc<[Diagnostic]>;
+
+#[salsa::tracked(lru = 128, returns(clone))]
+pub fn all_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>;
+
+// crates/vlie-analysis/src/suppression.rs
+#[salsa::tracked(lru = 128, returns(clone))]
+pub fn suppressions(db: &dyn Db, file: SourceFile) -> Arc<[Suppression]>;
+```
+
+`vlie check` and `vlie lsp` use the analysis driver (`SPC-0130`) to collect `all_diagnostics` for each source view. Both consumers resolve each view's per-file base level via `vlie_salsa::diagnostic_level` and display severity via `DiagnosticsConfig::resolve_severity`, and merge the views of each physical file. During startup, the editor uses the stages available at the current level.
+
+## Behaviour
+
+### Per-file composition pipeline
+
+```mermaid
+flowchart TD
+ IN["SourceFile"] --> SP{"Source-path file?"}
+ SP -- "Yes" --> EMPTY["Return empty Arc"]
+ SP -- "No" --> COLLECT["Collect stages: syntax, resolution, types, flow, semantic, hir, modules, external"]
+ COLLECT --> TRIM["trim_ranges (significant_range + sort syntax prefix)"]
+ TRIM --> LANG{"Language?"}
+ LANG -- "Java" --> JPASS["place_not_a_statement, drop_syntax_errors_javac_drops, keep_first_use_of_each_feature, keep_first_source_path_miss"]
+ LANG -- "Kotlin / .kts" --> KPASS["If !syntax.is_empty: drop recovery-sensitive flow/resolution/type codes"]
+ JPASS --> FILTER["Classpath-incomplete & default-build filters"]
+ KPASS --> FILTER
+ FILTER --> FINISH["finish: check_enabled, suppressions, Java 1-Error-per-position, stable sort by (start, end)"]
+```
+
+`all_diagnostics(db, file)` runs as a pure tracked Salsa query over the per-file stage outputs:
+
+1. **Source-path guard**: A file read only from a build module's source path is compiled by no compilation and returns an empty slice.
+2. **Stage aggregation**: Concatenates `syntax_diagnostics`, `resolution_diagnostics`, `type_diagnostics`, `file_flow_diagnostics`, `semantic_diagnostics`, `hir_diagnostics`, `module_diagnostics`, and `external::file_diagnostics` in fixed order. No stage reads another stage's diagnostics.
+3. **Range trimming (`trim_ranges`)**: Trims every diagnostic range and same-file related range to significant tokens (`vlie_parser::positioning::significant_range`), debug-asserts `is_significant`, and sorts the syntax prefix by `(range.start, code)` so lexer errors precede parser errors at the same offset.
+4. **Language-specific composition**:
+
+- **Java**: No stage hides another stage's findings—matching `javac --should-stop=ifError=FLOW` (REQ-5351). A body with a type error keeps its flow errors, a failed parse runs resolution, typing, and flow on the recovered tree, and a module-graph error does not stop class analysis. Absorbing error values (`ResolvedName::Error`, `TypeKind::Error`) prevent cascades (REQ-5352), measured by the oracle against `javac` under the `FLOW` stop policy (REQ-9767). Matching `javac --should-stop=ifError=FLOW` rather than `javac`'s default stop avoids hiding real errors (such as missing returns, definite-assignment errors, or later classes in the same file) in ways that depend on file order or which mistake comes first and would flicker in an editor. Java composition applies four passes:
+- `place_not_a_statement`: sets `reported_at` on `J01073` (`JNotAStatement`) to `javac_expression_position(&expr)` so inner name errors are not shadowed by per-position deduplication.
+- `drop_syntax_errors_javac_drops` (REQ-9787): walks `Error`-severity syntax findings whose `JavacStage` is `Lexer` or `Syntax` in `(reported_at.max(range.start), rank, range.start)` order (`Lexer` first, inline `Syntax` second, post-construct `Syntax` with `reported_at > range.start` third). A `Syntax` error is dropped if `start <= mark`; every visited `Lexer` or `Syntax` error (kept or dropped) updates `mark = Some(start)`. `Parser` and `Attribution` findings are never dropped and never move the mark. (In `syntax_diagnostics`, lexer findings default to `JavacStage::Lexer`, parser errors to `JavacStage::Syntax`, and CST checks to `JavacStage::Attribution`.)
+- `keep_first_use_of_each_feature`: keeps only the first occurrence per `(code, feature_name)` for single-report Java version gates, preferring syntax-stage detections over later stages.
+- `keep_first_source_path_miss`: keeps `J06010` (`SourceFileWithoutClass`) once per compilation per class, preferring declaration signatures over bodies and earlier files in workspace order.
+- **Kotlin and KotlinScript**: Drops a curated set of flow, resolution, receiver, and type-position codes whenever `syntax_diagnostics` is non-empty (`has_syntax_errors`).
+
+1. **Project-context filters**:
+
+- **Incomplete classpath**: For catch-all workspace files marked in `db.classpath_completeness`, drops classpath-dependent unresolved-symbol codes (`UnresolvedImport`, `UnresolvedName`, `KUnresolvedReference`, etc.) while keeping syntax and structural diagnostics.
+- **Unbuilt files (`REQ-9760`)**: For files excluded by `db.default_build`, drops `Error`-severity diagnostics and keeps warnings.
+
+1. **Finalization (`finish`)**:
+
+- Debug-asserts strict language separation (only `J*` codes for Java, only `K*` codes for Kotlin/KotlinScript).
+- **Configuration and option gating**: Retains diagnostics where `vlie_salsa::check_enabled(db, file_id, d.kind)` holds, respecting `.vlie.toml` `[lint.*]`, `--min-severity`, and per-compilation `javac` options (`-Xlint`, `-XD*`, `-Xdoclint`, `-nowarn`). Configurable checks also gate themselves early in their owning stage to avoid wasted work.
+- **Source suppression**: Evaluates `suppressions(db, file)` and drops matching diagnostics using each diagnostic's per-file base level (`vlie_salsa::diagnostic_level(db, file_id, d.kind)`), so a feature-gated diagnostic is suppressible only in files where its base level is configurable.
+- **Java one-Error-per-position deduplication (REQ-1272)**: Retains at most one `Error`-severity diagnostic per `d.reported_at` offset, keeping the earliest stage's error (syntax first). Warnings are not collapsed.
+- **No per-file count cap (REQ-1273)**: Composition imposes no diagnostic count limit; the parser's own error budget (`REQ-1745`) is the sole bound. `javac`'s `-Xmaxerrs` and `-Xmaxwarns` count across a whole compilation in `javac`'s class-queue and stage order, which a per-file Salsa query cannot reproduce without coupling each file's cached diagnostics to unrelated files, while arbitrary per-file caps drop real findings on large files (for example, more than 1,000 warnings) and cause stage-order-dependent error eviction. The project model therefore ignores `-Xmaxerrs` and `-Xmaxwarns`, `DiagnosticsConfig` carries no per-file cap, and delivery bounding or pagination belongs in `vlie-lsp` rather than per-file composition.
+- **Deterministic order**: Performs a stable sort by `(d.range.start, d.range.end)`, preserving stage order on ties (`REQ-9893`).
+
+### Suppression
+
+`suppressions(db, file)` is a memoized per-file query in `crates/vlie-analysis/src/suppression.rs` with an LRU capacity of 128. It reads `full_cst` and the file text and returns an `Arc<[Suppression]>`. Each record holds a `TextRange` scope, a `Box<[SmolStr]>` of names, and a `SuppressionSource` that selects the vocabulary. The query keeps syntax nodes local and adds no dependency on semantic analysis or other files. An edit invalidates the suppression memo for the edited file.
+
+| Mechanism                                   | Scope                                                           | Matched names                                                                                                 |
+| ------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Java `@SuppressWarnings`                    | Owning declaration                                              | Vlie code or javac lint category, including `synchronization` as an alias for `identity` (REQ-1267, REQ-3434) |
+| Java `@Deprecated` or Javadoc `@deprecated` | Deprecatable type, method, constructor, field, or enum constant | `deprecation`                                                                                                 |
+| Kotlin `@Suppress`                          | Annotated declaration or expression                             | Vlie code or kotlinc counterpart name (REQ-1267, REQ-3427)                                                    |
+| Kotlin `@file:Suppress`                     | Entire file when the annotation is at the file root             | Vlie code or kotlinc counterpart name                                                                         |
+| Kotlin `@get:Suppress` or `@set:Suppress`   | Explicit getter or setter on the annotated property             | Vlie code or kotlinc counterpart name                                                                         |
+| Kotlin `@property:Suppress`                 | Annotated property declaration                                  | Vlie code or kotlinc counterpart name                                                                         |
+| Kotlin `@param:Suppress`                    | Annotated primary constructor parameter                         | Vlie code or kotlinc counterpart name                                                                         |
+| Kotlin `@setparam:Suppress`                 | Explicit parameter of the annotated property's setter           | Vlie code or kotlinc counterpart name                                                                         |
+| `// noinspection <names>`                   | Immediately following line                                      | Vlie codes only, separated by commas or whitespace (REQ-1268)                                                 |
+
+Java annotations also support qualified `java.lang.SuppressWarnings` and array arguments. The category names `text-blocks` and `always` leave those warnings visible.
+
+Kotlin annotations compare names in `Counterpart::Kotlinc` ignoring ASCII case. Vlie code matching is case-sensitive. A missing accessor, missing setter parameter, or unsupported use-site target gives the annotation no suppression scope.
+
+`is_suppressed(suppressions, diagnostic, base)` tests whether a matching scope contains `diagnostic.suppression_offset()`, including its endpoints. This offset defaults to the range start. Emitters can override it with `Diagnostic::with_suppression_at`. For example, `J13018` on an interface or abstract method override uses the enclosing class so a class-level suppression applies (REQ-3434).
+
+Only diagnostics configurable at the file's base level can be suppressed. Internal diagnostics and hard compiler errors remain visible, including feature-gated diagnostics whose resolved base level is a compiler error. Unmatched names have no effect (REQ-8765).
+
+### Multi-compilation merging, availability gating, and consumer filtering
+
+- **Multi-compilation views**: When one file belongs to multiple compilations, both `src/lib.rs` (`merge_views`) and `crates/vlie-lsp/src/diagnostics.rs` (`merged_views_from`) resolve each view's own per-file base level (`vlie_salsa::diagnostic_level`) and configured severity (`DiagnosticsConfig::resolve_severity`) before deduplicating identical diagnostics across views, keeping the most severe level when views disagree on a feature-gated level and appending ` [only in <compilations>]` when only a subset of compilations report a diagnostic.
+- **Consumer severity resolution**: `vlie check` and `vlie lsp` apply `DiagnosticsConfig::resolve_severity(db, kind, base)` after `all_diagnostics` to compute display severity and drop disabled codes.
+- **LSP availability gating (`SPC-0262`)**: For clients supporting dynamic capability registration, `vlie-lsp/src/registration.rs` registers `textDocument/diagnostic` once `AvailabilityLevel::FullSemantic` is reached. `file_diagnostics_from_reports` renders the driver's per-view reports.
+
+## Failure paths
+
+- **Unit-level panic isolation (`REQ-9888`, `SPC-0130`)**. The driver wraps each unit's `all_diagnostics` call in `catch_unit`. On `salsa::Cancelled::PropagatedPanic`, it probes `db.unwind_if_revision_cancelled()` while holding the snapshot. A pending write means cancellation. Without a pending write, the driver handles the propagated panic like any other analysis panic. It reports `J90001` or `K90001` on the affected file's first line, with fixed text that leaves the panic's message to the log so the output doesn't depend on which worker ran a failing query, and preserves the other units' results.
+- **Cancellation**. A local cancellation or a pending write causes `diagnostics_for` and `diagnostics_for_streaming` to return `DriverError::Cancelled`. The streaming callback may already have received a prefix in schedule order. `diagnostics_resuming` lets the other units finish the round and retries the batch on the next available snapshot.
+- **Non-configurable compiler errors**: Hard compiler errors (`!kind.configurable_at(base)`) cannot be disabled or downgraded by `.vlie.toml` or source suppressions (`SPC-0100`).

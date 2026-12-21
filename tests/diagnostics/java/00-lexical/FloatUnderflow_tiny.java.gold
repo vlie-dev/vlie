@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=71cf2c609a5605cf compiler.err.fp.number.too.small@2:22
+class A { double d = 4.9e-325; }
+                  // ^^^^^^^^ J00030 double-rounds-to-zero
+
+## Diagnostics
+  (count: 1)
+J00030    JFloatUnderflow                      This floating-point literal is too small for its type and would round to zero. Use a larger magnitude or accept zero.  2:22..2:30    "4.9e-325"

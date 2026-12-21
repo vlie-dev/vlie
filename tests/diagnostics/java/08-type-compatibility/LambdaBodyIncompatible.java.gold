@@ -1,0 +1,23 @@
+## Source
+//! verdict: javac 25.0.5 reject h=441d1081d805b314 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@6:37 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@8:39 compiler.err.prob.found.req(compiler.misc.stat.expr.expected,-)@10:28 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@12:55
+import java.util.function.Supplier;
+
+class L {
+    void f() {
+        Runnable r = () -> { return 1; };
+//                                  ^ J08009 value-returned-to-void-target
+        Supplier<Integer> s = () -> { return; };
+//                                    ^^^^^^^ J08009 no-value-returned-to-value-target
+        Runnable e = () -> 1;
+//                         ^ J08019 non-statement-body-for-void-target
+        Supplier<Integer> v = () -> System.out.println();
+//                                  ^^^^^^^^^^^^^^^^^^^^ J08009 void-body-for-value-target
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J08009    LambdaBodyIncompatible               Bad return type in lambda expression: unexpected return value. Return what the target's function type expects.  6:37..6:38    "1"
+J08009    LambdaBodyIncompatible               Bad return type in lambda expression: missing return value. Return what the target's function type expects.  8:39..8:46    "return;"
+J08019    LambdaBodyNotStatementExpression     A lambda for a 'void' function type needs a statement expression as its body, such as a call or an assignment. Use a block body, or drop the value.  10:28..10:29  "1"
+J08009    LambdaBodyIncompatible               Bad return type in lambda expression: 'void' cannot be converted to 'Integer'. Return what the target's function type expects.  12:37..12:57  "System.out.println()"

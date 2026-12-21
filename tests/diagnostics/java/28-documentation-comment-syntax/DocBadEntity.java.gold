@@ -1,0 +1,21 @@
+## Source
+//! tests: J28001 ampersand-starts-no-entity
+//! xlint: -Xdoclint
+//! verdict: javac 25.0.5 reject h=4bdb1afc5510bfdb compiler.err.dc.bad.entity@6:14 compiler.err.dc.bad.entity@10:15 compiler.err.dc.bad.entity@10:24
+/** Checks. */
+interface Checks {
+    /** Fish & chips. */
+    //~^ J28001 ampersand-starts-no-entity
+    int A = 1;
+
+    /** Code &#; and &#x; here. */
+    //~^ J28001 ampersand-starts-no-entity
+    //~^^ J28001 ampersand-starts-no-entity
+    int B = 2;
+}
+
+## Diagnostics
+  (count: 3)
+J28001    DocBadEntity                         This '&' starts no HTML entity. Write '&amp;' for an ampersand, or complete the entity, as in '&lt;'.  6:14..6:15    "&"
+J28001    DocBadEntity                         This '&' starts no HTML entity. Write '&amp;' for an ampersand, or complete the entity, as in '&lt;'.  10:15..10:16  "#"
+J28001    DocBadEntity                         This '&' starts no HTML entity. Write '&amp;' for an ampersand, or complete the entity, as in '&lt;'.  10:24..10:25  "x"

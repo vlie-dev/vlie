@@ -1,0 +1,580 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Definite assignment (Java) — a forward, intersection dataflow analysis.
+//!
+//! A local must be assigned on *every* path reaching a use (JLS Chapter 16).
+//! The lattice is the set of definitely-assigned locals; `merge` is
+//! intersection (assigned only if assigned on all incoming edges) and `bottom`
+//! is the full set (the intersection identity). Because the CFG branches `&&` /
+//! `||` and duplicates `finally`, the JLS's boolean-short-circuit and try-finally
+//! rules fall out of the graph structure.
+
+use crate::bitset::BitSet;
+use crate::cfg::{BasicBlock, Cfg, CfgOp};
+use crate::dataflow::{Analysis, Direction, solve};
+use vlie_hir::{BindingId, ExprId};
+
+/// Forward intersection analysis tracking definitely-assigned locals.
+pub struct DefiniteAssignment {
+    num_locals: usize,
+    params: Box<[usize]>,
+    /// The state the graph starts from besides its parameters: the enclosing
+    /// state where a lambda appears, for a lambda body's graph.
+    seed: Option<BitSet>,
+}
+
+impl DefiniteAssignment {
+    pub fn new(cfg: &Cfg<'_>) -> Self {
+        Self {
+            num_locals: cfg.num_locals(),
+            params: cfg.params.clone(),
+            seed: None,
+        }
+    }
+
+    /// The analysis of a lambda body's graph, starting from `seed`.
+    fn seeded(cfg: &Cfg<'_>, seed: BitSet) -> Self {
+        Self {
+            seed: Some(seed),
+            ..Self::new(cfg)
+        }
+    }
+}
+
+/// One op's effect on the definitely-assigned state.
+fn definitely_assigned_step<'db>(op: &CfgOp<'db>, state: &mut BitSet, cfg: &Cfg<'db>) {
+    match op {
+        CfgOp::Write(b, _) => {
+            if let Some(i) = cfg.local_idx(*b) {
+                state.insert(i);
+            }
+        }
+        // The edge a constant condition can't take: every local is
+        // definitely assigned along it (JLS 16.1.1).
+        CfgOp::Vacuous => *state = BitSet::new_full(cfg.num_locals()),
+        CfgOp::Declare(b) | CfgOp::Unassign(b) => {
+            if let Some(i) = cfg.local_idx(*b) {
+                state.remove(i);
+            }
+        }
+        _ => {}
+    }
+}
+
+impl<'db> Analysis<'db> for DefiniteAssignment {
+    type State = BitSet;
+    const DIRECTION: Direction = Direction::Forward;
+
+    fn initial_state(&self, _cfg: &Cfg<'db>) -> BitSet {
+        // Parameters are definitely assigned on entry.
+        let mut s = self
+            .seed
+            .clone()
+            .unwrap_or_else(|| BitSet::new_empty(self.num_locals));
+        for &p in self.params.iter() {
+            s.insert(p);
+        }
+        s
+    }
+
+    fn bottom(&self, _cfg: &Cfg<'db>) -> BitSet {
+        // Intersection identity: assume everything assigned, let merges remove.
+        BitSet::new_full(self.num_locals)
+    }
+
+    fn merge(&self, a: &BitSet, b: &BitSet) -> BitSet {
+        let mut out = a.clone();
+        out.intersect_with(b);
+        out
+    }
+
+    fn transfer(
+        &self,
+        block: &BasicBlock<'db>,
+        state: &mut BitSet,
+        _handler: Option<&BitSet>,
+        cfg: &Cfg<'db>,
+    ) {
+        for op in &block.ops {
+            definitely_assigned_step(op, state, cfg);
+        }
+    }
+}
+
+/// A read of a local that is not definitely assigned on all paths to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UseBeforeAssignment<'db> {
+    pub binding: BindingId<'db>,
+    pub use_expr: ExprId<'db>,
+}
+
+/// Result of the definite-assignment check.
+#[derive(Debug, Clone, Default)]
+pub struct DefiniteAssignmentResult<'db> {
+    pub errors: Vec<UseBeforeAssignment<'db>>,
+}
+
+/// Collect use-before-assignment errors, including reads in dead regions.
+/// Java starts those regions with earlier locals vacuously assigned (JLS 16).
+/// Kotlin carries facts from the preceding jump. To check nested bodies too,
+/// use [`definite_assignment_with_lambdas`].
+pub fn definite_assignment<'db>(cfg: &Cfg<'db>) -> DefiniteAssignmentResult<'db> {
+    let mut errors = Vec::new();
+    collect_reads(cfg, &DefiniteAssignment::new(cfg), false, &mut errors);
+    DefiniteAssignmentResult { errors }
+}
+
+/// The locals definitely assigned just before the expression `expr` is
+/// evaluated, or `None` when the graph never lowered it or it lies in an
+/// unreachable block.
+pub fn definitely_assigned_before<'db>(cfg: &Cfg<'db>, expr: ExprId<'db>) -> Option<BitSet> {
+    let block = *cfg.expr_block_map.get(&expr)?;
+    let results = solve(&DefiniteAssignment::new(cfg), cfg);
+    if !results.traversal.is_reachable(block) {
+        return None;
+    }
+    let mut state = results.block_entry[block].clone();
+    for op in &cfg.blocks[block].ops {
+        if matches!(op, CfgOp::Expr(e) if *e == expr) {
+            break;
+        }
+        definitely_assigned_step(op, &mut state, cfg);
+    }
+    Some(state)
+}
+
+/// [`definite_assignment`] over the graph and every lambda body in it, each
+/// lambda's graph starting from the state where the lambda appears (JLS
+/// 16.1.10), so a lambda reading an enclosing local that isn't assigned yet,
+/// or its own unassigned local, is reported.
+pub fn definite_assignment_with_lambdas<'db>(cfg: &Cfg<'db>) -> DefiniteAssignmentResult<'db> {
+    let mut errors = Vec::new();
+    collect_reads(cfg, &DefiniteAssignment::new(cfg), true, &mut errors);
+    DefiniteAssignmentResult { errors }
+}
+
+fn collect_reads<'db>(
+    cfg: &Cfg<'db>,
+    analysis: &DefiniteAssignment,
+    lambdas: bool,
+    errors: &mut Vec<UseBeforeAssignment<'db>>,
+) {
+    let results = solve(analysis, cfg);
+    for block in results.traversal.reverse_postorder() {
+        let mut state = results.block_entry[block].clone();
+        for op in &cfg.blocks[block].ops {
+            match op {
+                CfgOp::Read(b, use_expr) => {
+                    if let Some(i) = cfg.local_idx(*b)
+                        && !state.contains(i)
+                    {
+                        errors.push(UseBeforeAssignment {
+                            binding: *b,
+                            use_expr: *use_expr,
+                        });
+                    }
+                }
+                CfgOp::Nested(index) if lambdas => {
+                    let nested = &cfg.nested[*index as usize].graph;
+                    let seeded = DefiniteAssignment::seeded(nested, state.clone());
+                    collect_reads(nested, &seeded, true, errors);
+                }
+                _ => {}
+            }
+            definitely_assigned_step(op, &mut state, cfg);
+        }
+    }
+}
+
+/// The bindings among `candidates` that are **not** definitely assigned on every
+/// path to the CFG's exit block (Cap 5).
+///
+/// Run over a class's constructor-init body, with `candidates` the properties
+/// that require backing-field initialization, this is the `MustBeInitialized`
+/// fact: a property left in the result is uninitialized on some path through the
+/// constructor and `init` blocks. Parameters are assigned on entry, and a
+/// property with an initializer or an `init`-block assignment on every path is
+/// assigned; only genuinely-unassigned bindings remain. A candidate that is not a
+/// tracked local of the CFG (e.g. it has no backing field) is treated as
+/// unassigned and returned, so callers should pass only real init candidates.
+pub fn unassigned_at_exit<'db>(
+    cfg: &Cfg<'db>,
+    candidates: &[BindingId<'db>],
+) -> Vec<BindingId<'db>> {
+    let assigned = definitely_assigned_at_exit(cfg);
+    candidates
+        .iter()
+        .copied()
+        .filter(|b| {
+            cfg.local_idx(*b)
+                .map(|i| !assigned.contains(i))
+                .unwrap_or(true)
+        })
+        .collect()
+}
+
+/// The bindings among `candidates` that aren't definitely assigned where the
+/// body completes normally: falling off its end or a `return` (JLS 16). A
+/// path ending in a `throw` completes abruptly and needs nothing assigned, so
+/// a body that never completes normally leaves nothing unassigned.
+pub fn unassigned_at_normal_completion<'db>(
+    cfg: &Cfg<'db>,
+    candidates: &[BindingId<'db>],
+) -> Vec<BindingId<'db>> {
+    let results = solve(&DefiniteAssignment::new(cfg), cfg);
+    let mut assigned = BitSet::new_full(cfg.num_locals());
+    // Dead code completes no body, normally or otherwise.
+    for &pred in cfg
+        .predecessors(cfg.exit)
+        .iter()
+        .filter(|&&p| results.traversal.is_reachable(p))
+    {
+        let block = &cfg.blocks[pred];
+        let normal = match block.terminator {
+            crate::Terminator::Goto(t) => t == cfg.exit,
+            crate::Terminator::Return { .. } => true,
+            _ => false,
+        };
+        if normal && let Some(state) = results.block_exit.get(pred) {
+            assigned.intersect_with(state);
+        }
+    }
+    candidates
+        .iter()
+        .copied()
+        .filter(|b| cfg.local_idx(*b).is_some_and(|i| !assigned.contains(i)))
+        .collect()
+}
+
+/// The set of local indices definitely assigned on every path reaching the CFG
+/// exit block. Computed by solving [`DefiniteAssignment`] and applying the exit
+/// block's own writes to its entry state.
+fn definitely_assigned_at_exit<'db>(cfg: &Cfg<'db>) -> BitSet {
+    let analysis = DefiniteAssignment::new(cfg);
+    let results = solve(&analysis, cfg);
+    let mut state = results.block_entry[cfg.exit].clone();
+    for op in &cfg.blocks[cfg.exit].ops {
+        if let CfgOp::Write(b, _) = op
+            && let Some(i) = cfg.local_idx(*b)
+        {
+            state.insert(i);
+        }
+    }
+    state
+}
+
+/// Forward *union* analysis tracking locals possibly assigned on some path — the
+/// dual of [`DefiniteAssignment`]. A bit is set at a program point when at least
+/// one incoming path has assigned the local.
+struct PossiblyAssigned {
+    num_locals: usize,
+    params: Box<[usize]>,
+}
+
+impl PossiblyAssigned {
+    fn new(cfg: &Cfg<'_>) -> Self {
+        Self {
+            num_locals: cfg.num_locals(),
+            params: cfg.params.clone(),
+        }
+    }
+}
+
+impl<'db> Analysis<'db> for PossiblyAssigned {
+    type State = BitSet;
+    const DIRECTION: Direction = Direction::Forward;
+
+    fn initial_state(&self, cfg: &Cfg<'db>) -> BitSet {
+        // Before a lambda body every local declared outside it is possibly
+        // assigned; the body's own locals are reset where it declares them.
+        if cfg.lambda_body {
+            return BitSet::new_full(self.num_locals);
+        }
+        let mut s = BitSet::new_empty(self.num_locals);
+        for &p in self.params.iter() {
+            s.insert(p);
+        }
+        s
+    }
+
+    fn bottom(&self, _cfg: &Cfg<'db>) -> BitSet {
+        // Union identity is the empty set.
+        BitSet::new_empty(self.num_locals)
+    }
+
+    fn merge(&self, a: &BitSet, b: &BitSet) -> BitSet {
+        let mut out = a.clone();
+        out.union_with(b);
+        out
+    }
+
+    fn transfer(
+        &self,
+        block: &BasicBlock<'db>,
+        state: &mut BitSet,
+        _handler: Option<&BitSet>,
+        cfg: &Cfg<'db>,
+    ) {
+        for op in &block.ops {
+            possibly_assigned_step(op, state, cfg);
+        }
+    }
+}
+
+/// One op's effect on the possibly-assigned state.
+fn possibly_assigned_step<'db>(op: &CfgOp<'db>, state: &mut BitSet, cfg: &Cfg<'db>) {
+    match op {
+        CfgOp::Write(b, _) => {
+            if let Some(i) = cfg.local_idx(*b) {
+                state.insert(i);
+            }
+        }
+        // Along the edge a constant condition can't take every local is
+        // definitely unassigned too (JLS 16.1.1), so none is possibly assigned.
+        CfgOp::Vacuous => *state = BitSet::new_empty(cfg.num_locals()),
+        // A declaration starts its local unassigned, on every loop iteration.
+        CfgOp::Declare(b) | CfgOp::Unassign(b) => {
+            if let Some(i) = cfg.local_idx(*b) {
+                state.remove(i);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The possibly-assigned state entering each block on the first pass of every
+/// loop: the union over forward edges only, a back edge being one whose target
+/// comes no later than its source in reverse postorder. A local possibly
+/// assigned here is possibly assigned before the loop's back edge is taken,
+/// which javac reports as `var.might.already.be.assigned`; one possibly
+/// assigned only with back edges is `var.might.be.assigned.in.loop`. Dead
+/// code is visited as [`solve`] visits it: from the vacuous empty state, and
+/// never into a live block.
+fn possibly_assigned_first_pass<'db>(
+    cfg: &Cfg<'db>,
+    traversal: &crate::Traversal<'db>,
+) -> la_arena::ArenaMap<crate::BasicBlockId<'db>, BitSet> {
+    let rpo: Vec<_> = traversal.reverse_postorder().collect();
+    let order: rustc_hash::FxHashMap<_, usize> =
+        rpo.iter().enumerate().map(|(i, b)| (*b, i)).collect();
+    let analysis = PossiblyAssigned::new(cfg);
+    let mut entry = la_arena::ArenaMap::default();
+    let mut exit: la_arena::ArenaMap<crate::BasicBlockId<'db>, BitSet> =
+        la_arena::ArenaMap::default();
+    for (i, &block) in rpo.iter().enumerate() {
+        let live = traversal.is_reachable(block);
+        let mut state = if block == cfg.entry {
+            analysis.initial_state(cfg)
+        } else {
+            BitSet::new_empty(cfg.num_locals())
+        };
+        for &pred in cfg.predecessors(block) {
+            if live && !traversal.is_reachable(pred) {
+                continue;
+            }
+            if order.get(&pred).is_some_and(|&p| p < i)
+                && let Some(s) = exit.get(pred)
+            {
+                state.union_with(s);
+            }
+        }
+        entry.insert(block, state.clone());
+        for op in &cfg.blocks[block].ops {
+            possibly_assigned_step(op, &mut state, cfg);
+        }
+        exit.insert(block, state);
+    }
+    entry
+}
+
+/// How a write to a single-assignment (`final`) local violates finality, as
+/// javac's attribution and flow analysis tell the cases apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FinalViolation {
+    /// Assignment to a `final` *parameter*.
+    Param,
+    /// Assignment to a `final` local its declaration already assigned: an
+    /// initializer, a catch parameter or a pattern binding.
+    Initialized,
+    /// Assignment to a blank `final` that is possibly assigned already
+    /// without a loop's back edge.
+    MightAlreadyBeAssigned,
+    /// Assignment to a blank `final` that is possibly assigned already only
+    /// through a loop's back edge.
+    AssignedInLoop,
+}
+
+/// A finality-violating write to a `final` local or parameter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FinalWrite<'db> {
+    pub binding: BindingId<'db>,
+    pub write_expr: ExprId<'db>,
+    pub violation: FinalViolation,
+}
+
+/// One write to a local after its declaration, with whether the local was
+/// possibly assigned before it on the first pass of every loop and with the
+/// loops' back edges.
+struct Reassignment<'db> {
+    binding: BindingId<'db>,
+    local: usize,
+    write_expr: ExprId<'db>,
+    possibly_assigned_first_pass: bool,
+    possibly_assigned: bool,
+}
+
+/// Every write other than a declaration's own assignment, including writes
+/// in dead code. The full solution includes Kotlin jump facts.
+fn reassignments<'db>(cfg: &Cfg<'db>) -> Vec<Reassignment<'db>> {
+    let full = solve(&PossiblyAssigned::new(cfg), cfg);
+    let first = possibly_assigned_first_pass(cfg, &full.traversal);
+    let mut out = Vec::new();
+    for block in full.traversal.reverse_postorder() {
+        let mut full_state = full.block_entry[block].clone();
+        let mut first_state = first
+            .get(block)
+            .cloned()
+            .unwrap_or_else(|| BitSet::new_empty(cfg.num_locals()));
+        // A declaration with a value is followed by its own write in the
+        // same block, which assigns the local and reassigns nothing.
+        let mut declaring: rustc_hash::FxHashSet<BindingId<'db>> = Default::default();
+        for op in &cfg.blocks[block].ops {
+            match op {
+                CfgOp::Declare(b) if cfg.declared_with_value.contains(b) => {
+                    declaring.insert(*b);
+                }
+                CfgOp::Write(b, write_expr) if !declaring.remove(b) => {
+                    if let Some(i) = cfg.local_idx(*b) {
+                        out.push(Reassignment {
+                            binding: *b,
+                            local: i,
+                            write_expr: *write_expr,
+                            possibly_assigned_first_pass: first_state.contains(i),
+                            possibly_assigned: full_state.contains(i),
+                        });
+                    }
+                }
+                _ => {}
+            }
+            possibly_assigned_step(op, &mut full_state, cfg);
+            possibly_assigned_step(op, &mut first_state, cfg);
+        }
+    }
+    out
+}
+
+/// Classify writes that violate the single-assignment rule for a `final` local
+/// or parameter (`is_immutable`), as javac does.
+///
+/// A parameter write is [`FinalViolation::Param`] and a write to a local its
+/// declaration assigned is [`FinalViolation::Initialized`], whatever the flow.
+/// A blank `final` may be assigned only where it is definitely unassigned
+/// (JLS 16): a write where it is possibly assigned without a loop's back edge
+/// is [`FinalViolation::MightAlreadyBeAssigned`], and one possibly assigned
+/// only through a back edge is [`FinalViolation::AssignedInLoop`].
+pub fn final_write_violations<'db>(
+    cfg: &Cfg<'db>,
+    is_immutable: impl Fn(BindingId<'db>) -> bool,
+) -> Vec<FinalWrite<'db>> {
+    let param_bits: rustc_hash::FxHashSet<usize> = cfg.params.iter().copied().collect();
+    reassignments(cfg)
+        .into_iter()
+        .filter(|w| is_immutable(w.binding))
+        .filter_map(|w| {
+            let violation = if param_bits.contains(&w.local) {
+                FinalViolation::Param
+            } else if cfg.declared_with_value.contains(&w.binding) {
+                FinalViolation::Initialized
+            } else if w.possibly_assigned_first_pass {
+                FinalViolation::MightAlreadyBeAssigned
+            } else if w.possibly_assigned {
+                FinalViolation::AssignedInLoop
+            } else {
+                return None;
+            };
+            Some(FinalWrite {
+                binding: w.binding,
+                write_expr: w.write_expr,
+                violation,
+            })
+        })
+        .collect()
+}
+
+/// The locals that aren't effectively final (JLS 4.12.4), decided by flow as
+/// javac decides it: a parameter that is written, and a local written where
+/// it is possibly assigned, a loop's back edge included. An increment or
+/// compound assignment reads its local, so it needs it assigned and always
+/// counts.
+///
+/// A local its declaration assigned is judged the same way, not by whether
+/// any assignment to it exists. A local declared with a value in one `case`
+/// of a switch block and assigned in a later `case` that the first never
+/// falls into is definitely unassigned there (JLS 16.2.9), so javac keeps it
+/// effectively final where the JLS's wording would not.
+///
+/// Every lambda body's graph is judged the same way for its own locals, and
+/// a lambda that assigns a local declared outside it makes that local not
+/// effectively final, an assignment no lambda may make (JLS 15.27.2).
+pub fn not_effectively_final<'db>(cfg: &Cfg<'db>) -> rustc_hash::FxHashSet<BindingId<'db>> {
+    let mut out = rustc_hash::FxHashSet::default();
+    collect_not_effectively_final(cfg, &mut out);
+    out
+}
+
+fn collect_not_effectively_final<'db>(
+    cfg: &Cfg<'db>,
+    out: &mut rustc_hash::FxHashSet<BindingId<'db>>,
+) {
+    let param_bits: rustc_hash::FxHashSet<usize> = cfg.params.iter().copied().collect();
+    out.extend(
+        reassignments(cfg)
+            .into_iter()
+            .filter(|w| param_bits.contains(&w.local) || w.possibly_assigned)
+            .map(|w| w.binding),
+    );
+    for nested in cfg.nested.iter() {
+        let inside = declared_in(&nested.graph);
+        for block in nested.graph.blocks.iter().map(|(_, b)| b) {
+            for op in &block.ops {
+                if let CfgOp::Write(b, _) = op
+                    && !inside.contains(b)
+                {
+                    out.insert(*b);
+                }
+            }
+        }
+        collect_not_effectively_final(&nested.graph, out);
+    }
+}
+
+/// The locals a graph declares: its parameters, its declarations and those of
+/// every lambda body inside it. A local outside the set is captured.
+pub fn declared_in<'db>(cfg: &Cfg<'db>) -> rustc_hash::FxHashSet<BindingId<'db>> {
+    let mut out: rustc_hash::FxHashSet<BindingId<'db>> =
+        cfg.params.iter().map(|&i| cfg.locals[i]).collect();
+    for (_, block) in cfg.blocks.iter() {
+        for op in &block.ops {
+            if let CfgOp::Declare(b) = op {
+                out.insert(*b);
+            }
+        }
+    }
+    for nested in cfg.nested.iter() {
+        out.extend(declared_in(&nested.graph));
+    }
+    out
+}
+
+/// This graph and every lambda body's graph inside it, outermost first.
+pub fn graphs_with_lambdas<'a, 'db>(cfg: &'a Cfg<'db>) -> Vec<&'a Cfg<'db>> {
+    let mut out = vec![cfg];
+    let mut i = 0;
+    while i < out.len() {
+        let g = out[i];
+        out.extend(g.nested.iter().map(|n| &n.graph));
+        i += 1;
+    }
+    out
+}

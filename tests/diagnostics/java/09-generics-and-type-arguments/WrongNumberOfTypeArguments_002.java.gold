@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3d39f2085e198ddc compiler.err.wrong.number.type.args@2:31
+class Box<T> { } class T { Box<String, Integer> b; }
+                        // ^^^^^^^^^^^^^^^^^^^^ J09004 too-many
+
+## Diagnostics
+  (count: 1)
+J09004    WrongNumberOfTypeArguments           Wrong number of type arguments: 'Box' requires 1. Provide the correct number of arguments.  2:28..2:48    "Box<String, Integer>"

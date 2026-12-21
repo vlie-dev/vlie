@@ -1,0 +1,13 @@
+## Source
+typealias Callback = OnComplete
+                  // ^^^^^^^^^^ K06001
+
+typealias Boxed<T> = List<T>
+
+typealias Names = List<Missing>
+                    // ^^^^^^^ K06001
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'OnComplete' in type position. Import the type, add the dependency, or correct the name.  1:22..1:32    "OnComplete"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  6:24..6:31    "Missing"

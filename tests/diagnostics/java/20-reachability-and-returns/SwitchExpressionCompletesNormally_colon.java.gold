@@ -1,0 +1,23 @@
+## Source
+//! verdict: javac 25.0.5 reject h=981b5a24a1b30ae2 compiler.err.switch.expression.completes.normally@7:9 compiler.err.switch.expression.completes.normally@14:9
+class T {
+    String a(int i) {
+        return switch (i) {
+            case 0: yield "";
+            default:
+        };
+//      ^ J20006 colon-group-falls-off-the-end
+    }
+    String b(int i) {
+        return switch (i) {
+            case 0: yield "";
+            default: System.out.println();
+        };
+//      ^ J20006 colon-group-falls-off-the-end
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J20006    SwitchExpressionCompletesNormally    Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw.  7:9..7:10     "}"
+J20006    SwitchExpressionCompletesNormally    Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw.  14:9..14:10   "}"

@@ -1,0 +1,7 @@
+## Source
+//! at: K00030@2:34
+val s = """multiline never closed
+
+## Diagnostics
+  (count: 1)
+K00030    KUnterminatedMultilineString         unterminated multiline string                       2:34..3:1     "\n"

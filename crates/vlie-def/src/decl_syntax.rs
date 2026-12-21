@@ -1,0 +1,285 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The syntax a declaration's item-tree entry summarizes, found again from
+//! the declaration's node.
+//!
+//! The item tree records that a declaration has annotations, parameters, a
+//! default value or a body, and never where they are written, because a
+//! source offset shifts with every edit above it. A reader that needs the
+//! syntax itself takes the declaration's node from
+//! [`crate::declaration_node`] and finds it here. The collector reads each
+//! declaration through these same functions, so the nodes found here are the
+//! ones its entry summarizes, in its order.
+
+use rowan::NodeOrToken;
+use text_size::{TextRange, TextSize};
+use vlie_common::{Language, SyntaxKind};
+use vlie_parser::ast::java::{ParamList, modifier_annotations};
+use vlie_parser::ast::kotlin::{KtParamList, KtPrimaryConstructor};
+use vlie_parser::{AstNode, SyntaxNode};
+
+/// The annotation nodes written as modifiers of the declaration `decl`, in
+/// source order: Java `ANNOTATION` nodes, and Kotlin `KT_ANNOTATION_ENTRY`
+/// nodes, one per annotation of a `@[A B]` group. A Java record component
+/// holds its annotations as children of its own, with no modifier list.
+pub fn annotation_nodes(decl: &SyntaxNode, language: Language) -> Vec<SyntaxNode> {
+    match language {
+        Language::Java if decl.kind() == SyntaxKind::RECORD_COMPONENT => decl
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::ANNOTATION)
+            .collect(),
+        Language::Java => modifier_annotations(decl)
+            .map(|a| a.syntax().clone())
+            .collect(),
+        Language::Kotlin | Language::KotlinScript => decl
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
+            .flat_map(|list| list.children())
+            .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION)
+            .flat_map(|annotation| annotation.children())
+            .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION_ENTRY)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The parameter nodes of the declaration `decl`, in source order: a Java
+/// method's or constructor's `PARAM` nodes or a record's
+/// `RECORD_COMPONENT` nodes, and a Kotlin function's or constructor's
+/// `KT_PARAM` nodes or a primary constructor's `KT_CLASS_PARAM` nodes.
+/// Empty for a declaration with no parameter list.
+pub fn parameter_nodes(decl: &SyntaxNode, language: Language) -> Vec<SyntaxNode> {
+    match language {
+        Language::Java => {
+            let Some(list) = decl.children().find(|c| c.kind() == SyntaxKind::PARAM_LIST) else {
+                return Vec::new();
+            };
+            if decl.kind() == SyntaxKind::RECORD_DECL {
+                // A record's list holds `RECORD_COMPONENT` children, not
+                // `PARAM` ones.
+                return list
+                    .children()
+                    .filter(|c| c.kind() == SyntaxKind::RECORD_COMPONENT)
+                    .collect();
+            }
+            ParamList::cast(list)
+                .map(|list| list.params().map(|p| p.syntax().clone()).collect())
+                .unwrap_or_default()
+        }
+        Language::Kotlin | Language::KotlinScript => {
+            if let Some(primary) = KtPrimaryConstructor::cast(decl.clone()) {
+                return primary
+                    .class_param_list()
+                    .map(|list| list.class_params().map(|p| p.syntax().clone()).collect())
+                    .unwrap_or_default();
+            }
+            decl.children()
+                .find(|c| c.kind() == SyntaxKind::KT_PARAM_LIST)
+                .and_then(KtParamList::cast)
+                .map(|list| list.params().map(|p| p.syntax().clone()).collect())
+                .unwrap_or_default()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The default value the declaration `decl` gives: the value a Java
+/// annotation interface's element writes after `default`, `E.X` in
+/// `E e() default E.X;`, or the value a Kotlin parameter writes after `=`.
+/// `None` when it gives none.
+pub fn default_value_node(decl: &SyntaxNode, language: Language) -> Option<SyntaxNode> {
+    let introducer = match language {
+        Language::Java => SyntaxKind::DEFAULT_KW,
+        Language::Kotlin | Language::KotlinScript => SyntaxKind::EQ,
+        _ => return None,
+    };
+    let mut introduced = false;
+    for child in decl.children_with_tokens() {
+        match child {
+            NodeOrToken::Token(t) if t.kind() == introducer => introduced = true,
+            NodeOrToken::Node(n) if introduced => return Some(n),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// How a Kotlin function declaration writes its body.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum KotlinBody {
+    /// A block, `{ ... }`.
+    Block,
+    /// An expression body, `= expr`, covering `TextRange`.
+    Expression(TextRange),
+}
+
+/// The body the Kotlin function declaration `fun_decl` writes, `None` for
+/// an abstract or interface function with none.
+pub(crate) fn kotlin_body(fun_decl: &SyntaxNode) -> Option<KotlinBody> {
+    let child = |kind| fun_decl.children().find(|c| c.kind() == kind);
+    if let Some(stub) = child(SyntaxKind::EXPRESSION_BODY_STUB) {
+        return Some(KotlinBody::Expression(stub.text_range()));
+    }
+    let eq = fun_decl
+        .children_with_tokens()
+        .filter_map(NodeOrToken::into_token)
+        .take_while(|t| t.kind() != SyntaxKind::L_BRACE)
+        .filter(|t| t.kind() == SyntaxKind::EQ)
+        .last();
+    if let Some(eq) = eq {
+        // A full parse's expression body is reported from one byte before
+        // its `=`.
+        let body_start = eq.text_range().start().checked_sub(TextSize::new(1));
+        let body_start = body_start.unwrap_or_else(|| eq.text_range().start());
+        let body_end = fun_decl
+            .children()
+            .find(|c| c.text_range().start() >= eq.text_range().end() && !is_signature(c.kind()))
+            .map_or(fun_decl.text_range().end(), |body| body.text_range().end());
+        return Some(KotlinBody::Expression(TextRange::new(body_start, body_end)));
+    }
+    child(SyntaxKind::BLOCK_STUB)
+        .or_else(|| child(SyntaxKind::KT_BLOCK))
+        .map(|_| KotlinBody::Block)
+}
+
+/// The range a Kotlin function declaration's expression body covers, which
+/// a diagnostic about the type the body infers reports at. `None` for a
+/// function with a block body or none.
+pub fn kt_expression_body_range(fun_decl: &SyntaxNode) -> Option<TextRange> {
+    match kotlin_body(fun_decl)? {
+        KotlinBody::Expression(range) => Some(range),
+        KotlinBody::Block => None,
+    }
+}
+
+/// Whether a node of `kind` is part of a Kotlin function's signature, which
+/// an expression body never is.
+fn is_signature(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::KT_MODIFIER_LIST
+            | SyntaxKind::KT_NAME
+            | SyntaxKind::KT_TYPE_PARAM_LIST
+            | SyntaxKind::KT_PARAM_LIST
+            | SyntaxKind::KT_USER_TYPE
+            | SyntaxKind::KT_TYPE_CONSTRAINT_LIST
+            | SyntaxKind::KT_RECEIVER_TYPE
+            | SyntaxKind::KT_BLOCK
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::declaration_nodes;
+    use vlie_parser::ParseMode;
+
+    fn root(text: &str, language: Language, mode: ParseMode) -> SyntaxNode {
+        match language {
+            Language::Java => vlie_parser::parse_java(text, mode).tree().syntax().clone(),
+            _ => vlie_parser::parse_kotlin(text, mode)
+                .tree()
+                .syntax()
+                .clone(),
+        }
+    }
+
+    /// Each node's text without the leading trivia a node owns.
+    fn texts(nodes: &[SyntaxNode]) -> Vec<String> {
+        nodes
+            .iter()
+            .map(|n| n.text().to_string().trim_start().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn java_declarations_find_their_annotations_parameters_and_defaults() {
+        let java = "@A(1) class C { @B @D(x = 2) void m(@E int p, int q) {} }\n\
+                    record R(@F int x, int y) {}\n\
+                    @interface Ann { int v() default 3; String w(); }";
+        let root = root(java, Language::Java, ParseMode::Diet);
+        let nodes = declaration_nodes(&root, Language::Java);
+        let [class, method, record, ann, v, w] = &nodes[..] else {
+            panic!("unexpected declarations: {nodes:?}");
+        };
+        assert_eq!(texts(&annotation_nodes(class, Language::Java)), ["@A(1)"]);
+        assert_eq!(
+            texts(&annotation_nodes(method, Language::Java)),
+            ["@B", "@D(x = 2)"]
+        );
+        let parameters = parameter_nodes(method, Language::Java);
+        assert_eq!(parameters.len(), 2);
+        assert_eq!(
+            texts(&annotation_nodes(&parameters[0], Language::Java)),
+            ["@E"]
+        );
+        let components = parameter_nodes(record, Language::Java);
+        assert_eq!(components.len(), 2);
+        assert_eq!(
+            texts(&annotation_nodes(&components[0], Language::Java)),
+            ["@F"]
+        );
+        assert!(parameter_nodes(ann, Language::Java).is_empty());
+        let default = default_value_node(v, Language::Java).map(|n| texts(&[n]).concat());
+        assert_eq!(default.as_deref(), Some("3"));
+        assert!(default_value_node(w, Language::Java).is_none());
+        assert!(default_value_node(method, Language::Java).is_none());
+    }
+
+    #[test]
+    fn kotlin_declarations_find_their_annotations_parameters_and_defaults() {
+        let kotlin = "@A class C(@B val a: Int = 1, b: Int) {\n\
+                      \x20 @[D E(2)] fun f(x: Int = 3, y: Int) {}\n\
+                      }";
+        let root = root(kotlin, Language::Kotlin, ParseMode::Diet);
+        let nodes = declaration_nodes(&root, Language::Kotlin);
+        let [class, primary, property, f] = &nodes[..] else {
+            panic!("unexpected declarations: {nodes:?}");
+        };
+        assert_eq!(property.kind(), SyntaxKind::KT_CLASS_PARAM);
+        assert_eq!(texts(&annotation_nodes(class, Language::Kotlin)), ["A"]);
+        assert_eq!(texts(&annotation_nodes(f, Language::Kotlin)), ["D", "E(2)"]);
+        let parameters = parameter_nodes(primary, Language::Kotlin);
+        assert_eq!(parameters.len(), 2);
+        assert_eq!(
+            texts(&annotation_nodes(&parameters[0], Language::Kotlin)),
+            ["B"]
+        );
+        let default =
+            |p: &SyntaxNode| default_value_node(p, Language::Kotlin).map(|n| texts(&[n]).concat());
+        assert_eq!(default(&parameters[0]).as_deref(), Some("1"));
+        assert_eq!(default(&parameters[1]), None);
+        let parameters = parameter_nodes(f, Language::Kotlin);
+        assert_eq!(default(&parameters[0]).as_deref(), Some("3"));
+        assert_eq!(default(&parameters[1]), None);
+    }
+
+    /// A diet and a full parse give an expression body one range, so a
+    /// diagnostic reported at it doesn't depend on which tree read it.
+    #[test]
+    fn kotlin_expression_body_range_is_one_range_in_both_parses() {
+        let kotlin = "fun a() = listOf(1, 2).sum()\nfun b() { }\nfun c(): Int\n";
+        let ranges = |mode| {
+            declaration_nodes(&root(kotlin, Language::Kotlin, mode), Language::Kotlin)
+                .iter()
+                .map(|n| (kotlin_body(n), kt_expression_body_range(n)))
+                .collect::<Vec<_>>()
+        };
+        let diet = ranges(ParseMode::Diet);
+        assert_eq!(diet, ranges(ParseMode::Full));
+        let [
+            (a_body, Some(a)),
+            (Some(KotlinBody::Block), None),
+            (None, None),
+        ] = &diet[..]
+        else {
+            panic!("unexpected bodies: {diet:?}");
+        };
+        assert_eq!(*a_body, Some(KotlinBody::Expression(*a)));
+        assert_eq!(
+            &kotlin[usize::from(a.start())..usize::from(a.end())],
+            " = listOf(1, 2).sum()"
+        );
+    }
+}

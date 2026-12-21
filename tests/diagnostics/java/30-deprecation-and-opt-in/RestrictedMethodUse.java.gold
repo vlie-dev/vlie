@@ -1,0 +1,27 @@
+## Source
+//! xlint: restricted
+//! tests: J30004 restricted-method-call
+//! tests: J30004 restricted-method-reference
+//! verdict: javac 25.0.5 accept h=691c53c6f956f9ad compiler.warn.restricted.method@10:15 compiler.warn.restricted.method@12:16 compiler.warn.restricted.method@14:34 compiler.warn.restricted.method@16:30
+import java.lang.foreign.MemorySegment;
+import java.util.function.Consumer;
+
+class Native {
+    void run(MemorySegment segment) {
+        System.loadLibrary("x");
+        //~^ J30004 restricted-method-call
+        segment.reinterpret(10);
+        //~^ J30004 restricted-method-call
+        Runnable r = () -> System.load("/x");
+        //~^ J30004 restricted-method-call
+        Consumer<String> c = System::load;
+        //~^ J30004 restricted-method-reference
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J30004    RestrictedMethodUse                  'java.lang.System.loadLibrary' is a restricted method, which can crash the virtual machine or corrupt memory if misused. Grant native access to the module that calls it, and use it with care.  10:15..10:27  ".loadLibrary"
+J30004    RestrictedMethodUse                  'java.lang.foreign.MemorySegment.reinterpret' is a restricted method, which can crash the virtual machine or corrupt memory if misused. Grant native access to the module that calls it, and use it with care.  12:16..12:28  ".reinterpret"
+J30004    RestrictedMethodUse                  'java.lang.System.load' is a restricted method, which can crash the virtual machine or corrupt memory if misused. Grant native access to the module that calls it, and use it with care.  14:34..14:39  ".load"
+J30004    RestrictedMethodUse                  'java.lang.System.load' is a restricted method, which can crash the virtual machine or corrupt memory if misused. Grant native access to the module that calls it, and use it with care.  16:30..16:42  "System::load"

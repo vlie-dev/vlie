@@ -1,0 +1,2844 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Gradle sync: invoke Gradle with an init script to extract the project model.
+
+use std::ops::RangeInclusive;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use rustc_hash::FxHashSet;
+use vlie_common::jdk_feature_version;
+
+mod retry;
+
+use super::Extracted;
+use super::config::{FailedBuild, ProjectConfig};
+use super::options::{BuildTool, SyncError, SyncOptions};
+use super::tool;
+
+/// Where, under a build's root, the init script writes the model a Gradle
+/// run extracts, before the sync post-processes and promotes it.
+const SYNC_OUTPUT: &str = ".vlie/sync-output.json";
+
+/// Why a model recovered from an interrupted sync is incomplete, as its
+/// root build's entry in [`ProjectConfig::failed_builds`] says.
+const INTERRUPTED: &str = "an earlier sync was interrupted after Gradle wrote this model; \
+     re-run `vlie sync --resync` to rebuild it";
+
+/// Sync the Gradle build at `root` alone, with no build nested in it, and
+/// write its model to `.vlie/project.json`.
+///
+/// Uses a Gradle init script that hooks into the Tooling API to extract
+/// the resolved model. The model returned is the one written, the user's
+/// working set included (REQ-9907). Under [`SyncOptions::resync`] the model
+/// an earlier sync left is removed first, so a resync that fails leaves none
+/// (REQ-8698).
+///
+/// # Errors
+///
+/// A [`SyncError`] when the sync wrote no model: no Gradle, no JVM, a Gradle
+/// that ran past [`SyncOptions::timeout`], or one that wrote no model.
+#[cfg(test)]
+fn sync_gradle(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, SyncError> {
+    sync_gradle_on(root, options, &Jvms::of_host())
+}
+
+/// The JVMs a Gradle sync can run Gradle on.
+struct Jvms {
+    /// The home Gradle runs on unless a failure says to change it, the
+    /// environment's `JAVA_HOME`.
+    default: String,
+    /// Every installed JDK home, as [`discover_java_installations`] finds them.
+    installed: Vec<PathBuf>,
+}
+
+impl Jvms {
+    /// The JVMs of the host the sync runs on.
+    fn of_host() -> Self {
+        Self {
+            default: std::env::var("JAVA_HOME").ok().unwrap_or_default(),
+            installed: discover_java_installations(),
+        }
+    }
+}
+
+/// [`sync_gradle`] with the JVMs it may run Gradle on.
+#[cfg(test)]
+fn sync_gradle_on(
+    root: &Path,
+    options: &SyncOptions,
+    jvms: &Jvms,
+) -> Result<ProjectConfig, SyncError> {
+    let options = options
+        .clone()
+        .with_trust_policy(crate::TrustPolicy::ClientTrusted);
+    super::sync_alone(root, &options, || extract_on(root, &options, jvms))
+}
+
+/// The model of the Gradle build at `root` alone, which the caller writes:
+/// its [`Extracted::raw_output`] is the `sync-output.json` Gradle wrote it
+/// to.
+///
+/// # Errors
+///
+/// A [`SyncError`] when Gradle gave no model.
+pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, SyncError> {
+    extract_on(root, options, &Jvms::of_host())
+}
+
+pub(super) fn raw_output_path(root: &Path) -> PathBuf {
+    root.join(SYNC_OUTPUT)
+}
+
+/// [`extract`] with the JVMs it may run Gradle on.
+fn extract_on(root: &Path, options: &SyncOptions, jvms: &Jvms) -> Result<Extracted, SyncError> {
+    let gradle = find_gradle(root, options)?;
+    let result = extract_on_binary(root, options, jvms, &gradle);
+    let Err(SyncError::GradleFailed(message)) = &result else {
+        return result;
+    };
+    let wrapper_release = wrapper_release(&gradle);
+    let uses_wrapper = gradle.file_stem().is_some_and(|stem| stem == "gradlew");
+    if uses_wrapper
+        && !(wrapper_release.is_some_and(|release| release.major >= 9)
+            && retry::is_gradle_9_plugin_incompatibility(message))
+    {
+        return result;
+    }
+    let installed = retry::discover_gradle_installations();
+    if let Some(selected) = retry::newest_gradle_8(&installed)
+        && !retry::same_binary(&gradle, &selected.binary)
+    {
+        options.report_warn(&format!(
+            "Retrying with Gradle {}.{}.{}",
+            selected.release.major, selected.release.minor, selected.patch
+        ));
+        return extract_on_binary(root, options, jvms, &selected.binary);
+    }
+    result
+}
+
+fn extract_on_binary(
+    root: &Path,
+    options: &SyncOptions,
+    jvms: &Jvms,
+    gradle: &Path,
+) -> Result<Extracted, SyncError> {
+    let script = bundled_gradle_init_script()?;
+    let mut java_home = jvms.default.clone();
+    let result = extract_model(root, options, jvms, gradle, &script, &mut java_home);
+    // Stop only daemons that this sync created, even if extraction failed.
+    if script.registry().is_dir() {
+        let _ = invoke_gradle(
+            gradle,
+            &[script.registry_option(), "--stop".into(), "--quiet".into()],
+            root,
+            &java_home,
+            &options.cleanup_options(),
+        );
+    }
+    result
+}
+
+fn extract_model(
+    root: &Path,
+    options: &SyncOptions,
+    jvms: &Jvms,
+    gradle: &Path,
+    script: &InitScript,
+    java_home: &mut String,
+) -> Result<Extracted, SyncError> {
+    let output_path = root.join(SYNC_OUTPUT);
+
+    // A model recovered from an interrupted run, or salvaged from a run that
+    // failed after writing it, may lack what the failing part would have
+    // contributed, so the root build's entry in `failed_builds` says so and
+    // the model is never reported as complete (REQ-8698). Both go through
+    // the same post-processing as a model from a clean run.
+    let (mut raw, failure) = match recover_interrupted(&output_path, options)? {
+        Some(recovered) => {
+            tracing::warn!(
+                root = %root.display(),
+                modules = recovered.modules.len(),
+                "recovered the model an interrupted sync left, recorded as incomplete; run \
+                 `vlie sync --resync` to rebuild it"
+            );
+            (recovered, Some(INTERRUPTED.to_string()))
+        }
+        None => {
+            let run = run_model(gradle, script, root, &output_path, jvms, options, java_home)?;
+            (run.raw, run.failure)
+        }
+    };
+    sync_and_merge_buildsrc(root, gradle, script, java_home, options, &mut raw)?;
+    drop_kotlin_dsl_roots(&mut raw);
+    drop_javac_operands(&mut raw);
+    if let Some(error) = failure {
+        raw.failed_builds.insert(
+            0,
+            FailedBuild {
+                path: ".".into(),
+                error,
+            },
+        );
+    }
+    // The raw output is removed only once the model is written, which is
+    // what makes its presence mean "an earlier sync didn't finish", which
+    // `recover_interrupted` relies on.
+    Ok(Extracted {
+        config: raw,
+        raw_output: Some(output_path),
+    })
+}
+
+/// The model an interrupted earlier run left at `output_path`, which the
+/// sync recovers rather than spend the whole run again: `sync-output.json`
+/// is removed once the model is written, so finding one means an earlier run
+/// produced a model and the sync then didn't finish, because Gradle failed
+/// after writing it, a nested build ended the sync, or the process was
+/// interrupted. elasticsearch spends fourteen minutes regenerating a
+/// byte-identical file.
+///
+/// `None` under `--resync`, which reuses nothing, and for a file that
+/// doesn't parse, as a run killed mid-write leaves it; both are removed, so
+/// the run that follows reads only its own output.
+fn recover_interrupted(
+    output_path: &Path,
+    options: &SyncOptions,
+) -> Result<Option<ProjectConfig>, SyncError> {
+    let remove = || match std::fs::remove_file(output_path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(SyncError::from(error)),
+    };
+    if options.resync {
+        remove()?;
+        return Ok(None);
+    }
+    let file = match std::fs::File::open(output_path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    match serde_json::from_reader(std::io::BufReader::new(file)) {
+        Ok(recovered) => Ok(Some(recovered)),
+        Err(error) if error.is_io() => Err(SyncError::IoError(error.into())),
+        Err(_) => {
+            remove()?;
+            Ok(None)
+        }
+    }
+}
+
+/// What the model run of a Gradle sync gave.
+struct ModelRun {
+    /// The model as the init script wrote it.
+    raw: ProjectConfig,
+    /// The first relevant lines Gradle reported, when it failed after
+    /// writing the model.
+    failure: Option<String>,
+}
+
+/// Run the build's source generators and then the model task, on a JVM the
+/// build's Gradle runs on, and read the model it writes to `output_path`.
+///
+/// # Errors
+///
+/// What [`tool::run`] gives, a network failure (REQ-1140), or
+/// [`SyncError::GradleFailed`] with the first relevant lines of its report
+/// (REQ-1142), when Gradle wrote no model.
+fn run_model(
+    gradle: &Path,
+    script: &InitScript,
+    root: &Path,
+    output_path: &Path,
+    jvms: &Jvms,
+    options: &SyncOptions,
+    java_home_used: &mut String,
+) -> Result<ModelRun, SyncError> {
+    let release = wrapper_release(gradle).or_else(|| retry::installed_release(gradle));
+    let mut args = script.model_args(release);
+
+    if options.offline {
+        args.push("--offline".into());
+    }
+
+    if options.verbose {
+        args.push("--info".into());
+    }
+
+    // Advertise every locally installed JDK to Gradle's toolchain resolution
+    // so a project whose build requests a Java language version other than
+    // the one active in `JAVA_HOME` (a newer toolchain than this repo's own
+    // pinned version, most commonly) is satisfied from an already-installed
+    // JDK instead of Gradle attempting — and, without a configured
+    // auto-provisioning download repository, failing outright — to fetch one
+    // itself. `org.gradle.java.installations.paths` only *adds* candidates;
+    // Gradle's own auto-detection (system JDKs, `JAVA_HOME`) still applies.
+    if !jvms.installed.is_empty() {
+        let joined = jvms
+            .installed
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        args.push(format!("-Porg.gradle.java.installations.paths={joined}").into());
+    }
+
+    // The JVM Gradle runs on must be one it can run on, which only a
+    // failure says: a build whose settings plugins need a newer JVM than
+    // `JAVA_HOME` (micronaut-core's needs 25), or a Gradle older than the
+    // JVM, which can't read its class files (disruptor's Gradle 8.10 on 25).
+    // Generation runs first, so its failure picks the JVM both runs use.
+    let generation = run_generation(gradle, &mut args, root, java_home_used, options)?;
+    if let Some(other) = generation.as_ref().and_then(|out| {
+        fitting_java_home(
+            &String::from_utf8_lossy(&out.stderr),
+            release,
+            java_home_used,
+            &jvms.installed,
+            options,
+        )
+    }) {
+        *java_home_used = other.to_string_lossy().into_owned();
+        run_generation(gradle, &mut args, root, java_home_used, options)?;
+    }
+    let mut output = invoke_gradle(gradle, &args, root, java_home_used, options)?;
+    if !output.status.success() {
+        // A model run that wrote no model on a JVM its Gradle doesn't run on
+        // failed for that, whatever its message (REQ-0996): Gradle 6.0.1
+        // on Java 25 fails as its Groovy can't initialize.
+        let other = fitting_java_home(
+            &String::from_utf8_lossy(&output.stderr),
+            release,
+            java_home_used,
+            &jvms.installed,
+            options,
+        )
+        .or_else(|| {
+            if output_path.exists() {
+                return None;
+            }
+            supported_java_home(release?, java_home_used, &jvms.installed, options)
+        });
+        if let Some(other) = other
+            && other.to_string_lossy() != java_home_used.as_str()
+        {
+            *java_home_used = other.to_string_lossy().into_owned();
+            std::fs::remove_file(output_path).ok();
+            run_generation(gradle, &mut args, root, java_home_used, options)?;
+            output = invoke_gradle(gradle, &args, root, java_home_used, options)?;
+        }
+    }
+
+    if !output.status.success()
+        && !output_path.exists()
+        && retry::needs_dead_jcenter_plugin_substitution(&String::from_utf8_lossy(&output.stderr))
+        && !args
+            .iter()
+            .any(|arg| arg.as_os_str() == "-PvlieSubstituteDeadJcenterPlugins=true")
+    {
+        options
+            .report_warn("Retrying with the supported JFrog plugin from the build's repositories");
+        args.push("-PvlieSubstituteDeadJcenterPlugins=true".into());
+        run_generation(gradle, &mut args, root, java_home_used, options)?;
+        output = invoke_gradle(gradle, &args, root, java_home_used, options)?;
+    }
+
+    // Retry an included build under its trusted enclosing build's dependency
+    // verification policy when standalone verification could not load it.
+    if !output.status.success()
+        && !output_path.exists()
+        && release.is_none_or(|r| r >= GradleRelease::DEPENDENCY_VERIFICATION)
+        && String::from_utf8_lossy(&output.stderr).contains("Dependency verification failed")
+        && let Some(outer) = gradle.parent()
+        && let Ok(included) = root.canonicalize()
+        && included != outer
+        && included.starts_with(outer)
+        && outer.join("gradle/verification-metadata.xml").is_file()
+        && super::ensure_workspace_trusted(outer, options, "Gradle").is_ok()
+    {
+        let mut target = std::ffi::OsString::from("-Dvlie.includedBuild=");
+        target.push(included);
+        args.push(target.into());
+        run_generation(gradle, &mut args, outer, java_home_used, options)?;
+        match invoke_gradle(gradle, &args, outer, java_home_used, options) {
+            Ok(retry) if output_path.exists() => output = retry,
+            Err(error) if error.ends_sync() => return Err(error),
+            _ => {}
+        }
+    }
+
+    // A build that produced a model produced a model, whatever its exit code
+    // says. The two are genuinely independent: `vlieProjectModel` runs in
+    // `doLast` and writes its output, and Gradle can still fail the build
+    // afterwards for reasons that have nothing to do with the model.
+    //
+    // elasticsearch is the case that forced this. It runs with deprecation
+    // warnings promoted to failures, so after fourteen minutes of successful
+    // work Gradle exits non-zero with "Deprecated Gradle features were used in
+    // this build, making it incompatible with Gradle 10" — and the complete
+    // 5.5 MB model, 524 modules and 716 resolved jars, was thrown away on the
+    // exit code alone. A task failure in one unrelated subproject does the same.
+    //
+    // So: if the output exists and parses, use it, and record the failure in
+    // the model, which then isn't complete (REQ-8698). If it does not exist or
+    // doesn't parse, the exit code is the only evidence there is and the
+    // failure stands.
+    let parsed = std::fs::File::open(output_path)
+        .ok()
+        .map(|file| super::config::read_model(std::io::BufReader::new(file)));
+    let raw = match parsed {
+        Some(Ok(raw)) => raw,
+        Some(Err(parse_error)) => {
+            std::fs::remove_file(output_path).ok();
+            if output.status.success() {
+                return Err(SyncError::ParseError(parse_error.to_string()));
+            }
+            return Err(tool::network_failure(&output, options.offline)
+                .unwrap_or_else(|| SyncError::GradleFailed(model_error_lines(&output))));
+        }
+        None => {
+            if output.status.success() {
+                return Err(SyncError::ParseError(
+                    "Gradle did not produce sync output".into(),
+                ));
+            }
+            return Err(tool::network_failure(&output, options.offline)
+                .unwrap_or_else(|| SyncError::GradleFailed(model_error_lines(&output))));
+        }
+    };
+    let failure = (!output.status.success()).then(|| {
+        // Visible, not silent: a model salvaged from a failed build may be
+        // missing whatever the failing part would have contributed, and the
+        // unresolved-reference rate in a corpus report is where that shows up.
+        tracing::warn!(
+            root = %root.display(),
+            "Gradle exited with a failure but produced a model; using it, recorded as incomplete"
+        );
+        if let Some(network) = tool::network_failure(&output, options.offline) {
+            tracing::warn!(
+                root = %root.display(),
+                error = %network,
+                "the build needed the network"
+            );
+        }
+        tool::error_lines(BuildTool::Gradle, &output)
+    });
+
+    for warning in build_warnings(&String::from_utf8_lossy(&output.stderr)) {
+        options.report_warn(&format!("Warning: {warning}"));
+    }
+
+    Ok(ModelRun { raw, failure })
+}
+
+fn model_error_lines(output: &std::process::Output) -> String {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if let Some(start) = stderr.find("Dependency verification failed") {
+        return stderr[start..]
+            .lines()
+            .take(20)
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    tool::error_lines(BuildTool::Gradle, output)
+}
+
+/// The options every model run passes Gradle `release`, a release the
+/// wrapper doesn't name being taken as a current one.
+fn model_task_options(release: Option<GradleRelease>) -> Vec<PathBuf> {
+    let mut options = vec![
+        // The init script resolves each project's configurations directly
+        // inside its task action. Under Gradle's parallel project execution
+        // (many real builds enable `org.gradle.parallel=true`), one
+        // project's task can end up resolving another project's
+        // configuration through a `ProjectDependency` without the
+        // exclusive lock Gradle requires for cross-project resolution,
+        // failing with "was attempted without an exclusive lock". Forcing
+        // serial execution for this one-time metadata extraction avoids the
+        // whole class of error — correctness matters far more than speed
+        // here.
+        "--no-parallel".into(),
+        // Isolated Projects forbids exactly what a whole-build model query is:
+        // reaching every project from one task. The init script walks
+        // `rootProject.allprojects` and reads each project's source sets,
+        // configurations and tasks, so on a build that turns the mode on
+        // (`org.gradle.isolated-projects=true` in its own `gradle.properties`
+        // — junit-framework does) the model task fails outright with "Project
+        // ':x' cannot access 'Project.task' functionality on subprojects via
+        // 'allprojects'", and the project gets no classpath at all even though
+        // its own build is perfectly healthy.
+        //
+        // Turning it off for *this* invocation only relaxes a restriction on
+        // what this one-off introspection may read; it changes nothing about
+        // how the project itself builds, and no build runs here — the model
+        // task configures and queries. The configuration cache goes with it
+        // because Isolated Projects is built on top of it, and a cached
+        // configuration is worth nothing to a task that runs once and whose
+        // whole purpose is to observe the current state.
+        //
+        // The deeper fix is a model task that builds per-project models and
+        // aggregates them, which is what the mode is designed to allow; that
+        // is a rewrite of the init script's traversal rather than a flag.
+        "-Dorg.gradle.isolated-projects=false".into(),
+        // Keep the build JVM and Kotlin compiler scoped to this invocation.
+        "--no-daemon".into(),
+        "-Pkotlin.compiler.execution.strategy=in-process".into(),
+    ];
+    // Gradle before 6.6 has no configuration cache and fails the task on the
+    // option, so only a release that has one is told to skip it (BUG-0996).
+    if release.is_none_or(|r| r >= GradleRelease::CONFIGURATION_CACHE) {
+        options.push("--no-configuration-cache".into());
+    }
+    options
+}
+
+/// A Gradle release, as its major and minor version.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct GradleRelease {
+    major: u32,
+    minor: u32,
+}
+
+impl GradleRelease {
+    /// The first release with dependency verification.
+    const DEPENDENCY_VERIFICATION: Self = Self::new(6, 2);
+
+    /// The first release with a configuration cache.
+    const CONFIGURATION_CACHE: Self = Self::new(6, 6);
+
+    const fn new(major: u32, minor: u32) -> Self {
+        Self { major, minor }
+    }
+
+    /// The release a distribution's file name names, as in
+    /// `gradle-6.0.1-bin.zip` or `gradle-9.1.0-rc-2-all.zip`.
+    fn from_distribution(name: &str) -> Option<Self> {
+        let version = name.strip_prefix("gradle-")?.split('-').next()?;
+        let mut parts = version.split('.');
+        let major = parts.next()?.parse().ok()?;
+        let minor = parts.next().map_or(Some(0), |m| m.parse().ok())?;
+        Some(Self::new(major, minor))
+    }
+
+    /// The Java versions this release runs on, from the table "Java
+    /// Compatibility" in Gradle's compatibility notes: Gradle 9 needs Java
+    /// 17, and each Java version from 9 on runs the first release the table
+    /// gives it and every later one. A release newer than the table's last
+    /// row has no known ceiling.
+    fn running_java(self) -> RangeInclusive<u32> {
+        const FIRST_RUNNING: [(u32, GradleRelease); 19] = [
+            (9, GradleRelease::new(4, 3)),
+            (10, GradleRelease::new(4, 7)),
+            (11, GradleRelease::new(5, 0)),
+            (12, GradleRelease::new(5, 4)),
+            (13, GradleRelease::new(6, 0)),
+            (14, GradleRelease::new(6, 3)),
+            (15, GradleRelease::new(6, 7)),
+            (16, GradleRelease::new(7, 0)),
+            (17, GradleRelease::new(7, 3)),
+            (18, GradleRelease::new(7, 5)),
+            (19, GradleRelease::new(7, 6)),
+            (20, GradleRelease::new(8, 3)),
+            (21, GradleRelease::new(8, 5)),
+            (22, GradleRelease::new(8, 8)),
+            (23, GradleRelease::new(8, 10)),
+            (24, GradleRelease::new(8, 14)),
+            (25, GradleRelease::new(9, 1)),
+            (26, GradleRelease::new(9, 4)),
+            (27, GradleRelease::new(9, 8)),
+        ];
+        let lowest = if self.major >= 9 { 17 } else { 8 };
+        let newest_release = FIRST_RUNNING[FIRST_RUNNING.len() - 1].1;
+        let highest = if self > newest_release {
+            u32::MAX
+        } else {
+            FIRST_RUNNING
+                .iter()
+                .filter(|(_, first)| *first <= self)
+                .map(|(java, _)| *java)
+                .max()
+                .unwrap_or(8)
+        };
+        lowest..=highest
+    }
+}
+
+/// The Gradle release the wrapper `gradle` downloads, from the
+/// `distributionUrl` of the `gradle/wrapper/gradle-wrapper.properties` beside
+/// it; `None` for a Gradle on `PATH` or a URL that names no release.
+fn wrapper_release(gradle: &Path) -> Option<GradleRelease> {
+    let properties = gradle
+        .parent()?
+        .join("gradle/wrapper/gradle-wrapper.properties");
+    let text = std::fs::read_to_string(properties).ok()?;
+    let url = text
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("distributionUrl="))?;
+    GradleRelease::from_distribution(url.rsplit('/').next()?)
+}
+
+/// Runs the build's source generators, the init script's `vlieGenerate`
+/// task, in an invocation of its own before the model task (REQ-9761).
+///
+/// `--continue` lets every generator that can run do so, and a failure only
+/// leaves that generator's output missing: the model task still runs after
+/// it, so a module whose generator fails still gets a model (ADR-0402).
+/// `None` when Gradle couldn't be started.
+///
+/// # Errors
+///
+/// An error that [`SyncError::ends_sync`], which no later run would avoid.
+fn run_generation(
+    gradle: &Path,
+    model_args: &mut Vec<PathBuf>,
+    root: &Path,
+    java_home: &str,
+    options: &SyncOptions,
+) -> Result<Option<std::process::Output>, SyncError> {
+    let args: Vec<PathBuf> = model_args
+        .iter()
+        .map(|a| {
+            if a.as_os_str() == "vlieProjectModel" {
+                PathBuf::from("vlieGenerate")
+            } else {
+                a.clone()
+            }
+        })
+        .chain(std::iter::once(PathBuf::from("--continue")))
+        .collect();
+    match invoke_gradle(gradle, &args, root, java_home, options) {
+        Ok(output) => {
+            if !output.status.success() {
+                // A protoc plugin the build locates by an executable that
+                // still doesn't exist, as one it compiles from C++ on a host
+                // with no C++ toolchain, fails its generator: the retry runs
+                // protoc without the missing plugins, so the messages and
+                // every other plugin's output are still generated.
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                let missing = missing_protoc_plugins(&stderr);
+                if !missing.is_empty()
+                    && !model_args
+                        .iter()
+                        .any(|arg| arg.as_os_str() == "-PvlieSkipNativeCodegen=true")
+                {
+                    options.report_warn(&format!(
+                        "Warning: protoc plugins whose executable is missing ({}); \
+                         generating without them.",
+                        missing.join("; ")
+                    ));
+                    let mut fallback = args.clone();
+                    fallback.push(PathBuf::from("-PvlieSkipNativeCodegen=true"));
+                    match invoke_gradle(gradle, &fallback, root, java_home, options) {
+                        Ok(retry) if retry.status.success() => {
+                            model_args.push(PathBuf::from("-PvlieSkipNativeCodegen=true"));
+                            return Ok(Some(retry));
+                        }
+                        Err(e) if e.ends_sync() => return Err(e),
+                        Ok(_) | Err(_) => {}
+                    }
+                }
+                options.report_warn(
+                    "Warning: some of the build's source generators failed; their output is \
+                     missing from the model.",
+                );
+            }
+            Ok(Some(output))
+        }
+        Err(e) if e.ends_sync() => Err(e),
+        Err(e) => {
+            options.report_warn(&format!(
+                "Warning: the build's source generators did not run: {e}"
+            ));
+            Ok(None)
+        }
+    }
+}
+
+/// The generators the init script found with a protoc plugin whose
+/// executable is missing, each as its task path and the plugins, from the
+/// `vlie-native-codegen:` lines it writes to standard error.
+fn missing_protoc_plugins(stderr: &str) -> Vec<&str> {
+    let mut found: Vec<&str> = stderr
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("vlie-native-codegen: "))
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+/// The warnings the init script wrote about the build, as its
+/// `vlie-warning:` lines on standard error say them, each once.
+fn build_warnings(stderr: &str) -> Vec<&str> {
+    let mut found: Vec<&str> = Vec::new();
+    for warning in stderr
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("vlie-warning: "))
+    {
+        if !found.contains(&warning) {
+            found.push(warning);
+        }
+    }
+    found
+}
+
+/// Merges `buildSrc`'s own project model into `raw`, if `<root>/buildSrc`
+/// exists and looks like a real Gradle build.
+///
+/// Gradle auto-includes `buildSrc` as a separate, implicit composite build —
+/// it is compiled and made available to the outer build's own classpath, but
+/// it is never a member of `rootProject.allprojects`, so the init script's
+/// walk above sees zero modules for it. Every `buildSrc/*.kt`/`.java` file
+/// (a precompiled script plugin, a shared build-logic helper) then had no
+/// classpath at all: `org.gradle.api.Project`, a version-catalog accessor
+/// (`libs.someLib`, generated per-project by Gradle as `LibrariesForLibs`),
+/// or any other Gradle API type reported unresolved, purely because the
+/// module holding it was never modeled — not because its classpath was
+/// filtered or incomplete. Fixed by invoking the very same model-extraction
+/// init script a second time, with `buildSrc` itself as the invocation's
+/// root (Gradle then resolves it as its own build, `gradleApi()` and
+/// version-catalog accessors included, through the exact same lenient
+/// `artifactView` this init script already uses for the outer build), and
+/// splicing its modules/jars into the outer model — remapping every id and
+/// path so the merged model reads as if `buildSrc` were an ordinary
+/// subproject of the one being synced.
+///
+/// Best-effort: a `buildSrc` that fails to sync (a build script error, an
+/// unusual layout) leaves the outer model exactly as it already was rather
+/// than failing the whole sync over build tooling, not application code.
+///
+/// # Errors
+///
+/// An error that [`SyncError::ends_sync`], which fails the whole sync.
+fn sync_and_merge_buildsrc(
+    root: &Path,
+    gradle: &Path,
+    script: &InitScript,
+    java_home: &str,
+    options: &SyncOptions,
+    raw: &mut ProjectConfig,
+) -> Result<(), SyncError> {
+    let buildsrc_dir = root.join("buildSrc");
+    let has_build_script = buildsrc_dir.join("build.gradle").exists()
+        || buildsrc_dir.join("build.gradle.kts").exists();
+    if !has_build_script {
+        return Ok(());
+    }
+    let subbuild_options = options.with_inherited_subbuild(&buildsrc_dir);
+    if super::ensure_workspace_trusted(&buildsrc_dir, &subbuild_options, "Gradle").is_err() {
+        return Ok(());
+    }
+    let _buildsrc_lock = super::run::acquire_sync_lock(&buildsrc_dir)?;
+
+    let mut args = script.model_args(wrapper_release(gradle));
+    if options.offline {
+        args.push("--offline".into());
+    }
+    // Only this run's output is read, so whatever an earlier run left is
+    // removed first.
+    let output_path = buildsrc_dir.join(SYNC_OUTPUT);
+    std::fs::remove_file(&output_path).ok();
+    match invoke_gradle(gradle, &args, &buildsrc_dir, java_home, options) {
+        Ok(_) => {}
+        Err(e) if e.ends_sync() => return Err(e),
+        Err(_) => return Ok(()),
+    }
+    let Ok(file) = std::fs::File::open(&output_path) else {
+        if options.verbose {
+            options.report_warn("buildSrc produced no model; leaving its classpath unresolved");
+        }
+        return Ok(());
+    };
+    let parsed = super::config::read_model(std::io::BufReader::new(file));
+    std::fs::remove_file(&output_path).ok();
+    if let Ok(buildsrc_raw) = parsed {
+        merge_buildsrc_model(root, raw, buildsrc_raw);
+    }
+    Ok(())
+}
+
+/// Splices `buildsrc_raw` — a `ProjectConfig` synced with `buildSrc` itself
+/// as the invocation root — into `raw`, remapping every id and path so the
+/// merged model reads as if `buildSrc` were an ordinary subproject of the
+/// build being synced. Pulled out of [`sync_and_merge_buildsrc`] as a pure
+/// function so the remapping itself — the part with real logic to get
+/// wrong — is unit-testable without invoking Gradle.
+fn merge_buildsrc_model(root: &Path, raw: &mut ProjectConfig, buildsrc_raw: ProjectConfig) {
+    super::nested::merge_build(root, raw, buildsrc_raw, "buildSrc");
+}
+
+/// Drop the source roots of Gradle's own Kotlin DSL accessors from every
+/// module: the `kotlin-dsl` plugin registers source sets of typed accessors
+/// around Gradle's API, in `buildSrc`, an included build or any build-logic
+/// project, which call internal Kotlin DSL runtime helpers no classpath this
+/// sync resolves. They aren't project source, so analyzing them reported
+/// thousands of false positives (K06004, K11003) nobody could fix, while
+/// annotation processor output stays in scope (#495). They don't carry the
+/// `generated` marker, so the exclusion keys on the path Gradle always
+/// writes them to.
+fn drop_kotlin_dsl_roots(config: &mut ProjectConfig) {
+    let dsl = |path: &str| path.contains("generated-sources/kotlin-dsl");
+    for module in &mut config.modules {
+        module.source_roots.retain(|r| !dsl(&r.path));
+        for compilation in &mut module.compilations {
+            compilation.source_roots.retain(|r| !dsl(r));
+        }
+    }
+}
+
+/// Drop the class names a `compilerArgs` list holds: Gradle runs javac
+/// through `JavaCompiler.getTask`, in process or in a worker, and hands it
+/// the arguments as options, which rejects a class name there, so no
+/// operand reaches javac's annotation processing. A compile forked to a
+/// `forkOptions.executable` runs javac's command line instead
+/// (`CommandLineJavaCompiler`), where a class name is an operand, so its
+/// arguments stay as the build wrote them.
+fn drop_javac_operands(config: &mut ProjectConfig) {
+    for module in &mut config.modules {
+        if let Some(compiler) = &mut module.compiler
+            && !compiler.java_compiler_command_line
+        {
+            let args = std::mem::take(&mut compiler.java_compiler_args);
+            compiler.java_compiler_args = super::maven::drop_operands(args);
+        }
+        for compilation in &mut module.compilations {
+            if compilation.java_compiler_command_line {
+                continue;
+            }
+            if let Some(args) = compilation.java_compiler_args.take() {
+                compilation.java_compiler_args = Some(super::maven::drop_operands(args));
+            }
+        }
+    }
+}
+
+/// The bundled init script written to a directory of one sync's own, which
+/// is removed when the value is dropped.
+pub struct InitScript {
+    dir: PathBuf,
+    path: PathBuf,
+}
+
+impl InitScript {
+    /// The script's path, to pass Gradle as `--init-script`.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn registry(&self) -> PathBuf {
+        self.dir.join("daemon")
+    }
+
+    fn registry_option(&self) -> PathBuf {
+        let mut option = std::ffi::OsString::from("-Dorg.gradle.daemon.registry.base=");
+        option.push(self.registry());
+        option.into()
+    }
+
+    fn model_args(&self, release: Option<GradleRelease>) -> Vec<PathBuf> {
+        let mut args = vec![
+            "--init-script".into(),
+            self.path.clone(),
+            "vlieProjectModel".into(),
+            "--quiet".into(),
+            self.registry_option(),
+        ];
+        args.extend(model_task_options(release));
+        args
+    }
+}
+
+impl Drop for InitScript {
+    fn drop(&mut self) {
+        // Nothing reads the script once the sync ends; a directory left
+        // behind is only clutter in the temp directory.
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Bundled Gradle init script that extracts the project model.
+///
+/// This script is shipped with the vlie binary and invoked via
+/// `gradle --init-script <init_script> vlieProjectModel`. Each call writes it
+/// to a directory named by the process and a counter, because syncs that run
+/// at once, from one process or from binaries of different versions, would
+/// otherwise overwrite each other's script at one shared path.
+pub fn bundled_gradle_init_script() -> Result<InitScript, SyncError> {
+    let init_script = include_str!("gradle/vlie-gradle-init.gradle");
+
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("vlie-gradle-init-{}-{n}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let script = InitScript {
+        path: dir.join("vlie-gradle-init.gradle"),
+        dir,
+    };
+    let init_script = init_script.replace(
+        "@SCHEMA@",
+        &super::config::PROJECT_CONFIG_VERSION.to_string(),
+    );
+    std::fs::write(&script.path, init_script)?;
+    Ok(script)
+}
+
+/// Run Gradle once with an explicit `JAVA_HOME`, for at most the sync's
+/// timeout.
+///
+/// # Errors
+///
+/// What [`tool::run`] gives.
+fn invoke_gradle(
+    gradle: &Path,
+    args: &[PathBuf],
+    root: &Path,
+    java_home: &str,
+    options: &SyncOptions,
+) -> Result<std::process::Output, SyncError> {
+    let mut cmd = Command::new(gradle);
+    cmd.args(args).current_dir(root);
+    if java_home.is_empty() {
+        cmd.env_remove("JAVA_HOME");
+    } else {
+        cmd.env("JAVA_HOME", java_home);
+    }
+    // Only the run that compiles captures; the init script reads the
+    // environment (ADR-0592).
+    if let Some(kit) = &options.capture
+        && args.iter().any(|a| a.as_os_str() == "vlieGenerate")
+    {
+        kit.apply(&mut cmd);
+    }
+    if let Some(home) = super::process::fallback_gradle_user_home() {
+        cmd.env("GRADLE_USER_HOME", home);
+    }
+    // Parallel fixtures must not contend for the user's Gradle journal or
+    // leave a daemon running after the temporary project is removed. Each
+    // short-lived JVM runs one small build, so stop at the first JIT tier.
+    #[cfg(test)]
+    cmd.env("GRADLE_USER_HOME", options.project_dir.join(".gradle-home"))
+        .args([
+            "--no-daemon",
+            "--max-workers=1",
+            "-Dorg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1",
+        ]);
+
+    if options.verbose {
+        options.report_info(&format!(
+            "Invoking Gradle: {} {:?}",
+            gradle.display(),
+            cmd.get_args()
+        ));
+    }
+    tool::run(&mut cmd, BuildTool::Gradle, options)
+}
+
+/// The installed JDK a Gradle failure says to run on instead: the smallest
+/// at least the version a build requires, or — when Gradle can't read the
+/// current JVM's class files — the newest installed JDK inside the wrapper
+/// release's supported range when known (REQ-0996), else the newest below the
+/// unreadable JVM. `None` when the failure says neither.
+fn fitting_java_home(
+    stderr: &str,
+    release: Option<GradleRelease>,
+    java_home: &str,
+    installed: &[PathBuf],
+    options: &SyncOptions,
+) -> Option<PathBuf> {
+    let (home, why) = if let Some(required) = required_jvm_major(stderr) {
+        (
+            java_home_at_least(installed, required)?,
+            format!("needs JVM {required}"),
+        )
+    } else {
+        let unreadable = unsupported_class_major(stderr)?;
+        if let Some(supported) =
+            release.and_then(|rel| supported_java_home(rel, java_home, installed, options))
+        {
+            return Some(supported);
+        }
+        // Class file major version 69 is Java 25.
+        let java = unreadable.checked_sub(44)?;
+        (
+            java_home_below(installed, java)?,
+            format!("can't run on Java {java}"),
+        )
+    };
+    if options.verbose {
+        options.report_info(&format!("Gradle {why}; retrying with {}", home.display()));
+    }
+    Some(home)
+}
+
+/// The newest installed JDK `release` runs on, where Gradle ran on
+/// `java_home`, a JVM outside that range; `None` where `java_home` is in the
+/// range or isn't a JDK, or no installed JDK is in it.
+fn supported_java_home(
+    release: GradleRelease,
+    java_home: &str,
+    installed: &[PathBuf],
+    options: &SyncOptions,
+) -> Option<PathBuf> {
+    let running = release.running_java();
+    let used = jdk_feature_version(Path::new(java_home))?;
+    if running.contains(&used) {
+        return None;
+    }
+    let (_, home) = installed
+        .iter()
+        .filter_map(|path| jdk_feature_version(path).map(|v| (v, path)))
+        .filter(|(v, _)| running.contains(v))
+        .max()?;
+    if options.verbose {
+        options.report_info(&format!(
+            "Gradle {}.{} doesn't run on Java {used}; retrying with {}",
+            release.major,
+            release.minor,
+            home.display()
+        ));
+    }
+    Some(home.clone())
+}
+
+/// The class file major version a Gradle failure says it can't read, as in
+/// `Unsupported class file major version 69`.
+fn unsupported_class_major(stderr: &str) -> Option<u32> {
+    let rest = stderr
+        .split_once("Unsupported class file major version ")?
+        .1;
+    rest.chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .ok()
+}
+
+/// The newest installed JDK whose major version is below `major`.
+fn java_home_below(installed: &[PathBuf], major: u32) -> Option<PathBuf> {
+    installed
+        .iter()
+        .filter_map(|path| jdk_feature_version(path).map(|v| (v, path.clone())))
+        .filter(|(v, _)| *v < major)
+        .max()
+        .map(|(_, path)| path)
+}
+
+/// The JVM major version a Gradle failure says it needs, if it says so.
+///
+/// Gradle's message is stable and explicit: `Dependency requires at least JVM
+/// runtime version 25. This build uses a Java 21 JVM.` Matching on it is
+/// narrower than guessing from the failure class, and a message that does not
+/// say this yields `None` rather than a speculative retry.
+fn required_jvm_major(stderr: &str) -> Option<u32> {
+    let marker = "requires at least JVM runtime version ";
+    let rest = stderr.split_once(marker)?.1;
+    rest.chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .ok()
+}
+
+/// An installed JDK whose major version is at least `major`, smallest first.
+///
+/// Smallest sufficient rather than newest available: a build asking for 25 is
+/// likelier to work on 25 than on whatever is newest, and the pinned default
+/// exists precisely because bleeding-edge JDKs break older Gradle versions.
+fn java_home_at_least(installed: &[PathBuf], major: u32) -> Option<PathBuf> {
+    let mut candidates: Vec<(u32, PathBuf)> = installed
+        .iter()
+        .filter_map(|path| jdk_feature_version(path).map(|v| (v, path.clone())))
+        .filter(|(v, _)| *v >= major)
+        .collect();
+    candidates.sort();
+    candidates.into_iter().next().map(|(_, path)| path)
+}
+
+/// Every distinct JDK installed under `mise`'s own install directory
+/// (`~/.local/share/mise/installs/java/*`), canonicalized and deduplicated —
+/// `mise` keeps several version-alias entries (`21`, `21.0`, `21.0.2`, ...)
+/// as symlinks to the same real install, which Gradle's toolchain probing
+/// would otherwise see as separate (but identical) candidates. Other version
+/// managers (sdkman, jenv, ...) are not scanned. Returns an empty `Vec` when
+/// `$HOME` can't be read or `mise` has no Java installs at all — callers
+/// treat that as "nothing extra to advertise", not an error.
+fn discover_java_installations() -> Vec<PathBuf> {
+    match std::env::var_os("HOME").map(PathBuf::from) {
+        Some(home) => discover_java_installations_under(&home),
+        None => Vec::new(),
+    }
+}
+
+/// Core of [`discover_java_installations`], parameterized on the home
+/// directory to check against — split out so tests don't need to mutate the
+/// real `$HOME`.
+fn discover_java_installations_under(home: &Path) -> Vec<PathBuf> {
+    let mise_java_dir = home.join(".local/share/mise/installs/java");
+    let Ok(entries) = std::fs::read_dir(&mise_java_dir) else {
+        return Vec::new();
+    };
+
+    let mut seen = FxHashSet::default();
+    let mut paths = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(canon) = entry.path().canonicalize() else {
+            continue;
+        };
+        if canon.join("bin").join("java").exists() && seen.insert(canon.clone()) {
+            paths.push(canon);
+        }
+    }
+    paths
+}
+
+/// Find Gradle executable (wrapper or system).
+/// The Gradle that runs the build at `root`: the wrapper in `root` or, for a
+/// build nested in the project at `project`, in the nearest directory
+/// between them, because the outer build runs an included build with its
+/// own Gradle, and else the `gradle` on `PATH`. elasticsearch's
+/// `build-tools-internal` has no wrapper, and the `PATH` Gradle, newer
+/// than the 9.7.1 the repository pins, failed its dependency verification.
+fn find_gradle(root: &Path, options: &SyncOptions) -> Result<PathBuf, SyncError> {
+    let project = options
+        .project_dir
+        .canonicalize()
+        .unwrap_or_else(|_| options.project_dir.clone());
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    if let Some(wrapper) = wrapper_in(&root)? {
+        return Ok(wrapper);
+    }
+    if super::ensure_workspace_trusted(&project, options, "Gradle").is_ok() {
+        for dir in root
+            .ancestors()
+            .skip(1)
+            .take_while(|d| d.starts_with(&project))
+        {
+            if !crate::trust::has_nested_vcs_root(dir, &project)
+                && let Some(wrapper) = wrapper_in(dir)?
+            {
+                return Ok(wrapper);
+            }
+        }
+    }
+    which::which("gradle").map_err(|_| SyncError::NoGradle)
+}
+
+/// The Gradle wrapper in `dir`, if it has one, made executable where it
+/// isn't (REQ-1139).
+fn wrapper_in(dir: &Path) -> Result<Option<PathBuf>, SyncError> {
+    for filename in &["gradlew", "gradlew.bat"] {
+        let wrapper = dir.join(filename);
+        if wrapper.exists() {
+            // `cmd.current_dir(root)` below would otherwise resolve this
+            // relative wrapper path against the child's new cwd instead of
+            // the process's original one.
+            let wrapper = wrapper.canonicalize()?;
+            if crate::trust::has_nested_vcs_root(wrapper.parent().unwrap_or(dir), dir) {
+                continue;
+            }
+            tool::ensure_executable(&wrapper)?;
+            return Ok(Some(wrapper));
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+#[cfg(unix)]
+mod failure_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::super::config::{
+        ClasspathItem, DependencyConfig, DependencyRef, ModuleConfig, ModuleDepConfig,
+        SourceRootConfig,
+    };
+    use vlie_common::testing::lacks;
+
+    use super::*;
+
+    /// A file dependency `main` and `test` both compile against, as
+    /// `gradleApi()` or `files(..)` is, reaches `test`'s classpath too, not
+    /// only the scope of the source set that pooled it first. byte-buddy's
+    /// Gradle plugin tests lost the Gradle API and byte-buddy that way.
+    ///
+    /// Runs the real init script, so it needs `gradle` on `PATH`.
+    #[test]
+    fn a_file_dependency_reaches_every_source_set_that_compiles_against_it() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("settings.gradle", "rootProject.name = 'p'\n");
+        write(
+            "build.gradle",
+            "plugins { id 'java' }\ndependencies { implementation files('libs/a.jar') }\n",
+        );
+        write("libs/a.jar", "");
+        write("src/main/java/p/A.java", "package p; class A {}\n");
+        write("src/test/java/p/ATest.java", "package p; class ATest {}\n");
+
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let config = sync_gradle(&root, &options).unwrap();
+
+        let module = &config.modules[0];
+        let jar = root.join("libs/a.jar");
+        for name in ["main", "test"] {
+            let compilation = module
+                .effective_compilations()
+                .into_iter()
+                .find(|c| c.name == name)
+                .unwrap();
+            assert!(
+                module
+                    .compilation_archives(&config, &compilation)
+                    .contains(&jar),
+                "{name} lacks {}: {:?}",
+                jar.display(),
+                module.compilation_archives(&config, &compilation)
+            );
+        }
+    }
+
+    /// A compile task whose classpath the build sets, as caffeine compiles
+    /// its generated `codeGen` set against `main`'s output and runtime
+    /// classpath, gives its compilation that classpath: the jars and the
+    /// `main` compilation, not its own empty configuration's. Needs `gradle`
+    /// on `PATH`, as the tests above do.
+    #[test]
+    fn a_compile_tasks_own_classpath_is_its_compilations() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("settings.gradle", "rootProject.name = 'p'\n");
+        write(
+            "build.gradle",
+            "plugins { id 'java' }\n\
+             dependencies { implementation files('libs/a.jar') }\n\
+             sourceSets { gen }\n\
+             tasks.named('compileGenJava') {\n\
+               classpath = files(sourceSets.main.runtimeClasspath, sourceSets.main.output)\n\
+             }\n",
+        );
+        write("libs/a.jar", "");
+        write("src/main/java/p/A.java", "package p; class A {}\n");
+        write("src/gen/java/p/G.java", "package p; class G {}\n");
+        // The classes directory exists once `main` is built, as a sync after a
+        // build finds it.
+        std::fs::create_dir_all(root.join("build/classes/java/main")).unwrap();
+
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let config = sync_gradle(&root, &options).unwrap();
+
+        let module = &config.modules[0];
+        let generated = module
+            .effective_compilations()
+            .into_iter()
+            .find(|c| c.name == "gen")
+            .unwrap();
+        assert_eq!(generated.depends_on, ["main"]);
+        assert!(
+            module
+                .compilation_archives(&config, &generated)
+                .contains(&root.join("libs/a.jar")),
+            "{:?}",
+            module.compilation_archives(&config, &generated)
+        );
+        // REQ-9995: the order javac gets, `main`'s output first, as
+        // `main.runtimeClasspath` starts with it. REQ-9985: the JDK the task
+        // compiles with.
+        let main_at = generated.classpath.iter().position(|item| {
+            matches!(item, ClasspathItem::Compilation { module, compilation }
+                if module == ":" && compilation == "main")
+        });
+        let jar_at = generated.classpath.iter().position(|item| {
+            matches!(item, ClasspathItem::Archive { index }
+                if config.jar_pool[*index].path == root.join("libs/a.jar").to_string_lossy())
+        });
+        assert!(
+            matches!((main_at, jar_at), (Some(m), Some(j)) if m < j),
+            "{:?}",
+            generated.classpath
+        );
+        assert!(
+            generated
+                .java_home
+                .as_deref()
+                .is_some_and(|home| Path::new(home).join("bin").is_dir()),
+            "{:?}",
+            generated.java_home
+        );
+    }
+
+    /// The javac arguments a compile task's argument providers add reach the
+    /// compilation, as elasticsearch's `--patch-module java.base=<stub>`
+    /// does, after the task's own arguments and before the `-target` and the
+    /// processing option `vlieJavacArgs` adds. Needs `gradle` on `PATH`, as
+    /// the tests above do.
+    #[test]
+    fn a_compile_tasks_provider_arguments_reach_its_compilation() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("settings.gradle", "rootProject.name = 'p'\n");
+        write(
+            "build.gradle",
+            "plugins { id 'java' }\n\
+             tasks.named('compileJava') {\n\
+               options.compilerArgs << '-Xlint:all' << '-Xplugin:ErrorProne -Xep:NullAway:ERROR'\n\
+               options.compilerArgumentProviders.add({ ['--patch-module', 'java.base=/x.jar'] } as org.gradle.process.CommandLineArgumentProvider)\n\
+             }\n",
+        );
+        write("src/main/java/p/A.java", "package p; class A {}\n");
+
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let config = sync_gradle(&root, &options).unwrap();
+        let main = config.modules[0]
+            .compilations
+            .iter()
+            .find(|c| c.name == "main")
+            .unwrap();
+        // The target is the JDK Gradle runs on, so only its option is fixed.
+        let args = main.java_compiler_args.as_deref().unwrap();
+        assert_eq!(
+            [&args[..5], &args[6..]].concat(),
+            [
+                "-Xlint:all",
+                "-Xplugin:ErrorProne -Xep:NullAway:ERROR",
+                "--patch-module",
+                "java.base=/x.jar",
+                "-target",
+                "-proc:none"
+            ],
+            "{args:?}"
+        );
+    }
+
+    /// REQ-9985: a task forked to another JDK's `javac` compiles with that
+    /// JDK, as a Gradle 6.5 build on JDK 14 forks JDK 8 for source 1.6, and
+    /// an unforked task with the JVM running Gradle, whatever `JAVA_HOME`
+    /// says. The sync never runs the compile, so the forked JDK need only
+    /// hold the executable.
+    #[test]
+    fn a_compile_tasks_jdk_is_its_fork_executables_or_gradles_own() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let forked = root.join("jdk8");
+        write("jdk8/bin/javac", "");
+        write("settings.gradle", "rootProject.name = 'p'\n");
+        write(
+            "build.gradle",
+            &format!(
+                "plugins {{ id 'java' }}\n\
+                 tasks.named('compileTestJava') {{\n\
+                   options.fork = true\n\
+                   options.forkOptions.executable = '{}'\n\
+                 }}\n",
+                forked.join("bin/javac").display()
+            ),
+        );
+        write("src/main/java/p/A.java", "package p; class A {}\n");
+        write("src/test/java/p/ATest.java", "package p; class ATest {}\n");
+
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let config = sync_gradle(&root, &options).unwrap();
+        let home = |name: &str| {
+            config.modules[0]
+                .compilations
+                .iter()
+                .find(|c| c.name == name)
+                .and_then(|c| c.java_home.clone())
+                .map(PathBuf::from)
+        };
+        assert_eq!(home("test"), Some(forked));
+        let running = home("main").unwrap();
+        assert!(running.join("bin/javac").is_file(), "{running:?}");
+        assert_ne!(running.file_name(), Some("jre".as_ref()));
+    }
+
+    #[test]
+    fn kotlin_extension_reports_source_sets_and_generated_roots_without_java() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        for path in [
+            "src/commonMain/kotlin",
+            "src/jvmMain/kotlin",
+            "build/generated/ksp/metadata/commonMain/kotlin",
+            "build/custom/kotlin",
+        ] {
+            std::fs::create_dir_all(root.join(path)).unwrap();
+        }
+        std::fs::write(root.join("settings.gradle"), "rootProject.name = 'sets'").unwrap();
+        std::fs::write(root.join("build.gradle"),r#"
+            def source = { n, parents ->
+                new Expando(name:n, dependsOn:parents, kotlin:new Expando(srcDirs:[file("src/$n/kotlin")]))
+            }
+            def common = source('commonMain',[])
+            def jvm = source('jvmMain',[common])
+            def wasm = source('wasmJsMain',[common])
+            def android = source('androidMain',[common])
+            def debug = source('androidDebug',[android])
+            tasks.register('kspKotlinJvm') {
+                ext.kotlinOutputDir = file('build/custom/kotlin')
+            }
+            class CompilerPluginConfig {
+                Map allOptions() { [compose:[new Expando(key:'key', value:'value')]] }
+            }
+            def plugins = objects.listProperty(CompilerPluginConfig)
+            plugins.add(new CompilerPluginConfig())
+            def options = new Expando(freeCompilerArgs:['-Xcontext-parameters'], jvmDefault:'ENABLE')
+            def taskModel = new Expando(compilerOptions:options, pluginOptions:plugins)
+            def compilation = new Expando(defaultSourceSet:jvm,compileTaskProvider:taskModel)
+            def platform = new Expando(platformType:'jvm', compilations:[compilation])
+            class BrokenTarget {
+                def getCompilations() { throw new NoSuchMethodError("incompatible KGP") }
+            }
+            class BrokenSet {
+                def getName() { throw new LinkageError("incompatible source set") }
+            }
+            def androidTarget = new Expando(platformType:'androidJvm',
+                compilations:[new Expando(defaultSourceSet:debug, allKotlinSourceSets:[common,android,debug])])
+            def wasmTarget = new Expando(platformType:'wasm',
+                compilations:[new Expando(defaultSourceSet:wasm)])
+            extensions.add('kotlin',new Expando(kotlinPluginVersion:'1.9.25', targets:[new BrokenTarget(),platform,androidTarget,wasmTarget],
+                sourceSets:[new BrokenSet(),common,jvm,android,debug,wasm]))
+        "#).unwrap();
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let model = sync_gradle(&root, &options).unwrap();
+        let module = &model.modules[0];
+        let jvm = module
+            .compilations
+            .iter()
+            .find(|c| c.name == "jvmMain")
+            .unwrap();
+        assert_eq!(jvm.kmp_depends_on, ["commonMain"]);
+        let set = |name: &str| module.compilations.iter().find(|c| c.name == name).unwrap();
+        assert_eq!(
+            module.compiler.as_ref().unwrap().kotlin_version.as_deref(),
+            Some("1.9.25")
+        );
+        assert!(set("commonMain").kotlin_compiler_args.is_none());
+        assert_eq!(
+            set("androidMain").target_platform,
+            vlie_common::TargetPlatform::Android
+        );
+        assert_eq!(
+            set("wasmJsMain").target_platform,
+            vlie_common::TargetPlatform::Wasm
+        );
+        assert!(
+            set("commonMain")
+                .source_roots
+                .iter()
+                .any(|r| r == "build/generated/ksp/metadata/commonMain/kotlin")
+        );
+        assert!(jvm.source_roots.iter().any(|r| r == "build/custom/kotlin"));
+        assert_eq!(
+            jvm.kotlin_compiler_args.as_ref().unwrap().as_slice(),
+            [
+                "-jvm-default",
+                "enable",
+                "-Xcontext-parameters",
+                "-P",
+                "plugin:compose:key=value"
+            ]
+        );
+        assert!(
+            module
+                .source_roots
+                .iter()
+                .any(|r| r.generated && r.language.as_deref() == Some("kotlin"))
+        );
+    }
+
+    #[test]
+    fn android_main_uses_the_debug_kotlin_task_and_its_generated_outputs() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        for path in [
+            "src/main/kotlin",
+            "build/generated/ksp/debug/kotlin",
+            "build/generated/source/kapt/debug",
+            "build/generated/data_binding_base_class_source_out/debug/out",
+            "build/intermediates/compile_r_class_jar/debug",
+        ] {
+            std::fs::create_dir_all(root.join(path)).unwrap();
+        }
+        let resources = root.join("build/intermediates/compile_r_class_jar/debug/R.jar");
+        std::fs::write(&resources, []).unwrap();
+        std::fs::write(root.join("settings.gradle"), "rootProject.name = 'mobile'").unwrap();
+        std::fs::write(
+            root.join("build.gradle"),
+            r#"
+            extensions.add('android',new Expando(sourceSets:[],bootClasspath:[]))
+            def main = new Expando(name:'main', kotlin:new Expando(srcDirs:[file('src/main/kotlin')]))
+            def release = new Expando(name:'release', kotlin:new Expando(srcDirs:[]))
+            extensions.add('kotlin',new Expando(sourceSets:[main,release]))
+            tasks.register('kspReleaseKotlin') { doLast { throw new GradleException('wrong variant') } }
+            tasks.register('compileDebugKotlin') {
+                ext.kotlinOptions = new Expando(languageVersion:'1.9',jvmTarget:'17',
+                    freeCompilerArgs:['-Xjsr305=strict'])
+            }
+            "#,
+        )
+        .unwrap();
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let model = sync_gradle(&root, &options).unwrap();
+        let module = &model.modules[0];
+        let main = module
+            .compilations
+            .iter()
+            .find(|c| c.name == "main")
+            .unwrap();
+        assert_eq!(main.target_platform, vlie_common::TargetPlatform::Android);
+        assert!(module.compilations.iter().all(|c| c.name != "release"));
+        assert_eq!(
+            main.kotlin_compiler_args.as_ref().unwrap(),
+            &[
+                "-language-version",
+                "1.9",
+                "-jvm-target",
+                "17",
+                "-Xjsr305=strict"
+            ]
+        );
+        for (dir, language) in [
+            ("ksp/debug/kotlin", "kotlin"),
+            ("source/kapt/debug", "java"),
+            ("data_binding_base_class_source_out/debug/out", "java"),
+        ] {
+            let path = format!("build/generated/{dir}");
+            assert!(main.source_roots.contains(&path), "{path}");
+            assert!(
+                module.source_roots.iter().any(|r| r.path == path
+                    && r.generated
+                    && r.language.as_deref() == Some(language))
+            );
+        }
+        assert!(
+            model
+                .jar_pool
+                .iter()
+                .any(|a| Path::new(&a.path) == resources)
+        );
+    }
+
+    /// Two syncs get two init scripts, and each is gone once dropped.
+    #[test]
+    fn each_sync_writes_its_own_init_script() {
+        let a = bundled_gradle_init_script().unwrap();
+        let b = bundled_gradle_init_script().unwrap();
+        assert_ne!(a.path(), b.path());
+        assert!(a.path().is_file() && b.path().is_file());
+        let dir = a.path().parent().unwrap().to_path_buf();
+        drop(a);
+        assert!(!dir.exists());
+        assert!(b.path().is_file());
+    }
+
+    /// REQ-9761: an archive another project builds for a compile classpath,
+    /// as elasticsearch's shadow jar of the opensaml security API, is built
+    /// during the sync, so javac and Vlie read it. Needs `gradle` on `PATH`,
+    /// as the tests above do.
+    #[test]
+    fn an_archive_another_project_builds_for_a_classpath_is_built() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(
+            "settings.gradle",
+            "rootProject.name = 'p'\ninclude 'lib', 'app'\n",
+        );
+        write(
+            "lib/build.gradle",
+            "plugins { id 'java' }\n\
+             tasks.register('fatJar', Jar) { archiveFileName = 'fat.jar'; from sourceSets.main.output }\n",
+        );
+        write(
+            "lib/src/main/java/l/L.java",
+            "package l; public class L {}\n",
+        );
+        write(
+            "app/build.gradle",
+            "plugins { id 'java' }\n\
+             evaluationDependsOn(':lib')\n\
+             def fat = rootProject.project(':lib').tasks.named('fatJar')\n\
+             dependencies { implementation files(fat) }\n",
+        );
+        write(
+            "app/src/main/java/a/A.java",
+            "package a; class A { l.L l; }\n",
+        );
+
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        sync_gradle(&root, &options).unwrap();
+        assert!(root.join("lib/build/libs/fat.jar").is_file());
+    }
+
+    /// REQ-9761: a task of the project that writes a file the compile task
+    /// reads, and compiles nothing, runs during the sync, as elasticsearch
+    /// extracts the stub its argument provider patches into `java.base`.
+    /// Needs `gradle` on `PATH`, as the tests above do.
+    #[test]
+    fn a_compile_tasks_input_task_runs() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        // Both generation and model extraction must use the fixture's own
+        // Gradle home, even when the parent process exports GRADLE_USER_HOME.
+        write(
+            "settings.gradle",
+            "rootProject.name = 'p'\n\
+             assert gradle.gradleUserHomeDir.canonicalFile.parentFile == settingsDir.canonicalFile\n",
+        );
+        write(
+            "build.gradle",
+            "plugins { id 'java' }\n\
+             def stub = tasks.register('extractStub') {\n\
+               def out = layout.buildDirectory.file('stub.jar')\n\
+               outputs.file(out)\n\
+               doLast { out.get().asFile.text = '' }\n\
+             }\n\
+             tasks.named('compileJava') { dependsOn stub }\n",
+        );
+        write("src/main/java/p/A.java", "package p; class A {}\n");
+
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        sync_gradle(&root, &options).unwrap();
+        assert!(root.join("build/stub.jar").is_file());
+    }
+
+    /// ADR-0616: a compile task's processor path reaches its compilation's
+    /// arguments as the `-processorpath` Gradle passes javac. Needs `gradle`
+    /// on `PATH`, as the tests above do.
+    #[test]
+    fn a_compile_tasks_processor_path_reaches_its_arguments() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("settings.gradle", "rootProject.name = 'p'\n");
+        write(
+            "build.gradle",
+            "plugins { id 'java' }\ndependencies { testAnnotationProcessor files('libs/proc.jar') }\n",
+        );
+        write("libs/proc.jar", "");
+        write("src/main/java/p/A.java", "package p; class A {}\n");
+        write("src/test/java/p/ATest.java", "package p; class ATest {}\n");
+
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let config = sync_gradle(&root, &options).unwrap();
+        let args = |name: &str| {
+            config.modules[0]
+                .compilations
+                .iter()
+                .find(|c| c.name == name)
+                .and_then(|c| c.java_compiler_args.clone())
+                .unwrap_or_default()
+        };
+        let processor_path = [
+            "-processorpath".to_string(),
+            root.join("libs/proc.jar").display().to_string(),
+        ];
+        assert!(
+            args("test").windows(2).any(|w| w == processor_path),
+            "{:?}",
+            args("test")
+        );
+        assert!(!args("main").iter().any(|a| a == "-processorpath"));
+    }
+
+    /// REQ-9761: the directory an `-s` among a compile task's own arguments
+    /// names is where its processors write, as elasticsearch's esql compute
+    /// writes to `src/main/generated` through an argument provider, so it is
+    /// a root of the compilation. Needs `gradle` on `PATH`, as the tests
+    /// above do.
+    #[test]
+    fn a_compile_tasks_own_source_output_is_its_root() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("settings.gradle", "rootProject.name = 'p'\n");
+        write(
+            "build.gradle",
+            "plugins { id 'java' }\n\
+             def gen = layout.projectDirectory.dir('src/main/generated')\n\
+             tasks.named('compileJava') {\n\
+               options.compilerArgumentProviders.add({ ['-s', gen.asFile.path] } as org.gradle.process.CommandLineArgumentProvider)\n\
+             }\n",
+        );
+        write("src/main/java/p/A.java", "package p; class A {}\n");
+        write("src/main/generated/p/G.java", "package p; class G {}\n");
+
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let config = sync_gradle(&root, &options).unwrap();
+        let main = config.modules[0]
+            .compilations
+            .iter()
+            .find(|c| c.name == "main")
+            .unwrap();
+        assert!(
+            main.source_roots.iter().any(|r| r == "src/main/generated"),
+            "{:?}",
+            main.source_roots
+        );
+    }
+
+    /// REQ-9903: a source set's filter and its compile task's excludes reach
+    /// the source root. Needs `gradle` on `PATH`, as the test above does.
+    #[test]
+    fn a_source_sets_excludes_reach_its_root() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("settings.gradle", "rootProject.name = 'p'\n");
+        write(
+            "build.gradle",
+            "plugins { id 'java' }\n\
+             sourceSets.main.java.exclude '**/Gen*.java'\n\
+             tasks.named('compileJava') { exclude 'module-info.java' }\n",
+        );
+        write("src/main/java/p/A.java", "package p; class A {}\n");
+
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let config = sync_gradle(&root, &options).unwrap();
+
+        let main = config.modules[0]
+            .source_roots
+            .iter()
+            .find(|r| r.path == "src/main/java")
+            .unwrap();
+        assert_eq!(main.excludes, ["**/Gen*.java", "module-info.java"]);
+    }
+
+    /// ADR-0592: the sync's compile runs with the capture plugin, and a
+    /// processor's `Messager` error reaches `.vlie/captured.json` with its
+    /// file, position and processor.
+    #[test]
+    fn a_processors_messager_error_is_captured_with_its_position() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let Some(java_home) = std::env::var_os("JAVA_HOME").map(PathBuf::from) else {
+            lacks("a JDK (JAVA_HOME)", false);
+            return;
+        };
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(
+            "settings.gradle",
+            "rootProject.name = 'p'\ninclude 'proc', 'app'\n",
+        );
+        write("proc/build.gradle", "plugins { id 'java' }\n");
+        write(
+            "proc/src/main/java/proc/Complain.java",
+            "package proc;\n\
+             import java.util.Set;\n\
+             import javax.annotation.processing.*;\n\
+             import javax.lang.model.SourceVersion;\n\
+             import javax.lang.model.element.*;\n\
+             @SupportedAnnotationTypes(\"*\")\n\
+             public class Complain extends AbstractProcessor {\n\
+             \x20   public boolean process(Set<? extends TypeElement> types, RoundEnvironment env) {\n\
+             \x20       for (Element e : env.getRootElements()) {\n\
+             \x20           processingEnv.getMessager().printError(\"no \" + e.getSimpleName(), e);\n\
+             \x20       }\n\
+             \x20       return false;\n\
+             \x20   }\n\
+             \x20   public SourceVersion getSupportedSourceVersion() { return SourceVersion.latest(); }\n\
+             }\n",
+        );
+        write(
+            "proc/src/main/resources/META-INF/services/javax.annotation.processing.Processor",
+            "proc.Complain\n",
+        );
+        write(
+            "app/build.gradle",
+            "plugins { id 'java' }\ndependencies { annotationProcessor project(':proc') }\n",
+        );
+        write(
+            "app/src/main/java/app/Target.java",
+            "package app;\n\nclass Target {}\n",
+        );
+
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        options.capture = crate::sync::capture::CaptureKit::prepare(&java_home);
+        options = options.with_trust_policy(crate::TrustPolicy::ClientTrusted);
+        assert!(options.capture.is_some(), "the capture plugin didn't build");
+        let config = crate::sync::sync(&root, &options).unwrap();
+
+        let captured = crate::sync::capture::load_captured(&root).expect("no captured.json");
+        let app = config
+            .modules
+            .iter()
+            .find(|m| m.id.ends_with("app"))
+            .unwrap();
+        let compilation = captured
+            .compilations
+            .iter()
+            .find(|c| c.module.as_deref() == Some(app.id.as_str()))
+            .unwrap_or_else(|| panic!("no compilation of {}: {captured:?}", app.id));
+        let error = compilation
+            .diagnostics
+            .iter()
+            .find(|d| d.key == "compiler.err.proc.messager")
+            .expect("no proc.messager");
+        assert_eq!(error.message, "no Target");
+        assert_eq!(error.processor.as_deref(), Some("proc.Complain"));
+        assert!(
+            error
+                .file
+                .as_deref()
+                .unwrap()
+                .ends_with("app/src/main/java/app/Target.java")
+        );
+        assert_eq!((error.line, error.column), (3, 1));
+    }
+
+    fn empty_project_config() -> ProjectConfig {
+        ProjectConfig {
+            build_files: None,
+            module_edges_complete: None,
+            included_builds: Vec::new(),
+            failed_builds: Vec::new(),
+            version: 1,
+            synced_at: None,
+            build_system: Some("gradle".to_string()),
+            modules: Vec::new(),
+            jar_pool: Vec::new(),
+            working_set: Vec::new(),
+        }
+    }
+
+    fn module(id: &str, path: &str) -> ModuleConfig {
+        ModuleConfig {
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+            id: id.to_string(),
+            display_name: None,
+            path: Some(path.to_string()),
+            source_roots: Vec::new(),
+            dependencies: Vec::new(),
+            dependency_refs: Vec::new(),
+            module_deps: Vec::new(),
+            compiler: None,
+            compilations: Vec::new(),
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+        }
+    }
+
+    fn jar(path: &str) -> DependencyConfig {
+        DependencyConfig {
+            id: path.to_string(),
+            group: "g".to_string(),
+            artifact: "a".to_string(),
+            version: "1.0".to_string(),
+            classifier: None,
+            path: path.to_string(),
+            source_path: None,
+            scope: "compile".to_string(),
+            direct: true,
+        }
+    }
+
+    /// Regression: `buildSrc` is never a member of `rootProject.allprojects`,
+    /// so its own model is synced separately (with `buildSrc` itself as the
+    /// invocation root) and merged in here. The merge must remap every id
+    /// and path so the result reads as if `buildSrc` were an ordinary
+    /// subproject — a raw splice would collide `buildSrc`'s own root module
+    /// id (`:`) with the outer build's root, and would leave its
+    /// `dependency_refs` pointing at the *outer* jar_pool's indices instead
+    /// of its own (now-shifted) ones.
+    #[test]
+    fn merge_buildsrc_model_remaps_ids_paths_and_jar_indices() {
+        let mut raw = empty_project_config();
+        raw.jar_pool.push(jar("/outer.jar"));
+        raw.modules.push(module(":", "."));
+
+        let mut buildsrc_raw = empty_project_config();
+        buildsrc_raw.jar_pool.push(jar("/gradle-api.jar"));
+        let mut root_module = module(":", "");
+        root_module.dependency_refs.push(DependencyRef {
+            index: 0,
+            scope: "compile".to_string(),
+        });
+        root_module.module_deps.push(ModuleDepConfig {
+            id: ":".to_string(),
+            scope: "compile".to_string(),
+            exported: false,
+            compilation: None,
+        });
+        buildsrc_raw.modules.push(root_module);
+
+        merge_buildsrc_model(Path::new("/w"), &mut raw, buildsrc_raw);
+
+        assert_eq!(raw.jar_pool.len(), 2, "both jar pools must be present");
+        assert_eq!(raw.modules.len(), 2, "the outer module plus buildSrc's");
+        let merged = raw.modules.iter().find(|m| m.id == ":buildSrc").expect(
+            "buildSrc's own root module (id \":\") must be remapped to \":buildSrc\", not \
+             collide with the outer build's own root",
+        );
+        assert_eq!(merged.path.as_deref(), Some("buildSrc"));
+        assert_eq!(
+            merged.dependency_refs[0].index, 1,
+            "buildSrc's own dependency_refs must be shifted by the outer jar_pool's length"
+        );
+        assert_eq!(
+            merged.module_deps[0].id, ":buildSrc",
+            "a buildSrc-internal module_dep must be remapped the same way as the module id \
+             it targets, or it would point at the outer build's root instead"
+        );
+    }
+
+    /// Regression: the `kotlin-dsl` plugin's generated `kotlin-dsl-accessors`
+    /// source set — Gradle-authored DSL plumbing calling internal runtime
+    /// helpers no classpath here resolves — reported thousands of unrelated
+    /// false positives once `buildSrc` started being modeled at all. It must
+    /// never reach the merged model as a source root, while `buildSrc`'s own
+    /// hand-written source root is kept and still gets the `buildSrc/`
+    /// prefix.
+    #[test]
+    fn merge_buildsrc_model_drops_kotlin_dsl_generated_source_roots_but_keeps_real_ones() {
+        let mut raw = empty_project_config();
+        raw.modules.push(module(":", "."));
+
+        let mut buildsrc_raw = empty_project_config();
+        let mut root_module = module(":", "");
+        root_module.source_roots = vec![
+            SourceRootConfig {
+                path: "src/main/kotlin".to_string(),
+                kind: "source".to_string(),
+                language: Some("kotlin".to_string()),
+                generated: false,
+                package_prefix: None,
+                excludes: vec![],
+            },
+            SourceRootConfig {
+                path: "build/generated-sources/kotlin-dsl-accessors/kotlin".to_string(),
+                kind: "source".to_string(),
+                language: Some("kotlin".to_string()),
+                generated: false,
+                package_prefix: None,
+                excludes: vec![],
+            },
+        ];
+        buildsrc_raw.modules.push(root_module);
+
+        merge_buildsrc_model(Path::new("/w"), &mut raw, buildsrc_raw);
+        drop_kotlin_dsl_roots(&mut raw);
+
+        let merged = raw.modules.iter().find(|m| m.id == ":buildSrc").unwrap();
+        assert_eq!(
+            merged.source_roots.len(),
+            1,
+            "the generated kotlin-dsl-accessors root must be dropped, got {:?}",
+            merged.source_roots
+        );
+        assert_eq!(merged.source_roots[0].path, "buildSrc/src/main/kotlin");
+    }
+
+    /// `find_gradle` must return an absolute path — see the matching
+    /// `find_maven` test's doc comment for why a relative wrapper path is
+    /// unsafe once `current_dir(root)` is applied to the spawned command.
+    #[test]
+    fn find_gradle_returns_absolute_path_for_wrapper() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let wrapper = tmp.path().join("gradlew");
+        std::fs::write(&wrapper, "#!/bin/sh\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        let found = find_gradle(tmp.path(), &SyncOptions::new(tmp.path().to_path_buf())).unwrap();
+        assert!(found.is_absolute());
+    }
+
+    /// A build nested in the project without a wrapper of its own runs on
+    /// the project's wrapper, as the outer build runs it; a wrapper above the
+    /// project is never taken.
+    #[test]
+    fn a_nested_build_runs_on_the_projects_wrapper() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let outside = tmp.path().canonicalize().unwrap();
+        let project = outside.join("project");
+        let nested = project.join("build-tools-internal");
+        std::fs::create_dir_all(&nested).unwrap();
+        let wrapper = |dir: &Path| {
+            let path = dir.join("gradlew");
+            std::fs::write(&path, "#!/bin/sh\n").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            path
+        };
+        let options =
+            SyncOptions::new(project.clone()).with_trust_policy(crate::TrustPolicy::ClientTrusted);
+        wrapper(&outside);
+        assert_ne!(
+            find_gradle(&nested, &options).ok(),
+            Some(outside.join("gradlew")),
+            "a wrapper outside the project isn't the project's"
+        );
+        let own = wrapper(&project);
+        assert_eq!(find_gradle(&nested, &options).unwrap(), own);
+        let config = tempfile::TempDir::new().unwrap();
+        crate::trust::trust_workspace_in(&nested, Some(config.path())).unwrap();
+        let nested_only =
+            SyncOptions::new(project).with_trust_config_dir(config.path().to_path_buf());
+        assert_ne!(find_gradle(&nested, &nested_only).ok(), Some(own));
+        let nested_own = wrapper(&nested);
+        assert_eq!(find_gradle(&nested, &options).unwrap(), nested_own);
+    }
+
+    /// A build at a new temporary root whose wrapper names Gradle `release`
+    /// and stands in for it: it appends its `JAVA_HOME` and arguments to
+    /// `args.log`, fails as Gradle 6 fails on Java 25 when `JAVA_HOME` is a
+    /// Java 25 home, and otherwise writes an empty model.
+    fn fake_gradle_build(release: &str) -> tempfile::TempDir {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        let properties = root.join("gradle/wrapper/gradle-wrapper.properties");
+        std::fs::create_dir_all(properties.parent().unwrap()).unwrap();
+        std::fs::write(
+            &properties,
+            format!(
+                "distributionUrl=https\\://services.gradle.org/distributions/gradle-{release}-bin.zip\n"
+            ),
+        )
+        .unwrap();
+        let model = serde_json::to_string(&empty_project_config()).unwrap();
+        let wrapper = root.join("gradlew");
+        std::fs::write(
+            &wrapper,
+            format!(
+                "#!/bin/sh\n\
+                 echo \"JAVA_HOME=$JAVA_HOME $*\" >> \"$(dirname \"$0\")/args.log\"\n\
+                 case \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
+                 if grep -q 'JAVA_VERSION=\"25' \"$JAVA_HOME/release\" 2>/dev/null; then\n\
+                   echo 'Could not initialize class org.codehaus.groovy.classgen.Verifier' >&2\n\
+                   echo 'BUILD FAILED' >&2\n\
+                   exit 1\n\
+                 fi\n\
+                 mkdir -p .vlie && printf '%s' '{model}' > .vlie/sync-output.json\n"
+            ),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        tmp
+    }
+
+    /// REQ-0996: the Java versions a release runs on are the rows of
+    /// Gradle's compatibility table it falls in.
+    #[test]
+    fn a_gradle_release_runs_on_the_java_versions_its_compatibility_table_gives() {
+        let runs_on = |name: &str| {
+            GradleRelease::from_distribution(name)
+                .unwrap()
+                .running_java()
+        };
+        assert_eq!(runs_on("gradle-4.10.3-bin.zip"), 8..=10);
+        assert_eq!(runs_on("gradle-5.5-all.zip"), 8..=12);
+        assert_eq!(runs_on("gradle-6.0.1-bin.zip"), 8..=13);
+        assert_eq!(runs_on("gradle-8.6-bin.zip"), 8..=21);
+        assert_eq!(runs_on("gradle-8.14.6-bin.zip"), 8..=24);
+        assert_eq!(runs_on("gradle-9.0.0-bin.zip"), 17..=24);
+        assert_eq!(runs_on("gradle-9.1.0-rc-2-all.zip"), 17..=25);
+        assert_eq!(runs_on("gradle-9.8-bin.zip"), 17..=27);
+        assert_eq!(runs_on("gradle-10.0-bin.zip"), 17..=u32::MAX);
+        assert_eq!(GradleRelease::from_distribution("gradle-latest.zip"), None);
+    }
+
+    /// A JDK home at `dir/<major>` whose `release` file names Java `major`.
+    fn fake_jdk(dir: &Path, major: u32) -> PathBuf {
+        let home = dir.join(major.to_string());
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(
+            home.join("release"),
+            format!("JAVA_VERSION=\"{major}.0.1\"\n"),
+        )
+        .unwrap();
+        home
+    }
+
+    /// BUG-0996: Gradle has no configuration cache before 6.6, and Gradle
+    /// 6.0.1 fails the model task on the option that turns it off.
+    #[cfg(unix)]
+    #[test]
+    fn a_gradle_before_6_6_is_not_told_to_skip_the_configuration_cache() {
+        for (release, skips) in [("6.0.1", false), ("6.6", true), ("8.6", true)] {
+            let tmp = fake_gradle_build(release);
+            let root = tmp.path().canonicalize().unwrap();
+            let jvms = Jvms {
+                default: String::new(),
+                installed: Vec::new(),
+            };
+            sync_gradle_on(&root, &SyncOptions::new(root.clone()), &jvms).unwrap();
+            let log = std::fs::read_to_string(root.join("args.log")).unwrap();
+            assert_eq!(
+                log.contains("--no-configuration-cache"),
+                skips,
+                "Gradle {release} ran with: {log}"
+            );
+        }
+    }
+
+    /// Every model run uses short-lived Gradle and Kotlin JVMs.
+    #[test]
+    fn a_model_run_leaves_no_daemon_behind() {
+        for release in [
+            None,
+            Some(GradleRelease::new(6, 0)),
+            Some(GradleRelease::new(9, 1)),
+        ] {
+            let options = model_task_options(release);
+            for wanted in [
+                "--no-daemon",
+                "-Pkotlin.compiler.execution.strategy=in-process",
+            ] {
+                assert!(
+                    options.iter().any(|o| o.as_os_str() == wanted),
+                    "{release:?} runs with {options:?}, without {wanted}"
+                );
+            }
+        }
+    }
+
+    /// The retry must select the included directory even when settings
+    /// rename it. A build treating Gradle deprecations as errors must
+    /// complete both tasks without writing the outer model.
+    #[test]
+    fn a_renamed_included_build_runs_its_generators_and_model_without_warnings() {
+        let Ok(gradle) = which::which("gradle") else {
+            lacks("gradle on PATH", false);
+            return;
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let tools = root.join("tools");
+        std::fs::create_dir_all(tools.join("sub")).unwrap();
+        std::fs::write(
+            root.join("settings.gradle"),
+            "rootProject.name = 'outer'\nincludeBuild('tools') { name = 'renamed' }",
+        )
+        .unwrap();
+        std::fs::write(tools.join("settings.gradle"), "include 'sub'").unwrap();
+        std::fs::write(
+            tools.join("build.gradle"),
+            r#"allprojects {
+                apply plugin: 'java'
+                def marker = file('generated.txt')
+                tasks.named('vlieGenerate') { doLast { marker.text = 'generated' } }
+            }
+            dependencies { implementation project(':sub') }"#,
+        )
+        .unwrap();
+        let script = bundled_gradle_init_script().unwrap();
+        let output = Command::new(gradle)
+            .current_dir(&root)
+            .args(script.model_args(None))
+            .args(["vlieGenerate", "--offline", "--warning-mode=fail"])
+            .arg(format!("-Dvlie.includedBuild={}", tools.display()))
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(tools.join("generated.txt").is_file());
+        assert!(tools.join("sub/generated.txt").is_file());
+        assert!(!root.join(".vlie/sync-output.json").exists());
+        let model: ProjectConfig =
+            serde_json::from_slice(&std::fs::read(tools.join(".vlie/sync-output.json")).unwrap())
+                .unwrap();
+        assert_eq!(model.modules.len(), 2);
+    }
+
+    /// Recovery must preserve a complete model for promotion and must
+    /// never treat a read failure as a malformed model to delete.
+    #[test]
+    fn interrupted_sync_preserves_complete_and_unreadable_output() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("sync-output.json");
+        let options = SyncOptions::new(tmp.path().to_path_buf());
+        assert!(recover_interrupted(&path, &options).unwrap().is_none());
+        let mut model = empty_project_config();
+        model.modules.push(module(":app", "app"));
+        std::fs::write(&path, serde_json::to_vec(&model).unwrap()).unwrap();
+        let recovered = recover_interrupted(&path, &options).unwrap().unwrap();
+        assert_eq!(recovered.modules[0].id, ":app");
+        assert!(path.is_file());
+
+        assert!(matches!(
+            recover_interrupted(tmp.path(), &options),
+            Err(SyncError::IoError(_))
+        ));
+        assert!(path.is_file());
+    }
+
+    /// An included build can have no standalone verification metadata for
+    /// plugins that the enclosing build already verifies.
+    #[cfg(unix)]
+    #[test]
+    fn verification_retry_uses_the_enclosing_build_for_both_tasks() {
+        for (release, interrupted, retry) in [
+            ("6.1", false, false),
+            ("6.2", false, true),
+            ("6.2", true, true),
+            ("latest", false, true),
+        ] {
+            let tmp = fake_gradle_build(release);
+            let root = tmp.path().canonicalize().unwrap();
+            let nested = root.join("tools");
+            std::fs::create_dir(&nested).unwrap();
+            // A truncated model from an interrupted sync must not count
+            // as output from the standalone run and prevent the retry.
+            if interrupted {
+                std::fs::create_dir(nested.join(".vlie")).unwrap();
+                std::fs::write(nested.join(".vlie/sync-output.json"), "{").unwrap();
+            }
+            std::fs::write(root.join("gradle/verification-metadata.xml"), "").unwrap();
+            let model = serde_json::to_string(&empty_project_config()).unwrap();
+            std::fs::write(
+                root.join("gradlew"),
+                format!(
+                    r#"#!/bin/sh
+echo "$PWD $*" >> "$(dirname "$0")/args.log"
+case "$PWD" in
+    */tools)
+        echo "Dependency verification failed for configuration ':classpath'" >&2
+        exit 1 ;;
+esac
+case "$*" in
+    *vlieProjectModel*) mkdir -p tools/.vlie && printf '%s' '{model}' > tools/.vlie/sync-output.json
+        exit 1 ;;
+esac
+"#
+                ),
+            )
+            .unwrap();
+            let jvms = Jvms {
+                default: String::new(),
+                installed: Vec::new(),
+            };
+            let options = SyncOptions::new(root.clone())
+                .offline()
+                .with_inherited_subbuild(&nested);
+            let result = sync_gradle_on(&nested, &options, &jvms);
+            let log = std::fs::read_to_string(root.join("args.log")).unwrap();
+            assert_eq!(
+                result.is_ok(),
+                retry,
+                "Gradle {release}, interrupted={interrupted}: {result:?}, {log}"
+            );
+            let calls: Vec<_> = log.lines().collect();
+            assert_eq!(calls.len(), if retry { 4 } else { 2 }, "{log}");
+            assert!(
+                calls
+                    .iter()
+                    .all(|c| c.contains("--offline") && c.contains("--no-daemon"))
+            );
+            assert!(!log.contains("--dependency-verification"), "{log}");
+            if retry {
+                let target = format!("-Dvlie.includedBuild={}", nested.display());
+                assert!(calls[2..].iter().all(|c| c.contains(&target)));
+                assert!(calls[2].contains("vlieGenerate") && calls[2].contains("--continue"));
+                assert!(calls[3].contains("vlieProjectModel"));
+                assert!(nested.join(".vlie/project.json").is_file());
+                assert!(!root.join(".vlie/project.json").exists());
+            }
+        }
+    }
+
+    /// A rejected plugin can be buried under startup warnings. Keep the
+    /// failure in the nested build report and clean up even on that path.
+    #[cfg(unix)]
+    #[test]
+    fn nested_verification_failure_preserves_the_outer_model_and_stops_gradle() {
+        let tmp = fake_gradle_build("8.14");
+        let root = tmp.path().canonicalize().unwrap();
+        let nested = root.join("tools");
+        std::fs::create_dir(&nested).unwrap();
+        std::fs::write(nested.join("settings.gradle"), "").unwrap();
+        std::fs::write(
+            root.join("gradlew"),
+            r#"#!/bin/sh
+echo "$*" >> args.log
+for arg in "$@"; do
+    case "$arg" in -Dorg.gradle.daemon.registry.base=*) mkdir -p "${arg#*=}" ;; esac
+done
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo warning >&2; done
+echo "Dependency verification failed for configuration ':classpath'" >&2
+echo 'BUILD FAILED' >&2
+exit 1
+"#,
+        )
+        .unwrap();
+        let mut outer = empty_project_config();
+        outer.modules.push(module(":app", "app"));
+        outer.included_builds.push("tools".into());
+        let options =
+            SyncOptions::new(root.clone()).with_trust_policy(crate::TrustPolicy::ClientTrusted);
+        let mut flight = super::super::InFlight::starting();
+        super::super::nested::merge_nested_builds(&root, &mut outer, &options, &mut flight)
+            .unwrap();
+        assert_eq!(outer.modules[0].id, ":app");
+        assert_eq!(outer.failed_builds.len(), 1);
+        assert_eq!(outer.failed_builds[0].path, "tools");
+        assert!(
+            outer.failed_builds[0]
+                .error
+                .contains("Dependency verification failed")
+        );
+        let log = std::fs::read_to_string(nested.join("args.log")).unwrap();
+        let registry = log
+            .split_whitespace()
+            .find(|arg| arg.starts_with("-Dorg.gradle.daemon.registry.base="))
+            .unwrap();
+        assert!(log.lines().all(|line| line.contains(registry)));
+        let cleanup: Vec<_> = log.lines().last().unwrap().split_whitespace().collect();
+        assert!(cleanup.windows(2).any(|args| args == ["--stop", "--quiet"]));
+        assert!(!log.contains("--dependency-verification"), "{log}");
+    }
+
+    /// REQ-0996: Gradle 6.0.1 runs on Java 8 to 13, so the model task that
+    /// fails on Java 25 runs again on the newest installed JDK in that range,
+    /// and its source generators run on that JDK before it.
+    #[cfg(unix)]
+    #[test]
+    fn a_gradle_failing_on_a_jvm_it_does_not_run_on_runs_again_on_one_it_does() {
+        let tmp = fake_gradle_build("6.0.1");
+        let root = tmp.path().canonicalize().unwrap();
+        let jdks = tempfile::TempDir::new().unwrap();
+        let java25 = fake_jdk(jdks.path(), 25);
+        let java8 = fake_jdk(jdks.path(), 8);
+        let java11 = fake_jdk(jdks.path(), 11);
+        let java17 = fake_jdk(jdks.path(), 17);
+        let jvms = Jvms {
+            default: java25.to_string_lossy().into_owned(),
+            installed: vec![java8, java11.clone(), java17, java25],
+        };
+        sync_gradle_on(&root, &SyncOptions::new(root.clone()), &jvms).unwrap();
+        let log = std::fs::read_to_string(root.join("args.log")).unwrap();
+        let last_two: Vec<&str> = log.lines().rev().take(2).collect();
+        let on_11 = format!("JAVA_HOME={} ", java11.display());
+        assert!(
+            last_two[0].starts_with(&on_11) && last_two[0].contains("vlieProjectModel"),
+            "the model task ran last on Java 11: {log}"
+        );
+        assert!(
+            last_two[1].starts_with(&on_11) && last_two[1].contains("vlieGenerate"),
+            "the generators ran on Java 11 before it: {log}"
+        );
+    }
+
+    /// BUG-1020, REQ-0996: Gradle 7.4 runs on Java 8 to 17. When JAVA_HOME is
+    /// Java 25 and intermediate unsupported JDKs (24, 21) are also installed,
+    /// `Unsupported class file major version` must jump directly to Java 17
+    /// instead of stepping down 25 -> 24 -> 21 and failing.
+    #[cfg(unix)]
+    #[test]
+    fn a_gradle_with_unsupported_class_major_jumps_to_release_supported_jdk() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        let properties = root.join("gradle/wrapper/gradle-wrapper.properties");
+        std::fs::create_dir_all(properties.parent().unwrap()).unwrap();
+        std::fs::write(
+            &properties,
+            "distributionUrl=https\\://services.gradle.org/distributions/gradle-7.4-bin.zip\n",
+        )
+        .unwrap();
+        let model = serde_json::to_string(&empty_project_config()).unwrap();
+        let wrapper = root.join("gradlew");
+        std::fs::write(
+            &wrapper,
+            format!(
+                "#!/bin/sh\n\
+                 echo \"JAVA_HOME=$JAVA_HOME $*\" >> \"$(dirname \"$0\")/args.log\"\n\
+                 ver=$(sed -n 's/^JAVA_VERSION=\"\\([0-9]*\\).*/\\1/p' \"$JAVA_HOME/release\" 2>/dev/null)\n\
+                 if [ -n \"$ver\" ] && [ \"$ver\" -gt 17 ]; then\n\
+                   major=$((ver + 44))\n\
+                   echo \"BUG! exception in phase 'semantic analysis' Unsupported class file major version $major\" >&2\n\
+                   echo 'BUILD FAILED' >&2\n\
+                   exit 1\n\
+                 fi\n\
+                 case \"$*\" in *vlieProjectModel*) mkdir -p .vlie && printf '%s' '{model}' > .vlie/sync-output.json ;; esac\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let root = root.canonicalize().unwrap();
+        let jdks = tempfile::TempDir::new().unwrap();
+        let java8 = fake_jdk(jdks.path(), 8);
+        let java11 = fake_jdk(jdks.path(), 11);
+        let java17 = fake_jdk(jdks.path(), 17);
+        let java21 = fake_jdk(jdks.path(), 21);
+        let java24 = fake_jdk(jdks.path(), 24);
+        let java25 = fake_jdk(jdks.path(), 25);
+        let jvms = Jvms {
+            default: java25.to_string_lossy().into_owned(),
+            installed: vec![java8, java11, java17.clone(), java21, java24, java25],
+        };
+
+        sync_gradle_on(&root, &SyncOptions::new(root.clone()), &jvms).unwrap();
+        let log = std::fs::read_to_string(root.join("args.log")).unwrap();
+        let last_two: Vec<&str> = log.lines().rev().take(2).collect();
+        let on_17 = format!("JAVA_HOME={} ", java17.display());
+        assert!(
+            last_two[0].starts_with(&on_17) && last_two[0].contains("vlieProjectModel"),
+            "the model task must run on Java 17: {log}"
+        );
+        assert!(
+            last_two[1].starts_with(&on_17) && last_two[1].contains("vlieGenerate"),
+            "the generators must run on Java 17 before it: {log}"
+        );
+    }
+
+    /// Regression test: a JDK installed under a `mise`-managed home directory
+    /// must be discoverable for advertising to Gradle's toolchain resolution
+    /// — without this, a project requesting a Java language version other
+    /// The retry only fires on Gradle's own explicit message, so an unrelated
+    /// failure never causes a speculative re-run on a different JDK.
+    /// ADR-0606: the sync records a compile task forked to a
+    /// `forkOptions.executable`, and keeps the class name its arguments
+    /// pass. Needs `gradle` on `PATH`.
+    #[test]
+    fn a_forked_compile_task_is_recorded_with_its_operands() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("settings.gradle", "rootProject.name = 'p'\n");
+        write(
+            "build.gradle",
+            "plugins { id 'java' }\n\
+             tasks.named('compileJava') {\n\
+               options.fork = true\n\
+               options.forkOptions.executable = '/opt/jdk/bin/javac'\n\
+               options.compilerArgs << 'p.A'\n\
+             }\n",
+        );
+        write("src/main/java/p/A.java", "package p; class A {}\n");
+
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let config = sync_gradle(&root, &options).unwrap();
+        let main = config.modules[0]
+            .compilations
+            .iter()
+            .find(|c| c.name == "main")
+            .unwrap();
+        assert!(main.java_compiler_command_line);
+        let args = main.java_compiler_args.as_deref().unwrap();
+        assert_eq!(args.first().map(String::as_str), Some("p.A"), "{args:?}");
+    }
+
+    /// ADR-0606: a compile forked to an executable runs javac's command
+    /// line, so the class name operands its arguments hold stay; one run
+    /// through the compiler API loses them.
+    #[test]
+    fn a_command_line_compile_keeps_its_class_name_operands() {
+        let mut config: ProjectConfig = serde_json::from_str(
+            r#"{"version": 2, "modules": [
+              {"id": ":api", "source_roots": [],
+               "compiler": {"java_compiler_args": ["-proc:full", "p.A"]},
+               "compilations": [{"name": "main", "source_roots": [], "scopes": [],
+                 "java_compiler_args": ["-proc:full", "p.A"]}]},
+              {"id": ":forked", "source_roots": [],
+               "compiler": {"java_compiler_args": ["-proc:full", "p.A"],
+                 "java_compiler_command_line": true},
+               "compilations": [{"name": "main", "source_roots": [], "scopes": [],
+                 "java_compiler_args": ["-proc:full", "p.A"],
+                 "java_compiler_command_line": true}]}]}"#,
+        )
+        .unwrap();
+        drop_javac_operands(&mut config);
+        let args = |module: &ModuleConfig| {
+            (
+                module.compiler.as_ref().unwrap().java_compiler_args.clone(),
+                module.compilations[0].java_compiler_args.clone().unwrap(),
+            )
+        };
+        assert_eq!(
+            args(&config.modules[0]),
+            (
+                vec!["-proc:full".to_string()],
+                vec!["-proc:full".to_string()]
+            )
+        );
+        let kept = vec!["-proc:full".to_string(), "p.A".to_string()];
+        assert_eq!(args(&config.modules[1]), (kept.clone(), kept));
+    }
+
+    #[test]
+    fn required_jvm_major_reads_gradles_message() {
+        let stderr = "> Could not resolve io.micronaut.build.internal:micronaut-gradle-plugins:8.0.0.\n   \
+                      > Dependency requires at least JVM runtime version 25. This build uses a Java 21 JVM.";
+        assert_eq!(required_jvm_major(stderr), Some(25));
+    }
+
+    #[test]
+    fn unsupported_class_major_reads_gradles_message() {
+        let stderr = "BUG! exception in phase 'semantic analysis' in source unit \
+                      '_BuildScript_' Unsupported class file major version 69";
+        assert_eq!(unsupported_class_major(stderr), Some(69));
+        assert_eq!(unsupported_class_major("BUILD FAILED"), None);
+    }
+
+    #[test]
+    fn required_jvm_major_is_none_for_other_failures() {
+        assert_eq!(
+            required_jvm_major("BUILD FAILED\nCould not resolve all artifacts"),
+            None
+        );
+        assert_eq!(required_jvm_major(""), None);
+    }
+
+    /// The init script's warnings reach the sync's report once each, and
+    /// the generators it found with a missing protoc plugin come from its
+    /// own lines, never from what a failing task printed.
+    #[test]
+    fn the_init_scripts_lines_are_read_by_their_prefix() {
+        let stderr = "vlie-warning: :a resolves from JCenter\n\
+                      FAILURE: CppCompile failed\n\
+                      vlie-warning: :a resolves from JCenter\n\
+                      vlie-native-codegen: :grpc:generateProto java_plugin\n\
+                      vlie-warning: :b resolves from JCenter\n";
+        assert_eq!(
+            build_warnings(stderr),
+            [":a resolves from JCenter", ":b resolves from JCenter"]
+        );
+        assert_eq!(
+            missing_protoc_plugins(stderr),
+            [":grpc:generateProto java_plugin"]
+        );
+        assert!(missing_protoc_plugins("> Task :x:linkRelease FAILED\nCppCompile").is_empty());
+    }
+
+    /// Java's own numbering changed at 9: `1.8.0_402` is major 8.
+    #[test]
+    fn jdk_feature_handles_both_numbering_schemes() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |version: &str| {
+            std::fs::write(
+                dir.path().join("release"),
+                format!("JAVA_VERSION=\"{version}\"\nOTHER=x\n"),
+            )
+            .unwrap();
+        };
+        write("21.0.2");
+        assert_eq!(jdk_feature_version(dir.path()), Some(21));
+        write("25");
+        assert_eq!(jdk_feature_version(dir.path()), Some(25));
+        write("1.8.0_402");
+        assert_eq!(jdk_feature_version(dir.path()), Some(8));
+    }
+
+    #[test]
+    fn jdk_feature_is_none_without_a_release_file() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(jdk_feature_version(dir.path()), None);
+    }
+
+    /// than the one on `JAVA_HOME` had no way to be satisfied from an
+    /// already-installed JDK, so Gradle either failed outright (no
+    /// auto-provisioning download repository configured) or tried to fetch
+    /// one over the network.
+    #[test]
+    fn discover_java_installations_finds_a_mise_managed_jdk() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let jdk_dir = tmp.path().join(".local/share/mise/installs/java/25.0.2");
+        std::fs::create_dir_all(jdk_dir.join("bin")).unwrap();
+        std::fs::write(jdk_dir.join("bin").join("java"), "").unwrap();
+
+        let found = discover_java_installations_under(tmp.path());
+        assert_eq!(found, vec![jdk_dir.canonicalize().unwrap()]);
+    }
+
+    /// A version-alias entry (`mise` symlinks `21`/`21.0`/`21.0.2` to the same
+    /// real install) must be deduplicated to one canonical path, not reported
+    /// as several distinct candidates.
+    #[test]
+    fn discover_java_installations_deduplicates_version_alias_symlinks() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let real_jdk = tmp.path().join(".local/share/mise/installs/java/21.0.2");
+        std::fs::create_dir_all(real_jdk.join("bin")).unwrap();
+        std::fs::write(real_jdk.join("bin").join("java"), "").unwrap();
+        let java_dir = tmp.path().join(".local/share/mise/installs/java");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&real_jdk, java_dir.join("21")).unwrap();
+            std::os::unix::fs::symlink(&real_jdk, java_dir.join("21.0")).unwrap();
+        }
+
+        let found = discover_java_installations_under(tmp.path());
+        assert_eq!(found, vec![real_jdk.canonicalize().unwrap()]);
+    }
+
+    /// No `mise` Java installs at all (or no readable `$HOME`) is not an
+    /// error — callers must treat it as "nothing extra to advertise".
+    #[test]
+    fn discover_java_installations_is_empty_when_mise_has_no_java_installs() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        assert!(discover_java_installations_under(tmp.path()).is_empty());
+    }
+
+    #[test]
+    fn gradle_init_script_extracts_android_agp_subprojects() {
+        let script = bundled_gradle_init_script().unwrap();
+        let text = std::fs::read_to_string(script.path()).unwrap();
+        assert!(
+            text.contains("proj.extensions.findByName('android')"),
+            "Gradle init script must detect AGP android extension"
+        );
+        assert!(
+            text.contains("androidExt.bootClasspath"),
+            "Gradle init script must extract android.bootClasspath (android.jar)"
+        );
+        assert!(
+            text.contains("libraryVariants"),
+            "Gradle init script must extract AGP libraryVariants classpaths"
+        );
+    }
+
+    /// The init script reads protoc plugins once every project is evaluated,
+    /// after a build's `generateProtoTasks` added them, follows a dependency
+    /// given as a task provider, reads only the tasks below each dependency
+    /// and leaves a placeholder for a declared input; it picks an Android
+    /// platform by a total order, the plain platform over its extensions.
+    #[test]
+    fn gradle_init_script_reads_protoc_plugins_after_evaluation() {
+        let script = bundled_gradle_init_script().unwrap();
+        let text = std::fs::read_to_string(script.path()).unwrap();
+        let evaluated = text.find("gradle.projectsEvaluated {").unwrap();
+        let detected = text.find("vlieMissingProtocPlugins(p, t)").unwrap();
+        assert!(evaluated < detected, "detection must run after evaluation");
+        assert!(
+            !text.contains("p.tasks.each"),
+            "no task of the build is realized wholesale"
+        );
+        assert!(text.contains("dep instanceof org.gradle.api.provider.Provider"));
+        assert!(text.contains("taskDependencies.getDependencies(next)"));
+        assert!(text.contains("file.createNewFile()"));
+        assert!(text.contains("file.length() == 0"));
+        assert!(text.contains("installed.max(platformOrder as Comparator)"));
+        assert!(!text.contains("installed.max(apiLevel)"));
+    }
+
+    /// Every module the init script writes carries the group and artifact
+    /// it publishes under, so a nested Maven build's dependency can name it.
+    #[test]
+    fn gradle_init_script_writes_module_coordinates() {
+        let script = bundled_gradle_init_script().unwrap();
+        let text = std::fs::read_to_string(script.path()).unwrap();
+        assert!(text.contains("coordinates: coordinatesOf(proj)"));
+        for source in ["publishing", "archivesName", "archivesBaseName", "p.group"] {
+            assert!(
+                text.contains(source),
+                "the init script must read a module's coordinates from {source}"
+            );
+        }
+    }
+
+    /// REQ-9985: on Gradle releases where `JavaCompile.javaCompiler` is empty
+    /// without an explicit toolchain (Gradle 6.7–7.x, such as functionaljava's
+    /// Gradle 7.4 running on JDK 17), a compilation must still record the JDK
+    /// home whose javac compiles it (`forkOptions.javaHome` if set, otherwise
+    /// the JVM running Gradle).
+    #[test]
+    fn compile_task_without_toolchain_records_the_jdk_that_compiles() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let fake_jdk = root.join("custom-jdk");
+        std::fs::create_dir_all(fake_jdk.join("bin")).unwrap();
+        let exec_jdk = root.join("exec-jdk");
+        std::fs::create_dir_all(exec_jdk.join("bin")).unwrap();
+        std::fs::write(exec_jdk.join("bin/javac"), "").unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("settings.gradle", "rootProject.name = 'p'\n");
+        write(
+            "build.gradle",
+            &format!(
+                "plugins {{ id 'java' }}\n\
+                 sourceSets {{ forked; inactive; executable }}\n\
+                 tasks.withType(JavaCompile).configureEach {{\n\
+                   javaCompiler.convention((org.gradle.jvm.toolchain.JavaCompiler) null)\n\
+                 }}\n\
+                 tasks.named('compileForkedJava') {{\n\
+                   options.fork = true\n\
+                   options.forkOptions.javaHome = file('{jdk}')\n\
+                 }}\n\
+                 tasks.named('compileInactiveJava') {{\n\
+                   options.forkOptions.javaHome = file('{jdk}')\n\
+                 }}\n\
+                 tasks.named('compileExecutableJava') {{\n\
+                   options.fork = true\n\
+                   options.forkOptions.javaHome = file('{jdk}')\n\
+                   options.forkOptions.executable = '{javac}'\n\
+                 }}\n",
+                jdk = fake_jdk.display(),
+                javac = exec_jdk.join("bin/javac").display(),
+            ),
+        );
+        write("src/main/java/p/A.java", "package p; class A {}\n");
+        write("src/forked/java/p/F.java", "package p; class F {}\n");
+        write("src/inactive/java/p/I.java", "package p; class I {}\n");
+        write("src/executable/java/p/E.java", "package p; class E {}\n");
+
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let config = sync_gradle(&root, &options).unwrap();
+        let module = &config.modules[0];
+
+        let main = module
+            .effective_compilations()
+            .into_iter()
+            .find(|c| c.name == "main")
+            .unwrap();
+        assert!(
+            main.java_home
+                .as_deref()
+                .is_some_and(|home| Path::new(home).join("bin").is_dir()),
+            "expected running JVM java_home fallback, got {:?}",
+            main.java_home
+        );
+
+        let home_of = |name: &str| {
+            module
+                .effective_compilations()
+                .into_iter()
+                .find(|c| c.name == name)
+                .unwrap()
+                .java_home
+        };
+        assert_eq!(
+            home_of("forked").as_deref(),
+            Some(fake_jdk.to_string_lossy().as_ref()),
+            "a forking task compiles with forkOptions.javaHome"
+        );
+        assert_eq!(
+            home_of("inactive"),
+            main.java_home,
+            "fork settings without fork leave the running JVM compiling"
+        );
+        assert_eq!(
+            home_of("executable").as_deref(),
+            Some(exec_jdk.to_string_lossy().as_ref()),
+            "a forking task's executable outranks its javaHome"
+        );
+    }
+}

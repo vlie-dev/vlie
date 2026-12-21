@@ -1,0 +1,147 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Filtered view of lexer output for the parser.
+
+use vlie_common::SyntaxKind;
+
+use crate::lexer::Token;
+
+/// Provides a filtered view of lexer tokens, exposing only meaningful
+/// (non-trivia) tokens to the parser while tracking raw positions.
+pub(crate) struct TokenSource<'t> {
+    /// All tokens from the lexer (including trivia).
+    raw: &'t [Token],
+    /// Source text.
+    source: &'t str,
+    /// Indices into `raw` for meaningful (non-trivia) tokens.
+    meaningful: Vec<u32>,
+    /// Cumulative byte offsets for each raw token start.
+    offsets: Vec<u32>,
+}
+
+impl<'t> TokenSource<'t> {
+    /// Create a new token source from raw lexer tokens and source text.
+    pub fn new(raw: &'t [Token], source: &'t str) -> Self {
+        let mut meaningful = Vec::new();
+        let mut offsets = Vec::with_capacity(raw.len() + 1);
+        let mut offset = 0u32;
+        for (i, tok) in raw.iter().enumerate() {
+            offsets.push(offset);
+            if !tok.kind.is_trivia() {
+                meaningful.push(i as u32);
+            }
+            offset += tok.len;
+        }
+        offsets.push(offset); // sentinel for end
+        TokenSource {
+            raw,
+            source,
+            meaningful,
+            offsets,
+        }
+    }
+
+    /// Kind of the meaningful token at `pos`. Returns EOF if past end.
+    #[inline]
+    pub fn kind_at(&self, pos: usize) -> SyntaxKind {
+        if pos >= self.meaningful.len() {
+            return SyntaxKind::EOF;
+        }
+        self.raw[self.meaningful[pos] as usize].kind
+    }
+
+    /// Text of the meaningful token at `pos`.
+    pub fn text_at(&self, pos: usize) -> &'t str {
+        if pos >= self.meaningful.len() {
+            return "";
+        }
+        let raw_idx = self.meaningful[pos] as usize;
+        let start = self.offsets[raw_idx] as usize;
+        let end = start + self.raw[raw_idx].len as usize;
+        &self.source[start..end]
+    }
+
+    /// Number of meaningful tokens.
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.meaningful.len()
+    }
+
+    /// Raw index for meaningful token at `pos`.
+    #[inline]
+    pub fn raw_index(&self, pos: usize) -> usize {
+        if pos >= self.meaningful.len() {
+            return self.raw.len();
+        }
+        self.meaningful[pos] as usize
+    }
+
+    /// Byte range of the meaningful token at `pos`, or `None` past the end.
+    pub fn range_at(&self, pos: usize) -> Option<(u32, u32)> {
+        let raw_idx = *self.meaningful.get(pos)? as usize;
+        let start = self.offsets[raw_idx];
+        Some((start, start + self.raw[raw_idx].len))
+    }
+
+    /// Check if there is any trivia (whitespace, comments, newlines) between
+    /// meaningful tokens at `pos` and `pos+1`. Returns `true` when they are
+    /// adjacent in the raw stream with no trivia in between.
+    pub fn adjacent(&self, pos: usize) -> bool {
+        if pos + 1 >= self.meaningful.len() {
+            return false;
+        }
+        let curr_raw = self.meaningful[pos] as usize;
+        let next_raw = self.meaningful[pos + 1] as usize;
+        next_raw == curr_raw + 1
+    }
+
+    /// Check if trivia between meaningful tokens at `pos-1` and `pos`
+    /// contains a NEWLINE token. Used by Kotlin parser.
+    pub fn has_newline_before(&self, pos: usize) -> bool {
+        if pos == 0 || pos >= self.meaningful.len() {
+            return false;
+        }
+        let prev_raw = self.meaningful[pos - 1] as usize;
+        let curr_raw = self.meaningful[pos] as usize;
+        self.raw[prev_raw + 1..curr_raw]
+            .iter()
+            .any(|token| token.kind == SyntaxKind::NEWLINE)
+    }
+
+    /// Total number of raw tokens.
+    #[inline]
+    pub fn raw_len(&self) -> usize {
+        self.raw.len()
+    }
+
+    /// Kind of a raw token at the given raw index.
+    #[inline]
+    pub fn raw_kind(&self, raw_idx: usize) -> SyntaxKind {
+        if raw_idx >= self.raw.len() {
+            SyntaxKind::EOF
+        } else {
+            self.raw[raw_idx].kind
+        }
+    }
+
+    /// Text of a raw token at the given raw index.
+    pub fn raw_text(&self, raw_idx: usize) -> &'t str {
+        if raw_idx >= self.raw.len() {
+            return "";
+        }
+        let start = self.offsets[raw_idx] as usize;
+        let end = start + self.raw[raw_idx].len as usize;
+        &self.source[start..end]
+    }
+
+    /// Byte offset of a raw token at the given raw index.
+    #[inline]
+    pub fn raw_offset(&self, raw_idx: usize) -> u32 {
+        if raw_idx >= self.offsets.len() {
+            *self.offsets.last().unwrap_or(&0)
+        } else {
+            self.offsets[raw_idx]
+        }
+    }
+}

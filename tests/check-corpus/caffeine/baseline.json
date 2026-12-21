@@ -1,0 +1,250 @@
+{
+  "entries": [
+    {
+      "file": "caffeine/src/eclipseTest/java/com/github/benmanes/caffeine/eclipse/mutable/UnifiedMapTestCase.java",
+      "line": 257,
+      "code": "J11003"
+    },
+    {
+      "file": "caffeine/src/openjdkTest/java/com/github/benmanes/caffeine/openjdk/collection/MOAT.java",
+      "line": 501,
+      "code": "J08009"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ConfigurationExtensions.kt",
+      "line": 27,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ConfigurationExtensions.kt",
+      "line": 33,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ConfigurationExtensions.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ConfigurationExtensions.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ConfigurationExtensions.kt",
+      "line": 43,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 14,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 14,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 14,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 15,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 15,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 15,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 32,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 32,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 32,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 34,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 34,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 34,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 36,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 36,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 36,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 38,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 38,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 38,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 41,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 41,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 44,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 44,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 54,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/ProjectExtensions.kt",
+      "line": 54,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/src/main/kotlin/TaskExtensions.kt",
+      "line": 14,
+      "code": "K06004"
+    },
+    {
+      "file": "guava/src/moduleTest/java/com/github/benmanes/caffeine/guava/module/ModuleTest.java",
+      "line": 46,
+      "code": "J08008"
+    },
+    {
+      "file": "guava/src/osgiTest/java/com/github/benmanes/caffeine/guava/OSGiTest.java",
+      "line": 57,
+      "code": "J08008"
+    },
+    {
+      "file": "guava/src/test/java/com/github/benmanes/caffeine/guava/CaffeinatedGuavaTest.java",
+      "line": 569,
+      "code": "J11003"
+    },
+    {
+      "file": "guava/src/test/java/com/github/benmanes/caffeine/guava/CaffeinatedGuavaTest.java",
+      "line": 612,
+      "code": "J11003"
+    },
+    {
+      "file": "guava/src/test/java/com/github/benmanes/caffeine/guava/CaffeinatedGuavaTest.java",
+      "line": 654,
+      "code": "J11003"
+    }
+  ],
+  "excluded_paths": []
+}

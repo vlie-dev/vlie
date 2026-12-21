@@ -1,0 +1,18 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8f416bc554081c31 compiler.err.invalid.supertype.record@2:1 compiler.err.enum.no.subclassing@11:1
+class Tuple extends Record {
+//~^ J14021 class-extends-record
+    public boolean equals(Object o) { return false; }
+
+    public int hashCode() { return 0; }
+
+    public String toString() { return ""; }
+}
+
+class Colors extends Enum<Colors> {}
+//~^ J14021 class-extends-enum
+
+## Diagnostics
+  (count: 2)
+J14021    JInvalidSupertype                    'Record' is extended only implicitly, by record declarations. Declare one instead, or extend another class.  2:1..2:6      "class"
+J14021    JInvalidSupertype                    'Enum' is extended only implicitly, by enum declarations. Declare one instead, or extend another class.  11:1..11:6    "class"

@@ -1,0 +1,3345 @@
+{
+  "entries": [
+    {
+      "file": "documentation/src/test/java/example/DynamicTestsNamedDemo.java",
+      "line": 44,
+      "code": "J11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 38,
+      "code": "K10003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 38,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 41,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 51,
+      "code": "K10003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 51,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 64,
+      "code": "K10003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 64,
+      "code": "K10004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 72,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 83,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 107,
+      "code": "K10003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 107,
+      "code": "K11002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 110,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 121,
+      "code": "K10003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 121,
+      "code": "K11002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 135,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 135,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 135,
+      "code": "K12004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 136,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 136,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/KotlinAssertionsDemo.kt",
+      "line": 136,
+      "code": "K12004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/AssumptionsDemo.kt",
+      "line": 40,
+      "code": "K11002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/AssumptionsDemo.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/AssumptionsDemo.kt",
+      "line": 42,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/AssumptionsDemo.kt",
+      "line": 46,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/AssumptionsDemo.kt",
+      "line": 46,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/AutoCloseDemo.kt",
+      "line": 31,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ClassTemplateDemo.kt",
+      "line": 38,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/CustomLauncherInterceptor.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/CustomTestEngine.kt",
+      "line": 29,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DefaultLocaleTimezoneExtensionDemo.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DefaultLocaleTimezoneExtensionDemo.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DefaultLocaleTimezoneExtensionDemo.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DefaultLocaleTimezoneExtensionDemo.kt",
+      "line": 44,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DefaultLocaleTimezoneExtensionDemo.kt",
+      "line": 44,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DefaultLocaleTimezoneExtensionDemo.kt",
+      "line": 44,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DefaultLocaleTimezoneExtensionDemo.kt",
+      "line": 44,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DefaultLocaleTimezoneExtensionDemo.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DefaultLocaleTimezoneExtensionDemo.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DefaultLocaleTimezoneExtensionDemo.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DefaultLocaleTimezoneExtensionDemo.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DefaultLocaleTimezoneExtensionDemo.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DefaultLocaleTimezoneExtensionDemo.kt",
+      "line": 94,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DefaultLocaleTimezoneExtensionDemo.kt",
+      "line": 94,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DefaultLocaleTimezoneExtensionDemo.kt",
+      "line": 94,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DisplayNameGeneratorDemo.kt",
+      "line": 16,
+      "code": "K03001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DisplayNameGeneratorDemo.kt",
+      "line": 17,
+      "code": "K03001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 42,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 50,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 51,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 51,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 51,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 57,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 58,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 58,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 58,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 64,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 65,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 65,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 65,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 70,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 71,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 72,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 72,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 72,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 79,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 84,
+      "code": "K10006"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 89,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 89,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 90,
+      "code": "K10006"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 153,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 157,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 158,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 173,
+      "code": "K10006"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 209,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsDemo.kt",
+      "line": 217,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsNamedDemo.kt",
+      "line": 40,
+      "code": "K10003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsNamedDemo.kt",
+      "line": 40,
+      "code": "K10003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsNamedDemo.kt",
+      "line": 40,
+      "code": "K10004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsNamedDemo.kt",
+      "line": 40,
+      "code": "K10006"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/DynamicTestsNamedDemo.kt",
+      "line": 56,
+      "code": "K10004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ExampleTestCase.kt",
+      "line": 19,
+      "code": "K03001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ExampleTestCase.kt",
+      "line": 38,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ExampleTestCase.kt",
+      "line": 38,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ExampleTestCase.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/FirstCustomEngine.kt",
+      "line": 41,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/FirstCustomEngine.kt",
+      "line": 41,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/FirstCustomEngine.kt",
+      "line": 42,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/FirstCustomEngine.kt",
+      "line": 42,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/FirstCustomEngine.kt",
+      "line": 50,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/FirstCustomEngine.kt",
+      "line": 54,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/FirstCustomEngine.kt",
+      "line": 54,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/FirstCustomEngine.kt",
+      "line": 55,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/FirstCustomEngine.kt",
+      "line": 55,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/HttpServerDemo.kt",
+      "line": 41,
+      "code": "K10006"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/HttpServerDemo.kt",
+      "line": 44,
+      "code": "K19009"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/HttpServerDemo.kt",
+      "line": 46,
+      "code": "K20001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/MethodSourceParameterResolutionDemo.kt",
+      "line": 15,
+      "code": "K03001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/MyFirstJUnitJupiterTests.kt",
+      "line": 24,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/MyFirstJUnitJupiterTests.kt",
+      "line": 24,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/OrderedTestsDemo.kt",
+      "line": 14,
+      "code": "K03001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedLifecycleDemo.kt",
+      "line": 17,
+      "code": "K03001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedTestDemo.kt",
+      "line": 14,
+      "code": "K03001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedTestDemo.kt",
+      "line": 29,
+      "code": "K03001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedTestDemo.kt",
+      "line": 52,
+      "code": "K03001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedTestDemo.kt",
+      "line": 53,
+      "code": "K03001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedTestDemo.kt",
+      "line": 159,
+      "code": "K00029"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedTestDemo.kt",
+      "line": 198,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedTestDemo.kt",
+      "line": 212,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedTestDemo.kt",
+      "line": 214,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedTestDemo.kt",
+      "line": 282,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedTestDemo.kt",
+      "line": 284,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedTestDemo.kt",
+      "line": 307,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedTestDemo.kt",
+      "line": 319,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedTestDemo.kt",
+      "line": 329,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedTestDemo.kt",
+      "line": 339,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedTestDemo.kt",
+      "line": 478,
+      "code": "K10003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedTestDemo.kt",
+      "line": 483,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/ParameterizedTestDemo.kt",
+      "line": 485,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/RepeatedTestsDemo.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/RepeatedTestsDemo.kt",
+      "line": 61,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/SecondCustomEngine.kt",
+      "line": 42,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/SecondCustomEngine.kt",
+      "line": 42,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/SecondCustomEngine.kt",
+      "line": 43,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/SecondCustomEngine.kt",
+      "line": 43,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/SecondCustomEngine.kt",
+      "line": 51,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/SecondCustomEngine.kt",
+      "line": 55,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/SecondCustomEngine.kt",
+      "line": 55,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/SecondCustomEngine.kt",
+      "line": 56,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/SecondCustomEngine.kt",
+      "line": 56,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/StandardTests.kt",
+      "line": 37,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/StandardTests.kt",
+      "line": 49,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/TempDirectoryDemo.kt",
+      "line": 15,
+      "code": "K03001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/TestReporterDemo.kt",
+      "line": 47,
+      "code": "K10006"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/TestReporterDemo.kt",
+      "line": 54,
+      "code": "K10006"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/TimeoutDemo.kt",
+      "line": 17,
+      "code": "K03001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/UsingTheLauncherDemo.kt",
+      "line": 19,
+      "code": "K03001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/UsingTheLauncherDemo.kt",
+      "line": 62,
+      "code": "K10006"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/UsingTheLauncherDemo.kt",
+      "line": 74,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/UsingTheLauncherDemo.kt",
+      "line": 107,
+      "code": "K10006"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/UsingTheLauncherDemo.kt",
+      "line": 124,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/UsingTheLauncherDemo.kt",
+      "line": 139,
+      "code": "K10006"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/UsingTheLauncherDemo.kt",
+      "line": 155,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/UsingTheLauncherDemo.kt",
+      "line": 175,
+      "code": "K10006"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/UsingTheLauncherDemo.kt",
+      "line": 191,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/UsingTheLauncherDemo.kt",
+      "line": 204,
+      "code": "K10006"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/UsingTheLauncherForDiscoveryDemo.kt",
+      "line": 38,
+      "code": "K10006"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/callbacks/BrokenLifecycleMethodConfigDemo.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/callbacks/BrokenLifecycleMethodConfigDemo.kt",
+      "line": 36,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/callbacks/BrokenLifecycleMethodConfigDemo.kt",
+      "line": 41,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/callbacks/BrokenLifecycleMethodConfigDemo.kt",
+      "line": 46,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/callbacks/BrokenLifecycleMethodConfigDemo.kt",
+      "line": 51,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/callbacks/DatabaseTestsDemo.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/callbacks/DatabaseTestsDemo.kt",
+      "line": 36,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/callbacks/DatabaseTestsDemo.kt",
+      "line": 41,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/callbacks/Logger.kt",
+      "line": 20,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/callbacks/Logger.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/callbacks/Logger.kt",
+      "line": 33,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/defaultmethods/ComparableContract.kt",
+      "line": 24,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/exception/ExceptionAssertionDemo.kt",
+      "line": 26,
+      "code": "K10003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/exception/ExceptionAssertionExactDemo.kt",
+      "line": 28,
+      "code": "K10003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/exception/FailedAssertionDemo.kt",
+      "line": 30,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/exception/FailedAssertionDemo.kt",
+      "line": 30,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/exception/MultipleHandlersTestCase.kt",
+      "line": 13,
+      "code": "K03001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/exception/UncaughtExceptionHandlingDemo.kt",
+      "line": 29,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/extensions/HttpServerExtension.kt",
+      "line": 38,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/extensions/HttpServerExtension.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/extensions/HttpServerResource.kt",
+      "line": 33,
+      "code": "K10006"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/extensions/ParameterResolverConflictDemo.kt",
+      "line": 29,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/extensions/ParameterResolverCustomAnnotationDemo.kt",
+      "line": 27,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/extensions/ParameterResolverCustomAnnotationDemo.kt",
+      "line": 28,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/extensions/ParameterResolverCustomTypeDemo.kt",
+      "line": 28,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/extensions/ParameterResolverCustomTypeDemo.kt",
+      "line": 29,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/extensions/ParameterResolverNoConflictDemo.kt",
+      "line": 25,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/extensions/ParameterResolverNoConflictDemo.kt",
+      "line": 31,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/extensions/RandomNumberExtension.kt",
+      "line": 66,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/extensions/RandomNumberExtension.kt",
+      "line": 74,
+      "code": "K11003"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/extensions/RandomNumberExtension.kt",
+      "line": 77,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/interceptor/SwingEdtInterceptor.kt",
+      "line": 15,
+      "code": "K03001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/interceptor/SwingEdtInterceptor.kt",
+      "line": 32,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/session/GlobalSetupTeardownListener.kt",
+      "line": 33,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/sharedresources/DynamicSharedResourcesDemo.kt",
+      "line": 25,
+      "code": "K03001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/testinterface/TestInterfaceDemo.kt",
+      "line": 23,
+      "code": "K06008"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/testinterface/TestInterfaceDynamicTestsDemo.kt",
+      "line": 24,
+      "code": "K10006"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/testinterface/TestLifecycleLogger.kt",
+      "line": 19,
+      "code": "K03001"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/testinterface/TestLifecycleLogger.kt",
+      "line": 27,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/testinterface/TestLifecycleLogger.kt",
+      "line": 27,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/testinterface/TestLifecycleLogger.kt",
+      "line": 32,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/testinterface/TestLifecycleLogger.kt",
+      "line": 32,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/testinterface/TestLifecycleLogger.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/testinterface/TestLifecycleLogger.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/testinterface/TestLifecycleLogger.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/testinterface/TestLifecycleLogger.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/testkit/EngineTestKitDiscoveryDemo.kt",
+      "line": 30,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/testkit/EngineTestKitDiscoveryDemo.kt",
+      "line": 31,
+      "code": "K04002"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/timing/TimingExtension.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/timing/TimingExtension.kt",
+      "line": 33,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/timing/TimingExtension.kt",
+      "line": 36,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/timing/TimingExtension.kt",
+      "line": 36,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/kotlin/timing/TimingExtension.kt",
+      "line": 39,
+      "code": "K06004"
+    },
+    {
+      "file": "documentation/src/test/kotlin/example/registration/KotlinWebServerDemo.kt",
+      "line": 33,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/base/dsl-extensions/src/main/kotlin/junitbuild/extensions/ProjectExtensions.kt",
+      "line": 7,
+      "code": "K03001"
+    },
+    {
+      "file": "gradle/base/dsl-extensions/src/main/kotlin/junitbuild/extensions/ProjectExtensions.kt",
+      "line": 14,
+      "code": "K05001"
+    },
+    {
+      "file": "gradle/base/dsl-extensions/src/main/kotlin/junitbuild/extensions/ProjectExtensions.kt",
+      "line": 22,
+      "code": "K05001"
+    },
+    {
+      "file": "gradle/base/dsl-extensions/src/main/kotlin/junitbuild/extensions/ProjectExtensions.kt",
+      "line": 50,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/base/dsl-extensions/src/main/kotlin/junitbuild/extensions/ProjectExtensions.kt",
+      "line": 50,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/base/dsl-extensions/src/main/kotlin/junitbuild/extensions/ProjectExtensions.kt",
+      "line": 53,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/base/dsl-extensions/src/main/kotlin/junitbuild/extensions/ProjectExtensions.kt",
+      "line": 53,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/base/dsl-extensions/src/main/kotlin/junitbuild/extensions/ProjectExtensions.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/base/dsl-extensions/src/main/kotlin/junitbuild/extensions/ProjectExtensions.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/base/dsl-extensions/src/main/kotlin/junitbuild/extensions/StringExtensions.kt",
+      "line": 5,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/base/dsl-extensions/src/main/kotlin/junitbuild/extensions/StringExtensions.kt",
+      "line": 6,
+      "code": "K11003"
+    },
+    {
+      "file": "gradle/base/dsl-extensions/src/main/kotlin/junitbuild/extensions/TaskExtensions.kt",
+      "line": 10,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/base/dsl-extensions/src/main/kotlin/junitbuild/extensions/TaskExtensions.kt",
+      "line": 13,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/backward-compatibility/src/main/kotlin/junitbuild/compatibility/roseau/RoseauDiff.kt",
+      "line": 21,
+      "code": "K03003"
+    },
+    {
+      "file": "gradle/plugins/backward-compatibility/src/main/kotlin/junitbuild/compatibility/roseau/RoseauDiff.kt",
+      "line": 72,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/backward-compatibility/src/main/kotlin/junitbuild/compatibility/roseau/RoseauDiff.kt",
+      "line": 82,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/backward-compatibility/src/main/kotlin/junitbuild/compatibility/roseau/RoseauDiff.kt",
+      "line": 99,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/backward-compatibility/src/main/kotlin/junitbuild/compatibility/roseau/RoseauDiff.kt",
+      "line": 101,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle/plugins/code-generator/src/main/kotlin/junitbuild/generator/GenerateJreRelatedSourceCode.kt",
+      "line": 65,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/code-generator/src/main/kotlin/junitbuild/generator/GenerateJreRelatedSourceCode.kt",
+      "line": 65,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/code-generator/src/main/kotlin/junitbuild/generator/GenerateJreRelatedSourceCode.kt",
+      "line": 65,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/code-generator/src/main/kotlin/junitbuild/generator/GenerateJreRelatedSourceCode.kt",
+      "line": 73,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/code-generator/src/main/kotlin/junitbuild/generator/GenerateJreRelatedSourceCode.kt",
+      "line": 73,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/code-generator/src/main/kotlin/junitbuild/generator/GenerateJreRelatedSourceCode.kt",
+      "line": 73,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle/plugins/code-generator/src/main/kotlin/junitbuild/generator/GenerateJreRelatedSourceCode.kt",
+      "line": 97,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/deps/ByteBuddyAlignmentRule.kt",
+      "line": 9,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/deps/ByteBuddyAlignmentRule.kt",
+      "line": 10,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/deps/ByteBuddyAlignmentRule.kt",
+      "line": 10,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 30,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 33,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 34,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 34,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 39,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 75,
+      "code": "K11003"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 80,
+      "code": "K11003"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 85,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 87,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 102,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 102,
+      "code": "K12004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 110,
+      "code": "K11003"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 112,
+      "code": "K11003"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 131,
+      "code": "K11003"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 139,
+      "code": "K11003"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 151,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 152,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 156,
+      "code": "K11003"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 158,
+      "code": "K11003"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/documentation/GenerateConfigurationParametersLists.kt",
+      "line": 165,
+      "code": "K11003"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/exec/CaptureJavaExecOutput.kt",
+      "line": 40,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/exec/GenerateStandaloneConsoleLauncherShadowedArtifactsFile.kt",
+      "line": 29,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/exec/GenerateStandaloneConsoleLauncherShadowedArtifactsFile.kt",
+      "line": 30,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/exec/GenerateStandaloneConsoleLauncherShadowedArtifactsFile.kt",
+      "line": 32,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/exec/GenerateStandaloneConsoleLauncherShadowedArtifactsFile.kt",
+      "line": 35,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/exec/GenerateStandaloneConsoleLauncherShadowedArtifactsFile.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/exec/RunConsoleLauncher.kt",
+      "line": 71,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/exec/RunConsoleLauncher.kt",
+      "line": 75,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/java/WriteArtifactsFile.kt",
+      "line": 29,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/metadata/BuildMetadata.kt",
+      "line": 16,
+      "code": "K03003"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/metadata/BuildMetadata.kt",
+      "line": 31,
+      "code": "K16007"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/metadata/BuildMetadata.kt",
+      "line": 32,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/metadata/BuildMetadata.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/metadata/BuildMetadata.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/metadata/BuildMetadata.kt",
+      "line": 45,
+      "code": "K16007"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/metadata/BuildMetadata.kt",
+      "line": 46,
+      "code": "K16007"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/metadata/BuildMetadata.kt",
+      "line": 48,
+      "code": "K16007"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/metadata/BuildMetadata.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/metadata/BuildMetadata.kt",
+      "line": 50,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/release/VerifyBinaryArtifactsAreIdentical.kt",
+      "line": 18,
+      "code": "K03001"
+    },
+    {
+      "file": "gradle/plugins/common/src/main/kotlin/junitbuild/release/VerifyBinaryArtifactsAreIdentical.kt",
+      "line": 54,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle/plugins/javadoc/src/main/kotlin/junitbuild/javadoc/GenerateJavadoc.kt",
+      "line": 72,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/javadoc/src/main/kotlin/junitbuild/javadoc/GenerateJavadoc.kt",
+      "line": 75,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/javadoc/src/main/kotlin/junitbuild/javadoc/GenerateJavadoc.kt",
+      "line": 76,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle/plugins/javadoc/src/main/kotlin/junitbuild/javadoc/GenerateJavadoc.kt",
+      "line": 99,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/javadoc/src/main/kotlin/junitbuild/javadoc/GenerateJavadoc.kt",
+      "line": 103,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/javadoc/src/main/kotlin/junitbuild/javadoc/JavadocConventionsExtension.kt",
+      "line": 3,
+      "code": "K03001"
+    },
+    {
+      "file": "gradle/plugins/javadoc/src/main/kotlin/junitbuild/javadoc/JavadocConventionsExtension.kt",
+      "line": 19,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/javadoc/src/main/kotlin/junitbuild/javadoc/JavadocConventionsExtension.kt",
+      "line": 22,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/javadoc/src/main/kotlin/junitbuild/javadoc/JavadocConventionsExtension.kt",
+      "line": 23,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/javadoc/src/main/kotlin/junitbuild/javadoc/JavadocExtensions.kt",
+      "line": 12,
+      "code": "K03003"
+    },
+    {
+      "file": "gradle/plugins/javadoc/src/main/kotlin/junitbuild/javadoc/JavadocExtensions.kt",
+      "line": 13,
+      "code": "K03003"
+    },
+    {
+      "file": "gradle/plugins/javadoc/src/main/kotlin/junitbuild/javadoc/JavadocExtensions.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle/plugins/javadoc/src/main/kotlin/junitbuild/javadoc/VersionNumber.kt",
+      "line": 8,
+      "code": "K11003"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/java/org/junit/jupiter/api/AssertTimeoutPreemptively.java",
+      "line": 66,
+      "code": "J10002"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/java/org/junit/jupiter/api/AssertTimeoutPreemptively.java",
+      "line": 75,
+      "code": "J10002"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/java/org/junit/jupiter/api/AssertTimeoutPreemptively.java",
+      "line": 85,
+      "code": "J10002"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 16,
+      "code": "K03001"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 17,
+      "code": "K03001"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 18,
+      "code": "K03001"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 25,
+      "code": "K03003"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 26,
+      "code": "K03003"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 46,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 46,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 55,
+      "code": "K11003"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 67,
+      "code": "K14035"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 72,
+      "code": "K10001"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 80,
+      "code": "K10001"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 87,
+      "code": "K14035"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 131,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 131,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 156,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 156,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 181,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 181,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 183,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 183,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 205,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 205,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 230,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 230,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 255,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 255,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 257,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 257,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 280,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 283,
+      "code": "K10003"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 283,
+      "code": "K11001"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 283,
+      "code": "K11003"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 314,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 317,
+      "code": "K10003"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 317,
+      "code": "K11003"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 375,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 375,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 384,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 419,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 419,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 428,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 431,
+      "code": "K10004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 459,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 462,
+      "code": "K10003"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 462,
+      "code": "K11001"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 462,
+      "code": "K11003"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 493,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 496,
+      "code": "K10003"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 496,
+      "code": "K11003"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 554,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 554,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 563,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 598,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 598,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 607,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 610,
+      "code": "K10004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 635,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 635,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 641,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 642,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 642,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 644,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 644,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 645,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 670,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 670,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 693,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 693,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 694,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 694,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 700,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 701,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 701,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 704,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 704,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 705,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 730,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 730,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 754,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 754,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 778,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 778,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 779,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 779,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 842,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 842,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 870,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 870,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 895,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 895,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 897,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-jupiter-api/src/main/kotlin/org/junit/jupiter/api/Assertions.kt",
+      "line": 897,
+      "code": "K06004"
+    },
+    {
+      "file": "junit-platform-suite-engine/src/main/java/org/junit/platform/suite/engine/SuiteLauncherDiscoveryRequestBuilder.java",
+      "line": 284,
+      "code": "J08010"
+    },
+    {
+      "file": "junit-platform-suite-engine/src/main/java/org/junit/platform/suite/engine/SuiteLauncherDiscoveryRequestBuilder.java",
+      "line": 312,
+      "code": "J11004"
+    },
+    {
+      "file": "junit-platform-suite-engine/src/main/java/org/junit/platform/suite/engine/SuiteTestDescriptor.java",
+      "line": 169,
+      "code": "J10002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/GenericInlineValueClassTests.kt",
+      "line": 36,
+      "code": "K06008"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 39,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 40,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 40,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 41,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 41,
+      "code": "K06008"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 42,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 42,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 43,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 43,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 49,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 50,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 50,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 60,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 61,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 61,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 61,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 69,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 70,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 70,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 78,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 79,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 79,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 87,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 97,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 99,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 99,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 100,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 103,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 103,
+      "code": "K06008"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 105,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 105,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 112,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 113,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 113,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 123,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 124,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 124,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 125,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 134,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 135,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 135,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 145,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 146,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 146,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 156,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 168,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 168,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 170,
+      "code": "K06008"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 178,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 178,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 206,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 207,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 207,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 207,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 208,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 208,
+      "code": "K06008"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 209,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 209,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 216,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 217,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 217,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 225,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 226,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 226,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 226,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 234,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 235,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 235,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 243,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 244,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 244,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 252,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 267,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 269,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 269,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 270,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 273,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 273,
+      "code": "K06008"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 275,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 275,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 282,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 283,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 283,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 293,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 294,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 294,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 295,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 304,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 305,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 305,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 315,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 316,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 316,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertTimeoutAssertionsTests.kt",
+      "line": 326,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 51,
+      "code": "K06008"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 57,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 63,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 68,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 71,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 71,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 72,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 73,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 75,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 75,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 76,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 77,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 78,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 78,
+      "code": "K10004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 79,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 79,
+      "code": "K10004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 80,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 80,
+      "code": "K10004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 85,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 85,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 86,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 86,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 87,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 87,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 89,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 89,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 90,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 90,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 91,
+      "code": "K11002"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 91,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 97,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 97,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 103,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 103,
+      "code": "K10004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 115,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 116,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 117,
+      "code": "K06008"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 119,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 125,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 126,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 126,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 127,
+      "code": "K06008"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 129,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 131,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 131,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 132,
+      "code": "K06008"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 135,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 137,
+      "code": "K06008"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 139,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 142,
+      "code": "K06008"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 150,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 152,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 154,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 162,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 164,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 166,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 174,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 177,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 188,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 191,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 202,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 204,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 205,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 205,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 206,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 214,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 216,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 217,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 217,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 218,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 226,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 229,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 230,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 230,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 240,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 243,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 244,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 244,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 254,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 256,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 258,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 266,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 268,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 270,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 278,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 281,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 292,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 295,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 313,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 313,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 318,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 318,
+      "code": "K10004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 322,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 323,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 329,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 329,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 334,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 334,
+      "code": "K10004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 337,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 338,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 345,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 345,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 346,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 346,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 352,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 352,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 353,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 353,
+      "code": "K10004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 365,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 371,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 372,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 375,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 376,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 385,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 386,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 389,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 390,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 409,
+      "code": "K12004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 415,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 416,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 419,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 420,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinAssertionsTests.kt",
+      "line": 442,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 28,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 29,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 38,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 47,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 48,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 56,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 67,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 79,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 91,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 104,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 117,
+      "code": "K10006"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 118,
+      "code": "K10006"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 119,
+      "code": "K10006"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 120,
+      "code": "K10006"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 120,
+      "code": "K10006"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 130,
+      "code": "K10006"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 131,
+      "code": "K10006"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinFailAssertionsTests.kt",
+      "line": 132,
+      "code": "K10006"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinSuspendFunctionsTests.kt",
+      "line": 24,
+      "code": "K03001"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinSuspendFunctionsTests.kt",
+      "line": 41,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinSuspendFunctionsTests.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinSuspendFunctionsTests.kt",
+      "line": 48,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinSuspendFunctionsTests.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinSuspendFunctionsTests.kt",
+      "line": 55,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinSuspendFunctionsTests.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinSuspendFunctionsTests.kt",
+      "line": 62,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinSuspendFunctionsTests.kt",
+      "line": 63,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinSuspendFunctionsTests.kt",
+      "line": 69,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinSuspendFunctionsTests.kt",
+      "line": 70,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinSuspendFunctionsTests.kt",
+      "line": 76,
+      "code": "K11003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinSuspendFunctionsTests.kt",
+      "line": 77,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinSuspendFunctionsTests.kt",
+      "line": 87,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinSuspendFunctionsTests.kt",
+      "line": 87,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/KotlinSuspendFunctionsTests.kt",
+      "line": 95,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/api/kotlin/PrimitiveWrapperInlineValueClassTests.kt",
+      "line": 41,
+      "code": "K06008"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/engine/kotlin/ArbitraryNamingKotlinTestCase.kt",
+      "line": 18,
+      "code": "K00025"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/engine/kotlin/ArbitraryNamingKotlinTestCase.kt",
+      "line": 18,
+      "code": "K00025"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/engine/kotlin/InstancePerClassKotlinTestCase.kt",
+      "line": 19,
+      "code": "K03001"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/engine/kotlin/InstancePerClassKotlinTestCase.kt",
+      "line": 59,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/engine/kotlin/InstancePerClassKotlinTestCase.kt",
+      "line": 59,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/engine/kotlin/InstancePerClassKotlinTestCase.kt",
+      "line": 59,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/engine/kotlin/InstancePerMethodKotlinTestCase.kt",
+      "line": 48,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/engine/kotlin/InstancePerMethodKotlinTestCase.kt",
+      "line": 53,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/engine/kotlin/InstancePerMethodKotlinTestCase.kt",
+      "line": 58,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/engine/kotlin/InstancePerMethodKotlinTestCase.kt",
+      "line": 63,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/ParameterizedClassKotlinIntegrationTests.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/ParameterizedClassKotlinIntegrationTests.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/ParameterizedClassKotlinIntegrationTests.kt",
+      "line": 34,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/ParameterizedClassKotlinIntegrationTests.kt",
+      "line": 34,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/ParameterizedClassKotlinIntegrationTests.kt",
+      "line": 34,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/ParameterizedTestKotlinSequenceIntegrationTests.kt",
+      "line": 29,
+      "code": "K06008"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/ParameterizedTestKotlinSequenceIntegrationTests.kt",
+      "line": 51,
+      "code": "K06008"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/aggregator/ArgumentsAccessorKotlinTests.kt",
+      "line": 33,
+      "code": "K10003"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/aggregator/ArgumentsAccessorKotlinTests.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/aggregator/ArgumentsAccessorKotlinTests.kt",
+      "line": 37,
+      "code": "K06008"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/aggregator/DisplayNameTests.kt",
+      "line": 24,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/aggregator/DisplayNameTests.kt",
+      "line": 25,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/aggregator/DisplayNameTests.kt",
+      "line": 26,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/aggregator/DisplayNameTests.kt",
+      "line": 27,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/aggregator/DisplayNameTests.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/aggregator/DisplayNameTests.kt",
+      "line": 29,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/converter/TypedArgumentConverterKotlinTests.kt",
+      "line": 18,
+      "code": "K03001"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/converter/TypedArgumentConverterKotlinTests.kt",
+      "line": 24,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/converter/TypedArgumentConverterKotlinTests.kt",
+      "line": 24,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/converter/TypedArgumentConverterKotlinTests.kt",
+      "line": 25,
+      "code": "K06004"
+    },
+    {
+      "file": "jupiter-tests/src/test/kotlin/org/junit/jupiter/params/converter/TypedArgumentConverterKotlinTests.kt",
+      "line": 25,
+      "code": "K06004"
+    }
+  ],
+  "excluded_paths": []
+}

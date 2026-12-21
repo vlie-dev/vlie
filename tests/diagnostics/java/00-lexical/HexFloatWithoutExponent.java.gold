@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=328a9c670c54aa95 compiler.err.malformed.fp.lit@2:22
+class A { double d = 0x1.5; }
+                  // ^^^^^ J00021 hex-fraction-without-exponent
+
+## Diagnostics
+  (count: 1)
+J00021    JHexFloatWithoutExponent             A hexadecimal floating-point literal needs a binary exponent marked with p or P, e.g. 0x1.5p0.  2:22..2:27    "0x1.5"

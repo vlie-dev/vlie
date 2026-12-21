@@ -1,0 +1,389 @@
+## Source
+class F { void f() { try (var r = open()) { use(r); } } R open() { return new R(); } void use(R r) {} static class R implements AutoCloseable { public void close() {} } }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "F"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+TRY_KW                       3  "try"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        3  "var"
+WHITESPACE                   1  " "
+IDENT                        1  "r"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        4  "open"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        3  "use"
+L_PAREN                      1  "("
+IDENT                        1  "r"
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+IDENT                        1  "R"
+WHITESPACE                   1  " "
+IDENT                        4  "open"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+NEW_KW                       3  "new"
+WHITESPACE                   1  " "
+IDENT                        1  "R"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        3  "use"
+L_PAREN                      1  "("
+IDENT                        1  "R"
+WHITESPACE                   1  " "
+IDENT                        1  "r"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+STATIC_KW                    6  "static"
+WHITESPACE                   1  " "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "R"
+WHITESPACE                   1  " "
+IMPLEMENTS_KW               10  "implements"
+WHITESPACE                   1  " "
+IDENT                       13  "AutoCloseable"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+PUBLIC_KW                    6  "public"
+WHITESPACE                   1  " "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        5  "close"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "F"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "f"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          TRY_STMT
+            WHITESPACE " "
+            TRY_KW "try"
+            RESOURCE_LIST
+              WHITESPACE " "
+              L_PAREN "("
+              LOCAL_VAR_DECL
+                VAR_TYPE
+                  IDENT "var"
+                DECLARATOR
+                  NAME
+                    WHITESPACE " "
+                    IDENT "r"
+                  WHITESPACE " "
+                  EQ "="
+                  CALL_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "open"
+                    ARG_LIST
+                      L_PAREN "("
+                      R_PAREN ")"
+              R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              EXPR_STMT
+                CALL_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "use"
+                  ARG_LIST
+                    L_PAREN "("
+                    NAME_EXPR
+                      NAME_REF
+                        IDENT "r"
+                    R_PAREN ")"
+                SEMICOLON ";"
+              WHITESPACE " "
+              R_BRACE "}"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "R"
+        NAME
+          WHITESPACE " "
+          IDENT "open"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            NEW_EXPR
+              WHITESPACE " "
+              NEW_KW "new"
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "R"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "use"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "R"
+            NAME
+              WHITESPACE " "
+              IDENT "r"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      CLASS_DECL
+        MODIFIER_LIST
+          WHITESPACE " "
+          STATIC_KW "static"
+        WHITESPACE " "
+        CLASS_KW "class"
+        NAME
+          WHITESPACE " "
+          IDENT "R"
+        WHITESPACE " "
+        IMPLEMENTS_KW "implements"
+        IMPLEMENTS_LIST
+          CLASS_TYPE
+            NAME_REF
+              WHITESPACE " "
+              IDENT "AutoCloseable"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          METHOD_DECL
+            MODIFIER_LIST
+              WHITESPACE " "
+              PUBLIC_KW "public"
+            WHITESPACE " "
+            VOID_KW "void"
+            NAME
+              WHITESPACE " "
+              IDENT "close"
+            PARAM_LIST
+              L_PAREN "("
+              R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              R_BRACE "}"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (F.f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "r" @Some(CstPtr { range: 29..40, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 29..40, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [], name: Name("var"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(0)), mut: false) @Some(CstPtr { range: 29..40, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 43..51, kind: EXPR_STMT })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(3)) @None
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(9)) @None
+    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(13)) @Some(CstPtr { range: 20..53, kind: TRY_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Call(method: "open", args: [], type_args: []) @Some(CstPtr { range: 33..40, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["r"] }) @Some(CstPtr { range: 48..49, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Call(method: "use", args: [Idx::<Expr<'_>>(1)], type_args: []) @Some(CstPtr { range: 43..50, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 41..53, kind: BLOCK })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(2)], tail: None, ) @None
+    Idx::<Expr<'_>>(5) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
+    Idx::<Expr<'_>>(6) = Expr::Literal(Literal { kind: Null }) @None
+    Idx::<Expr<'_>>(7) = Expr::BinaryOp(Idx::<Expr<'_>>(5), Ne, Idx::<Expr<'_>>(6)) @None
+    Idx::<Expr<'_>>(8) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
+    Idx::<Expr<'_>>(9) = Expr::Call(recv: Idx::<Expr<'_>>(8), method: "close", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(10) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3)], tail: None, ) @None
+    Idx::<Expr<'_>>(11) = Expr::If(Idx::<Expr<'_>>(7), Idx::<Expr<'_>>(10), None) @None
+    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4)], tail: None, ) @None
+    Idx::<Expr<'_>>(13) = Expr::Try(Idx::<Expr<'_>>(4), [], Some(Idx::<Expr<'_>>(12))) @Some(CstPtr { range: 20..53, kind: TRY_STMT })
+    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 18..55, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(14))
+}
+
+## Scopes (F.f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = TryResource (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+}
+
+## HIR (F.open)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 66..82, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::New(Named { qualifier: [], name: Name("R"), type_args: [], qualifier_args: [], nullable: Unknown }, [], []) @Some(CstPtr { range: 73..81, kind: NEW_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 66..82, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 64..84, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(2))
+}
+
+## Scopes (F.open)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (F.use)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "r" @Some(CstPtr { range: 94..97, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 94..97, kind: PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 98..101, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (F.use)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: F.f
+  33..40      " open()"             Call                R!
+  48..49      "r"                   Path                R!
+  43..50      " use(r)"             Call                Unit
+  41..53      " { use(r); }"        Block               Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   LocalRef            R!
+  <no range>  <?>                   Literal             Nothing!
+  <no range>  <?>                   BinaryOp            Boolean
+  <no range>  <?>                   LocalRef            R
+  <no range>  <?>                   Call                Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  20..53      " try (var r = open()) { use(r); }"  Try                 Unit
+  18..55      " { try (var r = open()) { use(r); } }"  Block               Unit
+
+## Inference: F.open
+  73..81      " new R()"            New                 R
+  66..82      " return new R();"    Return              Nothing
+  64..84      " { return new R(); }"  Block               Unit
+
+## Inference: F.use
+  98..101     " {}"                 Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

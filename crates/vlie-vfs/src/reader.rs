@@ -1,0 +1,361 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reading source files from disk with a [`crate::Vfs`]'s limits: its size
+//! limit, its exclusions, the roots whose files a synced build names as
+//! sources, and each source root's encoding.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use rustc_hash::FxHashMap;
+use vlie_common::{ContentHash, Undecodable};
+
+use crate::encoding::SourceEncoding;
+use crate::exclusion::ExclusionSet;
+use crate::types::FileLanguage;
+use crate::vfs::Vfs;
+
+/// What reading a source file from disk gave, before a [`Vfs`] takes it
+/// in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DiskRead {
+    /// The file is larger than the size limit, so its text isn't held.
+    TooLarge,
+    /// The file's decoded text, its hash and its modification time.
+    Loaded {
+        /// The text.
+        content: Arc<str>,
+        /// The text's hash.
+        hash: ContentHash,
+        /// When the file was last written.
+        mtime: Option<std::time::SystemTime>,
+        /// The byte sequences the file's encoding couldn't map.
+        undecodable: Option<Arc<Undecodable>>,
+    },
+}
+
+/// The encoding each source root's Java files decode with (REQ-8254).
+///
+/// A Java file decodes with the encoding of the deepest root registered
+/// above it, and with UTF-8 under none; any other file decodes as UTF-8,
+/// because kotlinc reads no javac option (REQ-8268, REQ-8270).
+#[derive(Clone, Default)]
+pub(crate) struct SourceEncodings {
+    roots: Arc<[(PathBuf, SourceEncoding)]>,
+}
+
+impl SourceEncodings {
+    /// Registers every root of `roots` with its encoding, a root already
+    /// registered taking the new one, in one copy of the list however many
+    /// roots there are.
+    pub(crate) fn extend(&mut self, roots: impl IntoIterator<Item = (PathBuf, SourceEncoding)>) {
+        let mut all = self.roots.to_vec();
+        let mut at: FxHashMap<PathBuf, usize> = all
+            .iter()
+            .enumerate()
+            .map(|(index, (path, _))| (path.clone(), index))
+            .collect();
+        for (root, encoding) in roots {
+            // A path reaches the reader as the walk produced it or
+            // canonical, so the root is registered in both forms.
+            let canonical = Vfs::canonical_path(&root);
+            for path in [root, canonical] {
+                match at.get(&path) {
+                    Some(&index) => all[index].1 = encoding.clone(),
+                    None => {
+                        at.insert(path.clone(), all.len());
+                        all.push((path, encoding.clone()));
+                    }
+                }
+            }
+        }
+        self.roots = Arc::from(all);
+    }
+
+    fn of(&self, path: &Path) -> SourceEncoding {
+        if FileLanguage::from_path(path) != FileLanguage::Java {
+            return SourceEncoding::utf8();
+        }
+        self.roots
+            .iter()
+            .filter(|(root, _)| path.starts_with(root))
+            .max_by_key(|(root, _)| root.components().count())
+            .map(|(_, encoding)| encoding.clone())
+            .unwrap_or_default()
+    }
+}
+
+/// The roots whose files a synced build names as sources, which no
+/// exclusion drops, as bootstrap trusts them: a synced module's source
+/// roots and each module's source path entries.
+#[derive(Clone, Default)]
+struct TrustedRoots {
+    roots: Arc<[PathBuf]>,
+}
+
+impl TrustedRoots {
+    /// Trust every root of `roots` too, each by the path given and by its
+    /// canonical path.
+    fn extend(&mut self, roots: impl IntoIterator<Item = PathBuf>) {
+        let mut all = self.roots.to_vec();
+        for root in roots {
+            let canonical = Vfs::canonical_path(&root);
+            for path in [root, canonical] {
+                if !all.contains(&path) {
+                    all.push(path);
+                }
+            }
+        }
+        self.roots = Arc::from(all);
+    }
+
+    /// Whether `path` lies at or under a trusted root.
+    fn holds(&self, path: &Path) -> bool {
+        self.roots.iter().any(|root| path.starts_with(root))
+    }
+
+    /// Whether a trusted root lies under the directory `dir`.
+    fn below(&self, dir: &Path) -> bool {
+        self.roots.iter().any(|root| root.starts_with(dir))
+    }
+}
+
+/// Reads source files from disk with a [`Vfs`]'s limits, away from the
+/// thread that owns the `Vfs`.
+#[derive(Clone)]
+pub struct DiskReader {
+    max_file_size: u64,
+    exclusion_set: ExclusionSet,
+    encodings: SourceEncodings,
+    trusted: TrustedRoots,
+}
+
+impl DiskReader {
+    pub(crate) fn new(max_file_size: u64, exclusion_set: ExclusionSet) -> Self {
+        Self {
+            max_file_size,
+            exclusion_set,
+            encodings: SourceEncodings::default(),
+            trusted: TrustedRoots::default(),
+        }
+    }
+
+    pub(crate) fn set_max_file_size(&mut self, max_file_size: u64) {
+        self.max_file_size = max_file_size;
+    }
+
+    pub(crate) fn set_exclusion_set(&mut self, exclusion_set: ExclusionSet) {
+        self.exclusion_set = exclusion_set;
+    }
+
+    pub(crate) fn encoding_for(&self, path: &Path) -> SourceEncoding {
+        self.encodings.of(path)
+    }
+
+    /// The largest file, in bytes, whose text is held.
+    pub fn max_file_size(&self) -> u64 {
+        self.max_file_size
+    }
+
+    /// Whether `path` is indexed: a path the build names as source always
+    /// is, and any other unless an exclusion covers it.
+    pub fn admits(&self, path: &Path, trusted: bool) -> bool {
+        trusted || !self.exclusion_set.is_excluded(path)
+    }
+
+    /// Whether the file at `path` is within the size limit, so its text is
+    /// held (REQ-1089). A file whose size can't be read counts as within
+    /// it, and reading it reports why.
+    pub fn fits(&self, path: &Path) -> bool {
+        std::fs::metadata(path).map_or(true, |metadata| metadata.len() <= self.max_file_size)
+    }
+
+    /// Whether the source file at `path` is indexed: [`Self::admits`], with
+    /// the path trusted where it lies under a trusted root (see
+    /// [`Self::set_trusted_roots`]).
+    pub fn admits_path(&self, path: &Path) -> bool {
+        self.admits(path, self.trusted.holds(path))
+    }
+
+    /// Whether a walk for source files skips the directory `dir`: an
+    /// exclusion covers it, and neither a trusted root nor generated source
+    /// can lie under it.
+    pub fn prunes(&self, dir: &Path) -> bool {
+        !self.trusted.holds(dir) && !self.trusted.below(dir) && self.exclusion_set.prunes_dir(dir)
+    }
+
+    /// Whether a disk event at `path` can change what a VFS with this
+    /// reader holds, so a watcher passes it on: `path` names a source file
+    /// the reader admits, or a directory a walk for source files enters, or
+    /// a path that is gone and may have been such a directory. A watcher
+    /// that filters with this drops what validation would drop and nothing
+    /// else, so a file under a trusted root passes whatever exclusion
+    /// covers it (REQ-1090).
+    pub fn concerns(&self, path: &Path) -> bool {
+        if FileLanguage::from_path(path) != FileLanguage::Unknown {
+            return self.admits_path(path);
+        }
+        // Another kind of file holds no source; a directory, or a path
+        // that no longer exists, may hold or have held some.
+        !path.is_file() && !self.prunes(path)
+    }
+
+    /// Decode the Java files under each root of `roots` with its encoding,
+    /// as [`Vfs::set_source_encodings`] does for the VFS's own reader.
+    pub fn set_source_encodings(
+        &mut self,
+        roots: impl IntoIterator<Item = (PathBuf, SourceEncoding)>,
+    ) {
+        self.encodings.extend(roots);
+    }
+
+    /// Trust the files under each root of `roots`, which a synced build
+    /// names as sources, so no exclusion drops them.
+    pub fn set_trusted_roots(&mut self, roots: impl IntoIterator<Item = PathBuf>) {
+        self.trusted.extend(roots);
+    }
+
+    /// Read `path`, decoding it with its source root's encoding.
+    ///
+    /// # Errors
+    ///
+    /// Returns the operating system's error when the file can't be read,
+    /// and [`std::io::ErrorKind::InvalidInput`] for a path that names no
+    /// regular file, such as a directory or a pipe, which a read could
+    /// wait on without end.
+    pub fn read(&self, path: &Path) -> std::io::Result<DiskRead> {
+        let metadata = std::fs::metadata(path)?;
+        if !metadata.is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "not a regular file",
+            ));
+        }
+        if metadata.len() > self.max_file_size {
+            return Ok(DiskRead::TooLarge);
+        }
+        let bytes = std::fs::read(path)?;
+        let decoded = self.encodings.of(path).decode(&bytes);
+        Ok(DiskRead::Loaded {
+            hash: ContentHash::of(&decoded.text),
+            content: Arc::from(decoded.text),
+            mtime: metadata.modified().ok(),
+            undecodable: decoded.undecodable,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// REQ-8254: roots registered in one batch each decode with their own
+    /// encoding, the deepest root wins, and a root registered again takes
+    /// its new encoding without a second entry.
+    #[test]
+    fn a_batch_of_source_roots_registers_each_once() {
+        let latin = SourceEncoding::javac(Some("ISO-8859-1"));
+        let ascii = SourceEncoding::javac(Some("US-ASCII"));
+        let mut encodings = SourceEncodings::default();
+        encodings.extend([
+            (PathBuf::from("/r/a"), latin.clone()),
+            (PathBuf::from("/r/a/deep"), ascii.clone()),
+            (PathBuf::from("/r/b"), SourceEncoding::utf8()),
+        ]);
+        assert_eq!(encodings.of(Path::new("/r/a/A.java")), latin);
+        assert_eq!(encodings.of(Path::new("/r/a/deep/D.java")), ascii);
+        assert_eq!(
+            encodings.of(Path::new("/r/c/C.java")),
+            SourceEncoding::utf8()
+        );
+        let before = encodings.roots.len();
+
+        encodings.extend([(PathBuf::from("/r/b"), latin.clone())]);
+        assert_eq!(encodings.of(Path::new("/r/b/B.java")), latin);
+        assert_eq!(encodings.roots.len(), before);
+    }
+
+    /// REQ-1089, REQ-1090: an excluded path is admitted only under a
+    /// trusted root, and a walk prunes an excluded directory unless a
+    /// trusted root or generated source can lie under it.
+    #[test]
+    fn exclusions_hold_except_under_trusted_roots() {
+        let mut reader = DiskReader::new(1024, ExclusionSet::new());
+        assert!(!reader.admits_path(Path::new("/w/.git/Hidden.java")));
+        assert!(!reader.admits_path(Path::new("/w/target/gen/A.java")));
+        assert!(reader.prunes(Path::new("/w/.git")));
+        assert!(reader.prunes(Path::new("/w/node_modules")));
+        // `target/generated-sources/` is source, so `target` isn't pruned.
+        assert!(!reader.prunes(Path::new("/w/target")));
+        assert!(!reader.prunes(Path::new("/w/src")));
+
+        reader.set_trusted_roots([PathBuf::from("/w/target/gen")]);
+        assert!(reader.admits_path(Path::new("/w/target/gen/A.java")));
+        assert!(!reader.admits_path(Path::new("/w/target/other/B.java")));
+        reader.set_trusted_roots([PathBuf::from("/w/out/gen")]);
+        assert!(!reader.prunes(Path::new("/w/out")));
+        assert!(reader.prunes(Path::new("/w/bin")));
+    }
+
+    /// REQ-1090, REQ-8259: a watcher that filters with the reader passes on
+    /// a source under a trusted root whatever exclusion covers it, and the
+    /// directories that lead to it, and drops what validation would drop.
+    #[test]
+    fn a_watcher_passes_on_what_validation_admits() {
+        let mut reader = DiskReader::new(1024, ExclusionSet::new());
+        reader.set_trusted_roots([PathBuf::from("/w/target/gen")]);
+        assert!(reader.concerns(Path::new("/w/target/gen/G.java")));
+        assert!(reader.concerns(Path::new("/w/target/gen/pkg")));
+        assert!(reader.concerns(Path::new("/w/target")));
+        assert!(reader.concerns(Path::new("/w/src/A.kt")));
+        assert!(!reader.concerns(Path::new("/w/target/classes/B.java")));
+        assert!(!reader.concerns(Path::new("/w/.git")));
+        assert!(!reader.concerns(Path::new("/w/node_modules/pkg/C.java")));
+
+        let tmp = tempfile::tempdir().unwrap();
+        let notes = tmp.path().join("notes.txt");
+        std::fs::write(&notes, "no source").unwrap();
+        assert!(!reader.concerns(&notes), "a file of another kind");
+        assert!(reader.concerns(tmp.path()), "a directory may hold sources");
+    }
+
+    /// REQ-8270, REQ-8268: under a source root whose module passes javac
+    /// `-encoding`, a Java file decodes with that encoding and a Kotlin
+    /// file beside it decodes as UTF-8 all the same.
+    #[test]
+    fn a_kotlin_file_decodes_as_utf8_under_a_root_with_a_javac_encoding() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = Vfs::canonical_path(tmp.path());
+        let java = root.join("J.java");
+        let kotlin = root.join("K.kt");
+        // "é" in UTF-8, which ISO-8859-1 reads as two characters.
+        let bytes = b"// \xc3\xa9\n";
+        std::fs::write(&java, bytes).unwrap();
+        std::fs::write(&kotlin, bytes).unwrap();
+        let mut reader = DiskReader::new(1024, ExclusionSet::new());
+        reader.set_source_encodings([(root, SourceEncoding::javac(Some("ISO-8859-1")))]);
+
+        let text = |path: &Path| match reader.read(path).unwrap() {
+            DiskRead::Loaded { content, .. } => content.to_string(),
+            DiskRead::TooLarge => panic!("{} is within the limit", path.display()),
+        };
+        assert_eq!(text(&java), "// \u{c3}\u{a9}\n");
+        assert_eq!(text(&kotlin), "// \u{e9}\n");
+    }
+
+    /// REQ-1089: a file over the size limit is reported as such, and a
+    /// path that names no regular file is an error, never a read.
+    #[test]
+    fn a_read_refuses_what_is_no_regular_file_within_the_limit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let big = tmp.path().join("Big.java");
+        std::fs::write(&big, "class Big {}").unwrap();
+        let reader = DiskReader::new(4, ExclusionSet::new());
+        assert_eq!(reader.read(&big).unwrap(), DiskRead::TooLarge);
+        assert!(!reader.fits(&big));
+        assert!(reader.fits(&tmp.path().join("Missing.java")));
+        let error = reader.read(tmp.path()).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    }
+}

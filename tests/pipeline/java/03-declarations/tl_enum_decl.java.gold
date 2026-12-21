@@ -1,0 +1,91 @@
+## Source
+enum Color { RED, GREEN, BLUE }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+ENUM_KW                      4  "enum"
+WHITESPACE                   1  " "
+IDENT                        5  "Color"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        3  "RED"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        5  "GREEN"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        4  "BLUE"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  ENUM_DECL
+    MODIFIER_LIST
+    ENUM_KW "enum"
+    NAME
+      WHITESPACE " "
+      IDENT "Color"
+    ENUM_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      ENUM_CONSTANT
+        NAME
+          WHITESPACE " "
+          IDENT "RED"
+      COMMA ","
+      ENUM_CONSTANT
+        NAME
+          WHITESPACE " "
+          IDENT "GREEN"
+      COMMA ","
+      ENUM_CONSTANT
+        NAME
+          WHITESPACE " "
+          IDENT "BLUE"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (Color.values)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (Color.values)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Color.valueOf)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (Color.valueOf)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## Inference: Color.values
+  (no expressions)
+
+## Inference: Color.valueOf
+  (no expressions)
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

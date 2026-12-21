@@ -1,0 +1,43 @@
+## Source
+sealed interface Shape
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IDENT                        6  "sealed"
+WHITESPACE                   1  " "
+KT_INTERFACE_KW              9  "interface"
+WHITESPACE                   1  " "
+IDENT                        5  "Shape"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "sealed"
+    WHITESPACE " "
+    KT_INTERFACE_KW "interface"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Shape"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

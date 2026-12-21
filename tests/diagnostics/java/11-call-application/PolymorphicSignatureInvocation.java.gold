@@ -1,0 +1,31 @@
+## Source
+//! release: 25
+//! xlint: cast,unchecked
+//! from: netty/common/src/main/java/io/netty/util/internal/VarHandleFactory.java
+//! verdict: javac 25.0.5 reject h=2206c642681a01a1 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.method)@18:11 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.method)@19:11 compiler.err.void.not.allowed.here@20:19
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.VarHandle;
+
+class PolymorphicSignatureInvocation {
+    void calls(MethodHandle mh, VarHandle vh, Object[] array) throws Throwable {
+        mh.invokeExact();
+        int i = (int) (mh.invoke(array, 0));
+        Object value = vh.getVolatile(array, i);
+        boolean changed = vh.compareAndSet(array, i, null, value);
+        vh.set(array, i, changed);
+        mh.invokeExact(null);
+        mh.invokeExact(array);
+        vh.getAndSet(array, 0, (Runnable) this::run);
+        mh.invokeExact(() -> 1); //~ J11004 signature-polymorphic-lambda
+        mh.invoke(this::run); //~ J11004 signature-polymorphic-method-reference
+        vh.get(run()); //~ J01072 signature-polymorphic-void-argument
+    }
+
+    void run() {}
+}
+
+## Diagnostics
+  (count: 3)
+J11004    VarargsArgumentMismatch              Varargs element 1 of 'invokeExact' requires 'Object' but 'lambda' was passed. Adjust the argument, or its type.  18:11..18:32  ".invokeExact(() -> 1)"
+J11004    VarargsArgumentMismatch              Varargs element 1 of 'invoke' requires 'Object' but '::run' was passed. Adjust the argument, or its type.  19:11..19:29  ".invoke(this::run)"
+J01072    JVoidNotAllowedHere                  The type 'void' cannot be used in this position. Use a concrete type instead.  20:16..20:21  "run()"

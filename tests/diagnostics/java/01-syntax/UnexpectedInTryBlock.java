@@ -1,0 +1,3 @@
+//! verdict: javac 25.0.5 reject h=ff675c1bf26d75e0 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:33 compiler.err.illegal.start.of.type@2:42
+class Foo { void bar() { try { @Annotate } finally { } } }
+                            // ^ J01047 annotation-without-statement

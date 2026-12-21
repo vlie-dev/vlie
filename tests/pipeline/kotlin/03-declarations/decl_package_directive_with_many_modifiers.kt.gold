@@ -1,0 +1,55 @@
+## Source
+override infix package org.example
+
+## Diagnostics
+  (count: 2)
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:1..1:9      "override"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:10..1:15    "infix"
+
+## Lexer
+IDENT                        8  "override"
+WHITESPACE                   1  " "
+IDENT                        5  "infix"
+WHITESPACE                   1  " "
+KT_PACKAGE_KW                7  "package"
+WHITESPACE                   1  " "
+IDENT                        3  "org"
+DOT                          1  "."
+IDENT                        7  "example"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_PACKAGE_DIRECTIVE
+    ERROR
+      IDENT "override"
+    ERROR
+      WHITESPACE " "
+      IDENT "infix"
+    WHITESPACE " "
+    KT_PACKAGE_KW "package"
+    KT_NAME_REF
+      WHITESPACE " "
+      IDENT "org"
+    DOT "."
+    KT_NAME_REF
+      IDENT "example"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: org.example
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

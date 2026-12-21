@@ -1,0 +1,76 @@
+## Source
+enum class E { public A, private B }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IDENT                        4  "enum"
+WHITESPACE                   1  " "
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "E"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        6  "public"
+WHITESPACE                   1  " "
+IDENT                        1  "A"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        7  "private"
+WHITESPACE                   1  " "
+IDENT                        1  "B"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "enum"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "E"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_ENUM_ENTRY
+        KT_MODIFIER_LIST
+          WHITESPACE " "
+          IDENT "public"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "A"
+        COMMA ","
+      KT_ENUM_ENTRY
+        KT_MODIFIER_LIST
+          WHITESPACE " "
+          IDENT "private"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "B"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

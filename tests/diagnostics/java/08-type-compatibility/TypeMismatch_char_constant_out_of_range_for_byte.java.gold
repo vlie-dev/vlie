@@ -1,0 +1,23 @@
+## Source
+//! tests: J08001 char-constant-out-of-range-for-byte
+//! verdict: javac 25.0.5 reject h=8691560d0844cedb compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@9:21 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@11:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@13:21
+// A `char` constant that the `byte` can't hold, and a `char` that isn't
+// constant, neither narrow nor box to `Byte` (JLS 5.2).
+class Encoder {
+    static final char WIDE = 'ÿ';
+
+    void m(char c) {
+        Byte wide = WIDE;
+        //~^ J08001 char-constant-out-of-range-for-byte
+        Byte variable = c;
+        //~^ J08001 char-constant-out-of-range-for-byte
+        Short big = '￿';
+        //~^ J08001 char-constant-out-of-range-for-byte
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J08001    TypeMismatch                         Incompatible types: 'char' cannot be converted to 'Byte'. Convert the value, or change the declared type.  9:21..9:25    "WIDE"
+J08001    TypeMismatch                         Incompatible types: 'char' cannot be converted to 'Byte'. Convert the value, or change the declared type.  11:25..11:26  "c"
+J08001    TypeMismatch                         Incompatible types: 'char' cannot be converted to 'Short'. Convert the value, or change the declared type.  13:21..13:24  "'￿'"

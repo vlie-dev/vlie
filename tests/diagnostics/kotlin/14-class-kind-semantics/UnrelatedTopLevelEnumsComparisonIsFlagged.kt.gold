@@ -1,0 +1,10 @@
+## Source
+enum class Color { RED, GREEN, BLUE }
+enum class Size { SMALL, LARGE }
+
+fun compare(): Boolean = Color.RED == Size.SMALL
+                      // ^^^^^^^^^^^^^^^^^^^^^^^ K14030
+
+## Diagnostics
+  (count: 1)
+K14030    KIncompatibleEnumComparison          Comparing incompatible enum types 'Color' and 'Size' is always 'false'. Compare values of the same enum type.  4:26..4:49    "Color.RED == Size.SMALL"

@@ -1,0 +1,246 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The word filter (ADR-0452): each file's identifiers in a Bloom filter, so
+//! a search tests a name against a file in four bit reads and reads only the
+//! files whose filter accepts it (REQ-7431).
+//!
+//! A Bloom filter never omits a member and may accept a non-member, which is
+//! the word index's contract (REQ-1315): find references confirms every
+//! candidate by resolution (REQ-7433), so a false positive costs one file's
+//! resolution and never a wrong result.
+
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use vlie_def::persist::PerFileIndex;
+use vlie_salsa::{Db, SourceFile};
+use vlie_store::Table;
+
+impl ArchivedWordFilter {
+    fn may_contain(&self, word: &str) -> bool {
+        !self.bits.len().is_power_of_two()
+            || positions(word, self.bits.len() * 64)
+                .all(|bit| self.bits[bit / 64].to_native() & (1 << (bit % 64)) != 0)
+    }
+}
+
+pub(crate) fn may_spell(db: &dyn Db, file: SourceFile, names: &[smol_str::SmolStr]) -> bool {
+    vlie_def::persist::with_archived::<WordFilterIndex, _>(db, file, |filter| {
+        names.iter().any(|name| filter.may_contain(name))
+    })
+    .unwrap_or_else(|| {
+        let filter = file_word_filter(db, file);
+        names.iter().any(|name| filter.may_contain(name))
+    })
+}
+
+/// The fewest bits a filter has: about 300 distinct identifiers at a 1 %
+/// false positive rate with [`HASHES`] hash functions.
+const MIN_BITS: usize = 2048;
+
+/// The hash functions each word sets a bit for.
+const HASHES: u32 = 4;
+
+/// The bits a filter gives each distinct word, about a 1 % false positive
+/// rate at [`HASHES`] functions, before rounding up to a power of two.
+const BITS_PER_WORD: usize = 10;
+
+/// The identifiers one file spells, as a Bloom filter.
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    rkyv::Archive,
+    rkyv::Serialize,
+    rkyv::Deserialize,
+)]
+pub struct WordFilter {
+    /// The filter's bits, a power of two of them, 64 to a word.
+    bits: Box<[u64]>,
+}
+
+impl WordFilter {
+    /// The filter of `words`, sized for their count, in steps of a power of
+    /// two from 2,048 bits.
+    pub fn new<'w>(words: impl IntoIterator<Item = &'w str>) -> Self {
+        let mut distinct: Vec<&str> = words.into_iter().collect();
+        distinct.sort_unstable();
+        distinct.dedup();
+        let wanted = (distinct.len() * BITS_PER_WORD).max(MIN_BITS);
+        let mut bits = vec![0u64; wanted.next_power_of_two() / 64].into_boxed_slice();
+        let len = bits.len() * 64;
+        for word in distinct {
+            for bit in positions(word, len) {
+                bits[bit / 64] |= 1 << (bit % 64);
+            }
+        }
+        WordFilter { bits }
+    }
+
+    /// Whether the file may spell `word`: always when it does, and for about
+    /// one word in a hundred it doesn't.
+    pub fn may_contain(&self, word: &str) -> bool {
+        positions(word, self.bits.len() * 64)
+            .all(|bit| self.bits[bit / 64] & (1 << (bit % 64)) != 0)
+    }
+}
+
+/// The bit each hash function picks for `word` in a table of `len` bits, a
+/// power of two, by double hashing one 64-bit hash.
+fn positions(word: &str, len: usize) -> impl Iterator<Item = usize> {
+    let hash = xxhash_rust::xxh3::xxh3_64(word.as_bytes());
+    let first = hash as u32;
+    // Odd, so the steps visit distinct bits of a power-of-two table.
+    let step = (hash >> 32) as u32 | 1;
+    let mask = len - 1;
+    (0..HASHES).map(move |i| first.wrapping_add(i.wrapping_mul(step)) as usize & mask)
+}
+
+/// The word filter of `file`: the stored one while the file's content is
+/// unchanged, so a warm start parses no closed file for it, and else one
+/// built from the tokens the file's lexer gives, which a syntax tree holds
+/// alike, so no tree is built for it.
+///
+/// Every token spelled like an identifier goes in, keywords included, so a
+/// Kotlin soft keyword used as a name, such as `value`, is never omitted.
+#[salsa::tracked(returns(clone))]
+pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
+    if let Some(filter) = vlie_def::persist::stored::<WordFilterIndex>(db, file) {
+        return filter;
+    }
+    let content = file.content(db);
+    let lexed = match file.language(db) {
+        vlie_salsa::Language::Java => vlie_parser::lexer::java::token_stream(content),
+        vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript => {
+            vlie_parser::lexer::kotlin::token_stream(content)
+        }
+        _ => return Arc::new(WordFilter::new(std::iter::empty())),
+    };
+    let mut end = 0usize;
+    let words = lexed
+        .tokens
+        .iter()
+        .filter_map(|token| {
+            let start = end;
+            // A token's length is a byte count of the text it came from.
+            end = start.saturating_add(token.len as usize);
+            content.get(start..end)
+        })
+        .map(|text| text.trim_matches('`'))
+        .filter(|text| is_identifier_like(text));
+    Arc::new(WordFilter::new(words))
+}
+
+/// Whether `text` could name a declaration: it starts with a letter, `_` or
+/// `$`.
+fn is_identifier_like(text: &str) -> bool {
+    text.chars()
+        .next()
+        .is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
+}
+
+/// The word filter as a per-file index in the workspace store.
+pub struct WordFilterIndex;
+
+impl PerFileIndex for WordFilterIndex {
+    const TABLE: Table = Table::WordIndex;
+    /// 1: the Bloom filter replaced the sorted identifier list.
+    const FORMAT_VERSION: u32 = 2;
+    type Value = WordFilter;
+
+    fn current(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
+        file_word_filter(db, file)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_salsa::TestDb;
+
+    use super::*;
+
+    /// REQ-1315: the filter accepts every identifier the file spells,
+    /// backticked and soft-keyword names included.
+    #[test]
+    fn the_filter_never_omits_a_word() {
+        let (db, file) =
+            TestDb::single_kotlin("class A(val value: Int) { fun `odd name`() = value }");
+        let filter = file_word_filter(db.db(), file);
+        for word in ["A", "value", "Int", "odd name", "class", "fun"] {
+            assert!(filter.may_contain(word), "{word} must be accepted");
+        }
+    }
+
+    /// A filter of a few hundred words rejects all but about one in a
+    /// hundred words it doesn't hold.
+    #[test]
+    fn the_filter_rejects_most_absent_words() {
+        let present: Vec<String> = (0..300).map(|i| format!("present{i}")).collect();
+        let filter = WordFilter::new(present.iter().map(String::as_str));
+        assert!(present.iter().all(|w| filter.may_contain(w)));
+        let accepted = (0..10_000)
+            .filter(|i| filter.may_contain(&format!("absent{i}")))
+            .count();
+        assert!(accepted < 300, "{accepted} of 10000 absent words accepted");
+    }
+
+    /// ADR-0452: a warm start reads the stored filter of an unchanged file,
+    /// which equals the one a cold start builds.
+    #[test]
+    fn a_stored_filter_serves_the_unchanged_file() {
+        use vlie_common::{ContentHash, FileId};
+        use vlie_salsa::{AvailabilityLevel, Language, VlieDatabase};
+
+        let text = "package p; class A { int size; }";
+        let file = |db: &VlieDatabase| {
+            SourceFile::new(
+                db,
+                FileId::new(1),
+                Arc::from(text),
+                ContentHash::of(text),
+                Language::Java,
+                "p/A.java".into(),
+            )
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let store = vlie_store::Store::shared(dir.path()).unwrap();
+        let indexes = [vlie_def::persist::erased::<WordFilterIndex>()];
+
+        let mut cold = VlieDatabase::new();
+        cold.set_availability(AvailabilityLevel::FullyParsed);
+        let a = file(&cold);
+        let expected = file_word_filter(&cold, a);
+        assert_eq!(
+            vlie_def::persist::persist(&cold, &store, &[a], &indexes).unwrap(),
+            1
+        );
+
+        let mut warm = VlieDatabase::new();
+        warm.set_availability(AvailabilityLevel::FullyParsed);
+        let a = file(&warm);
+        assert_eq!(
+            vlie_def::persist::load(&mut warm, &store, &[a], &indexes),
+            1
+        );
+        let stored = vlie_def::persist::stored::<WordFilterIndex>(&warm, a);
+        assert_eq!(stored.as_deref(), Some(&*expected));
+        assert_eq!(file_word_filter(&warm, a), expected);
+    }
+
+    /// A file with many identifiers gets a larger filter, so its false
+    /// positive rate stays near the small file's.
+    #[test]
+    fn a_large_file_gets_a_larger_filter() {
+        let words: Vec<String> = (0..5_000).map(|i| format!("w{i}")).collect();
+        let filter = WordFilter::new(words.iter().map(String::as_str));
+        assert!(filter.bits.len() * 64 >= 5_000 * BITS_PER_WORD);
+        let accepted = (0..10_000)
+            .filter(|i| filter.may_contain(&format!("absent{i}")))
+            .count();
+        assert!(accepted < 300, "{accepted} of 10000 absent words accepted");
+    }
+}

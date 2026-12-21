@@ -1,0 +1,20 @@
+## Source
+//! tests: J28017 markdown-inline-tag-never-closed
+//! xlint: -Xdoclint
+//! verdict: javac 25.0.5 reject h=7181d155b262e26c compiler.err.dc.unterminated.inline.tag@6:24 compiler.err.dc.unterminated.inline.tag@11:26
+/// Checks.
+interface Checks {
+    /// Doc {@code value
+    //~^ J28017 markdown-inline-tag-never-closed
+    int A = 1;
+
+    /// Doc on two lines,
+    /// with {@link Object
+    //~^ J28017 markdown-inline-tag-never-closed
+    int B = 2;
+}
+
+## Diagnostics
+  (count: 2)
+J28017    DocUnterminatedInlineTag             This inline tag has no closing '}'. Close it.       6:24..6:25    "e"
+J28017    DocUnterminatedInlineTag             This inline tag has no closing '}'. Close it.       11:26..11:27  "t"

@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=14673cb790605b05 compiler.err.missing.ret.stmt@5:5
+class T {
+    int catchFallsThrough() {
+        try { return 1; } catch (RuntimeException e) { }
+    }
+//  ^ J20003 catch-completes-normally
+}
+
+## Diagnostics
+  (count: 1)
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  5:5..5:6      "}"

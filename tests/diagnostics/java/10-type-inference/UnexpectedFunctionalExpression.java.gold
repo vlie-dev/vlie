@@ -1,0 +1,29 @@
+## Source
+//! tests: J10005 lambda-as-an-operand
+//! tests: J10005 lambda-as-a-qualifier
+//! tests: J10006 method-reference-as-an-operand
+//! tests: J10006 method-reference-as-a-qualifier
+//! verdict: javac 25.0.5 reject h=cdf923a628ba4346 compiler.err.unexpected.lambda@12:22 compiler.err.unexpected.lambda@14:10 compiler.err.unexpected.mref@16:23 compiler.err.unexpected.mref@18:21
+class Pipeline {
+    static int size() {
+        return 1;
+    }
+
+    void build() {
+        boolean a = (() -> {}) instanceof Runnable;
+//~^ J10005 lambda-as-an-operand
+        (() -> {}).run();
+//~^ J10005 lambda-as-a-qualifier
+        boolean b = !(Pipeline::size);
+//~^ J10006 method-reference-as-an-operand
+        Object c = (Pipeline::size).toString();
+//~^ J10006 method-reference-as-a-qualifier
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J10005    UnexpectedLambda                     A lambda can't appear here, where no target type gives it a functional interface. Assign it, pass it, or cast it first.  12:21..12:31  "(() -> {})"
+J10005    UnexpectedLambda                     A lambda can't appear here, where no target type gives it a functional interface. Assign it, pass it, or cast it first.  14:9..14:19   "(() -> {})"
+J10006    UnexpectedMethodReference            A method reference can't appear here, where no target type gives it a functional interface. Assign it, pass it, or cast it first.  16:22..16:38  "(Pipeline::size)"
+J10006    UnexpectedMethodReference            A method reference can't appear here, where no target type gives it a functional interface. Assign it, pass it, or cast it first.  18:20..18:36  "(Pipeline::size)"

@@ -1,0 +1,491 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The one resolver every document request reads its document through
+//! (ADR-0458, SPC-0280).
+//!
+//! A request's URI names a workspace file, a library document by its
+//! `vlie-lib` URI, or a library document by the path of the copy the server
+//! extracted for a client that fetches no content. `locate` reads which on
+//! the main loop, where the file table is, and `Document::resolve` finds the
+//! document on a snapshot. A handler gets the `Document` and answers both
+//! kinds; none decides by URI scheme.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use gen_lsp_types::{
+    DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
+    TextDocumentContentChangeEvent,
+};
+use salsa::Durability;
+use vlie_common::{FileId, Language};
+use vlie_parser::LineIndex;
+use vlie_salsa::{Db, SourceFile, VfsChange, VlieDatabase, apply_vfs_changes};
+use vlie_service::document::SyntaxDocument;
+use vlie_service::library::LibraryDocument;
+use vlie_vfs::FileLanguage;
+
+use crate::delivery;
+use crate::position::{Encoding, PositionCodec};
+use crate::server::{OpenDocument, ServerState};
+use crate::structure::Text;
+use crate::uri;
+
+/// Where a request's URI points, as the main loop can tell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Located {
+    /// A workspace file.
+    File(FileId),
+    /// A library document, by its document path.
+    Library(String),
+    /// Nothing the server holds.
+    Nothing,
+}
+
+/// Where `uri` points: a `vlie-lib` URI or a path under the extracted
+/// copies' root names a library document, and any other path a workspace
+/// file.
+pub(crate) fn locate(state: &ServerState, uri: &gen_lsp_types::Uri) -> Located {
+    if let Some(path) = uri::library_path(uri) {
+        return Located::Library(path);
+    }
+    let Some(path) = uri::to_path(uri) else {
+        return Located::Nothing;
+    };
+    if let Some(document) = extracted_document_path(&state.library_root, &path) {
+        return Located::Library(document);
+    }
+    state
+        .vfs
+        .lookup(&path)
+        .map_or(Located::Nothing, Located::File)
+}
+
+/// The document path of the extracted copy at `path`, or `None` when
+/// `path` isn't under `root`.
+pub(crate) fn extracted_document_path(root: &Path, path: &Path) -> Option<String> {
+    let relative = path.strip_prefix(root).ok()?;
+    let segments: Vec<&str> = relative
+        .components()
+        .map(|c| c.as_os_str().to_str())
+        .collect::<Option<_>>()?;
+    (!segments.is_empty()).then(|| segments.join("/"))
+}
+
+/// The document a request answers on.
+#[derive(Clone)]
+pub(crate) enum Document {
+    /// A workspace file.
+    Workspace(SourceFile),
+    /// A library class's read-only document.
+    Library(Arc<LibraryDocument>),
+}
+
+impl Document {
+    /// The document `located` names on `db`, or `None` when it has none.
+    pub(crate) fn resolve(db: &VlieDatabase, located: &Located) -> Option<Self> {
+        match located {
+            Located::File(file) => db.lookup_file(*file).map(Document::Workspace),
+            Located::Library(path) => {
+                vlie_service::library::library_document_at(db, path).map(Document::Library)
+            }
+            Located::Nothing => None,
+        }
+    }
+
+    /// The workspace file, or `None` for a library document, which a
+    /// request that edits or analyzes a body answers without.
+    pub(crate) fn workspace(&self) -> Option<SourceFile> {
+        match self {
+            Document::Workspace(file) => Some(*file),
+            Document::Library(_) => None,
+        }
+    }
+
+    /// The document as its syntax, which the syntax-only requests read.
+    pub(crate) fn syntax(&self) -> SyntaxDocument {
+        match self {
+            Document::Workspace(file) => SyntaxDocument::File(*file),
+            Document::Library(document) => SyntaxDocument::Library(document.clone()),
+        }
+    }
+
+    /// The document's text, for converting its byte ranges.
+    pub(crate) fn text(&self, db: &VlieDatabase, encoding: Encoding) -> Text {
+        match self {
+            Document::Workspace(file) => Text::of(db, *file, encoding),
+            Document::Library(document) => Text::new(document.text.clone(), encoding),
+        }
+    }
+}
+
+impl ServerState {
+    /// Whether any id in `ids` lacks a Salsa `SourceFile` or is missing from
+    /// `Workspace::files`.
+    pub(crate) fn missing_from_db_or_workspace(&self, ids: &[FileId]) -> bool {
+        let workspace_files = self.db.workspace().map(|w| w.files(&self.db));
+        ids.iter().any(|&id| {
+            self.db.lookup_file(id).is_none()
+                || workspace_files
+                    .as_ref()
+                    .is_some_and(|files| !files.contains(&id))
+        })
+    }
+
+    /// Put every open document's editor text back into the database and ensure
+    /// every view of each open document is listed in `Workspace::files`.
+    pub(crate) fn reapply_open_documents(&mut self) {
+        let mut documents: Vec<(PathBuf, OpenDocument)> = self
+            .open
+            .iter()
+            .map(|(p, d)| (p.clone(), d.clone()))
+            .collect();
+        documents.sort_by(|(a, _), (b, _)| a.cmp(b));
+        for (path, document) in documents {
+            let Some(text) = self.overlay_text(document.file) else {
+                continue;
+            };
+            let language = language_of(&path);
+            let file = self.vfs.intern_file(&path, file_language(language));
+            self.vfs.set_overlay(file, text.to_string());
+            let ids = self.vfs.ids_of(file);
+            if self.missing_from_db_or_workspace(&ids) {
+                self.before_db_mutation();
+                let change = vlie_vfs::ValidatedChange {
+                    file,
+                    new_hash: vlie_common::ContentHash::of(&text),
+                    new_content: text,
+                    kind: vlie_vfs::ChangeKind::Created,
+                    language: file_language(language),
+                    path: vlie_common::logical_path(self.vfs.file_path(file)),
+                    durability: vlie_vfs::FileDurability::Low,
+                    undecodable: None,
+                };
+                let summary = vlie_workspace::apply_validated_changes(
+                    &mut self.db,
+                    &mut self.vfs,
+                    &self.layout,
+                    vec![change],
+                );
+                for file in summary.added {
+                    self.usages.track(&self.vfs, file);
+                }
+            } else {
+                self.set_text(file, &text, Durability::LOW);
+            }
+            if let Some(entry) = self.open.get_mut(&path) {
+                entry.file = file;
+            }
+        }
+    }
+
+    /// Give `file` and each of its views `text`, so every compilation that
+    /// compiles the file analyzes the same text.
+    fn set_text(&mut self, file: FileId, text: &Arc<str>, durability: Durability) {
+        self.set_disk_text(file, text, None, durability);
+    }
+
+    /// [`Self::set_text`] with the text on disk and the byte sequences its
+    /// encoding couldn't map, which an editor's text never has (REQ-8271).
+    /// An unchanged view requires no write and passes no guard (REQ-8796).
+    fn set_disk_text(
+        &mut self,
+        file: FileId,
+        text: &Arc<str>,
+        undecodable: Option<&Arc<vlie_common::Undecodable>>,
+        durability: Durability,
+    ) {
+        let changes: Vec<VfsChange> = self
+            .vfs
+            .ids_of(file)
+            .into_iter()
+            .filter(|&id| self.db.lookup_file(id).is_some())
+            .map(|id| {
+                VfsChange::modify(id, text.clone(), durability)
+                    .decoded_from_disk(undecodable.cloned())
+            })
+            .filter(|change| change.writes(&self.db))
+            .collect();
+        if changes.is_empty() {
+            return;
+        }
+        self.before_db_mutation();
+        apply_vfs_changes(&mut self.db, &changes);
+    }
+
+    pub(crate) fn overlay_text(&mut self, file: FileId) -> Option<Arc<str>> {
+        self.vfs.has_overlay(file).then(|| self.vfs.content(file))
+    }
+
+    /// The open document's file at the URI's path, if the client has it open.
+    pub(crate) fn open_file(&self, uri: &gen_lsp_types::Uri) -> Option<FileId> {
+        let path = uri::to_path(uri)?;
+        self.open.get(&path).map(|doc| doc.file)
+    }
+
+    pub(crate) fn did_open(&mut self, params: DidOpenTextDocumentParams) {
+        let document = params.text_document;
+        let Some(path) = uri::to_path(&document.uri) else {
+            return;
+        };
+        // An extracted library copy is read-only library text; as workspace
+        // source its classes would clash with the classpath's.
+        if extracted_document_path(&self.library_root, &path).is_some() {
+            return;
+        }
+        let language = language_of(&path);
+        let file = self.vfs.intern_file(&path, file_language(language));
+        self.vfs.set_overlay(file, document.text.clone());
+        let content: Arc<str> = Arc::from(document.text);
+        let hash = vlie_common::ContentHash::of(&content);
+        let ids = self.vfs.ids_of(file);
+        let mutated = if self.missing_from_db_or_workspace(&ids) {
+            self.before_db_mutation();
+            let change = vlie_vfs::ValidatedChange {
+                file,
+                new_content: content,
+                new_hash: hash,
+                kind: vlie_vfs::ChangeKind::Created,
+                language: file_language(language),
+                path: vlie_common::logical_path(self.vfs.file_path(file)),
+                durability: vlie_vfs::FileDurability::Low,
+                undecodable: None,
+            };
+            let summary = vlie_workspace::apply_validated_changes(
+                &mut self.db,
+                &mut self.vfs,
+                &self.layout,
+                vec![change],
+            );
+            for file in summary.added {
+                self.usages.track(&self.vfs, file);
+            }
+            true
+        } else {
+            let changed = ids
+                .into_iter()
+                .filter_map(|id| self.db.lookup_file(id))
+                .any(|sf| sf.content_hash(&self.db) != hash || sf.undecodable(&self.db).is_some());
+            self.set_text(file, &content, Durability::LOW);
+            changed
+        };
+        self.open.insert(
+            path,
+            OpenDocument {
+                file,
+                version: document.version,
+            },
+        );
+        self.open_files_parsed();
+        // Opening a document computes its diagnostics immediately (REQ-8797).
+        delivery::document_opened(self, file, mutated);
+        // A non-internal write cancels an in-flight usage collection; because
+        // `document_opened` bypasses the edit debounce, restart it directly.
+        if mutated && self.usages.is_running() {
+            crate::usages::collect(self);
+        }
+    }
+
+    /// Apply each change in order, each in the coordinates the ones before
+    /// it left (REQ-8798). One ranged change reparses only the body it falls
+    /// in (REQ-9883); any other set of changes replaces the text.
+    pub(crate) fn did_change(&mut self, params: DidChangeTextDocumentParams) {
+        let Some(path) = uri::to_path(&params.text_document.text_document_identifier.uri) else {
+            return;
+        };
+        let Some(document) = self.open.get_mut(&path) else {
+            return;
+        };
+        let Some(source) = self.db.lookup_file(document.file) else {
+            return;
+        };
+        document.version = params.text_document.version;
+        let file = document.file;
+
+        if let [TextDocumentContentChangeEvent::TextDocumentContentChangePartial(change)] =
+            params.content_changes.as_slice()
+        {
+            let text = source.content(&self.db).clone();
+            let lines = LineIndex::new(&text);
+            let range = PositionCodec::new(self.encoding, &text, &lines).text_range(change.range);
+            // An unchanged replacement takes the path below, which writes
+            // nothing and passes no guard (REQ-8796).
+            if text.get(range.start as usize..range.end as usize) != Some(change.text.as_str()) {
+                self.edit_one_body(file, source, range, &change.text);
+                return;
+            }
+        }
+
+        let mut text = source.content(&self.db).to_string();
+        for change in params.content_changes {
+            match change {
+                TextDocumentContentChangeEvent::TextDocumentContentChangeWholeDocument(whole) => {
+                    text = whole.text;
+                }
+                TextDocumentContentChangeEvent::TextDocumentContentChangePartial(partial) => {
+                    let lines = LineIndex::new(&text);
+                    let range =
+                        PositionCodec::new(self.encoding, &text, &lines).text_range(partial.range);
+                    text.replace_range(range.start as usize..range.end as usize, &partial.text);
+                }
+            }
+        }
+        self.vfs.set_overlay(file, text.clone());
+        self.set_text(file, &Arc::from(text), Durability::LOW);
+        delivery::document_changed(self, file);
+    }
+
+    /// Replace the range of an open document, reparsing only its edited body (REQ-9883).
+    fn edit_one_body(
+        &mut self,
+        file: FileId,
+        source: SourceFile,
+        range: std::ops::Range<u32>,
+        inserted: &str,
+    ) {
+        let edit = vlie_parser::TextEdit::new(
+            rowan::TextRange::new(range.start.into(), range.end.into()),
+            inserted,
+        );
+        self.before_db_mutation();
+        vlie_parser::queries::edit_open_document(&mut self.db, source, &edit);
+        let updated = source.content(&self.db).clone();
+        self.vfs.set_overlay(file, updated.to_string());
+        // The views reparse the whole text; only the file reparses one body.
+        let views: Vec<VfsChange> = self
+            .vfs
+            .ids_of(file)
+            .into_iter()
+            .skip(1)
+            .filter(|&id| self.db.lookup_file(id).is_some())
+            .map(|id| VfsChange::modify(id, updated.clone(), Durability::LOW))
+            .collect();
+        apply_vfs_changes(&mut self.db, &views);
+        delivery::document_changed(self, file);
+    }
+
+    /// A closed document reverts to its text on disk (REQ-8799), or leaves
+    /// the workspace when it no longer exists on disk.
+    pub(crate) fn did_close(&mut self, params: DidCloseTextDocumentParams) {
+        // A library document, extracted copies included, keeps semantic
+        // tokens too, though it is never in `open`.
+        self.semantic.forget(&params.text_document.uri.0);
+        self.completions.did_close(&params.text_document.uri);
+        if let Some(library) = uri::library_path(&params.text_document.uri) {
+            self.library.forget(&library);
+            return;
+        }
+        let Some(path) = uri::to_path(&params.text_document.uri) else {
+            return;
+        };
+        let Some(document) = self.open.remove(&path) else {
+            return;
+        };
+        let disk_path = self.vfs.file_path(document.file).to_path_buf();
+        self.synced_from_disk(&disk_path);
+        match self.vfs.remove_overlay(document.file) {
+            Ok(vlie_vfs::OverlayRemoval::Deleted) => {
+                let change = vlie_vfs::ValidatedChange {
+                    file: document.file,
+                    new_content: Arc::from(""),
+                    new_hash: vlie_common::ContentHash::UNKNOWN,
+                    kind: vlie_vfs::ChangeKind::Deleted,
+                    language: self.vfs.language(document.file),
+                    path: vlie_common::logical_path(self.vfs.file_path(document.file)),
+                    durability: vlie_vfs::FileDurability::Medium,
+                    undecodable: None,
+                };
+                let pending =
+                    vlie_workspace::PendingChanges::prepare(&self.db, &self.vfs, vec![change]);
+                if pending.writes(&self.db) {
+                    self.internal_change();
+                    self.before_db_mutation();
+                    pending.apply(&mut self.db, &self.vfs, &self.layout);
+                    delivery::files_changed(self);
+                }
+            }
+            // A file over the size limit has no text the VFS holds, so every
+            // view gets the empty text, as the scan gives such a file, and the
+            // file stays in the workspace until it shrinks.
+            Ok(vlie_vfs::OverlayRemoval::Reloaded(_) | vlie_vfs::OverlayRemoval::TooLarge) => {
+                let on_disk = self.vfs.content(document.file);
+                let undecodable = self.vfs.undecodable(document.file);
+                let disk_hash = vlie_common::ContentHash::of(&on_disk);
+                let views: Vec<FileId> = self
+                    .vfs
+                    .ids_of(document.file)
+                    .into_iter()
+                    .filter(|&id| self.db.lookup_file(id).is_some())
+                    .collect();
+                let changed = views
+                    .iter()
+                    .filter_map(|&id| self.db.lookup_file(id))
+                    .any(|sf| {
+                        sf.content_hash(&self.db) != disk_hash
+                            || sf.undecodable(&self.db) != undecodable
+                    });
+                // The text on disk is a saved file's, held at MEDIUM
+                // (REQ-1033), so the text an edit left at LOW is written
+                // again even when it matches. The write is no document edit
+                // whose debounce publishes again, so it counts as internal and
+                // a publish it cancels, such as one a `didOpen` started, runs
+                // again (REQ-8797).
+                let raised = views
+                    .iter()
+                    .any(|&id| self.db.file_durability(id) < Some(Durability::MEDIUM));
+                if changed || raised {
+                    self.internal_change();
+                }
+                self.set_disk_text(
+                    document.file,
+                    &on_disk,
+                    undecodable.as_ref(),
+                    Durability::MEDIUM,
+                );
+                if changed {
+                    delivery::files_changed(self);
+                }
+            }
+            Ok(vlie_vfs::OverlayRemoval::NotOpen) => {}
+            Err(error) => {
+                tracing::warn!(
+                    path = %path.display(),
+                    error = %error,
+                    "failed to reload closed document from disk; keeping current database state"
+                );
+            }
+        }
+        crate::disk_sync::closed(self, document.file);
+        // A sweep cancels every snapshot as a write does, and a publish a
+        // `didOpen` started has no debounce to start it again, so while a job
+        // or a request holds a snapshot the idle ticker sweeps instead, once
+        // nothing runs (REQ-8797, REQ-9897).
+        if self.db.outstanding_snapshots() == 0 {
+            self.before_db_mutation();
+            self.db.gc_sweep();
+        }
+        delivery::document_closed(self, document.file, params.text_document.uri);
+    }
+}
+
+pub(crate) fn language_of(path: &Path) -> Language {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("java") => Language::Java,
+        Some("kt") => Language::Kotlin,
+        Some("kts") => Language::KotlinScript,
+        _ => Language::Unknown,
+    }
+}
+
+pub(crate) fn file_language(language: Language) -> FileLanguage {
+    match language {
+        Language::Java => FileLanguage::Java,
+        Language::Kotlin => FileLanguage::Kotlin,
+        Language::KotlinScript => FileLanguage::KotlinScript,
+        _ => FileLanguage::Unknown,
+    }
+}
+
+#[cfg(test)]
+mod tests;

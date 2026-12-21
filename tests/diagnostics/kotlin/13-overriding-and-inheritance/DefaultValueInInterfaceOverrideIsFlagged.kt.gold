@@ -1,0 +1,13 @@
+## Source
+interface Codec {
+    fun encode(s: String, pretty: Boolean)
+}
+
+class Json : Codec {
+    override fun encode(s: String, pretty: Boolean = false) {}
+                                // ^^^^^^^^^^^^^^^^^^^^^^^ K13011
+}
+
+## Diagnostics
+  (count: 1)
+K13011    KDefaultValueInOverride              An overriding function cannot specify default values for its parameters. Remove the default; the overridden declaration's defaults are inherited.  6:36..6:59    "pretty: Boolean = false"

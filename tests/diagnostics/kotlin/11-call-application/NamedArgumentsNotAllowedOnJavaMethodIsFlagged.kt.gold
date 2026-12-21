@@ -1,0 +1,18 @@
+## Source
+// ===== file: Lib.java =====
+package a;
+public interface Lib {
+    default void f(int a) {}
+}
+// ===== file: main.kt =====
+package a
+class Sub : Lib {
+    fun g() {
+        f(a = 1)
+           // ^ K11006
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K11006    KNamedArgumentsNotAllowed            Named arguments are not allowed here: 'f' has no accessible Kotlin parameter names. Use positional arguments instead.  10:15..10:16  "1"

@@ -1,0 +1,152 @@
+## Source
+fun f() { when (val y by lazy { 42 }) { } }
+
+## Diagnostics
+  (count: 1)
+K16006    KDelegateOperatorContractError       Delegate operator 'getValue' on this property: no applicable 'getValue' function was found on the delegate.  1:26..1:37    "lazy { 42 }"
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+KT_WHEN_KW                   4  "when"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+WHITESPACE                   1  " "
+IDENT                        2  "by"
+WHITESPACE                   1  " "
+IDENT                        4  "lazy"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "42"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_WHEN_EXPR
+        WHITESPACE " "
+        KT_WHEN_KW "when"
+        KT_WHEN_SUBJECT
+          WHITESPACE " "
+          L_PAREN "("
+          KT_PROPERTY_DECL
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "y"
+            KT_PROPERTY_DELEGATE
+              WHITESPACE " "
+              IDENT "by"
+              KT_CALL_EXPR
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "lazy"
+                KT_LAMBDA_EXPR
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  KT_BLOCK
+                    KT_LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "42"
+                  WHITESPACE " "
+                  R_BRACE "}"
+          R_PAREN ")"
+        WHITESPACE " "
+        L_BRACE "{"
+        WHITESPACE " "
+        R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "y" @Some(CstPtr { range: 16..36, kind: KT_PROPERTY_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 16..36, kind: KT_PROPERTY_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: None, delegate: Idx::<Expr<'_>>(3), mut: false) @Some(CstPtr { range: 16..36, kind: KT_PROPERTY_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(42) }) @Some(CstPtr { range: 31..34, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(0)), ) @Some(CstPtr { range: 31..34, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(2) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 29..36, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(method: "lazy", args: [Idx::<Expr<'_>>(2)], type_args: []) @Some(CstPtr { range: 24..36, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["y"] }) @None
+    Idx::<Expr<'_>>(5) = Expr::Match(Idx::<Expr<'_>>(4), []) @Some(CstPtr { range: 9..41, kind: KT_WHEN_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: Some(Idx::<Expr<'_>>(5)), ) @None
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(6)), ) @Some(CstPtr { range: 7..43, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(7))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = When (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## Inference: f
+  31..34      " 42"                 Literal             Int
+  31..34      " 42"                 Block               Int
+  29..36      " { 42 }"             Lambda              () -> <error>
+  24..36      " lazy { 42 }"        Call                Lazy<<error>>
+  <no range>  <?>                   Path                <error>
+  9..41       " when (val y by lazy { 42 }) { }"  Match               Unit
+  <no range>  <?>                   Block               Unit
+  7..43       " { when (val y by lazy { 42 }) { } }"  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

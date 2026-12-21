@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b528036e2b173c5d compiler.err.illegal.start.of.type@2:44
+class Foo { void bar() { try { @Deprecated } finally { } } }
+                            // ^ J01047 annotation-without-statement
+
+## Diagnostics
+  (count: 1)
+J01047    JUnexpectedInTryBlock                This token cannot appear directly in a try block. Use valid statements inside the try body.  2:32..2:43    "@Deprecated"
+          reported  2:44

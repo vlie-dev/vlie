@@ -1,0 +1,9 @@
+## Source
+enum class E public constructor(val n: Int) {
+          // ^^^^^^ K14011
+    A(1)
+}
+
+## Diagnostics
+  (count: 1)
+K14011    KNonPrivateConstructorInEnum         An enum constructor is implicitly private and cannot carry a visibility modifier. Remove it.  1:14..1:20    "public"

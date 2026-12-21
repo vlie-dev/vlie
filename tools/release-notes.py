@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Vlie Development Team
+# SPDX-License-Identifier: Apache-2.0
+
+"""Prepare the next GitHub-only pre-alpha release or print its reviewed notes."""
+
+import argparse
+import datetime as dt
+import json
+import re
+import subprocess
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CHANGELOG = ROOT / "CHANGELOG.md"
+VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
+SECTIONS = ("Added", "Changed", "Deprecated", "Removed", "Fixed", "Security")
+COMMIT = re.compile(r"(feat|fix|perf|docs|refactor|test|build|ci|chore)\([^)]+\)(!)?: (.+)")
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+
+
+def notes(changelog, version):
+    heading = re.compile(rf"^## (?:\[{re.escape(version)}\]|{re.escape(version)})(?: - [\d-]+)?$", re.M)
+    match = heading.search(changelog)
+    if not match:
+        raise ValueError(f"CHANGELOG.md has no release section for {version}")
+    body = changelog[match.end() :].split("\n## ", 1)[0].strip()
+    if not body:
+        raise ValueError(f"CHANGELOG.md has an empty release section for {version}")
+    return body
+
+
+def next_pre_alpha(tags):
+    allocated = [int(tag.rsplit(".", 1)[1]) for tag in tags if re.fullmatch(r"v0\.0\.[1-9]\d*", tag)]
+    return f"0.0.{max(allocated, default=0) + 1}"
+
+
+def draft(previous_tag, existing):
+    if not previous_tag:
+        return existing.strip()
+    entries = dict.fromkeys(SECTIONS)
+    for section in entries:
+        entries[section] = []
+    for record in git("log", "--first-parent", "--format=%s%x00%b%x1e", f"{previous_tag}..HEAD").split("\x1e"):
+        subject, _, body = record.strip().partition("\0")
+        match = COMMIT.fullmatch(subject)
+        if not match:
+            continue
+        kind, breaking, description = match.groups()
+        breaking = breaking or re.search(r"^BREAKING[ -]CHANGE:", body, re.M)
+        if not breaking and kind not in {"feat", "fix", "perf"}:
+            continue
+        refs = re.findall(r"#\d+", "\n".join(line for line in body.splitlines() if line.startswith("Refs: ")))
+        if refs and any(ref in existing for ref in refs):
+            continue
+        description = re.sub(r" \(#\d+\)$", "", description)
+        links = f" ({', '.join(dict.fromkeys(refs))})" if refs else ""
+        section = "Changed" if breaking or kind == "perf" else {"feat": "Added", "fix": "Fixed"}[kind]
+        prefix = "**Breaking:** " if breaking else ""
+        entries[section].append(f"- {prefix}{description[0].upper()}{description[1:]}{links}")
+    parts = re.split(r"^### (" + "|".join(SECTIONS) + r")\s*$", existing.strip(), flags=re.M)
+    for section, text in zip(parts[1::2], parts[2::2]):
+        if text.strip():
+            entries[section].insert(0, text.strip())
+    return "\n\n".join(filter(None, [parts[0].strip()] + [
+        f"### {section}\n\n" + "\n".join(items) for section, items in entries.items() if items
+    ]))
+
+
+def prepare(apply):
+    tags = git("tag", "--list", "v0.0.*").splitlines()
+    version = next_pre_alpha(tags)
+    patch = int(version.rsplit(".", 1)[1])
+    previous = f"v0.0.{patch - 1}" if patch > 1 else ""
+    if previous:
+        subprocess.run(["git", "merge-base", "--is-ancestor", previous, "HEAD"], cwd=ROOT, check=True)
+    original = CHANGELOG.read_text()
+    prefix, marker, rest = original.partition("## [Unreleased]")
+    if not marker:
+        raise ValueError("CHANGELOG.md has no Unreleased heading")
+    current, separator, history = rest.partition("\n## ")
+    if re.search(rf"^## \[{re.escape(version)}\]", original, re.M):
+        raise ValueError(f"CHANGELOG.md already has a section for {version}")
+    proposed = draft(previous, current)
+    if not proposed:
+        raise ValueError(f"No user-facing changes found for {version}")
+    today = dt.datetime.now(dt.timezone.utc).date()
+    entry = f"## [{version}] - {today}\n\n{proposed}"
+    if not apply:
+        print(entry)
+        return
+    if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT).strip():
+        raise ValueError("Prepare release changes from a clean working tree")
+    manifests = [
+        "editors/vscode/package.json",
+        "editors/vscode/package-lock.json",
+        "editors/sublime/package.json",
+        "grammars/package.json",
+        "grammars/package-lock.json",
+    ]
+    updated = {}
+    for name in manifests:
+        path = ROOT / name
+        text = path.read_text()
+        data = json.loads(text)
+        old = data["version"]
+        replacements = 2 if data.get("packages", {}).get("", {}).get("version") == old else 1
+        updated[path] = re.sub(rf'("version": "){re.escape(old)}(")', rf"\g<1>{version}\2", text, count=replacements)
+    cargo = ROOT / "Cargo.toml"
+    updated[cargo] = re.sub(
+        r'(\[workspace\.package\]\n[^\[]*?\bversion = ")[\d.]+(")',
+        rf"\g<1>{version}\2", cargo.read_text(), count=1,
+    )
+    updated[CHANGELOG] = f"{prefix}{marker}\n\n{entry}\n{separator}{history}".rstrip() + "\n"
+    for path, text in updated.items():
+        path.write_text(text)
+    subprocess.run(["cargo", "update", "--workspace", "--offline"], cwd=ROOT, check=True)
+    print(f"Prepared {version}. Review the changelog and manifests before tagging.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    subcommands = parser.add_subparsers(dest="command", required=True)
+    subcommands.add_parser("prepare").add_argument("--apply", action="store_true")
+    subcommands.add_parser("notes").add_argument("version")
+    args = parser.parse_args()
+    try:
+        if args.command == "prepare":
+            prepare(args.apply)
+        else:
+            if not VERSION.fullmatch(args.version):
+                raise ValueError(f"Invalid release version: {args.version}")
+            print(notes(CHANGELOG.read_text(), args.version))
+    except (ValueError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"release: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,30 @@
+## Source
+//! tests: J10002 target-contradicts-a-fixed-arity-varargs-call
+//! verdict: javac 25.0.5 reject h=6e6a901f2d7c709a compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@12:22 compiler.warn.inexact.non-varargs.call@13:27 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@17:40 compiler.warn.inexact.non-varargs.call@18:45
+// A generic variable-arity method applied by fixed arity with a `null`
+// last argument applies, so its target's contradiction is its inference
+// failure, and javac checks nothing else of an invocation whose inference
+// failed: no inexact-argument warning beside it. The same call that infers
+// gets the warning.
+class FixedArityVarargs {
+    static <T> T m(T t, Object... xs) { return t; }
+
+    void bare() {
+        Integer i = m("s", null); //~ J10002 target-contradicts-a-fixed-arity-varargs-call
+        Object o = m("s", null); //~ J11008 checked-after-the-call-infers
+    }
+
+    void qualified() {
+        Integer i = FixedArityVarargs.m("s", null); //~ J10002 target-contradicts-a-fixed-arity-varargs-call
+        Object o = FixedArityVarargs.m("s", null); //~ J11008 checked-after-the-call-infers
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J10002    IncompatibleInferenceBounds          Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  12:21..12:33  "m("s", null)"
+          reported  12:22
+J11008    InexactVarargsArgument               This argument could be the whole varargs array or one element of it. Cast it to 'Object' to pass one element, or to 'Object[]' to pass the array.  13:27..13:31  "null"
+J10002    IncompatibleInferenceBounds          Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  17:21..17:51  "FixedArityVarargs.m("s", null)"
+          reported  17:40
+J11008    InexactVarargsArgument               This argument could be the whole varargs array or one element of it. Cast it to 'Object' to pass one element, or to 'Object[]' to pass the array.  18:45..18:49  "null"

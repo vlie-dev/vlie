@@ -1,0 +1,9 @@
+## Source
+import kotlin.reflect.KClass
+
+val k: KClass<String?>? = null
+           // ^^^^^^^ K09013
+
+## Diagnostics
+  (count: 1)
+K09013    KNullableTypeParameterInKClassSignature  Type argument 'String' to 'KClass' cannot be nullable. Use the non-nullable type.  3:15..3:22    "String?"

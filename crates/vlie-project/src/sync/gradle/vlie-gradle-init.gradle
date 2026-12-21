@@ -1,0 +1,1882 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+import org.gradle.api.tasks.bundling.AbstractArchiveTask
+import org.gradle.api.tasks.compile.AbstractCompile
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+
+// vlie-gradle-init.gradle
+// Registers tasks that run source generators and write the resolved project model (v2).
+
+// Assemble javac options for a JavaCompile task (matching JavaCompilerArgumentsBuilder):
+// compilerArgs, compilerArgumentProviders, -target when no --release is present,
+// and -processorpath (or -proc:none when empty).
+def vlieJavacArgs = { task ->
+    def args = task.options.compilerArgs.collect { it.toString() }
+    try {
+        task.options.compilerArgumentProviders.each { provider ->
+            args.addAll(provider.asArguments().collect { it.toString() })
+        }
+    } catch (Throwable ignored) {
+    }
+    try {
+        def release = task.options.release
+        if (!(release != null && release.isPresent()) && task.targetCompatibility) {
+            args += ['-target', task.targetCompatibility.toString()]
+        }
+    } catch (Exception ignored) {
+    }
+    try {
+        def path = task.options.annotationProcessorPath
+        if (path == null || path.isEmpty()) {
+            args += ['-proc:none']
+        } else {
+            args += ['-processorpath', path.asPath]
+        }
+    } catch (Exception ignored) {
+    }
+    args
+}
+
+// Extract normalized file paths passed on --module-path (-p) or --patch-module
+// in a JavaCompile task's assembled javac arguments.
+def vlieModulePathFiles = { proj, args ->
+    def paths = [] as Set
+    if (!args) {
+        return paths
+    }
+    def addPathList = { String raw ->
+        if (!raw) {
+            return
+        }
+        raw.split(java.util.regex.Pattern.quote(File.pathSeparator)).each { part ->
+            def trimmed = part.trim()
+            if (trimmed) {
+                def f = proj.file(trimmed)
+                paths << f.absolutePath
+                try {
+                    paths << f.canonicalPath
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+    for (int i = 0; i < args.size(); i++) {
+        def arg = args[i].toString()
+        if ((arg == '--module-path' || arg == '-p') && i + 1 < args.size()) {
+            addPathList(args[++i].toString())
+        } else if (arg.startsWith('--module-path=')) {
+            addPathList(arg.substring('--module-path='.length()))
+        } else if (arg == '--patch-module' && i + 1 < args.size()) {
+            def val = args[++i].toString()
+            int eq = val.indexOf('=')
+            if (eq >= 0) {
+                addPathList(val.substring(eq + 1))
+            }
+        } else if (arg.startsWith('--patch-module=')) {
+            def rest = arg.substring('--patch-module='.length())
+            int eq = rest.indexOf('=')
+            if (eq >= 0) {
+                addPathList(rest.substring(eq + 1))
+            }
+        }
+    }
+    paths
+}
+
+// Whether a JavaCompile task invokes javac's command line via forkOptions.executable.
+def vlieJavacCommandLine = { task ->
+    try {
+        return task.options.fork && task.options.forkOptions.executable != null
+    } catch (Exception ignored) {
+        return false
+    }
+}
+
+// Compare dotted version strings numerically against a major/minor/patch bound.
+def vlieVersionLessThan = { String version, List<Integer> bound ->
+    if (!version) {
+        return false
+    }
+    def parts = version.tokenize('.-')
+        .take(bound.size())
+        .collect { it.isInteger() ? it.toInteger() : null }
+    if (parts.isEmpty() || parts.any { it == null }) {
+        return false
+    }
+    for (int i = 0; i < bound.size(); i++) {
+        int a = i < parts.size() ? parts[i] : 0
+        int b = bound[i]
+        if (a != b) {
+            return a < b
+        }
+    }
+    false
+}
+
+// On retry after a :classpath failure on retired JCenter-only build-info-extractor,
+// upgrade build-info-extractor-gradle (< 4.23.4) to 4.24.24 strictly from the
+// build's already-declared repositories.
+gradle.projectsLoaded { g ->
+    if (g.startParameter.projectProperties['vlieSubstituteDeadJcenterPlugins'] != null
+        || g.rootProject.hasProperty('vlieSubstituteDeadJcenterPlugins')) {
+        g.rootProject.allprojects { p ->
+            p.buildscript.configurations.all { conf ->
+                conf.resolutionStrategy.eachDependency { details ->
+                    if (details.requested.group == 'org.jfrog.buildinfo'
+                        && details.requested.name == 'build-info-extractor-gradle'
+                        && vlieVersionLessThan(details.requested.version?.toString(), [4, 23, 4])) {
+                        details.useVersion('4.24.24')
+                    }
+                }
+            }
+        }
+    }
+}
+
+def vlieJcenterProjects = java.util.Collections.synchronizedSet(new HashSet())
+beforeProject { proj ->
+    def reportJcenter = { repoHandler ->
+        try {
+            repoHandler.all { repo ->
+                def u = repo.hasProperty('url') ? repo.url?.toString() : ''
+                def jcenter = repo.name?.toLowerCase()?.contains('jcenter') ||
+                    (u && u.contains('jcenter.bintray.com'))
+                if (jcenter && vlieJcenterProjects.add(proj.path)) {
+                    System.err.println(
+                        "vlie-warning: ${proj.path} resolves from JCenter, which is read-only; " +
+                        "an artifact it no longer serves stays unresolved"
+                    )
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+    reportJcenter(proj.buildscript.repositories)
+    reportJcenter(proj.repositories)
+}
+
+// Locate protoc plugins configured via a missing or 0-byte local executable.
+def vlieMissingProtocPlugins = { proj, task ->
+    def missing = [:]
+    try {
+        task.plugins.each { plugin ->
+            def located = proj.protobuf.tools.plugins.findByName(plugin.name)
+            def path = located?.path
+            if (path) {
+                def file = new File(path.toString())
+                if (!file.exists() || file.length() == 0) {
+                    missing[plugin.name] = file.canonicalPath
+                }
+            }
+        }
+    } catch (Exception ignored) {
+    }
+    missing
+}
+
+def vlieDependencyTask = { proj, dep ->
+    try {
+        if (dep instanceof Task) {
+            return dep
+        }
+        if (dep instanceof org.gradle.api.provider.Provider) {
+            def got = dep.getOrNull()
+            return got instanceof Task ? got : null
+        }
+        if (dep instanceof CharSequence) {
+            return proj.tasks.findByPath(dep.toString())
+        }
+    } catch (Exception ignored) {
+    }
+    null
+}
+
+def vlieBuildsAny = { task, paths ->
+    def seen = [] as Set
+    def pending = [task]
+    while (!pending.isEmpty()) {
+        def next = pending.remove(pending.size() - 1)
+        if (!seen.add(next)) {
+            continue
+        }
+        try {
+            if (next.outputs.files.files.any { paths.contains(it.canonicalPath) }) {
+                return true
+            }
+            pending.addAll(next.taskDependencies.getDependencies(next))
+        } catch (Exception ignored) {
+        }
+    }
+    false
+}
+
+def vlieUnresolvedDepBuildsAny = { rootProj, proj, dep, paths ->
+    if (!(dep instanceof CharSequence)) {
+        return false
+    }
+    def depStr = dep.toString()
+    def lastColon = depStr.lastIndexOf(':')
+    def targetProj
+    if (lastColon > 0) {
+        targetProj = rootProj.findProject(depStr.substring(0, lastColon))
+    } else if (lastColon == 0) {
+        targetProj = rootProj
+    } else {
+        targetProj = proj
+    }
+    if (targetProj == null) {
+        return false
+    }
+    def dirs = []
+    try {
+        dirs << targetProj.buildDir.canonicalPath
+    } catch (Exception ignored) {
+    }
+    if (targetProj != rootProj || rootProj.subprojects.isEmpty()) {
+        try {
+            dirs << targetProj.projectDir.canonicalPath
+        } catch (Exception ignored) {
+        }
+    }
+    paths.any { missingPath ->
+        dirs.any { dir ->
+            missingPath == dir || missingPath.startsWith(dir + File.separator)
+        }
+    }
+}
+
+def vlieSkippedProtoFallbacks = [:].withDefault { [] }
+
+// A standalone verification failure can require the including build's
+// verification metadata. Resolve the included build by directory, since
+// settings can rename it. Never run the outer project's own model tasks.
+def vlieIncluded = System.getProperty('vlie.includedBuild')
+if (vlieIncluded != null && gradle.parent == null) {
+    gradle.rootProject { outer ->
+        def target = new File(vlieIncluded).canonicalFile
+        def included = gradle.includedBuilds.find { it.projectDir.canonicalFile == target }
+        if (included == null) {
+            throw new GradleException("No included build at ${target}")
+        }
+        ['vlieGenerate', 'vlieProjectModel'].each { name ->
+            outer.tasks.register(name) { dependsOn included.task(":${name}") }
+        }
+    }
+    return
+}
+
+// The protoc plugins are read once every project is evaluated, because a
+// build such as grpc-java adds them in `generateProtoTasks`, which the
+// protobuf plugin runs in its own `afterEvaluate`, after any hook this
+// script could add there, and the task graph isn't built yet, so a
+// dependency can still go.
+gradle.projectsEvaluated {
+    if (vlieIncluded != null && rootProject.projectDir.canonicalFile == new File(vlieIncluded)) {
+        // A task reference selects only the root task. An unqualified
+        // standalone invocation also selects each subproject's generators.
+        rootProject.tasks.named('vlieGenerate') {
+            dependsOn rootProject.subprojects.collect { it.tasks.named('vlieGenerate') }
+        }
+    }
+    rootProject.allprojects { p ->
+        p.tasks.configureEach { t ->
+            if (!t.class.name.contains('GenerateProtoTask')) {
+                return
+            }
+            def missing = vlieMissingProtocPlugins(p, t)
+            if (missing.isEmpty()) {
+                return
+            }
+            if (!rootProject.hasProperty('vlieSkipNativeCodegen')) {
+                System.err.println("vlie-native-codegen: ${t.path} ${missing.keySet().join(',')}")
+                return
+            }
+            try {
+                t.plugins.removeAll { missing.containsKey(it.name) }
+            } catch (Exception ignored) {
+            }
+            try {
+                def paths = missing.values() as Set
+                t.setDependsOn(t.dependsOn.findAll { dep ->
+                    def depTask = vlieDependencyTask(p, dep)
+                    if (depTask != null) {
+                        return !vlieBuildsAny(depTask, paths)
+                    }
+                    !vlieUnresolvedDepBuildsAny(rootProject, p, dep, paths)
+                })
+            } catch (Exception ignored) {
+            }
+            def ssName = null
+            try {
+                if (t.hasProperty('sourceSet') && t.sourceSet != null) {
+                    ssName = t.sourceSet.name
+                }
+            } catch (Exception ignored) {
+            }
+            if (!ssName) {
+                try {
+                    if (t.hasProperty('buildVariant') && t.buildVariant != null) {
+                        ssName = t.buildVariant.toString()
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            if (!ssName) {
+                def m = (t.name =~ /^generate(.*)Proto$/)
+                if (m.find()) {
+                    def raw = m.group(1)
+                    ssName = raw ? (raw[0].toLowerCase() + raw.substring(1)) : 'main'
+                }
+            }
+            if (ssName) {
+                missing.keySet().each { pluginName ->
+                    def candidateNames = ssName == 'debug' ? ['debug', 'main'] : [ssName]
+                    def fallbackDir = candidateNames
+                        .collect { new File(p.projectDir, "src/generated/${it}/${pluginName}") }
+                        .find { it.isDirectory() }
+                    if (fallbackDir != null) {
+                        vlieSkippedProtoFallbacks[p.path] << [sourceSet: ssName, dir: fallbackDir]
+                    }
+                }
+            }
+            missing.values().each { path ->
+                try {
+                    def file = new File(path)
+                    if (!file.exists()) {
+                        file.parentFile?.mkdirs()
+                        file.createNewFile()
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+}
+
+allprojects {
+    def vlieCaptureHome = System.getenv('VLIE_CAPTURE_HOME')
+    def vlieCaptureDir = System.getenv('VLIE_CAPTURE_DIR')
+    if (vlieCaptureHome && vlieCaptureDir) {
+        tasks.withType(JavaCompile).configureEach { compile ->
+            compile.options.fork = true
+            compile.options.forkOptions.jvmArgs = (compile.options.forkOptions.jvmArgs ?: []) + [
+                '--add-exports', 'jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED',
+                '--add-exports', 'jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED',
+                '--add-exports', 'jdk.compiler/com.sun.tools.javac.processing=ALL-UNNAMED',
+                "-Dvlie.capture.dir=${vlieCaptureDir}".toString(),
+            ]
+            compile.doFirst {
+                def home = project.files(vlieCaptureHome)
+                def path = compile.options.annotationProcessorPath
+                compile.options.annotationProcessorPath = path == null ? home : path + home
+            }
+            compile.outputs.upToDateWhen { false }
+        }
+    }
+
+    task vlieGenerate {
+        dependsOn {
+            def androidExt = project.extensions.findByName('android')
+            if (!project.plugins.hasPlugin('java') && androidExt == null && project.extensions.findByName('kotlin') == null) {
+                return []
+            }
+            def wanted = ['kspKotlin','kspTestKotlin','kaptKotlin','kaptTestKotlin'] as Set
+            def variantName = 'debug'
+            try {
+                def kotlin = project.extensions.findByName('kotlin')
+                kotlin?.targets?.each { target ->
+                    if (target.platformType.toString().toLowerCase().contains('android')) return
+                    target.compilations.each { comp ->
+                        def name = comp.defaultSourceSet.name
+                        def suffix = name.replaceFirst(/(Main|Test)$/, '').capitalize()
+                        def test = name.endsWith('Test') ? 'Test' : ''
+                        wanted.add("ksp${test}Kotlin${suffix}".toString())
+                        wanted.add("ksp${suffix}${test}Kotlin".toString())
+                        wanted.add("kapt${suffix}${test}Kotlin".toString())
+                    }
+                }
+            } catch (MissingPropertyException ignored) {
+                // Single-target plugins expose only source sets.
+            } catch (Throwable failure) {
+                logger.warn("Cannot read Kotlin generation targets for ${project.path}: $failure")
+            }
+            wanted.add('kspCommonMainKotlinMetadata')
+            def tasks = []
+            if (androidExt != null) {
+                try {
+                    def variants = []
+                    if (androidExt.hasProperty('libraryVariants')) {
+                        variants = androidExt.libraryVariants as List
+                    } else if (androidExt.hasProperty('applicationVariants')) {
+                        variants = androidExt.applicationVariants as List
+                    }
+                    def chosen = variants.find { it.name == 'debug' } ?:
+                        (variants.isEmpty() ? null : variants[0])
+                    def addCompileTaskPreDeps = { compileTask ->
+                        if (compileTask == null) {
+                            return
+                        }
+                        try {
+                            compileTask.taskDependencies.getDependencies(null).each { dep ->
+                                if (!(dep instanceof AbstractCompile)) {
+                                    tasks << dep
+                                }
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    variantName = chosen?.name ?: variantName
+                    def base = variantName.capitalize()
+                    [base, base+'UnitTest', base+'AndroidTest', base+'TestFixtures'].each { variant ->
+                        wanted.addAll(['ksp'+variant+'Kotlin', 'kapt'+variant+'Kotlin'])
+                    }
+                    if (chosen != null) {
+                        try {
+                            addCompileTaskPreDeps(chosen.javaCompileProvider.get())
+                        } catch (Exception ignored) {
+                        }
+                        try {
+                            def testCompile = chosen.unitTestVariant?.javaCompileProvider
+                            addCompileTaskPreDeps(testCompile?.get())
+                        } catch (Exception ignored) {
+                        }
+                        try {
+                            addCompileTaskPreDeps(chosen.testVariant?.javaCompileProvider?.get())
+                        } catch (Exception ignored) {
+                        }
+                    } else {
+                        [
+                            'compileDebugJavaWithJavac',
+                            'compileDebugUnitTestJavaWithJavac',
+                            'compileDebugAndroidTestJavaWithJavac',
+                        ].each { taskName ->
+                            try {
+                                addCompileTaskPreDeps(project.tasks.findByName(taskName))
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            tasks.addAll(project.tasks.matching { task -> wanted.contains(task.name) })
+            if (!project.plugins.hasPlugin('java')) {
+                return tasks
+            }
+            tasks.addAll(project.sourceSets.collect { it.allSource.sourceDirectories })
+            project.sourceSets.each { ss ->
+                def processors = project.configurations.findByName(
+                    ss.annotationProcessorConfigurationName
+                )
+                if (processors && !processors.allDependencies.isEmpty()) {
+                    tasks << ss.compileJavaTaskName
+                }
+                try {
+                    ss.output.classesDirs.buildDependencies.getDependencies(null).each { task ->
+                        if (task.name != ss.compileJavaTaskName) {
+                            tasks << task
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+                def ssDirs = [] as Set
+                try {
+                    ss.allJava.srcDirs.each { d -> ssDirs << d.canonicalPath }
+                } catch (Exception ignored) {
+                }
+                def writesIntoSourceSet = { task ->
+                    try {
+                        return task.outputs.files.files.any { outFile ->
+                            def p = outFile.canonicalPath
+                            ssDirs.any { dir ->
+                                p == dir ||
+                                    p.startsWith(dir + File.separator) ||
+                                    dir.startsWith(p + File.separator)
+                            }
+                        }
+                    } catch (Exception ignored) {
+                        return false
+                    }
+                }
+                def compilesNothing
+                compilesNothing = { task, seen ->
+                    if (task instanceof org.gradle.api.tasks.compile.AbstractCompile) {
+                        return false
+                    }
+                    if (!seen.add(task)) {
+                        return true
+                    }
+                    task.taskDependencies.getDependencies(task).every { compilesNothing(it, seen) }
+                }
+                try {
+                    project.tasks.getByName(ss.compileJavaTaskName)
+                        .taskDependencies.getDependencies(null).each { task ->
+                            if (task.project != project) {
+                                if (task instanceof AbstractArchiveTask) {
+                                    tasks << task
+                                }
+                            } else if (writesIntoSourceSet(task) ||
+                                compilesNothing(task, [] as Set)) {
+                                tasks << task
+                            }
+                        }
+                } catch (Exception ignored) {
+                }
+            }
+            tasks
+        }
+    }
+}
+// Extract just the variant that supplies the Android compilation.
+def vlieAndroidModel = { proj, module, outputOwners, internJar ->
+    def selectedVariantName = 'debug'
+    try {
+        def androidExt = proj.extensions.findByName('android')
+        def generated = { dir -> dir.toPath().startsWith(proj.buildDir.toPath()) }
+        def androidRoots = [:].withDefault { [] }
+        try {
+            androidExt.sourceSets.each { ss ->
+                if (!(ss.name in ['main', 'test', 'androidTest', 'testFixtures'])) {
+                    return
+                }
+                def kind = ss.name == 'main' ? 'source' : 'test'
+                ss.java.srcDirs.each { dir ->
+                    if (dir.exists()) {
+                        def rel = proj.rootProject.projectDir.toPath()
+                            .relativize(dir.toPath()).toString()
+                        module.source_roots << [
+                            path: rel,
+                            kind: kind,
+                            language: 'java',
+                            generated: generated(dir),
+                        ]
+                        androidRoots[ss.name] << rel
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        def variants = []
+        try {
+            if (androidExt.hasProperty('libraryVariants')) {
+                variants = androidExt.libraryVariants as List
+            } else if (androidExt.hasProperty('applicationVariants')) {
+                variants = androidExt.applicationVariants as List
+            }
+        } catch (Exception ignored) {
+            variants = []
+        }
+        def chosenVariant = variants.find { it.name == 'debug' } ?:
+            (variants.isEmpty() ? null : variants[0])
+        selectedVariantName = chosenVariant?.name ?: selectedVariantName
+        def selLower = selectedVariantName.toLowerCase()
+
+        // Filter skipped-proto fallbacks strictly to the selected Android variant
+        // so release/other variant trees never duplicate declarations into main.
+        vlieSkippedProtoFallbacks[proj.path].each { skipped ->
+            def dir = skipped.dir
+            if (!dir.isDirectory()) {
+                return
+            }
+            def lowerName = skipped.sourceSet.toLowerCase()
+            def targetName = null
+            if (lowerName == 'main' || lowerName == selLower) {
+                targetName = 'main'
+            } else if (lowerName == 'test' || lowerName == "${selLower}unittest") {
+                targetName = 'test'
+            } else if (lowerName == 'androidtest' || lowerName == "${selLower}androidtest") {
+                targetName = 'androidTest'
+            } else if (lowerName == 'testfixtures' || lowerName == "${selLower}testfixtures") {
+                targetName = 'testFixtures'
+            }
+            if (targetName == null) {
+                return
+            }
+            def rel = proj.rootProject.projectDir.toPath()
+                .relativize(dir.toPath()).toString()
+            if (!androidRoots[targetName].contains(rel)) {
+                module.source_roots << [
+                    path: rel,
+                    kind: targetName == 'main' ? 'source' : 'test',
+                    language: 'java',
+                    generated: true,
+                ]
+                androidRoots[targetName] << rel
+            }
+        }
+
+        ['buildConfig', 'aidl', 'ap_generated_sources'].each { genKind ->
+            def genDir = new File(
+                proj.buildDir,
+                "generated/source/${genKind}/${selectedVariantName}"
+            )
+            if (genKind == 'ap_generated_sources') {
+                genDir = new File(
+                    proj.buildDir,
+                    "generated/ap_generated_sources/${selectedVariantName}/out"
+                )
+            }
+            if (genDir.exists()) {
+                def rel = proj.rootProject.projectDir.toPath()
+                    .relativize(genDir.toPath()).toString()
+                if (!androidRoots['main'].contains(rel)) {
+                    module.source_roots << [
+                        path: rel,
+                        kind: 'source',
+                        language: 'java',
+                        generated: true,
+                    ]
+                    androidRoots['main'] << rel
+                }
+            }
+        }
+        def androidProtoDir = new File(
+            proj.buildDir,
+            "generated/source/proto/${selectedVariantName}"
+        )
+        if (androidProtoDir.isDirectory()) {
+            (androidProtoDir.listFiles() ?: [])
+                .findAll { it.isDirectory() }
+                .sort { it.name }
+                .each { sub ->
+                    def rel = proj.rootProject.projectDir.toPath()
+                        .relativize(sub.toPath()).toString()
+                    if (!androidRoots['main'].contains(rel)) {
+                        module.source_roots << [
+                            path: rel,
+                            kind: 'source',
+                            language: 'java',
+                            generated: true,
+                        ]
+                        androidRoots['main'] << rel
+                    }
+                }
+        }
+
+        def bootJars = []
+        try {
+            def debugCompile = proj.tasks.findByName('compileDebugJavaWithJavac')
+            debugCompile?.options?.bootstrapClasspath?.files?.each { f ->
+                if (f.exists() && f.name.endsWith('.jar')) {
+                    bootJars << f
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        if (bootJars.isEmpty()) {
+            try {
+                androidExt.bootClasspath?.each { f ->
+                    if (f.exists() && f.name.endsWith('.jar')) {
+                        bootJars << f
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        if (bootJars.isEmpty()) {
+            def sdkHome = System.getenv('ANDROID_HOME') ?:
+                System.getenv('ANDROID_SDK_ROOT')
+            if (sdkHome) {
+                def platformsDir = new File(sdkHome, 'platforms')
+                if (platformsDir.isDirectory()) {
+                    def hasJar = { dir ->
+                        dir.isDirectory() && new File(dir, 'android.jar').isFile()
+                    }
+                    def apiLevel = { dir ->
+                        def m = dir.name =~ /^android-(\d+)/
+                        m.find() ? (m.group(1) as int) : -1
+                    }
+                    def plainPlatform = { dir -> dir.name ==~ /android-\d+/ ? 1 : 0 }
+                    def platformOrder = { a, b ->
+                        (apiLevel(a) <=> apiLevel(b)) ?:
+                            (plainPlatform(a) <=> plainPlatform(b)) ?:
+                            (a.name <=> b.name)
+                    }
+                    def best = null
+                    def sdk = null
+                    try {
+                        if (androidExt.hasProperty('compileSdk') &&
+                            androidExt.compileSdk != null) {
+                            sdk = androidExt.compileSdk.toString()
+                        }
+                    } catch (Exception ignored) {
+                    }
+                    if (!sdk) {
+                        try {
+                            if (androidExt.hasProperty('compileSdkVersion') &&
+                                androidExt.compileSdkVersion != null) {
+                                sdk = androidExt.compileSdkVersion.toString()
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    if (sdk) {
+                        def wanted = new File(
+                            platformsDir,
+                            sdk.startsWith('android-') ? sdk : "android-${sdk}"
+                        )
+                        if (hasJar(wanted)) {
+                            best = wanted
+                        }
+                    }
+                    if (best == null) {
+                        def installed = (platformsDir.listFiles() ?: []).findAll(hasJar)
+                        if (!installed.isEmpty()) {
+                            best = installed.max(platformOrder as Comparator)
+                        }
+                    }
+                    if (best != null) {
+                        bootJars << new File(best, 'android.jar')
+                    }
+                }
+            }
+        }
+
+        def collectAndroidClasspath = { filesList, scope ->
+            def order = []
+            filesList.each { f ->
+                def owner = outputOwners[f.absolutePath]
+                if (owner != null) {
+                    if (owner[0] != proj.path) {
+                        def edge = [id: owner[0], scope: scope, exported: false]
+                        if (owner[1] != 'main') {
+                            edge.compilation = owner[1]
+                        }
+                        if (!module.module_deps.any {
+                            it.id == edge.id &&
+                                it.scope == edge.scope &&
+                                it.compilation == edge.compilation
+                        }) {
+                            module.module_deps << edge
+                        }
+                        order << [module: owner[0], compilation: owner[1]]
+                    }
+                    return
+                }
+                if (!f.exists() || (!f.name.endsWith('.jar') && !f.isDirectory())) {
+                    return
+                }
+                def idx = internJar([
+                    id: "android:${f.name}:0",
+                    group: 'android',
+                    artifact: f.name.replaceAll(/\.jar$/, ''),
+                    version: '0',
+                    path: f.absolutePath,
+                    scope: scope,
+                    direct: true,
+                ])
+                module.dependency_refs << [ref: idx, scope: scope]
+                order << [ref: idx]
+            }
+            order.unique()
+        }
+
+        def androidSource = null
+        try {
+            def sc = androidExt.compileOptions?.sourceCompatibility
+            if (sc != null) {
+                androidSource = Integer.parseInt(sc.toString().replace('1.', ''))
+                module.compiler.java_source = androidSource
+            }
+        } catch (Exception ignored) {
+        }
+
+        def lenientConfigFiles = { cfgName ->
+            def out = []
+            def cfg = proj.configurations.findByName(cfgName)
+            if (cfg == null) {
+                return out
+            }
+            try {
+                cfg.incoming.artifactView {
+                    lenient = true
+                }.files.each { f -> out << f }
+            } catch (Exception ignored) {
+            }
+            out
+        }
+
+        def variantFiles = [:]
+        if (chosenVariant != null) {
+            try {
+                def mainFiles = []
+                mainFiles.addAll(bootJars)
+                mainFiles.addAll(chosenVariant.javaCompileProvider.get().classpath.files)
+                variantFiles['main'] = mainFiles
+            } catch (Exception ignored) {
+                def mainFiles = []
+                mainFiles.addAll(bootJars)
+                mainFiles.addAll(lenientConfigFiles('debugCompileClasspath'))
+                variantFiles['main'] = mainFiles
+            }
+            try {
+                def ut = chosenVariant.unitTestVariant
+                if (ut != null) {
+                    def testFiles = []
+                    testFiles.addAll(bootJars)
+                    testFiles.addAll(ut.javaCompileProvider.get().classpath.files)
+                    variantFiles['test'] = testFiles
+                }
+            } catch (Exception ignored) {
+                def testFiles = []
+                testFiles.addAll(bootJars)
+                testFiles.addAll(lenientConfigFiles('debugUnitTestCompileClasspath'))
+                variantFiles['test'] = testFiles
+            }
+            try {
+                def at = chosenVariant.testVariant
+                if (at != null) {
+                    def atFiles = []
+                    atFiles.addAll(bootJars)
+                    atFiles.addAll(at.javaCompileProvider.get().classpath.files)
+                    variantFiles['androidTest'] = atFiles
+                }
+            } catch (Exception ignored) {
+                def atFiles = []
+                atFiles.addAll(bootJars)
+                atFiles.addAll(lenientConfigFiles('debugAndroidTestCompileClasspath'))
+                variantFiles['androidTest'] = atFiles
+            }
+            def tfFiles = lenientConfigFiles('debugTestFixturesCompileClasspath')
+            if (!tfFiles.isEmpty()) {
+                def allTf = []
+                allTf.addAll(bootJars)
+                allTf.addAll(tfFiles)
+                variantFiles['testFixtures'] = allTf
+            }
+        } else {
+            [
+                [name: 'main', task: 'compileDebugJavaWithJavac',
+                        cfg: 'debugCompileClasspath'],
+                [name: 'test', task: 'compileDebugUnitTestJavaWithJavac',
+                        cfg: 'debugUnitTestCompileClasspath'],
+                [name: 'androidTest', task: 'compileDebugAndroidTestJavaWithJavac',
+                        cfg: 'debugAndroidTestCompileClasspath'],
+            ].each { spec ->
+                def files = []
+                files.addAll(bootJars)
+                def fromTask = false
+                try {
+                    def compileTask = proj.tasks.findByName(spec.task)
+                    if (compileTask != null) {
+                        def taskFiles = compileTask.classpath.files
+                        if (!taskFiles.isEmpty()) {
+                            files.addAll(taskFiles)
+                            fromTask = true
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+                if (!fromTask) {
+                    files.addAll(lenientConfigFiles(spec.cfg))
+                }
+                if (!files.isEmpty()) {
+                    variantFiles[spec.name] = files
+                }
+            }
+            def tfFiles = lenientConfigFiles('debugTestFixturesCompileClasspath')
+            if (!tfFiles.isEmpty()) {
+                def allTf = []
+                allTf.addAll(bootJars)
+                allTf.addAll(tfFiles)
+                variantFiles['testFixtures'] = allTf
+            }
+        }
+
+        ['main', 'test', 'androidTest', 'testFixtures'].each { name ->
+            def roots = androidRoots[name]
+            if (roots.isEmpty()) {
+                return
+            }
+            def scope = name == 'main' ? 'compile' : 'test'
+            def deps = (name != 'main' && !androidRoots['main'].isEmpty()) ?
+                ['main'] : []
+            def cpFiles = variantFiles[name] ?: bootJars
+            def comp = [
+                name: name,
+                source_roots: roots.unique(),
+                scopes: [scope],
+                depends_on: deps,
+                classpath: collectAndroidClasspath(cpFiles, scope),
+            ]
+            if (androidSource != null) {
+                comp.java_source = androidSource
+            }
+            module.compilations << comp
+        }
+    } catch (Exception ignored) {
+    }
+    return selectedVariantName
+}
+// Extract projects serially so dependency resolution holds the right project lock.
+allprojects {
+    // One root task walks every project. Register it only there, so the
+    // action never calls Task.getProject() during execution.
+    if (project != rootProject) {
+        return
+    }
+    task vlieProjectModel {
+        doLast {
+            // A jar pool, and modules that reference it by index.
+            //
+            // Every module lists its whole compile classpath, and in a large
+            // multi-project build those lists overlap almost entirely:
+            // elasticsearch produced 44,189 dependency entries naming 709
+            // distinct jars — the same absolute paths written out 62 times over.
+            // That cost is paid three times, building the strings here,
+            // serializing them, and parsing them back in Rust, and it is what
+            // made the model tens of megabytes.
+            //
+            // `jar_pool` holds each jar once; `dependency_refs` holds indices.
+            // The `dependencies` list stays empty for new models and is still
+            // read for old ones, so a `project.json` written before this change
+            // keeps working.
+            // A source set's outputs as they reach a classpath: its class
+            // directories, and its jar where a jar task builds one.
+            def outputsOf = { p, set ->
+                def files = [] as Set
+                try {
+                    files.addAll(set.output.classesDirs.files)
+                } catch (Exception ignored) {
+                }
+                try {
+                    def jar = p.tasks.findByName(set.jarTaskName)
+                    if (jar) {
+                        files << jar.archiveFile.get().asFile
+                    }
+                } catch (Exception ignored) {
+                }
+                files
+            }
+            def vlieDaemonJavaHome = {
+                def raw = System.getProperty('java.home')
+                if (!raw) {
+                    return null
+                }
+                def dir = new File(raw)
+                if (dir.name == 'jre' && dir.parentFile != null) {
+                    def parent = dir.parentFile
+                    if (new File(parent, 'bin/javac').isFile()
+                        || new File(parent, 'bin/javac.exe').isFile()
+                        || new File(parent, 'release').isFile()) {
+                        dir = parent
+                    }
+                }
+                dir.absolutePath
+            }()
+            def hasStandardSourceSets = { p ->
+                if (!p.plugins.hasPlugin('java') && !p.plugins.hasPlugin('kotlin')) {
+                    return false
+                }
+                try {
+                    return p.hasProperty('sourceSets') && !p.sourceSets.isEmpty()
+                } catch (Exception ignored) {
+                    return false
+                }
+            }
+            def javacClasspathOf = { p, set ->
+                def task = p.tasks.findByName(set.compileJavaTaskName)
+                def files = [] as LinkedHashSet
+                try {
+                    def boot = task?.options?.bootstrapClasspath
+                    if (boot != null) {
+                        files.addAll(boot.files)
+                    }
+                } catch (Exception ignored) {
+                }
+                def taskCp = (task != null && task.hasProperty('classpath')) ?
+                    task.classpath : set.compileClasspath
+                files.addAll(taskCp.files)
+                files
+            }
+            def model = [version: @SCHEMA@, build_system: 'gradle', modules: [], jar_pool: []]
+            def jarIndex = [:]
+            def internJar = { entry ->
+                def key = entry.path
+                def existing = jarIndex[key]
+                if (existing != null) {
+                    return existing
+                }
+                def idx = model.jar_pool.size()
+                model.jar_pool << entry
+                jarIndex[key] = idx
+                return idx
+            }
+
+            def outputOwners = [:]
+            // Kotlin plugin versions expose different model objects. One broken
+            // compilation must not prevent discovery of its siblings.
+            def kotlinModel = { label, action ->
+                try {
+                    action()
+                } catch (Throwable failure) {
+                    logger.warn("Cannot read Kotlin $label: $failure")
+                }
+            }
+            def kotlinTargets = [:]
+            rootProject.allprojects.each { p ->
+                try {
+                    if (hasStandardSourceSets(p)) {
+                        p.sourceSets.each { set ->
+                            outputsOf(p, set).each {
+                                outputOwners[it.absolutePath] = [p.path, set.name]
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+                kotlinModel("targets for ${p.path}") {
+                    def ext = p.extensions.findByName('kotlin')
+                    if (ext == null) return
+                    def targets
+                    try { targets = ext.targets } catch (MissingPropertyException ignored) { return }
+                    def sets = [:]
+                    kotlinTargets[p.path] = sets
+                    (targets ?: []).each { target ->
+                        kotlinModel("target for ${p.path}") {
+                            target.compilations.each { comp ->
+                                kotlinModel("compilation for ${p.path}") {
+                                    def name = comp.defaultSourceSet.name
+                                    def platform = target.platformType.toString().toLowerCase()
+                                    sets[name] = [platform:platform, compilation:comp]
+                                    (comp.allKotlinSourceSets ?: []).each { ss ->
+                                        if (ss.name.startsWith('android') && platform.contains('android'))
+                                            sets.putIfAbsent(ss.name, [platform:platform])
+                                    }
+                                    (comp.output?.classesDirs?.files ?: []).each { dir ->
+                                        outputOwners[dir.absolutePath] = [p.path, name]
+                                    }
+                                    if (name.endsWith('Main') && target.artifactsTaskName) {
+                                        def jar = p.tasks.findByName(target.artifactsTaskName)?.archiveFile?.orNull
+                                        if (jar) outputOwners[jar.asFile.absolutePath] = [p.path, name]
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            def coordinatesOf = { p ->
+                def artifact = null
+                try {
+                    def publishing = p.extensions.findByName('publishing')
+                    if (publishing != null) {
+                        def ids = publishing.publications.toList()
+                            .findAll { it.hasProperty('artifactId') }
+                            .collect { it.artifactId }
+                            .findAll { it } as Set
+                        if (ids.size() == 1) {
+                            artifact = ids.iterator().next()
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+                if (!artifact) {
+                    try {
+                        def base = p.extensions.findByName('base')
+                        if (base != null && base.hasProperty('archivesName')) {
+                            artifact = base.archivesName.getOrNull()
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                if (!artifact) {
+                    try {
+                        if (p.hasProperty('archivesBaseName')) {
+                            artifact = p.archivesBaseName
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                [group: (p.group ?: '').toString(), artifact: (artifact ?: p.name).toString()]
+            }
+
+            rootProject.allprojects.each { proj ->
+                def module = [
+                    id: proj.path,
+                    display_name: proj.name,
+                    path: rootProject.projectDir.toPath()
+                        .relativize(proj.projectDir.toPath()).toString(),
+                    coordinates: coordinatesOf(proj),
+                    exported_classpath: [],
+                    source_roots: [],
+                    dependencies: [],
+                    dependency_refs: [],
+                    module_deps: [],
+                    compiler: [:],
+                    compilations: [],
+                ]
+                def compilationScope = { ss ->
+                    ss.name == 'main' ? 'compile' : (ss.name == 'test' ? 'test' : ss.name)
+                }
+                def compilationRoots = [:].withDefault { [] }
+                def androidVariant = 'debug'
+                def useStandardSourceSets = hasStandardSourceSets(proj)
+
+                if (useStandardSourceSets) {
+                    proj.sourceSets.each { ss ->
+                        def isTest = ss.name.contains('test')
+                        def kind = isTest ? 'test' : 'source'
+                        def generated = { dir -> dir.toPath().startsWith(proj.buildDir.toPath()) }
+                        def javaExcludes = [] as LinkedHashSet
+                        try {
+                            javaExcludes.addAll(ss.java.excludes)
+                            def compileTask = proj.tasks.findByName(ss.compileJavaTaskName)
+                            if (compileTask) {
+                                javaExcludes.addAll(compileTask.excludes)
+                            }
+                        } catch (Exception ignored) {
+                        }
+                        ss.java.srcDirs.each { dir ->
+                            if (dir.exists()) {
+                                def path = rootProject.projectDir.toPath()
+                                    .relativize(dir.toPath()).toString()
+                                def root = [
+                                    path: path,
+                                    kind: kind,
+                                    language: 'java',
+                                    generated: generated(dir),
+                                ]
+                                if (!javaExcludes.isEmpty()) {
+                                    root.excludes = javaExcludes as List
+                                }
+                                module.source_roots << root
+                                compilationRoots[ss.name] << path
+                            }
+                        }
+                        if (proj.plugins.hasPlugin('kotlin')) {
+                            ss.kotlin.srcDirs.findAll { it.exists() }.each { dir ->
+                                def path = rootProject.projectDir.toPath()
+                                    .relativize(dir.toPath()).toString()
+                                module.source_roots << [
+                                    path: path,
+                                    kind: kind,
+                                    language: 'kotlin',
+                                    generated: generated(dir),
+                                ]
+                                compilationRoots[ss.name] << path
+                            }
+                        }
+                        ss.resources.srcDirs.findAll { it.exists() }.each { dir ->
+                            module.source_roots << [
+                                path: rootProject.projectDir.toPath()
+                                    .relativize(dir.toPath()).toString(),
+                                kind: isTest ? 'test-resource' : 'resource',
+                            ]
+                        }
+                    }
+
+                    vlieSkippedProtoFallbacks[proj.path].each { skipped ->
+                        def dir = skipped.dir
+                        if (dir.isDirectory()) {
+                            def targetSet = proj.sourceSets.find { it.name == skipped.sourceSet }
+                            def targetName = targetSet ? targetSet.name : 'main'
+                            def path = rootProject.projectDir.toPath()
+                                .relativize(dir.toPath()).toString()
+                            if (!module.source_roots.any { it.path == path }) {
+                                module.source_roots << [
+                                    path: path,
+                                    kind: targetName.contains('test') ? 'test' : 'source',
+                                    language: 'java',
+                                    generated: true,
+                                ]
+                            }
+                            if (!compilationRoots[targetName].contains(path)) {
+                                compilationRoots[targetName] << path
+                            }
+                        }
+                    }
+
+                    proj.sourceSets.each { ss ->
+                        def dir = null
+                        def task = proj.tasks.findByName(ss.compileJavaTaskName)
+                        try {
+                            dir = task?.options?.generatedSourceOutputDirectory?.asFile?.getOrNull()
+                        } catch (Exception ignored) {
+                        }
+                        if (task != null) {
+                            def args = vlieJavacArgs(task)
+                            def at = args.lastIndexOf('-s')
+                            if (at >= 0 && at + 1 < args.size()) {
+                                dir = proj.file(args[at + 1])
+                            }
+                        }
+                        if (dir != null && dir.exists()) {
+                            def path = rootProject.projectDir.toPath()
+                                .relativize(dir.toPath()).toString()
+                            if (!module.source_roots.any { it.path == path }) {
+                                module.source_roots << [
+                                    path: path,
+                                    kind: ss.name.contains('test') ? 'test' : 'source',
+                                    language: 'java',
+                                    generated: true,
+                                ]
+                                compilationRoots[ss.name] << path
+                            }
+                        }
+                    }
+
+                    def existingRootPaths = module.source_roots.collect {
+                        rootProject.projectDir.toPath().resolve(it.path).normalize()
+                    }
+                    def generatedDirs = proj.fileTree("${proj.buildDir}/generated/source").files
+                        .collect { it.parentFile }.unique()
+                    generatedDirs.each { dir ->
+                        if (dir.exists()) {
+                            def dirPath = dir.toPath().normalize()
+                            if (existingRootPaths.any { dirPath.startsWith(it) }) {
+                                return
+                            }
+                            def path = rootProject.projectDir.toPath()
+                                .relativize(dir.toPath()).toString()
+                            module.source_roots << [
+                                path: path,
+                                kind: 'source',
+                                language: 'java',
+                                generated: true,
+                            ]
+                            existingRootPaths << dirPath
+                            def segments = dir.toPath().collect { it.toString() }
+                            def owner = proj.sourceSets.find {
+                                segments.contains(it.name) && it.name != 'main'
+                            }
+                            compilationRoots[owner ? owner.name : 'main'] << path
+                        }
+                    }
+                }
+
+                def directDeps = new HashSet()
+                if (useStandardSourceSets) {
+                    proj.sourceSets.each { ss ->
+                        [
+                            ss.implementationConfigurationName,
+                            ss.apiConfigurationName,
+                            ss.compileOnlyConfigurationName,
+                        ].each { confName ->
+                            def conf = proj.configurations.findByName(confName)
+                            if (conf) {
+                                conf.dependencies.each { dep ->
+                                    directDeps.add("${dep.group}:${dep.name}:${dep.version}")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (useStandardSourceSets) {
+                    proj.sourceSets.each { ss ->
+                        def scope = compilationScope(ss)
+                        def names = [ss.implementationConfigurationName, ss.apiConfigurationName]
+                        names.each { confName ->
+                            def conf = proj.configurations.findByName(confName)
+                            if (conf) {
+                                conf.dependencies.withType(org.gradle.api.artifacts.ProjectDependency).each { dep ->
+                                    def exported = (confName == ss.apiConfigurationName)
+                                    def depPath
+                                    try {
+                                        depPath = dep.path
+                                    } catch (MissingPropertyException ignored) {
+                                        depPath = dep.dependencyProject.path
+                                    }
+                                    module.module_deps << [
+                                        id: depPath,
+                                        scope: scope,
+                                        exported: exported,
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+                if (useStandardSourceSets) {
+                    proj.sourceSets.each { ss ->
+                        def scope = compilationScope(ss)
+                        def conf = proj.configurations.findByName(
+                            ss.compileClasspathConfigurationName
+                        )
+                        if (!conf || !conf.canBeResolved) {
+                            return
+                        }
+                        def files = [] as Set
+                        try {
+                            files = ss.compileClasspath.files
+                        } catch (Exception ignored) {
+                        }
+                        try {
+                            conf.incoming.resolutionResult.allComponents.each { component ->
+                                def cid = component.id
+                                if (!(cid instanceof ProjectComponentIdentifier)) {
+                                    return
+                                }
+                                def current = true
+                                try {
+                                    current = cid.build.isCurrentBuild()
+                                } catch (Throwable ignored) {
+                                }
+                                if (!current || cid.projectPath == proj.path) {
+                                    return
+                                }
+                                def dep = rootProject.findProject(cid.projectPath)
+                                def sets = []
+                                try {
+                                    sets = dep?.sourceSets?.toList()?.findAll { set ->
+                                        outputsOf(dep, set).any { files.contains(it) }
+                                    } ?: []
+                                } catch (Exception ignored) {
+                                }
+                                if (sets.isEmpty()) {
+                                    module.module_deps << [
+                                        id: cid.projectPath,
+                                        scope: scope,
+                                        exported: false,
+                                    ]
+                                }
+                                sets.each { set ->
+                                    def edge = [id: cid.projectPath, scope: scope, exported: false]
+                                    if (set.name != 'main') {
+                                        edge.compilation = set.name
+                                    }
+                                    module.module_deps << edge
+                                }
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+                module.module_deps = module.module_deps.unique {
+                    "${it.id}|${it.scope}|${it.compilation}"
+                }
+
+                if (!module.source_roots.isEmpty() && useStandardSourceSets) {
+                    proj.sourceSets.each { ss ->
+                        def scope = compilationScope(ss)
+                        def conf = proj.configurations.findByName(
+                            ss.compileClasspathConfigurationName
+                        )
+                        if (conf && conf.canBeResolved) {
+                            try {
+                                def resolved = conf.resolvedConfiguration.lenientConfiguration
+                            resolved.getArtifacts().each { art ->
+                                    def mid = art.moduleVersion.id
+                                    def gav = "${mid.group}:${mid.name}:${mid.version}"
+                                    def entry = [
+                                        id: gav,
+                                        group: mid.group,
+                                        artifact: mid.name,
+                                        version: mid.version,
+                                        path: art.file.absolutePath,
+                                        scope: scope,
+                                        direct: directDeps.contains(gav),
+                                    ]
+                                    if (art.classifier) {
+                                        entry.classifier = art.classifier
+                                    }
+                                    module.dependency_refs << [
+                                        ref: internJar(entry), scope: scope,
+                                    ]
+                                }
+                            } catch (Exception ignored) {
+                            }
+                            try {
+                                conf.incoming.artifactView { it.lenient = true }
+                                    .files.each { f ->
+                                        if (!f.isFile() && !f.isDirectory()) {
+                                            return
+                                        }
+                                        def entry = [
+                                            id: f.absolutePath,
+                                            group: '',
+                                            artifact: f.name,
+                                            version: '',
+                                            path: f.absolutePath,
+                                            scope: scope,
+                                            direct: true,
+                                        ]
+                                        module.dependency_refs << [
+                                        ref: internJar(entry), scope: scope,
+                                    ]
+                                    }
+                            } catch (Exception ignored) {
+                            }
+                        }
+                        try {
+                            javacClasspathOf(proj, ss).each { f ->
+                                if (!f.isFile() && !f.isDirectory()) {
+                                    return
+                                }
+                                def entry = [
+                                    id: f.absolutePath,
+                                    group: '',
+                                    artifact: f.name,
+                                    version: '',
+                                    path: f.absolutePath,
+                                    scope: scope,
+                                    direct: true,
+                                ]
+                                module.dependency_refs << [
+                                        ref: internJar(entry), scope: scope,
+                                    ]
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+                module.dependency_refs = module.dependency_refs.unique { "${it.ref}|${it.scope}" }
+
+                // Nested consumers see Gradle's ordered API variant.
+                if (useStandardSourceSets && !module.source_roots.isEmpty()) {
+                    try {
+                        def apiConf = rootProject.configurations.detachedConfiguration(
+                            rootProject.dependencies.create(proj)
+                        )
+                        apiConf.attributes.attribute(
+                            org.gradle.api.attributes.Usage.USAGE_ATTRIBUTE,
+                            rootProject.objects.named(
+                                org.gradle.api.attributes.Usage,
+                                org.gradle.api.attributes.Usage.JAVA_API
+                            )
+                        )
+                        def exportedOrder = []
+                        if (!compilationRoots['main'].isEmpty()) {
+                            exportedOrder << [module: proj.path, compilation: 'main']
+                        }
+                        apiConf.incoming.artifactView { it.lenient = true }.files.each { f ->
+                            def owner = outputOwners[f.absolutePath]
+                            if (owner != null) {
+                                exportedOrder << [module: owner[0], compilation: owner[1]]
+                                return
+                            }
+                            if (!f.isFile() && !f.isDirectory()) {
+                                return
+                            }
+                            exportedOrder << [ref: internJar([
+                                id: f.absolutePath,
+                                group: '',
+                                artifact: f.name,
+                                version: '',
+                                path: f.absolutePath,
+                                scope: 'compile',
+                                direct: true,
+                            ])]
+                        }
+                        module.exported_classpath = exportedOrder.unique()
+                    } catch (Throwable ignored) {
+                    }
+                }
+
+                def ownOutputs = [] as Set
+                if (useStandardSourceSets) {
+                    proj.sourceSets.each { ss ->
+                        def roots = compilationRoots[ss.name]
+                        if (roots.isEmpty()) {
+                            return
+                        }
+                        def task = proj.tasks.findByName(ss.compileJavaTaskName)
+                        def assembledArgs = null
+                        if (task != null) {
+                            try {
+                                assembledArgs = vlieJavacArgs(task)
+                            } catch (Exception ignored) {
+                            }
+                        }
+                        def modulePathFiles = vlieModulePathFiles(proj, assembledArgs)
+                        def classpath = null
+                        try {
+                            classpath = javacClasspathOf(proj, ss)
+                        } catch (Exception ignored) {
+                        }
+                        def dependsOn = []
+                        proj.sourceSets.each { other ->
+                            if (other.name == ss.name || compilationRoots[other.name].isEmpty()) {
+                                return
+                            }
+                            def outputs = outputsOf(proj, other)
+                            ownOutputs.addAll(outputs.collect { it.absolutePath })
+                            // JavaCompile may remove main or move it to the module path.
+                            def onClasspath = outputs.any { out ->
+                                classpath?.contains(out) ||
+                                    modulePathFiles.contains(out.absolutePath)
+                            }
+                            if (onClasspath) {
+                                dependsOn << other.name
+                            }
+                        }
+                        def compilation = [
+                            name: ss.name,
+                            source_roots: roots.unique(),
+                            scopes: [compilationScope(ss)],
+                            depends_on: dependsOn,
+                        ]
+                        try {
+                            def release = task?.options?.release
+                            if (release != null && release.isPresent()) {
+                                compilation.java_release = release.get()
+                            } else if (task?.sourceCompatibility) {
+                                compilation.java_source = Integer.parseInt(
+                                    task.sourceCompatibility.toString().replace('1.', '')
+                                )
+                            }
+                        } catch (Exception ignored) {
+                        }
+                        if (task != null && assembledArgs != null) {
+                            compilation.java_compiler_args = assembledArgs
+                            compilation.java_compiler_command_line = vlieJavacCommandLine(task)
+                        }
+                        def resolvedJavaHome = null
+                        try {
+                            def options = task?.options
+                            if (options?.fork) {
+                                def fork = options.forkOptions
+                                def executable = fork?.executable
+                                if (executable) {
+                                    def fullPath = proj.file(executable)
+                                    resolvedJavaHome = fullPath.parentFile?.parentFile?.absolutePath
+                                } else {
+                                    resolvedJavaHome = fork?.javaHome?.absolutePath
+                                }
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        try {
+                            def javac = task?.javaCompiler?.getOrNull()
+                            if (javac && !resolvedJavaHome) {
+                                def home = javac.metadata.installationPath.asFile
+                                resolvedJavaHome = home.absolutePath
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        if (!resolvedJavaHome && vlieDaemonJavaHome) {
+                            resolvedJavaHome = vlieDaemonJavaHome
+                        }
+                        if (resolvedJavaHome) {
+                            compilation.java_home = resolvedJavaHome
+                        }
+                        try {
+                            def javaDir = task?.destinationDirectory?.asFile?.getOrNull()
+                            if (javaDir != null) {
+                                compilation.java_output = javaDir.absolutePath
+                            }
+                            def compilers = [
+                                kotlin: 'kotlinc',
+                                aspectj: 'ajc',
+                                groovy: 'groovyc',
+                                scala: 'scalac',
+                                kapt: 'kapt',
+                            ]
+                            ss.output.classesDirs.files.each { dir ->
+                                if (dir == javaDir) {
+                                    return
+                                }
+                                def kapt = "${File.separator}kapt3${File.separator}"
+                                def language = dir.path.contains(kapt)
+                                    ? 'kapt' : dir.parentFile.name
+                                compilation.other_outputs = (compilation.other_outputs ?: []) + [[
+                                    compiler: compilers[language] ?: language,
+                                    path: dir.absolutePath,
+                                ]]
+                            }
+                        } catch (Exception ignored) {
+                        }
+                        if (classpath != null) {
+                            def order = []
+                            classpath.each { f ->
+                                def owner = outputOwners[f.absolutePath]
+                                if (owner != null) {
+                                    if (!(owner[0] == proj.path && owner[1] == ss.name)) {
+                                        order << [module: owner[0], compilation: owner[1]]
+                                    }
+                                    return
+                                }
+                                if (!f.isFile() && !f.isDirectory()) {
+                                    return
+                                }
+                                order << [ref: internJar([
+                                    id: f.absolutePath,
+                                    group: '',
+                                    artifact: f.name,
+                                    version: '',
+                                    path: f.absolutePath,
+                                    scope: compilationScope(ss),
+                                    direct: true,
+                                ])]
+                            }
+                            compilation.classpath = order.unique()
+                        }
+                        module.compilations << compilation
+                    }
+                } else if (proj.extensions.findByName('android') != null) {
+                    androidVariant = vlieAndroidModel(proj, module, outputOwners, internJar)
+                }
+
+                module.dependency_refs = module.dependency_refs.findAll {
+                    !ownOutputs.contains(model.jar_pool[it.ref].path)
+                }
+
+                def sourceConf = proj.configurations.findByName('compileClasspath')
+                if (sourceConf && sourceConf.canBeResolved) {
+                    try {
+                        def artifacts = sourceConf.resolvedConfiguration.resolvedArtifacts
+                        def sourceDeps = artifacts.collect { art ->
+                            def mid = art.moduleVersion.id
+                            "${mid.group}:${mid.name}:${mid.version}:sources"
+                        }
+                        def detached = proj.configurations.detachedConfiguration(
+                            *sourceDeps.collect { proj.dependencies.create(it) }
+                        )
+                        detached.transitive = false
+                        detached.resolvedConfiguration.resolvedArtifacts.each { art ->
+                            def mid = art.moduleVersion.id
+                            def gav = "${mid.group}:${mid.name}:${mid.version}"
+                            def pooled = model.jar_pool.find { it.id == gav }
+                            if (pooled) {
+                                pooled.source_path = art.file.absolutePath
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+
+                try {
+                    def release = proj.tasks.findByName('compileJava')?.options?.release
+                    if (release != null && release.isPresent()) {
+                        module.compiler.java_release = release.get()
+                    }
+                } catch (Exception ignored) {
+                }
+                if (proj.hasProperty('sourceCompatibility')) {
+                    module.compiler.java_source = Integer.parseInt(
+                        proj.sourceCompatibility.toString().replace('1.', '')
+                    )
+                }
+                kotlinModel("source sets for ${proj.path}") {
+                def kotlin = proj.extensions.findByName('kotlin')
+                if (kotlin != null) {
+                    // KGP 2.x uses Gradle properties. KGP 1.x exposes plain values.
+                    def read = { obj, key ->
+                        try {
+                            def v = obj?."$key"
+                            return v instanceof org.gradle.api.provider.Provider ? v.orNull : v
+                        } catch (MissingPropertyException ignored) { return null }
+                        catch (Throwable failure) {
+                            logger.warn("Cannot read Kotlin $key for ${proj.path}: $failure")
+                            return null
+                        }
+                    }
+                    kotlinModel("plugin version for ${proj.path}") {
+                        def version = read(kotlin,'kotlinPluginVersion')
+                        if (!version) {
+                            def plugin = proj.plugins.find { it.class.name.startsWith('org.jetbrains.kotlin.gradle.') }
+                            if (plugin != null) {
+                                def api = plugin.class.classLoader.loadClass('org.jetbrains.kotlin.gradle.plugin.KotlinPluginWrapperKt')
+                                version = api.getKotlinPluginVersion(proj)
+                            }
+                        }
+                        if (version) module.compiler.kotlin_version = version.toString()
+                    }
+                    def android = proj.extensions.findByName('android') != null
+                    // AGP names compiler tasks and generated directories by variant,
+                    // while its source roots belong to main, test and androidTest.
+                    def variantSets = [main:androidVariant, test:androidVariant+'UnitTest',
+                        androidTest:androidVariant+'AndroidTest', testFixtures:androidVariant+'TestFixtures']
+                    def taskSet = { name -> android ? (variantSets[name] ?: name) : name }
+                    def targets = read(kotlin,'targets') ?: []
+                    def sets = kotlinTargets[proj.path] ?: [:]
+                    def tasksBySet = [:]
+                    def bySet = [:]
+                    def rootFor = { c, dir, language, generated ->
+                        if (!dir.isDirectory()) return
+                        def root = rootProject.projectDir.toPath().normalize()
+                        def source = dir.toPath().normalize()
+                        if (!source.startsWith(root)) return
+                        def path = root.relativize(source).toString() ?: '.'
+                        if (!module.source_roots.any { it.path == path && it.language == language }) {
+                            module.source_roots << [path:path,kind:c.name.toLowerCase().endsWith('test')?'test':'source',
+                                language:language,generated:generated]
+                        }
+                        if (!c.source_roots.contains(path)) c.source_roots << path
+                    }
+                    (read(kotlin,'sourceSets') ?: []).each { ss ->
+                      kotlinModel("source set for ${proj.path}") {
+                        def name = ss.name
+                        if (android && !targets && !variantSets.containsKey(name)) return
+                        def c = module.compilations.find { it.name == name }
+                        if (c == null) {
+                            c = [name:name,source_roots:[],scopes:[compilationScope(ss)],depends_on:[],classpath:[]]
+                            module.compilations << c
+                        }
+                        bySet[name] = c
+                        def platform = sets[name]?.platform ?: (targets ? 'common' : 'jvm')
+                        c.target_platform = platform.contains('android') || (android && !targets) ? 'android' :
+                            (platform in ['jvm','js','native','wasm'] ? platform : 'common')
+                        c.kmp_depends_on = (read(ss,'dependsOn') ?: []).collect { read(it,'name') }.findAll { it }
+                        c.friend_compilations = []
+                        ss.kotlin.srcDirs.each { dir -> rootFor(c,dir,'kotlin',dir.toPath().startsWith(proj.buildDir.toPath())) }
+                        def taskName = taskSet(name)
+                        def suffix = taskName == 'main' ? '' : taskName.capitalize()
+                        def task = read(sets[name]?.compilation,'compileTaskProvider') ?: proj.tasks.findByName("compile${suffix}Kotlin")
+                        if (task != null) tasksBySet[name] = task
+                      }
+                    }
+                    bySet.each { name, c ->
+                      kotlinModel("compilation ${proj.path}:$name") {
+                        c.kmp_depends_on = (c.kmp_depends_on ?: []).findAll { bySet.containsKey(it) }
+                        def task = tasksBySet[name]
+                        def variant = taskSet(name)
+                        def opts = read(task,'compilerOptions') ?: read(task,'kotlinOptions')
+                        def args = []
+                        ['languageVersion':'-language-version','apiVersion':'-api-version','jvmTarget':'-jvm-target',
+                         'moduleName':'-module-name','jvmDefault':'-jvm-default'].each { key, flag ->
+                            def v = read(opts,key)
+                            if (v != null) {
+                                def value = read(v,'version') ?: read(v,'target') ?: v
+                                if (key == 'jvmDefault') value = read(v,'compilerArgument') ?:
+                                    value.toString().toLowerCase().replace('_','-')
+                                args.addAll([flag,value.toString()])
+                            }
+                        }
+                        if (read(opts,'progressiveMode')) args << '-progressive'
+                        (read(opts,'optIn') ?: []).each { args << "-opt-in=$it".toString() }
+                        args.addAll((read(opts,'freeCompilerArgs') ?: []).collect { it.toString() })
+                        (read(task,'pluginOptions') ?: []).each { option ->
+                            kotlinModel("plugin options for $name") {
+                                if (option.metaClass.respondsTo(option, 'allOptions')) {
+                                    option.allOptions().each { id, entries ->
+                                        entries.each { entry ->
+                                            args.addAll(['-P',"plugin:$id:${entry.key}=${entry.value}".toString()])
+                                        }
+                                    }
+                                } else {
+                                    (read(option,'arguments') ?: []).each { args.addAll(['-P',it.toString()]) }
+                                }
+                            }
+                        }
+                        proj.configurations.findAll { it.canBeResolved && it.name.startsWith('kotlinCompilerPluginClasspath') &&
+                            (it.name == 'kotlinCompilerPluginClasspath' || it.name.toLowerCase().endsWith(variant.toLowerCase()))
+                        }.each { conf ->
+                            conf.incoming.artifactView { lenient true }.files.each { args << "-Xplugin=${it.absolutePath}".toString() }
+                        }
+                        if (task != null) {
+                            c.kotlin_compiler_args = args
+                            if (name == 'main') module.compiler.kotlin_compiler_args = args
+                        }
+                        def friends = read(read(task,'friendPaths'),'files') ?: []
+                        if (friends) args << "-Xfriend-paths=${friends.collect { it.absolutePath }.join(',')}".toString()
+                        tasksBySet.each { other, producer ->
+                            def out = read(producer,'destinationDirectory')
+                            if (name != other && out && friends.contains(out.asFile)) c.friend_compilations << other
+                        }
+                        if (name.endsWith('Test') || name == 'test') {
+                            def main = name == 'test' ? 'main' : name.dropRight(4)+'Main'
+                            if (bySet[main] && !c.friend_compilations.contains(main)) c.friend_compilations << main
+                        }
+                        def addArchive = { f, mid, classifier ->
+                            def owner = outputOwners[f.absolutePath]
+                            if (owner != null) {
+                                if (owner[0] != proj.path) {
+                                    def edge = [id:owner[0],scope:name,exported:false]
+                                    if (owner[1] != 'main') edge.compilation = owner[1]
+                                    if (!module.module_deps.any { it.id == edge.id && it.scope == edge.scope && it.compilation == edge.compilation })
+                                        module.module_deps << edge
+                                    if (c.classpath == null) c.classpath = []
+                                    def item = [module:owner[0],compilation:owner[1]]
+                                    if (!c.classpath.contains(item)) c.classpath << item
+                                }
+                                return
+                            }
+                            if (!f.exists() || ownOutputs.contains(f.absolutePath) || (friends.contains(f) && f.isDirectory()) ||
+                                !(f.isDirectory() || f.name.endsWith('.jar') || f.name.endsWith('.klib'))) return
+                            def idx = internJar([id:mid?.toString() ?: f.absolutePath,group:mid?.group ?: '',
+                                artifact:mid?.name ?: f.name,version:mid?.version ?: '',classifier:classifier,
+                                path:f.absolutePath,scope:name,direct:true])
+                            if (c.classpath == null) c.classpath = []
+                            if (!c.classpath.any { it.ref == idx }) c.classpath << [ref:idx]
+                            if (!module.dependency_refs.any { it.ref == idx && it.scope == name })
+                                module.dependency_refs << [ref:idx,scope:name]
+                        }
+                        def conf = proj.configurations.findByName(variant+'CompileClasspath') ?:
+                            proj.configurations.findByName(name+'ResolvableDependenciesMetadata')
+                        if (conf?.canBeResolved && !useStandardSourceSets) {
+                            conf.resolvedConfiguration.lenientConfiguration.artifacts.each {
+                                addArchive(it.file,it.moduleVersion.id,it.classifier)
+                            }
+                        }
+                        // A missing artifact must not discard the resolved portion of a source set.
+                        def libraries = read(task,'libraries')
+                        if (libraries != null && !useStandardSourceSets) {
+                            try {
+                                libraries.files.each { addArchive(it,null,null) }
+                            } catch (org.gradle.api.artifacts.ResolveException failure) {
+                                logger.warn("Cannot resolve all Kotlin libraries for $name: ${failure.message}")
+                            }
+                        }
+                        def target = name.replaceFirst(/(Main|Test)$/, '')
+                        def set = name.endsWith('Test') ? 'test' : 'main'
+                        def taskSuffix = variant == 'main' ? '' : variant.capitalize()
+                        def processors = ["ksp${taskSuffix}Kotlin", "kapt${taskSuffix}Kotlin"]
+                        if (name == 'commonMain') processors << 'kspCommonMainKotlinMetadata'
+                        if (target && sets[name]) processors << "ksp${set == 'test' ? 'Test' : ''}Kotlin${target.capitalize()}"
+                        if (target && sets[name]) processors << "ksp${target.capitalize()}${set == 'test' ? 'Test' : ''}Kotlin"
+                        processors.each { processor ->
+                            def generator = proj.tasks.findByName(processor)
+                            if (!generator) return
+                            ['javaOutputDir':'java','kotlinOutputDir':'kotlin','destinationDir':'java'].each { key, lang ->
+                                def output = read(generator,key)
+                                if (output) rootFor(c,read(output,'asFile') ?: output,lang,true)
+                            }
+                        }
+                        ["ksp/$variant","ksp/$target/$set","ksp/$target/$name","source/kapt/$variant",
+                         "source/kaptKotlin/$variant", (name == 'commonMain' ? 'ksp/metadata/commonMain' : null),
+                         "source/buildConfig/$variant","data_binding_base_class_source_out/$variant/out"].each { sub ->
+                            if (!sub) return
+                            def dir = new File(proj.buildDir,"generated/$sub")
+                            if (sub.startsWith('ksp/')) {
+                                ['java','kotlin'].each { rootFor(c,new File(dir,it),it,true) }
+                            } else rootFor(c,dir,sub.startsWith('source/kaptKotlin/') ? 'kotlin' : 'java',true)
+                        }
+                        if (android) {
+                            ["compile_and_runtime_not_namespaced_r_class_jar","compile_r_class_jar"].each { folder ->
+                                proj.fileTree(new File(proj.buildDir,"intermediates/$folder/$variant")) {
+                                    include '**/R.jar'
+                                }.files.each { addArchive(it,null,null) }
+                            }
+                        }
+                      }
+                    }
+                }
+                }
+                def compileJava = proj.tasks.findByName('compileJava')
+                if (compileJava) {
+                    module.compiler.java_compiler_args = vlieJavacArgs(compileJava)
+                    module.compiler.java_compiler_command_line = vlieJavacCommandLine(compileJava)
+                }
+
+                def aptConf = proj.configurations.findByName('annotationProcessor')
+                if (aptConf && aptConf.canBeResolved) {
+                    module.compiler.annotation_processors =
+                        aptConf.resolvedConfiguration.resolvedArtifacts.collect {
+                            "${it.moduleVersion.id.group}:${it.moduleVersion.id.name}"
+                        }
+                }
+
+                model.modules << module
+            }
+
+            model.synced_at = java.time.Instant.now().toString()
+            try {
+                model.included_builds = gradle.includedBuilds.collect {
+                    rootProject.projectDir.toPath().relativize(it.projectDir.toPath()).toString()
+                }
+            } catch (Exception ignored) {
+            }
+
+            def outputFile = new File(rootProject.projectDir, '.vlie/sync-output.json')
+            outputFile.parentFile.mkdirs()
+            outputFile.text = groovy.json.JsonOutput.prettyPrint(
+                groovy.json.JsonOutput.toJson(model)
+            )
+        }
+    }
+}

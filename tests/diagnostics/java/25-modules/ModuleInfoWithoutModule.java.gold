@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=ed6248c83f2aabcd compiler.err.expected.module@4:1
+// ===== file: m1x/module-info.java =====
+//~v J25044 descriptor-without-declaration
+
+## Diagnostics
+  (count: 1)
+J25044    ModuleInfoWithoutModule              This 'module-info.java' lies in the directory of a module on the module source path but declares no module. Add the module declaration.  4:1..4:1      ""

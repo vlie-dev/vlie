@@ -1,0 +1,21 @@
+## Source
+//! tests: J01072 void-operand
+//! verdict: javac 25.0.5 reject h=6bc4682344c25775 compiler.err.void.not.allowed.here@7:32 compiler.err.void.not.allowed.here@9:27 compiler.err.void.not.allowed.here@11:28
+class Operands {
+    void none() {}
+
+    void use() {
+        String text = "" + none();
+//                         ^^^^^^ J01072 void-operand
+        int sum = 1 + none();
+//                    ^^^^^^ J01072 void-operand
+        boolean same = none() == null;
+//                     ^^^^^^ J01072 void-operand
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J01072    JVoidNotAllowedHere                  The type 'void' cannot be used in this position. Use a concrete type instead.  7:28..7:34    "none()"
+J01072    JVoidNotAllowedHere                  The type 'void' cannot be used in this position. Use a concrete type instead.  9:23..9:29    "none()"
+J01072    JVoidNotAllowedHere                  The type 'void' cannot be used in this position. Use a concrete type instead.  11:24..11:30  "none()"

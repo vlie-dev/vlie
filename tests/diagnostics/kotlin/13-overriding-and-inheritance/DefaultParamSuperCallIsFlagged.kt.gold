@@ -1,0 +1,15 @@
+## Source
+open class A {
+    open fun f(x: Int = 5) {}
+}
+
+class B : A() {
+    override fun f(x: Int) {
+        super.f()
+           // ^ K13012
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K13012    KSuperCallError                      Invalid 'super' call to 'f': the target's default parameter values are not available through 'super' — supply every argument explicitly.  7:15..7:16    "f"

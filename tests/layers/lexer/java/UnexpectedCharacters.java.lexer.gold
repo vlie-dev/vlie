@@ -1,0 +1,16 @@
+## Source
+int x = #🦀\u002342;
+
+## Lexer
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+ERROR                        1  "#"
+ERROR                        4  "🦀"
+ERROR                        6  "\u0023"
+INT_LITERAL                  2  "42"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"

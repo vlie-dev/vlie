@@ -1,0 +1,268 @@
+## Source
+package com.example
+
+class ScopeTower {
+    val field: Int = 0
+
+    fun test(param: Int) {
+        val local = param
+        val y = local
+        val z = field
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_PACKAGE_KW                7  "package"
+WHITESPACE                   1  " "
+IDENT                        3  "com"
+DOT                          1  "."
+IDENT                        7  "example"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                       10  "ScopeTower"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        5  "field"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        4  "test"
+L_PAREN                      1  "("
+IDENT                        5  "param"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        5  "local"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        5  "param"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        5  "local"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "z"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        5  "field"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_PACKAGE_DIRECTIVE
+    KT_PACKAGE_KW "package"
+    KT_NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    KT_NAME_REF
+      IDENT "example"
+  KT_CLASS_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "ScopeTower"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "field"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+        WHITESPACE " "
+        EQ "="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "0"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "test"
+        KT_PARAM_LIST
+          L_PAREN "("
+          KT_PARAM
+            KT_NAME
+              IDENT "param"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Int"
+          R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_PROPERTY_DECL
+            NEWLINE "\n"
+            WHITESPACE "        "
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "local"
+            WHITESPACE " "
+            EQ "="
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "param"
+          KT_PROPERTY_DECL
+            NEWLINE "\n"
+            WHITESPACE "        "
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "y"
+            WHITESPACE " "
+            EQ "="
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "local"
+          KT_PROPERTY_DECL
+            NEWLINE "\n"
+            WHITESPACE "        "
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "z"
+            WHITESPACE " "
+            EQ "="
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "field"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (ScopeTower.test)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "param" @Some(CstPtr { range: 77..87, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "local" @Some(CstPtr { range: 90..116, kind: KT_PROPERTY_DECL })
+    Idx::<Binding<'_>>(2) = "y" @Some(CstPtr { range: 116..138, kind: KT_PROPERTY_DECL })
+    Idx::<Binding<'_>>(3) = "z" @Some(CstPtr { range: 138..160, kind: KT_PROPERTY_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 77..87, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 90..116, kind: KT_PROPERTY_DECL })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 116..138, kind: KT_PROPERTY_DECL })
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 138..160, kind: KT_PROPERTY_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(0)), mut: false) @Some(CstPtr { range: 90..116, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(1)), mut: false) @Some(CstPtr { range: 116..138, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(2)), mut: false) @Some(CstPtr { range: 138..160, kind: KT_PROPERTY_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["param"] }) @Some(CstPtr { range: 110..116, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["local"] }) @Some(CstPtr { range: 132..138, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["field"] }) @Some(CstPtr { range: 154..160, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 88..166, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (ScopeTower.test)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(3)])
+}
+
+## Inference: ScopeTower.test
+  110..116    " param"              Path                Int
+  132..138    " local"              Path                Int
+  154..160    " field"              Path                Int
+  88..166     " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: com.example
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)
+
+## Resolution
+param -> Local
+local -> Local
+field -> Member(#0)
+
+## VisibleNames (Value)
+  param (Local)
+  field (Member(#0))
+  test (Member(#1))
+
+## VisibleNames (Type)
+  ScopeTower (Type)

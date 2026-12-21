@@ -1,0 +1,237 @@
+## Source
+class ModifierPattern {
+    void test(Object value) {
+        if (value instanceof @Deprecated final String s) {
+            System.out.println(s);
+        }
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       15  "ModifierPattern"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        4  "test"
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        5  "value"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IF_KW                        2  "if"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        5  "value"
+WHITESPACE                   1  " "
+INSTANCEOF_KW               10  "instanceof"
+WHITESPACE                   1  " "
+AT                           1  "@"
+IDENT                       10  "Deprecated"
+WHITESPACE                   1  " "
+FINAL_KW                     5  "final"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+IDENT                        1  "s"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+IDENT                        6  "System"
+DOT                          1  "."
+IDENT                        3  "out"
+DOT                          1  "."
+IDENT                        7  "println"
+L_PAREN                      1  "("
+IDENT                        1  "s"
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "ModifierPattern"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "test"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "value"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          IF_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            IF_KW "if"
+            WHITESPACE " "
+            L_PAREN "("
+            INSTANCEOF_EXPR
+              NAME_EXPR
+                NAME_REF
+                  IDENT "value"
+              WHITESPACE " "
+              INSTANCEOF_KW "instanceof"
+              TYPE_PATTERN
+                MODIFIER_LIST
+                  ANNOTATION
+                    WHITESPACE " "
+                    AT "@"
+                    NAME_REF
+                      IDENT "Deprecated"
+                  WHITESPACE " "
+                  FINAL_KW "final"
+                CLASS_TYPE
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "String"
+                NAME
+                  WHITESPACE " "
+                  IDENT "s"
+            R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              EXPR_STMT
+                CALL_EXPR
+                  FIELD_ACCESS_EXPR
+                    FIELD_ACCESS_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          IDENT "System"
+                      DOT "."
+                      NAME_REF
+                        IDENT "out"
+                    DOT "."
+                    NAME_REF
+                      IDENT "println"
+                  ARG_LIST
+                    L_PAREN "("
+                    NAME_EXPR
+                      NAME_REF
+                        IDENT "s"
+                    R_PAREN ")"
+                SEMICOLON ";"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (ModifierPattern.test)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "value" @Some(CstPtr { range: 38..50, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "s" @Some(CstPtr { range: 82..109, kind: TYPE_PATTERN })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 38..50, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 112..147, kind: EXPR_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 53..157, kind: IF_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["value"] }) @Some(CstPtr { range: 66..71, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::TypeCheck(Idx::<Expr<'_>>(0), Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }, negated: false, binding: Some(Idx::<Binding<'_>>(1))) @Some(CstPtr { range: 66..109, kind: INSTANCEOF_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["System"] }) @Some(CstPtr { range: 112..131, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::FieldAccess(Idx::<Expr<'_>>(2), "out") @Some(CstPtr { range: 112..135, kind: FIELD_ACCESS_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 144..145, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Call(recv: Idx::<Expr<'_>>(3), method: "println", args: [Idx::<Expr<'_>>(4)], type_args: []) @Some(CstPtr { range: 112..146, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 110..157, kind: BLOCK })
+    Idx::<Expr<'_>>(7) = Expr::If(Idx::<Expr<'_>>(1), Idx::<Expr<'_>>(6), None) @Some(CstPtr { range: 53..157, kind: IF_STMT })
+    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 51..163, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(8))
+}
+
+## Scopes (ModifierPattern.test)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Pattern (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(3) = Pattern (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(4) = Block (parent: Idx::<ScopeData<'_>>(3), bindings: [])
+}
+
+## Inference: ModifierPattern.test
+  66..71      "value"               Path                Object!
+  66..109     "value instanceof @Deprecated final String s"  TypeCheck           Boolean
+  112..131    ""                    Path                System
+  112..135    ""                    FieldAccess         PrintStream!
+  144..145    "s"                   Path                String!
+  112..146    ""                    Call                Unit
+  110..157    " {"                  Block               Unit
+  53..157     ""                    If                  Unit
+  51..163     " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)
+
+## Resolution
+value -> Local
+System -> <unresolved>
+System.out -> <unresolved>
+s -> Local
+
+## VisibleNames (Value)
+  value (Local)
+  test (Member(#0))
+
+## VisibleNames (Type)
+  ModifierPattern (Type)

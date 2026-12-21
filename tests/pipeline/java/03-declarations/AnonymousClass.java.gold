@@ -1,0 +1,256 @@
+## Source
+class AnonymousClass {
+    Runnable makeRunner(int n) {
+        return new Runnable() {
+            public void run() {
+                System.out.println("count=" + n);
+            }
+        };
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       14  "AnonymousClass"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        8  "Runnable"
+WHITESPACE                   1  " "
+IDENT                       10  "makeRunner"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "n"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+NEW_KW                       3  "new"
+WHITESPACE                   1  " "
+IDENT                        8  "Runnable"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+PUBLIC_KW                    6  "public"
+WHITESPACE                   1  " "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        3  "run"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+IDENT                        6  "System"
+DOT                          1  "."
+IDENT                        3  "out"
+DOT                          1  "."
+IDENT                        7  "println"
+L_PAREN                      1  "("
+STRING_LITERAL               8  ""count=""
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+IDENT                        1  "n"
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "AnonymousClass"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Runnable"
+        NAME
+          WHITESPACE " "
+          IDENT "makeRunner"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "n"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            NEW_EXPR
+              WHITESPACE " "
+              NEW_KW "new"
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "Runnable"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+              CLASS_BODY
+                WHITESPACE " "
+                L_BRACE "{"
+                METHOD_DECL
+                  MODIFIER_LIST
+                    NEWLINE "\n"
+                    WHITESPACE "            "
+                    PUBLIC_KW "public"
+                  WHITESPACE " "
+                  VOID_KW "void"
+                  NAME
+                    WHITESPACE " "
+                    IDENT "run"
+                  PARAM_LIST
+                    L_PAREN "("
+                    R_PAREN ")"
+                  BLOCK
+                    WHITESPACE " "
+                    L_BRACE "{"
+                    EXPR_STMT
+                      CALL_EXPR
+                        FIELD_ACCESS_EXPR
+                          FIELD_ACCESS_EXPR
+                            NAME_EXPR
+                              NAME_REF
+                                NEWLINE "\n"
+                                WHITESPACE "                "
+                                IDENT "System"
+                            DOT "."
+                            NAME_REF
+                              IDENT "out"
+                          DOT "."
+                          NAME_REF
+                            IDENT "println"
+                        ARG_LIST
+                          L_PAREN "("
+                          BINARY_EXPR
+                            LITERAL_EXPR
+                              STRING_LITERAL "\"count=\""
+                            WHITESPACE " "
+                            PLUS "+"
+                            NAME_EXPR
+                              NAME_REF
+                                WHITESPACE " "
+                                IDENT "n"
+                          R_PAREN ")"
+                      SEMICOLON ";"
+                    NEWLINE "\n"
+                    WHITESPACE "            "
+                    R_BRACE "}"
+                NEWLINE "\n"
+                WHITESPACE "        "
+                R_BRACE "}"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (AnonymousClass.makeRunner::anon[0].run)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 119..169, kind: EXPR_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["System"] }) @Some(CstPtr { range: 119..142, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::FieldAccess(Idx::<Expr<'_>>(0), "out") @Some(CstPtr { range: 119..146, kind: FIELD_ACCESS_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: String("count=") }) @Some(CstPtr { range: 155..163, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["n"] }) @Some(CstPtr { range: 165..167, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::BinaryOp(Idx::<Expr<'_>>(2), Add, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 155..167, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Call(recv: Idx::<Expr<'_>>(1), method: "println", args: [Idx::<Expr<'_>>(4)], type_args: []) @Some(CstPtr { range: 119..168, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 117..183, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(6))
+}
+
+## Scopes (AnonymousClass.makeRunner::anon[0].run)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (AnonymousClass.makeRunner)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "n" @Some(CstPtr { range: 47..52, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 47..52, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 55..194, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::NewAnonymous(Named { qualifier: [], name: Name("Runnable"), type_args: [], qualifier_args: [], nullable: Unknown }, []) @Some(CstPtr { range: 70..193, kind: NEW_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 55..194, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 53..200, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(2))
+}
+
+## Scopes (AnonymousClass.makeRunner)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: AnonymousClass.makeRunner
+  70..193     " new Runnable() {"   NewAnonymous        <empty>
+  55..194     ""                    Return              Nothing
+  53..200     " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

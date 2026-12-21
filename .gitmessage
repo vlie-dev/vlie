@@ -1,0 +1,16 @@
+# <type>(<scope>): <description>   (72 characters at most)
+#
+# Types: feat fix perf docs refactor test chore build ci
+#
+# Scopes, a crate without its vlie- prefix:
+#         common parser vfs project workspace salsa stubs def store hir
+#         resolve types infer cfg analysis starlark service lsp gold
+#         testsuite xtask corpus bench oracle
+# a part outside crates/: grammars editors vscode
+# or a shared scope: diagnostics cli testing docs ci deps
+#
+# Body (optional): why, where the change doesn't make it evident.
+#
+# Closes #<issue>   (only when the complete task lands)
+# Refs: #<issue>
+# Add your own DCO trailer with git commit --signoff.

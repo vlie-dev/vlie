@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e2528e3cd6fc7de7 compiler.err.type.doesnt.take.params@2:31
+class Plain {} class T { Plain<Integer> p; }
+                      // ^^^^^^^^^^^^^^ J09005 source-non-generic-type
+
+## Diagnostics
+  (count: 1)
+J09005    TypeDoesNotTakeParameters            Type 'Plain' does not take type parameters. Remove the type arguments.  2:26..2:40    "Plain<Integer>"

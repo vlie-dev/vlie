@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5d53682356c0a4d9 compiler.err.illegal.char.for.encoding@3:17 compiler.err.illegal.char.for.encoding@3:18
+class IllegalCharForEncodingOverlong {
+    String s = "��";
+//              ^ J00033 overlong-form
+//               ^ J00033 overlong-form
+}
+
+## Diagnostics
+  (count: 2)
+J00033    IllegalCharForEncoding               The bytes C0 don't encode a character in UTF-8, so the file reads U+FFFD here. Save the file as UTF-8, or compile it with the encoding it is written in.  3:17..3:18    "�"
+J00033    IllegalCharForEncoding               The bytes AF don't encode a character in UTF-8, so the file reads U+FFFD here. Save the file as UTF-8, or compile it with the encoding it is written in.  3:18..3:19    "�"

@@ -1,0 +1,9 @@
+## Source
+class Box<T : Number>(val value: T)
+
+fun f(): Box<String>? = null
+          // ^^^^^^ K09006
+
+## Diagnostics
+  (count: 1)
+K09006    KUpperBoundViolated                  Type argument 'String' is not within the bound of type parameter 'T': it must be a subtype of 'Number'. Use a conforming type.  3:14..3:20    "String"

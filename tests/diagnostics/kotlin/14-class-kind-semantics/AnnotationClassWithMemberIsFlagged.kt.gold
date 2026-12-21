@@ -1,0 +1,9 @@
+## Source
+annotation class Tag {
+    fun helper() {}
+     // ^^^^^^ K14009
+}
+
+## Diagnostics
+  (count: 1)
+K14009    KAnnotationClassMember               An annotation class cannot declare members. Remove 'helper', or convert the class to a regular class.  2:9..2:15     "helper"

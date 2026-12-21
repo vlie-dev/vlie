@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=783aa75aca7aac53 compiler.err.cant.inherit.from.sealed@5:1 compiler.err.cant.inherit.from.sealed@6:7
+// ===== file: Shape.java =====
+enum Shape { SQUARE { }, CIRCLE }
+// ===== file: Bad.java =====
+class Bad extends Shape {} //~ J14016 subclass-of-sealed-enum-in-another-file
+final class Worse extends Shape {} //~ J14016 subclass-of-sealed-enum-in-another-file
+
+## Diagnostics
+  (count: 2)
+J14016    IllegalSealedSubtype                 'Bad' is not allowed to extend sealed type 'Shape': it is not listed in the 'permits' clause. Add it to 'permits', and mark 'Bad' 'final', 'sealed', or 'non-sealed'.  5:1..5:10     "class Bad"
+J14016    IllegalSealedSubtype                 'Worse' is not allowed to extend sealed type 'Shape': it is not listed in the 'permits' clause. Add it to 'permits', and mark 'Worse' 'final', 'sealed', or 'non-sealed'.  6:1..6:18     "final class Worse"
+          reported  6:7

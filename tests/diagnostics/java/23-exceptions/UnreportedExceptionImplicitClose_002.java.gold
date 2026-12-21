@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=45b53b2478e20833 compiler.err.unreported.exception.implicit.close@5:54
+class Ex extends java.lang.Exception {}
+class Plain implements java.lang.AutoCloseable { public void close() {} }
+class Res implements java.lang.AutoCloseable { public void close() throws Ex {} }
+class A { void f() { try (Plain p = new Plain(); Res r = new Res()) {} } }
+                                                  // ^^^^^^^^^^^^^ J23005 second-resource-close-throws
+
+## Diagnostics
+  (count: 1)
+J23005    UnreportedExceptionImplicitClose     The implicit 'close()' on this resource throws an unreported checked exception 'Ex'. Catch it, or declare it in 'throws'.  5:54..5:67    "r = new Res()"

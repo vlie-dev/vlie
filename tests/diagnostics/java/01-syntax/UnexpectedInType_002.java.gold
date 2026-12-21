@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f96fce9a27349aee compiler.err.illegal.start.of.type@2:13 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:16 compiler.err.expected@2:17
+class Foo { >> x; }
+         // ^^ J01030 shift-operator-as-member-type
+             // ^ J01019
+//~^^^ J06007
+
+## Diagnostics
+  (count: 3)
+J01030    JUnexpectedInType                    This token cannot appear in a type here. Remove it or provide a valid type.  2:13..2:15    ">>"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'x'. Import it, add the dependency, or correct the name.  2:16..2:17    "x"
+J01019    JExpectedMemberName                  A member name is required here after '.'. Provide a valid field or method name.  2:17..2:17    ""

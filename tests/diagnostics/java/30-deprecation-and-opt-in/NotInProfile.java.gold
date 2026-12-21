@@ -1,0 +1,44 @@
+## Source
+//! tests: J30005 class-outside-profile
+//! release: 8
+//! compilation: J33005 J33006 J33007
+//! options: -profile compact1
+//! verdict: javac 25.0.5 reject h=9dbab8bfc9750946 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.err.not.in.profile@6:16 compiler.err.not.in.profile@10:26 compiler.err.not.in.profile@12:5 compiler.err.not.in.profile@14:20 compiler.err.not.in.profile@16:28 compiler.err.not.in.profile@20:9 compiler.err.not.in.profile@22:25 compiler.err.not.in.profile@24:17
+import java.awt.Frame;
+//~^ J30005 class-outside-profile
+
+class NotInProfile {
+    Class<?> c = java.awt.Frame.class;
+    //~^ J30005 class-outside-profile
+    Frame f;
+    //~^ J30005 class-outside-profile
+    java.util.List<Frame> l;
+    //~^ J30005 class-outside-profile
+    Object o = new java.awt.Frame();
+    //~^ J30005 class-outside-profile
+
+    void m() {
+        Frame g = null;
+        //~^ J30005 class-outside-profile
+        int x = java.awt.Frame.NORMAL;
+        //~^ J30005 class-outside-profile
+        java.awt.Frame.getFrames();
+        //~^ J30005 class-outside-profile
+    }
+}
+
+## Diagnostics
+  (count: 8)
+J30005    NotInProfile                         'java.awt.Frame' is not in profile 'compact1', which this compilation is limited to. Use a class of that profile, or compile for a larger one.  6:16..6:22    ".Frame"
+J30005    NotInProfile                         'java.awt.Frame' is not in profile 'compact1', which this compilation is limited to. Use a class of that profile, or compile for a larger one.  10:26..10:32  ".Frame"
+J30005    NotInProfile                         'java.awt.Frame' is not in profile 'compact1', which this compilation is limited to. Use a class of that profile, or compile for a larger one.  12:5..12:10   "Frame"
+J30005    NotInProfile                         'java.awt.Frame' is not in profile 'compact1', which this compilation is limited to. Use a class of that profile, or compile for a larger one.  14:20..14:25  "Frame"
+J30005    NotInProfile                         'java.awt.Frame' is not in profile 'compact1', which this compilation is limited to. Use a class of that profile, or compile for a larger one.  16:28..16:34  ".Frame"
+J30005    NotInProfile                         'java.awt.Frame' is not in profile 'compact1', which this compilation is limited to. Use a class of that profile, or compile for a larger one.  20:9..20:14   "Frame"
+J30005    NotInProfile                         'java.awt.Frame' is not in profile 'compact1', which this compilation is limited to. Use a class of that profile, or compile for a larger one.  22:25..22:31  ".Frame"
+J30005    NotInProfile                         'java.awt.Frame' is not in profile 'compact1', which this compilation is limited to. Use a class of that profile, or compile for a larger one.  24:17..24:23  ".Frame"
+
+## Compilation diagnostics
+J33005 Source level 8 is obsolete, and a future javac will refuse it. Compile at a newer level.
+J33006 Target level 8 is obsolete, and a future javac will refuse it. Compile for a newer release.
+J33007 This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.

@@ -1,0 +1,101 @@
+## Source
+//! verdict: javac 25.0.5 reject h=cbe452a18013a9ab compiler.err.non-static.cant.be.ref(-,kindname.variable)@5:20 compiler.err.non-static.cant.be.ref(-,kindname.method)@7:20 compiler.err.non-static.cant.be.ref(-,kindname.method)@10:15 compiler.err.non-static.cant.be.ref(-,kindname.variable)@12:17 compiler.err.non-static.cant.be.ref(-,kindname.method)@14:9 compiler.err.non-static.cant.be.ref(-,kindname.variable)@23:37 compiler.err.non-static.cant.be.ref(-,kindname.variable)@26:28 compiler.err.non-static.cant.be.ref(-,kindname.method)@28:28 compiler.err.non-static.cant.be.ref(-,kindname.variable)@31:25 compiler.err.non-static.cant.be.ref(-,kindname.method)@33:17 compiler.err.non-static.cant.be.ref(-,kindname.variable)@37:25 compiler.err.non-static.cant.be.ref(-,kindname.method)@39:17 compiler.err.non-static.cant.be.ref(-,kindname.variable)@46:37 compiler.err.non-static.cant.be.ref(-,kindname.method)@50:17 compiler.err.non-static.cant.be.ref(-,kindname.variable)@55:33 compiler.err.non-static.cant.be.ref(-,kindname.variable)@63:37 compiler.err.non-static.cant.be.ref(-,kindname.method)@67:31 compiler.err.non-static.cant.be.ref(-,kindname.method)@76:17
+class Fields {
+    int n;
+    int m() { return n; }
+    static int x = n;
+//                 ^ J07001 instance-member-in-static-field
+    static int y = m();
+//                 ^^^ J07001 instance-member-in-static-field
+    static {
+        Fields.m();
+//      ^^^^^^^^^^ J07001 instance-method-through-type-name
+        int a = n;
+//              ^ J07001 instance-member-in-static-block
+        m();
+//      ^^^ J07001 instance-member-in-static-block
+    }
+
+    void enclosing() {
+        class Local {
+            int value;
+            int get() { return value; }
+            static class Nested {
+                int read() { return value; }
+//                                  ^^^^^ J07001 static-local-type
+            }
+            static int a = value;
+//                         ^^^^^ J07001 static-local-class-member
+            static int b = get();
+//                         ^^^^^ J07001 static-local-class-member
+            static {
+                int c = n;
+//                      ^ J07001 static-local-class-member
+                m();
+//              ^^^ J07001 static-local-class-member
+            }
+            static void run() {
+                int d = value;
+//                      ^^^^^ J07001 static-local-class-member
+                get();
+//              ^^^^^ J07001 static-local-class-member
+            }
+        }
+        Object obj = new Object() {
+            int count;
+            static class Nested {
+                int read() { return count; }
+//                                  ^^^^^ J07001 static-local-type
+            }
+            static void run() {
+                m();
+//              ^^^ J07001 static-anonymous-class-member
+            }
+        };
+        record R() {
+            int read() { return n; }
+//                              ^ J07001 static-local-type
+        }
+    }
+
+    static class Nested {
+        void enclosing() {
+            class Local {
+                int read() { return n; }
+//                                  ^ J07001 body-class-in-static-nested-class
+            }
+            Object obj = new Object() {
+                void call() { m(); }
+//                            ^^^ J07001 body-class-in-static-nested-class
+            };
+        }
+    }
+}
+
+interface Values {
+    default int get() { return 1; }
+    int VALUE = get();
+//              ^^^^^ J07001 implicit-static-interface-field
+}
+
+## Diagnostics
+  (count: 18)
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'n' cannot be referenced from a static context. Make it static, or access it through an instance.  5:20..5:21    "n"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'm' cannot be referenced from a static context. Make it static, or access it through an instance.  7:20..7:23    "m()"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'm' cannot be referenced from a static context. Make it static, or access it through an instance.  10:9..10:19   "Fields.m()"
+          reported  10:15
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'n' cannot be referenced from a static context. Make it static, or access it through an instance.  12:17..12:18  "n"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'm' cannot be referenced from a static context. Make it static, or access it through an instance.  14:9..14:12   "m()"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'value' cannot be referenced from a static context. Make it static, or access it through an instance.  23:37..23:42  "value"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'value' cannot be referenced from a static context. Make it static, or access it through an instance.  26:28..26:33  "value"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'get' cannot be referenced from a static context. Make it static, or access it through an instance.  28:28..28:33  "get()"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'n' cannot be referenced from a static context. Make it static, or access it through an instance.  31:25..31:26  "n"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'm' cannot be referenced from a static context. Make it static, or access it through an instance.  33:17..33:20  "m()"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'value' cannot be referenced from a static context. Make it static, or access it through an instance.  37:25..37:30  "value"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'get' cannot be referenced from a static context. Make it static, or access it through an instance.  39:17..39:22  "get()"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'count' cannot be referenced from a static context. Make it static, or access it through an instance.  46:37..46:42  "count"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'm' cannot be referenced from a static context. Make it static, or access it through an instance.  50:17..50:20  "m()"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'n' cannot be referenced from a static context. Make it static, or access it through an instance.  55:33..55:34  "n"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'n' cannot be referenced from a static context. Make it static, or access it through an instance.  63:37..63:38  "n"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'm' cannot be referenced from a static context. Make it static, or access it through an instance.  67:31..67:34  "m()"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'get' cannot be referenced from a static context. Make it static, or access it through an instance.  76:17..76:22  "get()"

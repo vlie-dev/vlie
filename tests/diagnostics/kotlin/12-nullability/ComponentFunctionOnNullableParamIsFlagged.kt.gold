@@ -1,0 +1,14 @@
+## Source
+fun f(p: Pair?) {
+    val (a, b) = p
+              // ^ K12010
+}
+
+class Pair(val first: Int, val second: Int) {
+    operator fun component1(): Int = first
+    operator fun component2(): Int = second
+}
+
+## Diagnostics
+  (count: 1)
+K12010    KComponentFunctionOnNullable         Cannot destructure a nullable value. Guard with a null check before destructuring.  2:18..2:19    "p"

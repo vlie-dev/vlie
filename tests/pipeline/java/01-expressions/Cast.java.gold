@@ -1,0 +1,233 @@
+## Source
+class Cast {
+    String cast_obj(Object o) { return (String) o; }
+    int cast_int(long l) { return (int) l; }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        4  "Cast"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+IDENT                        8  "cast_obj"
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        6  "String"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        8  "cast_int"
+L_PAREN                      1  "("
+LONG_KW                      4  "long"
+WHITESPACE                   1  " "
+IDENT                        1  "l"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+IDENT                        1  "l"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Cast"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "String"
+        NAME
+          WHITESPACE " "
+          IDENT "cast_obj"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "o"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            CAST_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "String"
+              R_PAREN ")"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "o"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "cast_int"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              LONG_KW "long"
+            NAME
+              WHITESPACE " "
+              IDENT "l"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            CAST_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              PRIMITIVE_TYPE
+                INT_KW "int"
+              R_PAREN ")"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "l"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (Cast.cast_obj)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "o" @Some(CstPtr { range: 33..41, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 33..41, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 44..63, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["o"] }) @Some(CstPtr { range: 60..62, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Cast(Idx::<Expr<'_>>(0), Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }, safe: false) @Some(CstPtr { range: 51..62, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 44..63, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 42..65, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (Cast.cast_obj)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (Cast.cast_int)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "l" @Some(CstPtr { range: 83..89, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 83..89, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 92..108, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["l"] }) @Some(CstPtr { range: 105..107, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Cast(Idx::<Expr<'_>>(0), Primitive(Int), safe: false) @Some(CstPtr { range: 99..107, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 92..108, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 90..110, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (Cast.cast_int)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: Cast.cast_obj
+  60..62      " o"                  Path                Object!
+  51..62      " (String) o"         Cast                String!
+  44..63      " return (String) o;"  Return              Nothing
+  42..65      " { return (String) o; }"  Block               Unit
+
+## Inference: Cast.cast_int
+  105..107    " l"                  Path                Long
+  99..107     " (int) l"            Cast                Int
+  92..108     " return (int) l;"    Return              Nothing
+  90..110     " { return (int) l; }"  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

@@ -1,0 +1,15 @@
+## Source
+abstract class A {
+    abstract fun f()
+}
+
+class B : A() {
+    override fun f() {
+        super.f()
+     // ^^^^^^^^^ K07005
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K07005    KAbstractMemberAccessedDirectly      Abstract function 'f' cannot be called directly through 'super' — there is no implementation to call. Call a concrete implementation instead.  7:9..7:18     "super.f()"

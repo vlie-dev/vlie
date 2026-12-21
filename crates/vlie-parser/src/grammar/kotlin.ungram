@@ -1,0 +1,395 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// Kotlin Un-Grammar.
+//
+// This grammar specifies the structure of Kotlin's concrete syntax tree.
+// It does not specify parsing rules (ambiguities, precedence, etc are out of scope).
+// Tokens are processed — contextual keywords are recognised, compound operators glued.
+//
+// Legend:
+//
+//   //          — comment
+//   Name =     — non-terminal definition
+//   'ident'    — token (terminal)
+//   A B        — sequence
+//   A | B      — alternation
+//   A*         — zero or more repetition
+//   A?         — zero or one repetition
+//   (A)        — same as A
+//   label:A    — suggested name for field of AST node
+
+//*************************//
+//     Top-level           //
+//*************************//
+
+// Import directives are flat children of the source file (no list wrapper),
+// mirroring the Kotlin compiler's PSI tree, which flattens imports the same way.
+KtSourceFile =
+  KtPackageDirective? KtImportDirective* KtDeclaration*
+
+KtPackageDirective =
+  KtModifierList? 'package' KtNameRef ('.' KtNameRef)*
+
+KtImportDirective =
+  'import' KtNameRef ('.' KtNameRef)* ('.' '*')? ('as' KtName)?
+
+//*************************//
+//     Declarations        //
+//*************************//
+
+KtDeclaration =
+  KtClassDecl
+| KtObjectDecl
+| KtFunDecl
+| KtPropertyDecl
+| KtTypealiasDecl
+| KtSecondaryConstructor
+| KtInitBlock
+| KtEnumEntry
+
+KtClassDecl =
+  KtModifierList? 'class' KtName KtTypeParamList? KtPrimaryConstructor? KtSuperTypeList? KtTypeConstraintList? KtClassBody?
+
+// A companion object is a KtObjectDecl carrying the `companion` soft keyword in its
+// KtModifierList — not a distinct node (mirrors the Kotlin compiler's KtObjectDeclaration).
+KtObjectDecl =
+  KtModifierList? 'object' KtName? KtSuperTypeList? KtClassBody?
+
+// The `contract [ ... ]` clause is consumed as raw tokens (the `contract` soft
+// keyword, brackets, and a comma-separated expression list) — no wrapper node.
+KtFunDecl =
+  KtModifierList? KtContextReceiverList? 'fun' KtTypeParamList? KtReceiverType? KtName KtParamList KtType? KtTypeConstraintList? ('contract' '[' KtExpr* ']')? KtBlock? KtExpr?
+
+KtPropertyDecl =
+  KtModifierList? KtContextReceiverList? ('val' | 'var') KtReceiverType? KtName KtType? KtPropertyDelegate? KtGetter? KtSetter? KtBackingField*
+
+KtTypealiasDecl =
+  KtModifierList? 'typealias' KtName KtTypeParamList? KtType
+
+KtSecondaryConstructor =
+  KtModifierList? 'constructor' KtParamList KtConstructorDelegationCall? KtBlock?
+
+KtInitBlock =
+  'init' KtBlock
+
+KtEnumEntry =
+  KtModifierList? KtName KtValueArgList? KtClassBody?
+
+KtPrimaryConstructor =
+  KtModifierList? 'constructor'? KtClassParamList
+
+KtClassParam =
+  KtModifierList? ('val' | 'var')? KtName KtType?
+
+KtClassParamList =
+  KtClassParam*
+
+//*************************//
+//     Statements          //
+//*************************//
+
+KtBlock =
+  KtStatement*
+
+// A block statement is a local declaration (local fun/class/object/property/
+// typealias, dispatched through the shared declaration parser), a loop/assignment
+// statement, or an expression.
+KtStatement =
+  KtDeclaration
+| KtForStmt
+| KtWhileStmt
+| KtDoWhileStmt
+| KtAssignmentStmt
+| KtExpr
+
+KtForStmt =
+  'for' '(' KtParam 'in' KtExpr ')' KtStatement?
+
+KtWhileStmt =
+  'while' '(' KtExpr ')' KtStatement?
+
+KtDoWhileStmt =
+  'do' KtStatement? 'while' '(' KtExpr ')'
+
+KtAssignmentStmt =
+  lhs:KtExpr ('=' | '+=' | '-=' | '*=' | '/=' | '%=') rhs:KtExpr
+
+//*************************//
+//     Expressions         //
+//*************************//
+
+KtExpr =
+  KtBinaryExpr
+| KtUnaryExpr
+| KtPostfixExpr
+| KtAsExpr
+| KtIsExpr
+| KtInExpr
+| KtElvisExpr
+| KtInfixExpr
+| KtCallExpr
+| KtDotExpr
+| KtSafeAccessExpr
+| KtIndexExpr
+| KtLambdaExpr
+| KtIfExpr
+| KtWhenExpr
+| KtTryExpr
+| KtJumpExpr
+| KtObjectLiteral
+| KtCallableRef
+| KtParenExpr
+| KtLiteralExpr
+| KtNameExpr
+| KtThisExpr
+| KtSuperExpr
+| KtStringTemplateExpr
+| KtLabeledExpr
+| KtAnnotatedExpr
+| KtSpreadExpr
+| KtRangeExpr
+| KtCollectionLiteralExpr
+| KtAnonymousFunExpr
+
+KtBinaryExpr =
+  lhs:KtExpr rhs:KtExpr
+
+KtUnaryExpr =
+  KtExpr
+
+KtPostfixExpr =
+  KtExpr
+
+KtAsExpr =
+  KtExpr KtType
+
+KtIsExpr =
+  KtExpr KtType
+
+KtInExpr =
+  KtExpr KtExpr
+
+KtElvisExpr =
+  lhs:KtExpr rhs:KtExpr
+
+KtInfixExpr =
+  lhs:KtExpr rhs:KtExpr
+
+KtCallExpr =
+  callee:KtExpr KtValueArgList? KtLambdaExpr?
+
+KtDotExpr =
+  receiver:KtExpr KtNameRef
+
+KtSafeAccessExpr =
+  receiver:KtExpr KtNameRef
+
+KtIndexExpr =
+  receiver:KtExpr KtExpr*
+
+KtLambdaExpr =
+  KtLambdaParamList? KtBlock
+
+KtIfExpr =
+  condition:KtExpr then_branch:KtExpr? else_branch:KtExpr?
+
+KtWhenExpr =
+  KtWhenSubject? KtWhenEntry*
+
+KtTryExpr =
+  KtBlock KtCatchClause* KtFinallyClause?
+
+KtJumpExpr =
+  KtExpr?
+
+KtObjectLiteral =
+  KtSuperTypeList? KtClassBody?
+
+KtCallableRef =
+  KtExpr? KtNameRef
+
+KtParenExpr =
+  KtExpr
+
+KtLiteralExpr =
+  'literal'
+
+KtNameExpr =
+  KtNameRef
+
+KtThisExpr =
+  KtLabel?
+
+KtSuperExpr =
+  KtLabel? KtType?
+
+KtStringTemplateExpr =
+  'string_content'
+
+KtLabeledExpr =
+  KtLabel KtExpr
+
+KtAnnotatedExpr =
+  KtAnnotation* KtExpr
+
+KtSpreadExpr =
+  KtExpr
+
+KtRangeExpr =
+  lhs:KtExpr rhs:KtExpr
+
+KtCollectionLiteralExpr =
+  KtExpr*
+
+KtAnonymousFunExpr =
+  KtParamList? KtType? KtBlock? KtExpr?
+
+//*************************//
+//     Types               //
+//*************************//
+
+KtType =
+  KtNullableType
+| KtFunctionType
+| KtUserType
+| KtParenType
+| KtDefinitelyNonNullType
+
+KtNullableType =
+  KtType
+
+KtFunctionType =
+  KtReceiverType? KtParamList? KtType
+
+KtUserType =
+  KtNameRef KtTypeArgList?
+
+KtParenType =
+  KtType
+
+KtDefinitelyNonNullType =
+  KtType
+
+KtTypeArgList =
+  KtTypeProjection*
+
+KtTypeProjection =
+  KtType?
+
+KtTypeParamList =
+  KtTypeParam*
+
+KtTypeParam =
+  KtModifierList? KtName KtType?
+
+KtTypeConstraintList =
+  KtTypeConstraint*
+
+KtTypeConstraint =
+  KtAnnotation* KtName KtType
+
+KtReceiverType =
+  KtAnnotation* KtType
+
+//*************************//
+//     When                //
+//*************************//
+
+KtWhenSubject =
+  KtExpr
+
+KtWhenEntry =
+  KtWhenCondition* KtWhenGuard? KtExpr?
+
+KtWhenCondition =
+  KtInExpr
+| KtIsExpr
+| KtExpr
+
+KtWhenGuard =
+  'if' KtExpr
+
+//*************************//
+//     Auxiliary           //
+//*************************//
+
+KtName =
+  'ident'
+
+KtNameRef =
+  'ident'
+
+KtModifierList =
+  (KtAnnotation | 'public' | 'private' | 'protected' | 'internal' | 'open' | 'abstract' | 'final' | 'override' | 'lateinit' | 'tailrec' | 'inline' | 'noinline' | 'crossinline' | 'reified' | 'suspend' | 'external' | 'actual' | 'expect' | 'inner' | 'const' | 'vararg' | 'operator' | 'infix' | 'data' | 'sealed' | 'value' | 'annotation' | 'enum' | 'companion' | 'in' | 'out')*
+
+KtAnnotation =
+  KtAnnotationEntry*
+
+KtAnnotationEntry =
+  KtNameRef ('.' KtNameRef)* KtValueArgList?
+
+KtParamList =
+  KtParam*
+
+KtParam =
+  KtModifierList? ('val' | 'var')? KtName KtType? KtExpr?
+
+KtValueArgList =
+  KtValueArg*
+
+KtValueArg =
+  KtName? KtExpr
+
+// Enum bodies are KtClassBody too (KtDeclaration includes KtEnumEntry) — there is
+// no dedicated enum-body node, matching the Kotlin compiler's KtClassBody.
+KtClassBody =
+  KtDeclaration*
+
+KtBackingField =
+  KtModifierList? 'field' KtType? KtExpr?
+
+KtGetter =
+  KtModifierList? KtType? ('contract' '[' KtExpr* ']')? KtBlock? KtExpr?
+
+KtSetter =
+  KtModifierList? KtParam? ('contract' '[' KtExpr* ']')? KtBlock? KtExpr?
+
+KtPropertyDelegate =
+  KtExpr
+
+// One supertype entry: an interface/class type (with optional constructor args)
+// or interface delegation via `by`. The parser emits a single
+// KT_DELEGATION_SPECIFIER wrapping the type and the optional `by expr`, so these
+// are one sequence, not alternatives.
+KtDelegationSpecifier =
+  KtType KtValueArgList? ('by' KtExpr)?
+
+KtConstructorDelegationCall =
+  KtValueArgList?
+
+KtLambdaParamList =
+  KtLambdaParam*
+
+KtLambdaParam =
+  KtName? KtDestructuringDecl? KtType?
+
+KtCatchClause =
+  KtParamList KtBlock
+
+KtFinallyClause =
+  KtBlock
+
+KtDestructuringDecl =
+  KtDestructuringComponent*
+KtDestructuringComponent =
+  KtModifierList? KtName
+
+KtContextReceiverList =
+  KtType*
+
+KtLabel =
+  'ident'
+
+KtSuperTypeList =
+  KtDelegationSpecifier*

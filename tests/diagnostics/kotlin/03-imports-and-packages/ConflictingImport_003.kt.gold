@@ -1,0 +1,15 @@
+## Source
+// ===== file: p.kt =====
+package p
+class Node
+// ===== file: q.kt =====
+package q
+class Node
+// ===== file: main.kt =====
+import p.Node
+import q.Node
+//~^ K03005
+
+## Diagnostics
+  (count: 1)
+K03005    KConflictingImport                   Conflicting import: the name 'Node' is imported more than once. Alias one import with 'as', e.g. 'import java.sql.Date as SqlDate'.  9:1..9:14     "import q.Node"

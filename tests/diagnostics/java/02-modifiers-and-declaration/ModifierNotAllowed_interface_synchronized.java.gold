@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=649644f21f27cac4 compiler.err.mod.not.allowed.here@2:42
+interface I { abstract synchronized void g(); }
+                    // ^^^^^^^^^^^^ J02010 class-only-modifier-on-interface-method
+
+## Diagnostics
+  (count: 1)
+J02010    JModifierNotAllowed                  This modifier is not allowed on this kind of declaration. Remove it, or change the declaration.  2:24..2:36    "synchronized"
+          reported  2:42

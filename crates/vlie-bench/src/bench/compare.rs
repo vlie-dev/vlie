@@ -1,0 +1,306 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! `cargo xtask bench compare <base> <change>`: the table a pull request
+//! carries.
+//!
+//! A timing or memory figure is a regression exactly when the change's
+//! minimum exceeds the base's minimum by more than the largest of the base's
+//! spread, the change's spread and 5% (REQ-3918). A fixed 5% flags noise on a
+//! project whose own spread is 13%, and a spread alone flags noise after one
+//! quiet run, so the larger of the three is the smallest difference the runs
+//! can support. Phase times are compared only between two `--jobs 1` records,
+//! because a parallel phase this short reports its scheduling, not its cost
+//! (REQ-3917). Counted work has no noise and is listed whenever it changes.
+//!
+//! The base is `main` at the branch point, measured on the same machine in
+//! the same session as the change, so the comparison warns when the two
+//! records name different conditions.
+
+use anyhow::{Result, bail};
+use clap::Args;
+
+use super::probe;
+use super::record::{Figure, Record, Stats, Unit};
+
+#[derive(Args)]
+pub(crate) struct CompareArgs {
+    /// The base record: a path, or a name under `target/bench/`.
+    base: String,
+    /// The change record: a path, or a name under `target/bench/`.
+    change: String,
+}
+
+/// The smallest relative difference REQ-3918 lets a comparison flag.
+const FLOOR: f64 = 0.05;
+
+/// The relative increase above which `change` is a regression on `base`.
+fn threshold(base: &Stats, change: &Stats) -> f64 {
+    base.spread().max(change.spread()).max(FLOOR)
+}
+
+/// Whether `change` regresses `base` under REQ-3918: its minimum exceeds the
+/// base's by more than [`threshold`].
+fn is_regression(base: &Stats, change: &Stats) -> bool {
+    change.min > base.min * (1.0 + threshold(base, change))
+}
+
+/// One compared figure.
+#[derive(Clone, Debug, PartialEq)]
+struct Row {
+    project: String,
+    figure: String,
+    unit: Unit,
+    base: Stats,
+    change: Stats,
+    regression: bool,
+}
+
+/// Compare every timing and memory figure the two records share.
+fn compare(base: &Record, change: &Record) -> Vec<Row> {
+    let phases_comparable = base.conditions.jobs == "1" && change.conditions.jobs == "1";
+    let mut rows = Vec::new();
+    for project in &change.projects {
+        let Some(base_project) = base.projects.iter().find(|p| p.name == project.name) else {
+            continue;
+        };
+        for figure in &project.figures {
+            if figure.unit == Unit::Count {
+                continue;
+            }
+            if figure.name.starts_with("phase:") && !phases_comparable {
+                continue;
+            }
+            let (Some(after), Some(before)) = (
+                figure.stats(),
+                base_project.figure(&figure.name).and_then(Figure::stats),
+            ) else {
+                continue;
+            };
+            rows.push(Row {
+                project: project.name.clone(),
+                figure: figure.name.clone(),
+                unit: figure.unit,
+                base: before,
+                change: after,
+                regression: is_regression(&before, &after),
+            });
+        }
+    }
+    rows
+}
+
+/// Counted work that differs between the two records, as
+/// `(project, counter, base, change)`.
+fn changed_counts(base: &Record, change: &Record) -> Vec<(String, String, f64, f64)> {
+    let mut out = Vec::new();
+    for project in &change.projects {
+        let Some(base_project) = base.projects.iter().find(|p| p.name == project.name) else {
+            continue;
+        };
+        for figure in project.figures.iter().filter(|f| f.unit == Unit::Count) {
+            let after = figure.samples.first().copied().unwrap_or(0.0);
+            let before = base_project
+                .figure(&figure.name)
+                .and_then(|f| f.samples.first().copied())
+                .unwrap_or(0.0);
+            if after != before {
+                out.push((project.name.clone(), figure.name.clone(), before, after));
+            }
+        }
+    }
+    out
+}
+
+fn format_value(unit: Unit, value: f64) -> String {
+    match unit {
+        Unit::Seconds => format!("{value:.3}s"),
+        Unit::Bytes => probe::format_mb(Some(value)),
+        Unit::Count => format!("{value}"),
+    }
+}
+
+pub(crate) fn run(args: &CompareArgs) -> Result<()> {
+    let root = probe::workspace_root()?;
+    let base = Record::load(&root, &args.base)?;
+    let change = Record::load(&root, &args.change)?;
+    if base.kind != change.kind {
+        bail!(
+            "cannot compare a `{}` record with a `{}` record",
+            base.kind,
+            change.kind
+        );
+    }
+
+    println!("base:   {}", base.conditions.describe());
+    println!("change: {}", change.conditions.describe());
+    let (b, c) = (&base.conditions, &change.conditions);
+    if b.machine != c.machine || b.profile != c.profile || b.jobs != c.jobs || b.cache != c.cache {
+        println!();
+        println!(
+            "warning: the two records were measured under different conditions, so a \
+             difference may come from the conditions rather than the change. Measure \
+             both in one session on one machine."
+        );
+    }
+
+    let rows = compare(&base, &change);
+    println!();
+    println!(
+        "| project | figure | base | change | difference | threshold | verdict |\n\
+         | --- | --- | --- | --- | --- | --- | --- |"
+    );
+    for row in &rows {
+        let difference = if row.base.min > 0.0 {
+            100.0 * (row.change.min - row.base.min) / row.base.min
+        } else {
+            0.0
+        };
+        println!(
+            "| {} | {} | {} ({:.1}%) | {} ({:.1}%) | {:+.1}% | {:.1}% | {} |",
+            row.project,
+            row.figure,
+            format_value(row.unit, row.base.min),
+            100.0 * row.base.spread(),
+            format_value(row.unit, row.change.min),
+            100.0 * row.change.spread(),
+            difference,
+            100.0 * threshold(&row.base, &row.change),
+            if row.regression { "regression" } else { "" }
+        );
+    }
+
+    let counts = changed_counts(&base, &change);
+    if !counts.is_empty() {
+        println!();
+        println!("Counted work that changed:");
+        println!();
+        println!("| project | counter | base | change |\n| --- | --- | --- | --- |");
+        for (project, counter, before, after) in &counts {
+            println!("| {project} | {counter} | {before} | {after} |");
+        }
+    }
+
+    let mut regressed: Vec<&str> = rows
+        .iter()
+        .filter(|r| r.regression)
+        .map(|r| r.project.as_str())
+        .collect();
+    regressed.dedup();
+    println!();
+    if regressed.is_empty() {
+        println!("No regression under REQ-3918.");
+        return Ok(());
+    }
+    // REQ-7413: a regression goes into the pull request with a flamegraph of
+    // the regressed run.
+    println!("Regressed: attach a flamegraph of each regressed run to the pull request:");
+    let jobs = if change.conditions.jobs == "auto" {
+        String::new()
+    } else {
+        format!(" --jobs {}", change.conditions.jobs)
+    };
+    for project in regressed {
+        println!(
+            "  cargo flamegraph --profile dist --bin vlie -o target/bench/{}-{}-{project}.svg \
+             -- check tests/.cache/check-corpus/{project}{jobs}",
+            change.conditions.revision, change.label
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bench::record::{Conditions, ProjectRecord};
+
+    fn stats(min: f64, spread: f64) -> Stats {
+        Stats {
+            min,
+            max: min * (1.0 + spread),
+        }
+    }
+
+    /// A project whose own spread is 13% moves 12% without a regression and
+    /// 14% with one: the spread, not the 5% floor, sets the threshold.
+    #[test]
+    fn a_noisy_base_raises_the_threshold_to_its_spread() {
+        let base = stats(1.0, 0.13);
+        assert!(!is_regression(&base, &stats(1.12, 0.01)));
+        assert!(is_regression(&base, &stats(1.14, 0.01)));
+    }
+
+    /// A noisy change raises the threshold the same way a noisy base does.
+    #[test]
+    fn a_noisy_change_raises_the_threshold_to_its_spread() {
+        let base = stats(1.0, 0.01);
+        assert!(!is_regression(&base, &stats(1.09, 0.10)));
+        assert!(is_regression(&base, &stats(1.11, 0.10)));
+    }
+
+    /// Two quiet runs still need more than 5% to flag.
+    #[test]
+    fn quiet_runs_are_held_to_the_five_percent_floor() {
+        let base = stats(2.0, 0.01);
+        assert!(!is_regression(&base, &stats(2.09, 0.02)));
+        assert!(is_regression(&base, &stats(2.11, 0.02)));
+    }
+
+    /// A change faster than its base is never a regression.
+    #[test]
+    fn an_improvement_is_not_a_regression() {
+        assert!(!is_regression(&stats(1.0, 0.0), &stats(0.5, 0.0)));
+    }
+
+    fn record(jobs: &str, figures: Vec<Figure>) -> Record {
+        Record {
+            kind: "check".to_string(),
+            label: "test".to_string(),
+            conditions: Conditions {
+                revision: "abc".to_string(),
+                profile: "dist".to_string(),
+                machine: "m".to_string(),
+                jobs: jobs.to_string(),
+                cache: "warm".to_string(),
+            },
+            projects: vec![ProjectRecord {
+                name: "vavr".to_string(),
+                figures,
+            }],
+        }
+    }
+
+    /// Phase times compare only between two `--jobs 1` records, and counts
+    /// are never judged as timings.
+    #[test]
+    fn compare_skips_phase_times_off_one_worker_and_counts() {
+        let figures = |total: f64, phase: f64| {
+            vec![
+                Figure::new("total", Unit::Seconds, vec![total, total]),
+                Figure::new("phase:inference", Unit::Seconds, vec![phase]),
+                Figure::new("count:bodies_inferred", Unit::Count, vec![10.0]),
+            ]
+        };
+        let base = record("16", figures(1.0, 1.0));
+        let change = record("16", figures(1.2, 2.0));
+
+        let rows = compare(&base, &change);
+
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].figure, "total");
+        assert!(rows[0].regression);
+
+        let rows = compare(
+            &record("1", figures(1.0, 1.0)),
+            &record("1", figures(1.0, 2.0)),
+        );
+        assert_eq!(
+            rows.iter()
+                .filter(|r| r.regression)
+                .map(|r| r.figure.as_str())
+                .collect::<Vec<_>>(),
+            ["phase:inference"]
+        );
+    }
+}

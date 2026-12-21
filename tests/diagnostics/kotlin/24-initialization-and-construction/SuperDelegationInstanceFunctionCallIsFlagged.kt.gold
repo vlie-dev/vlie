@@ -1,0 +1,13 @@
+## Source
+open class Base(val n: Int)
+
+class D : Base {
+    constructor() : super(value())
+                       // ^^^^^ K24005
+
+    fun value(): Int = 1
+}
+
+## Diagnostics
+  (count: 1)
+K24005    KInstanceAccessBeforeSuperCall       Cannot access 'value' before the instance is initialized (before the super constructor call). Reorder so the super call runs first.  4:27..4:32    "value"

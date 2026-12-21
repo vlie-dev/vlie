@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=187364b2e53bf2cc compiler.err.override.meth.doesnt.throw(compiler.misc.cant.implement,-)@3:41
+interface Api { void call(); }
+class Impl implements Api { public void call() throws java.io.IOException {} }
+                         // ^^^^^^^^^^^^^^^^ J13006 interface-method
+
+## Diagnostics
+  (count: 1)
+J13006    OverrideThrowsBroaderChecked         Overridden method does not throw 'IOException'. An override may not add checked exceptions — remove it, or catch internally.  3:29..3:45    "public void call"

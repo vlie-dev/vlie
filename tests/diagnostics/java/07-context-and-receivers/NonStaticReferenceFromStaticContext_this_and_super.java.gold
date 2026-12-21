@@ -1,0 +1,144 @@
+## Source
+//! verdict: javac 25.0.5 reject h=4bf83cf25a0e4f5c compiler.err.non-static.cant.be.ref(-,kindname.variable)@8:26 compiler.err.non-static.cant.be.ref(-,kindname.variable)@10:24 compiler.err.non-static.cant.be.ref(-,kindname.variable)@12:29 compiler.err.non-static.cant.be.ref(-,kindname.variable)@14:36 compiler.err.non-static.cant.be.ref(-,kindname.variable)@17:9 compiler.err.non-static.cant.be.ref(-,kindname.variable)@19:9 compiler.err.non-static.cant.be.ref(-,kindname.variable)@21:25 compiler.err.non-static.cant.be.ref(-,kindname.variable)@23:22 compiler.err.not.encl.class@28:32 compiler.err.non-static.cant.be.ref(-,kindname.variable)@30:20 compiler.err.non-static.cant.be.ref(-,kindname.variable)@32:17 compiler.err.non-static.cant.be.ref(-,kindname.variable)@34:22 compiler.err.non-static.cant.be.ref(-,kindname.variable)@36:17 compiler.err.non-static.cant.be.ref(-,kindname.variable)@38:9 compiler.err.non-static.cant.be.ref(-,kindname.variable)@40:22 compiler.err.non-static.cant.be.ref(-,kindname.variable)@42:25 compiler.err.non-static.cant.be.ref(-,kindname.variable)@44:14 compiler.err.non-static.cant.be.ref(-,kindname.variable)@47:33 compiler.err.non-static.cant.be.ref(-,kindname.variable)@51:32 compiler.err.non-static.cant.be.ref(-,kindname.variable)@57:29 compiler.err.non-static.cant.be.ref(-,kindname.variable)@59:26 compiler.err.non-static.cant.be.ref(-,kindname.variable)@61:28 compiler.err.non-static.cant.be.ref(-,kindname.variable)@67:42 compiler.err.non-static.cant.be.ref(-,kindname.variable)@69:32 compiler.err.non-static.cant.be.ref(-,kindname.variable)@73:34 compiler.err.non-static.cant.be.ref(-,kindname.variable)@76:17 compiler.err.non-static.cant.be.ref(-,kindname.variable)@78:33 compiler.err.non-static.cant.be.ref(-,kindname.variable)@86:11 compiler.err.non-static.cant.be.ref(-,kindname.variable)@88:12 compiler.err.non-static.cant.be.ref(-,kindname.variable)@90:12 compiler.err.non-static.cant.be.ref(-,kindname.variable)@92:13 compiler.err.non-static.cant.be.ref(-,kindname.variable)@103:9 compiler.err.abstract.cant.be.accessed.directly(-,kindname.method)@103:14
+class Base {
+    int f;
+    void m() {}
+}
+
+class Outer extends Base {
+    static Object self = this;
+//                       ^^^^ J07001 receiver-in-static-field
+    static int value = super.f;
+//                     ^^^^^ J07001 receiver-in-static-field
+    static int other = Outer.super.f;
+//                     ^^^^^^^^^^^ J07001 receiver-in-static-field
+    static Object qualified = Outer.this;
+//                            ^^^^^^^^^^ J07001 receiver-in-static-field
+    static {
+        this.m();
+//      ^^^^ J07001 receiver-in-static-block
+        super.m();
+//      ^^^^^ J07001 receiver-in-static-block
+        Object o = Outer.this;
+//                 ^^^^^^^^^^ J07001 receiver-in-static-block
+        int i = Outer.super.f;
+//              ^^^^^^^^^^^ J07001 receiver-in-static-block
+    }
+
+    static void run() {
+        Object unrelated = Base.this;
+//                         ^^^^ J07003
+        Object o = this;
+//                 ^^^^ J07001 receiver-in-static-method
+        int i = this.f;
+//              ^^^^ J07001 receiver-in-static-method
+        Runnable r = this::m;
+//                   ^^^^ J07001 receiver-in-static-method
+        int j = super.f;
+//              ^^^^^ J07001 receiver-in-static-method
+        super.m();
+//      ^^^^^ J07001 receiver-in-static-method
+        Runnable s = super::m;
+//                   ^^^^^ J07001 receiver-in-static-method
+        Object p = Outer.this;
+//                 ^^^^^^^^^^ J07001 receiver-in-static-method
+        Outer.super.m();
+//      ^^^^^^^^^^^ J07001 receiver-in-static-method
+        class Local {
+            Object outer = Outer.this;
+//                         ^^^^^^^^^^ J07001 outer-receiver-in-body-class
+        }
+        Object obj = new Base() {
+            void call() { Outer.super.m(); }
+//                        ^^^^^^^^^^^ J07001 outer-receiver-in-body-class
+        };
+    }
+
+    static class Nested {
+        Object outer = Outer.this;
+//                     ^^^^^^^^^^ J07001 receiver-across-static-nested-class
+        int value = Outer.super.f;
+//                  ^^^^^^^^^^^ J07001 receiver-across-static-nested-class
+        void call() { Outer.super.m(); }
+//                    ^^^^^^^^^^^ J07001 receiver-across-static-nested-class
+    }
+
+    void enclosing() {
+        record R() {
+            Object outer() { return Outer.this; }
+//                                  ^^^^^^^^^^ J07001 outer-receiver-in-body-class
+            void call() { Outer.super.m(); }
+//                        ^^^^^^^^^^^ J07001 outer-receiver-in-body-class
+        }
+        class Local extends Base {
+            static Object self = this;
+//                               ^^^^ J07001 receiver-in-static-local-member
+            static void call() {
+                super.m();
+//              ^^^^^ J07001 receiver-in-static-local-member
+                Object o = Outer.this;
+//                         ^^^^^^^^^^ J07001 receiver-in-static-local-member
+            }
+        }
+    }
+}
+
+enum E {
+    FIRST(this),
+//        ^^^^ J07001 receiver-in-enum-argument
+    SECOND(super.toString()),
+//         ^^^^^ J07001 receiver-in-enum-argument
+    THIRD(E.this),
+//        ^^^^^^ J07001 receiver-in-enum-argument
+    FOURTH(E.super.toString());
+//         ^^^^^^^ J07001 receiver-in-enum-argument
+    E(Object arg) {}
+}
+
+abstract class AbstractBase {
+    abstract void missing();
+}
+
+abstract class Sub extends AbstractBase {
+    static void run() {
+        super.missing(); //~ J07005 abstract-superclass-method
+//      ^^^^^ J07001 receiver-in-static-method
+    }
+}
+
+## Diagnostics
+  (count: 33)
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'this' cannot be referenced from a static context. Make it static, or access it through an instance.  8:26..8:30    "this"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'super' cannot be referenced from a static context. Make it static, or access it through an instance.  10:24..10:29  "super"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'super' cannot be referenced from a static context. Make it static, or access it through an instance.  12:24..12:35  "Outer.super"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'this' cannot be referenced from a static context. Make it static, or access it through an instance.  14:31..14:41  "Outer.this"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'this' cannot be referenced from a static context. Make it static, or access it through an instance.  17:9..17:13   "this"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'super' cannot be referenced from a static context. Make it static, or access it through an instance.  19:9..19:14   "super"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'this' cannot be referenced from a static context. Make it static, or access it through an instance.  21:20..21:30  "Outer.this"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'super' cannot be referenced from a static context. Make it static, or access it through an instance.  23:17..23:28  "Outer.super"
+J07003    NotAnEnclosingClass                  'Base' is not an enclosing class here. Use the name of a class that lexically encloses this expression.  28:28..28:37  "Base.this"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'this' cannot be referenced from a static context. Make it static, or access it through an instance.  30:20..30:24  "this"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'this' cannot be referenced from a static context. Make it static, or access it through an instance.  32:17..32:21  "this"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'this' cannot be referenced from a static context. Make it static, or access it through an instance.  34:22..34:26  "this"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'super' cannot be referenced from a static context. Make it static, or access it through an instance.  36:17..36:22  "super"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'super' cannot be referenced from a static context. Make it static, or access it through an instance.  38:9..38:14   "super"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'super' cannot be referenced from a static context. Make it static, or access it through an instance.  40:22..40:27  "super"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'this' cannot be referenced from a static context. Make it static, or access it through an instance.  42:20..42:30  "Outer.this"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'super' cannot be referenced from a static context. Make it static, or access it through an instance.  44:9..44:20   "Outer.super"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'this' cannot be referenced from a static context. Make it static, or access it through an instance.  47:28..47:38  "Outer.this"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'super' cannot be referenced from a static context. Make it static, or access it through an instance.  51:27..51:38  "Outer.super"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'this' cannot be referenced from a static context. Make it static, or access it through an instance.  57:24..57:34  "Outer.this"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'super' cannot be referenced from a static context. Make it static, or access it through an instance.  59:21..59:32  "Outer.super"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'super' cannot be referenced from a static context. Make it static, or access it through an instance.  61:23..61:34  "Outer.super"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'this' cannot be referenced from a static context. Make it static, or access it through an instance.  67:37..67:47  "Outer.this"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'super' cannot be referenced from a static context. Make it static, or access it through an instance.  69:27..69:38  "Outer.super"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'this' cannot be referenced from a static context. Make it static, or access it through an instance.  73:34..73:38  "this"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'super' cannot be referenced from a static context. Make it static, or access it through an instance.  76:17..76:22  "super"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'this' cannot be referenced from a static context. Make it static, or access it through an instance.  78:28..78:38  "Outer.this"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'this' cannot be referenced from a static context. Make it static, or access it through an instance.  86:11..86:15  "this"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'super' cannot be referenced from a static context. Make it static, or access it through an instance.  88:12..88:17  "super"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'this' cannot be referenced from a static context. Make it static, or access it through an instance.  90:11..90:17  "E.this"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'super' cannot be referenced from a static context. Make it static, or access it through an instance.  92:12..92:19  "E.super"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'super' cannot be referenced from a static context. Make it static, or access it through an instance.  103:9..103:14  "super"
+J07005    AbstractMemberAccessedDirectly       Abstract method 'missing' cannot be accessed directly through 'super' — there is no implementation to call. Call a concrete implementation instead.  103:9..103:24  "super.missing()"
+          reported  103:14

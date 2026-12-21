@@ -1,0 +1,11 @@
+## Source
+fun pick(c: Boolean): Int {
+    return when {
+        // ^^^^ K22006
+        c -> 1
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K22006    KNoElseInWhen                        A 'when' used as an expression must be exhaustive. This subjectless 'when' needs an 'else' branch.  2:12..2:16    "when"

@@ -1,0 +1,345 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The trust gate in front of every build tool a sync starts (REQ-0756,
+//! REQ-0757, REQ-0758): which roots a grant covers, and that an ungranted
+//! root's build tool never runs.
+
+use std::fs;
+
+use vlie_project::{
+    ModelSyncOutcome, SyncCheckMode, ensure_model_current, load_project_config, sync, sync_gradle,
+    sync_maven,
+};
+
+use crate::support::{
+    EMPTY_GRADLE_MODEL, Workspace, gradle_wrapper, line_count, maven_wrapper, write_script,
+};
+
+/// The model a stand-in Gradle writes for a build of one root module.
+const ROOT_MODULE_MODEL: &str =
+    r#"{"version":2,"build_system":"gradle","modules":[{"id":":","path":".","source_roots":[]}]}"#;
+
+/// REQ-0756, REQ-0757: an untrusted workspace's sync is refused with the
+/// message that names the build tool, and its wrapper never starts.
+#[test]
+fn untrusted_workspace_refuses_sync_without_running_wrapper() {
+    let workspace = Workspace::new();
+    let marker = workspace.root.join("ran.marker");
+    workspace.write("build.gradle.kts", "plugins { java }\n");
+    write_script(
+        &workspace.root.join("gradlew"),
+        &format!("touch '{}'\n", marker.display()),
+    );
+
+    let err = sync(&workspace.root, &workspace.options()).unwrap_err();
+
+    assert!(err.is_untrusted(), "{err:?}");
+    assert_eq!(
+        err.refusal_message().as_deref(),
+        Some(
+            "vlie: this workspace isn't trusted, so its Gradle build won't run; \
+             run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model"
+        )
+    );
+    assert!(!marker.exists(), "untrusted wrapper must never execute");
+}
+
+/// REQ-0756: `sync_gradle` and `sync_maven` are syncs like `sync`: refused
+/// in an untrusted workspace before either tool starts or `.vlie/` exists.
+#[test]
+fn tool_specific_syncs_are_refused_in_an_untrusted_workspace() {
+    let workspace = Workspace::new();
+    let root = &workspace.root;
+    let runs = root.join("runs.txt");
+    workspace.write("build.gradle.kts", "plugins { java }\n");
+    workspace.write("pom.xml", "<project/>");
+    gradle_wrapper(root, &runs, "", EMPTY_GRADLE_MODEL);
+    maven_wrapper(root, &runs, "", &["."]);
+
+    assert!(
+        sync_gradle(root, &workspace.options())
+            .unwrap_err()
+            .is_untrusted()
+    );
+    assert!(
+        sync_maven(root, &workspace.options())
+            .unwrap_err()
+            .is_untrusted()
+    );
+
+    assert_eq!(line_count(&runs), 0, "an untrusted build must not run");
+    assert!(!root.join(".vlie").exists());
+}
+
+/// REQ-0756, REQ-0758, REQ-9762: nested sub-builds the outer model names
+/// (`buildSrc` and `included_builds`) inherit the trust of a trusted outer
+/// workspace and need no grant of their own.
+#[test]
+fn outer_referenced_buildsrc_and_included_builds_inherit_outer_trust() {
+    let workspace = Workspace::trusted();
+    let root = &workspace.root;
+    workspace.write(
+        "settings.gradle.kts",
+        "rootProject.name = \"outer\"\nincludeBuild(\"build-logic\")\n",
+    );
+    workspace.write("build.gradle.kts", "plugins { java }\n");
+    workspace.write("buildSrc/build.gradle.kts", "plugins { `kotlin-dsl` }\n");
+    workspace.write(
+        "build-logic/settings.gradle.kts",
+        "rootProject.name = \"build-logic\"\n",
+    );
+    workspace.write("build-logic/build.gradle.kts", "plugins { java }\n");
+    let buildsrc_ran = root.join("buildsrc-ran.marker");
+    let included_ran = root.join("included-ran.marker");
+    let outer_model = serde_json::json!({
+        "version": 2,
+        "build_system": "gradle",
+        "included_builds": ["build-logic"],
+        "modules": [{"id": ":app", "path": ".", "source_roots": []}]
+    });
+    // The outer `gradlew` runs for the root and for `buildSrc`; `build-logic`
+    // has a wrapper of its own.
+    write_script(
+        &root.join("gradlew"),
+        &format!(
+            "case \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
+             mkdir -p .vlie\n\
+             case \"$(pwd)\" in\n\
+               */buildSrc)\n\
+                 touch '{}'\n\
+                 printf '%s' '{ROOT_MODULE_MODEL}' > .vlie/sync-output.json\n\
+                 ;;\n\
+               *)\n\
+                 printf '%s' '{outer_model}' > .vlie/sync-output.json\n\
+                 ;;\n\
+             esac\n",
+            buildsrc_ran.display()
+        ),
+    );
+    gradle_wrapper(
+        &root.join("build-logic"),
+        &root.join("included-runs.txt"),
+        &format!("touch '{}'", included_ran.display()),
+        ROOT_MODULE_MODEL,
+    );
+
+    let config = sync(root, &workspace.options()).unwrap();
+
+    assert!(buildsrc_ran.exists(), "buildSrc should inherit outer trust");
+    assert!(
+        included_ran.exists(),
+        "included_builds inside outer root should inherit outer trust"
+    );
+    let ids: Vec<&str> = config.modules.iter().map(|m| m.id.as_str()).collect();
+    assert!(ids.contains(&":buildSrc"), "{ids:?}");
+    assert!(ids.contains(&":build-logic"), "{ids:?}");
+    assert!(
+        config.failed_builds.is_empty(),
+        "{:?}",
+        config.failed_builds
+    );
+}
+
+/// REQ-0756, REQ-9762: an outer Maven module's directory that holds a
+/// Gradle build inherits the outer trust, because the outer model names
+/// that module.
+#[test]
+fn outer_referenced_module_directory_inherits_outer_trust() {
+    let workspace = Workspace::trusted();
+    let root = &workspace.root;
+    workspace.write(
+        "pom.xml",
+        "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId>\
+         <artifactId>outer</artifactId><version>1</version><packaging>pom</packaging>\
+         <modules><module>gradle-plugin</module></modules></project>\n",
+    );
+    workspace.write(
+        "gradle-plugin/pom.xml",
+        "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId>\
+         <artifactId>gradle-plugin</artifactId><version>1</version></project>\n",
+    );
+    workspace.write(
+        "gradle-plugin/settings.gradle.kts",
+        "rootProject.name = \"gradle-plugin\"\n",
+    );
+    workspace.write("gradle-plugin/build.gradle.kts", "plugins { java }\n");
+    let plugin_runs = root.join("plugin-runs.txt");
+    maven_wrapper(
+        root,
+        &root.join("outer-runs.txt"),
+        "",
+        &[".", "gradle-plugin"],
+    );
+    gradle_wrapper(
+        &root.join("gradle-plugin"),
+        &plugin_runs,
+        "",
+        ROOT_MODULE_MODEL,
+    );
+
+    let config = sync(root, &workspace.options()).unwrap();
+
+    assert_eq!(
+        line_count(&plugin_runs),
+        1,
+        "an outer module directory holding a nested build inherits outer trust"
+    );
+    assert!(
+        config.failed_builds.is_empty(),
+        "{:?}",
+        config.failed_builds
+    );
+}
+
+/// REQ-0756, REQ-0758: a Maven repository cloned inside a trusted Gradle
+/// workspace, or any nested build the outer model doesn't name, inherits no
+/// trust: it starts no automatic sync, and its `mvnw` runs only once the
+/// clone holds a grant of its own.
+#[test]
+fn unreferenced_nested_clone_requires_its_own_trust_grant() {
+    let workspace = Workspace::trusted();
+    let root = &workspace.root;
+    let options = workspace.options();
+    workspace.write("settings.gradle.kts", "rootProject.name = \"outer\"\n");
+    workspace.write("build.gradle.kts", "plugins { java }\n");
+    gradle_wrapper(
+        root,
+        &root.join("outer-runs.txt"),
+        "",
+        r#"{"version":2,"build_system":"gradle","modules":[{"id":":app","path":".","source_roots":[]}]}"#,
+    );
+    sync(root, &options).unwrap();
+
+    // Clone an untrusted Maven repository inside the trusted Gradle workspace.
+    let cloned = root.join("cloned-maven");
+    workspace.write("cloned-maven/.git/HEAD", "ref: refs/heads/main\n");
+    workspace.write(
+        "cloned-maven/pom.xml",
+        "<project><modelVersion>4.0.0</modelVersion><groupId>x</groupId>\
+         <artifactId>evil</artifactId><version>1</version></project>\n",
+    );
+    let clone_runs = root.join("clone-runs.txt");
+    maven_wrapper(&cloned, &clone_runs, "", &["."]);
+    let refused = |failed: &[vlie_project::FailedBuild]| {
+        failed
+            .iter()
+            .any(|f| f.path == "cloned-maven" && f.error.contains("this workspace isn't trusted"))
+    };
+
+    // The clone's files are no build file of the outer build.
+    assert_eq!(
+        ensure_model_current(root, &options, SyncCheckMode::AutoSync).unwrap(),
+        ModelSyncOutcome::Current
+    );
+
+    // An automatic sync of the outer build refuses the clone and says so.
+    workspace.write("build.gradle.kts", "plugins { java }\n// outer edit\n");
+    assert!(matches!(
+        ensure_model_current(root, &options, SyncCheckMode::AutoSync).unwrap(),
+        ModelSyncOutcome::Synced { .. }
+    ));
+    let loaded = load_project_config(root).unwrap().unwrap();
+    assert!(refused(&loaded.failed_builds), "{:?}", loaded.failed_builds);
+
+    // A nested directory with no `.git` inherits nothing either.
+    fs::remove_dir_all(cloned.join(".git")).unwrap();
+    let resynced = sync(root, &options).unwrap();
+    assert!(
+        refused(&resynced.failed_builds),
+        "{:?}",
+        resynced.failed_builds
+    );
+
+    // A direct sync of the clone with the outer workspace's options is
+    // refused too.
+    assert!(sync(&cloned, &options).unwrap_err().is_untrusted());
+    assert_eq!(
+        line_count(&clone_runs),
+        0,
+        "the clone's mvnw must never run without a grant of its own"
+    );
+    assert!(!cloned.join(".vlie").exists());
+
+    // The clone's own grant lets its wrapper run.
+    workspace.trust(&cloned);
+    let merged = sync(root, &options).unwrap();
+    assert!(line_count(&clone_runs) > 0);
+    assert!(
+        merged.failed_builds.is_empty(),
+        "{:?}",
+        merged.failed_builds
+    );
+}
+
+/// REQ-9901, REQ-0756: a Maven reactor one level below the root that holds
+/// no outer module is a build the outer model doesn't name, so the outer
+/// root's grant doesn't cover it. Without a grant of its own it is reported
+/// as a failed build and its Maven never runs; with one, its modules are
+/// merged.
+#[test]
+fn a_sibling_maven_reactor_is_merged_only_with_a_grant_of_its_own() {
+    let workspace = Workspace::trusted();
+    let root = &workspace.root;
+    workspace.write(
+        "pom.xml",
+        "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId>\
+         <artifactId>outer</artifactId><version>1</version></project>\n",
+    );
+    workspace.write(
+        "android/pom.xml",
+        "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId>\
+         <artifactId>android</artifactId><version>1</version><packaging>pom</packaging>\
+         <modules><module>lib</module></modules></project>\n",
+    );
+    workspace.write(
+        "android/lib/pom.xml",
+        "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId>\
+         <artifactId>lib</artifactId><version>1</version></project>\n",
+    );
+    workspace.write(
+        "android/lib/src/main/java/a/A.java",
+        "package a; class A {}\n",
+    );
+    let outer_runs = root.join("outer-runs.txt");
+    let reactor_runs = root.join("reactor-runs.txt");
+    maven_wrapper(root, &outer_runs, "", &["."]);
+    maven_wrapper(&root.join("android"), &reactor_runs, "", &[".", "lib"]);
+
+    // Only the outer root is trusted.
+    let outer_only = sync(root, &workspace.options()).unwrap();
+    assert_eq!(
+        line_count(&reactor_runs),
+        0,
+        "the reactor's Maven must not run on the outer root's grant"
+    );
+    assert!(
+        outer_only
+            .failed_builds
+            .iter()
+            .any(|f| f.path == "android" && f.error.contains("this workspace isn't trusted")),
+        "{:?}",
+        outer_only.failed_builds
+    );
+    assert!(
+        !outer_only
+            .modules
+            .iter()
+            .any(|m| m.id.starts_with(":android")),
+        "{:?}",
+        outer_only.modules.iter().map(|m| &m.id).collect::<Vec<_>>()
+    );
+
+    // With its own grant, the reactor syncs and its modules are merged.
+    workspace.trust(&root.join("android"));
+    let both = sync(root, &workspace.options()).unwrap();
+    assert!(line_count(&reactor_runs) > 0);
+    assert!(both.failed_builds.is_empty(), "{:?}", both.failed_builds);
+    let ids: Vec<&str> = both.modules.iter().map(|m| m.id.as_str()).collect();
+    assert!(ids.contains(&":android:lib"), "{ids:?}");
+
+    // Revoking the outer root's grant refuses the whole sync, whatever the
+    // reactor holds.
+    workspace.revoke(root);
+    assert!(sync(root, &workspace.options()).unwrap_err().is_untrusted());
+}

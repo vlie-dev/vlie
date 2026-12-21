@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=ca49e8ab8eff471b compiler.err.implicit.class.does.not.have.main.method@2:1
+void greet() {
+//~^ J14025 no-main-method
+}
+
+## Diagnostics
+  (count: 1)
+J14025    ImplicitClassWithoutMain             A compact source file needs a main method, 'void main()' or 'void main(String[] args)', to start from. Declare one.  2:1..2:5      "void"

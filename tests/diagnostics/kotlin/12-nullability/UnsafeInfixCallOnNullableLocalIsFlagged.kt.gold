@@ -1,0 +1,12 @@
+## Source
+infix fun String.shout(times: Int): String = this
+
+fun f(s: String?) {
+    val greeting: String? = s
+    val loud = greeting shout 3
+            // ^^^^^^^^ K12008
+}
+
+## Diagnostics
+  (count: 1)
+K12008    KUnsafeInfixCall                     Infix call on a nullable receiver of type 'String?'. Use a safe call or a null check.  5:16..5:24    "greeting"

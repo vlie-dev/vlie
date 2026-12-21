@@ -1,0 +1,8 @@
+## Source
+fun answer(): Int {
+}
+//~^ K20001
+
+## Diagnostics
+  (count: 1)
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'answer' return a 'Int'. Add a 'return' on the fall-through path.  2:1..2:2      "}"

@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3250e2c843c5194d compiler.err.duplicate.class@3:1
+interface Shape {}
+enum Shape { CIRCLE }
+//~^ J05002 two-top-level-types
+
+## Diagnostics
+  (count: 1)
+J05002    TypeAlreadyDefinedInUnit             Type 'Shape' is already defined in this file. Rename one of the types.  3:1..3:11     "enum Shape"
+          related  2:11..2:16  "first declared here"

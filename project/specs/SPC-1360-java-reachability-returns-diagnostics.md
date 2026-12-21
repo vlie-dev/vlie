@@ -1,0 +1,210 @@
+---
+id: SPC-1360
+artifact: spec
+status: live
+revised: 2026-12-20
+states:
+  [
+    REQ-5352,
+    REQ-4950,
+    REQ-4951,
+    REQ-4952,
+    REQ-4953,
+    REQ-4954,
+    REQ-6025,
+    REQ-6026,
+    REQ-4956,
+    REQ-4957,
+    REQ-4961,
+    REQ-9781,
+  ]
+---
+
+# Java reachability and return diagnostics (theme 20)
+
+## Status
+
+- **Implemented codes**: 8 (`J20001`–`J20008`) — 7 `Error` diagnostics (`J20001`–`J20007`) and 1 `Warning` diagnostic (`J20008`, lint `finally`, off by default).
+- **Emitting crates**:
+- `vlie-cfg` (`flow_diagnostics.rs`): `J20001`, `J20003`, `J20006`, `J20007`, `J20008`.
+- `vlie-analysis` (`semantic/java/initializer.rs`): `J20002`.
+- `vlie-infer` (`walk/expr.rs`): `J20004`, `J20005`.
+
+## Scope
+
+Theme `20` covers statement reachability, normal completion, and value-return completeness across 8 implemented codes (`J20001` through `J20008`): unreachable statements (`J20001`), initializer blocks that cannot complete normally (`J20002`), value-returning methods that can fall off the end (`J20003`), missing or unexpected return values (`J20004`, `J20005`), switch expressions whose arms complete normally or produce no value (`J20006`, `J20007`), and `finally` blocks that cannot complete normally (`J20008`).
+
+## Boundary
+
+- **Stage split**:
+- Flow analysis (`vlie-cfg`, `flow_diagnostics`): `J20001`, `J20003`, `J20006`, `J20007`, and `J20008`. Vlie judges Java statement normal completion in one place (`vlie_resolve::completion`, also used by name resolution for pattern variable scope) for every completion-dependent diagnostic (`J19007`, `J20001`, `J20003`, `J20006`, `J20008`, `J22009`), with no syntactic completion estimator in `vlie-parser` (`J22010` stays in `vlie-parser`'s `SwitchLabelStructure` because it inspects only whether cases contain statements, never whether a block completes normally. `J20006` and `J20007` also read switch-arm and join-block facts from the CFG. `J20001`, `J20003`, `J20006`, and `J20007` are gated on `clean_parse` (no lowering `Expr::Missing` in the body), whereas `J20008` runs without a parse gate.
+- Semantic analysis (`vlie-analysis`, `InitializerCompletionCheck`): `J20002`, structural normal-completion analysis over an initializer block's CST.
+- Type inference (`vlie-infer`, `walk/expr.rs`): `J20004` and `J20005`, model by-products emitted while typing `return` statements.
+- **Severities and tags**: `J20001`–`J20007` have `Error` severity (`J20001` also carries `tag = Unnecessary` and is an error in Java, unlike Kotlin's `K20003` warning). `J20008` has `Warning` severity in javac's lint category `finally`, off by default.
+- **Adjacent themes**: `catch`-block reachability belongs to theme `23` (`J23003`, `J23004`); a `return` inside an initializer belongs to theme `19` (`J19006`); lambda body value compatibility and checked exceptions belong to typing (`J08009`) and exceptions (theme `23`).
+- **Body coverage**: Reachability, return, and exception checks run on every method, constructor, initializer block, field initializer, enum constant argument, and lambda body—including member, local, and anonymous classes at any nesting depth (REQ-9781). `file_flow_diagnostics` visits `vlie_hir::file_functions` chained with `vlie_hir::file_field_initializers` plus `java_field_init_diagnostics`. An initializer block is an `ItemTree` member (`MemberItem::Initializer`) inferred and checked for exceptions as its own body, with reachability and definite assignment also checked in its class's field-initialization body. Local and anonymous class methods and local class constructors are addressed through their enclosing method (`FunctionLoc::inner_path` / `FunctionLoc::inner_step` in `crates/vlie-hir/src/lib.rs`) and typed against their own parameters and `throws` clauses (`vlie_hir::inner_member_item`).
+
+## Behaviour
+
+| Code     | Name                                  | Level     | Stage             | javac ref                                                                                   |
+| -------- | ------------------------------------- | --------- | ----------------- | ------------------------------------------------------------------------------------------- |
+| `J20001` | `UnreachableStatement`                | `Error`   | flow analysis     | `compiler.err.unreachable.stmt`                                                             |
+| `J20002` | `InitializerCannotCompleteNormally`   | `Error`   | semantic analysis | `compiler.err.initializer.must.be.able.to.complete.normally`                                |
+| `J20003` | `MissingReturnStatement`              | `Error`   | flow analysis     | `compiler.err.missing.ret.stmt`                                                             |
+| `J20004` | `MissingReturnValue`                  | `Error`   | type inference    | `compiler.err.prob.found.req`                                                               |
+| `J20005` | `UnexpectedReturnValue`               | `Error`   | type inference    | `compiler.err.prob.found.req` (with `compiler.misc.unexpected.ret.val`)                     |
+| `J20006` | `SwitchExpressionCompletesNormally`   | `Error`   | flow analysis     | `compiler.err.rule.completes.normally`, `compiler.err.switch.expression.completes.normally` |
+| `J20007` | `SwitchExpressionNoResultExpressions` | `Error`   | flow analysis     | `compiler.err.switch.expression.no.result.expressions`                                      |
+| `J20008` | `FinallyCannotComplete`               | `Warning` | flow analysis     | `compiler.warn.finally.cannot.complete`                                                     |
+
+### J20001 UnreachableStatement
+
+`completion::body_reachability` walks the body's statements per JLS 14.22: a statement is reachable when the preceding statement can complete normally, a loop's body is reachable unless its condition is the constant `false`, and a statement beginning a `case` group is reachable regardless of what precedes it. Because the walk does not descend into expressions, `completion::reachability_from` walks each lambda body and switch-expression arm from its own root (inside a method or lambda root, a stray `yield` belongs to no switch expression and completes normally).
+
+The earliest unreachable statement of the enclosing body and of each lambda body (by source position) is reported at the statement's start so a dead region produces one diagnostic (REQ-4950). `expected_exhaustive_switches` passes in enhanced switch statements whose selector types require exhaustiveness. An erroneous `break OUT;` inside a switch expression (`J19002`) still exits the named loop, leaving statements after that loop reachable (REQ-5352). The `layers` runner in `vlie-testsuite` checks the walk against the CFG's reachable blocks across Java gold fixtures. Suppressed on bodies containing lowering `Expr::Missing` nodes (`!clean_parse`).
+
+Never reported (REQ-4957): a basic `for`'s `ForUpdate`, a loop condition, a `catch` block, the body of `if (false)` and the `else` of `if (true)` (JLS 14.22 conditional-compilation exemption; constant loop conditions are not exempt, so a statement after `while (true) { ... }` is unreachable), and a statement bearing a `case` label. `catch` blocks are excluded because JLS 14.22 gives `catch` reachability its own type-based rules—an `Exception`, supertype, or unchecked catch parameter is reachable regardless of the `try` body—enforced by theme `23` (`J23003`, `J23004`), and `javac` never emits `compiler.err.unreachable.stmt` for a `catch` block. `J20001` still judges statements inside a `catch` block relative to the handler's entry and statements after a `try` statement per JLS 14.22; a `catch` block dead for a reason outside `J23003`/`J23004` goes unreported by `J20001`.
+
+- Level: `Error` | Tag: `Unnecessary` | Stage: flow analysis (`vlie-cfg`)
+- javac ref: `compiler.err.unreachable.stmt`
+- Message: `"Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable."`
+
+### J20002 InitializerCannotCompleteNormally
+
+`InitializerCompletionCheck` runs a deliberately conservative structural normal-completion walk (JLS 8.6, 8.7, 14.22) over an initializer block's `BLOCK` CST in `vlie-analysis` (`semantic/java/initializer.rs`), skipping blocks containing CST `ERROR` nodes to preserve zero false positives. A block completes normally when its last statement does (an earlier diverging statement makes the rest unreachable under `J20001`, after which javac resumes reachability). A statement fails to complete normally for `throw`, `return` (reported beside `J19006`), an `if`/`else` whose branches both diverge, an infinite `while (true)`, `for (;;)`, or `do ... while (true)` containing no `break`, or a nested block, `synchronized`, or labeled statement (with no `break`) whose body cannot complete (REQ-4951). Because `J20002` maintains this CST walk separately from `vlie_resolve::completion`, updates to JLS 14.22 handling in `vlie_resolve::completion` do not apply to `J20002`, and unmodeled constructs—`try`/`finally`, `switch`, constant-expression loop conditions such as `while (FOREVER)`, `for (; true; )`, and loops containing a `break` targeting an inner loop or `switch`—are conservatively treated as completing normally.
+
+- Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
+- javac ref: `compiler.err.initializer.must.be.able.to.complete.normally`
+- Message: `"This initializer block cannot complete normally. Remove the always-throwing or infinite-loop path so control can reach its end."`
+
+### J20003 MissingReturnStatement
+
+Fires at the body's closing brace when a method returns a value (`FunctionItem::return_type` is present; `void` methods and constructors carry none) and `completion::body_reachability` determines that the body can complete normally (REQ-4952, JLS 8.4.7, 14.22). A constant-`true` loop completes normally only via a reachable `break` targeting it; a labeled statement also completes via a `break` to its label; a `try` completes only when its `finally` (if present) can complete.
+
+An exhaustive Java switch completes normally only through its arms (REQ-9730): every switch expression, and any enhanced switch statement (one with a pattern or `null` label, or a resolved selector type other than `char`, `byte`, `short`, `int`, their wrapper classes, `String`, and enums, matching javac's `patternSwitch`). An unresolved selector type does not make a switch enhanced, and a legacy constant switch over an enum retains its normal-completion edge so a method ending in one still reports `J20003`. Suppressed on bodies containing `Expr::Missing` (`!clean_parse`).
+
+- Level: `Error` | Stage: flow analysis (`vlie-cfg`)
+- javac ref: `compiler.err.missing.ret.stmt`
+- Message: `"Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch."`
+
+### J20004 MissingReturnValue
+
+Fires while typing a bare `return;` when the enclosing method's resolved return type is non-`void` (REQ-4953, JLS 14.17). Suppressed inside lambda bodies (where lambda return compatibility is checked by `J08009`).
+
+- Level: `Error` | Stage: type inference (`vlie-infer`)
+- javac ref: `compiler.err.prob.found.req` (with `compiler.misc.missing.ret.val`)
+- Message: `"Missing return value — this method must return a '{0}'. Provide a value, e.g. 'return 0;'."`
+
+### J20005 UnexpectedReturnValue
+
+Fires while typing `return expr;` when the enclosing method returns `void` or the enclosing member is a constructor (REQ-4954, JLS 14.17). Suppressed inside lambda bodies (checked by `J08009`).
+
+- Level: `Error` | Stage: type inference (`vlie-infer`)
+- javac ref: `compiler.err.prob.found.req` (with `compiler.misc.unexpected.ret.val`)
+- Message: `"Unexpected return value — a 'void' method cannot return a value. Use 'return;', or change the return type."`
+
+### J20006 SwitchExpressionCompletesNormally
+
+`Expr::Match` carries an `is_expression` flag set by lowering. The CFG builder models `yield` as a terminator to a per-switch-expression join block (`switch_join_stack`); every block-bodied arm from which control can leave the switch is recorded in `Cfg::switch_arm_blocks`, and the arm fires when `vlie_resolve::completion::reachability_from` determines that its block can complete normally (REQ-6025, REQ-6026). Using `vlie_resolve::completion::reachability_from` instead of CFG fall-through reachability avoids false positives from CFG lowering duplicating `finally` and try-with-resources cleanup blocks after diverging bodies, which would otherwise make `try (lock) { yield x; }` appear to fall off the arm. Bare arrow-expression arms yield implicitly and are not checked.
+
+A rule block reports at the block (`compiler.err.rule.completes.normally`). Colon-form groups fall into subsequent groups as in a switch statement, so control can only fall off past the last group: it reports once at the switch's closing brace (`compiler.err.switch.expression.completes.normally`), and a group falling into a later yielding group reports nothing. Suppressed on bodies containing `Expr::Missing` (`!clean_parse`).
+
+- Level: `Error` | Stage: flow analysis (`vlie-cfg`)
+- javac ref: `compiler.err.rule.completes.normally`, `compiler.err.switch.expression.completes.normally`
+- Message: `"Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw."`
+
+### J20007 SwitchExpressionNoResultExpressions
+
+Fires when a switch expression's join block has no predecessor—meaning no arm yields, completes normally, or is a bare arrow expression—recorded in `Cfg::switch_no_result` (REQ-4956, JLS 15.28.1). Suppressed on bodies containing `Expr::Missing` (`!clean_parse`).
+
+- Level: `Error` | Stage: flow analysis (`vlie-cfg`)
+- javac ref: `compiler.err.switch.expression.no.result.expressions`
+- Message: `"This switch expression has no result value — every arm throws. Make at least one arm 'yield' a value."`
+
+### J20008 FinallyCannotComplete
+
+A `finally` block that cannot complete normally fires at its closing brace (REQ-4961, JLS 14.20.2). Flow analysis reads `completion::BodyReachability::abrupt_finallies` from the JLS 14.22 walk, evaluating constant loop conditions, binding each `break` to its target, and walking lambda bodies from their own roots as well as unreachable statements, matching javac's `Flow.AliveAnalyzer.visitTry`. Runs across methods, constructors, initializer blocks, field initializers, enum constant arguments, and lambdas inside them, and runs without a `clean_parse` gate so it reports past parse errors as javac does.
+
+- Level: `Warning` | Lint: `finally` (default off) | Stage: flow analysis (`vlie-cfg`)
+- javac ref: `compiler.warn.finally.cannot.complete`
+- Message: `"This 'finally' block cannot complete normally, so it discards the exception or value of its 'try'. Let it complete."`
+
+### Conditions
+
+Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+
+| Code     | Condition                                                | What the fixture shows                                                                                                                                                                                                              |
+| -------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `J20001` | `statement-after-return`                                 | a statement follows a `return` in the same block                                                                                                                                                                                    |
+| `J20001` | `statement-after-if-else-both-return`                    | a statement follows an `if`/`else` whose branches both return                                                                                                                                                                       |
+| `J20001` | `statement-after-infinite-loop`                          | a statement follows `while (true)` with no `break`                                                                                                                                                                                  |
+| `J20001` | `statement-after-constant-loop`                          | a statement follows `while (RUNNING)` with a `final boolean` constant, and `while (1 < 2)`                                                                                                                                          |
+| `J20001` | `non-constant-loop-condition`                            | near miss: a statement follows `while (x \|\| true)` and `while (x && false)`, not constant                                                                                                                                         |
+| `J20001` | `constant-if-branch`                                     | near miss: the body of `if (false)` and the `else` of `if (true)` stay reachable                                                                                                                                                    |
+| `J20001` | `do-while-condition`                                     | near miss: a `do` condition after a body that always exits is an expression, not a statement                                                                                                                                        |
+| `J20001` | `case-label-after-abrupt-try`                            | near miss: a `case`-labeled statement after a group whose `try` and `catch` both return                                                                                                                                             |
+| `J20001` | `case-label-after-nested-switch`                         | near miss: a `case`-labeled statement after a group ending in a switch whose arms all exit                                                                                                                                          |
+| `J20001` | `statement-after-return-in-lambda`                       | a statement follows a `return` in a lambda body                                                                                                                                                                                     |
+| `J20001` | `statement-after-loop-in-static-initializer`             | a statement follows `while (true) { }` in a static initializer                                                                                                                                                                      |
+| `J20001` | `statement-after-return-in-local-class`                  | a statement follows a `return` in a local class's method                                                                                                                                                                            |
+| `J20001` | `statement-after-return-in-local-class-constructor`      | a statement follows a `return` in a local class's constructor; near miss: its other constructor assigns a field                                                                                                                     |
+| `J20001` | `statement-after-return-in-anonymous-class`              | a statement follows a `return` in an anonymous class's method                                                                                                                                                                       |
+| `J20001` | `statement-after-return-in-member-class`                 | a statement follows a `return` in an inner class's method                                                                                                                                                                           |
+| `J20001` | `statement-after-enhanced-switch`                        | a statement follows a sealed-type switch statement whose arms all return                                                                                                                                                            |
+| `J20001` | `finally-after-throwing-try-and-catch`                   | near miss: a `finally` block whose `try` and `catch` both throw runs on the way out, so it is reachable (JLS 14.20.2, 14.22)                                                                                                        |
+| `J20001` | `qualified-constant-case-labels-before-an-empty-default` | near miss: `case Ids.START:` labels a constant, not a type pattern, so an empty trailing `default:` lets the switch complete normally (JLS 14.11.1, 14.22)                                                                          |
+| `J20001` | `loop-left-by-erroneous-break`                           | near miss: `break OUT;` inside a switch expression is an error (`J19002`), but it still leaves the loop it names, so the statement after the loop is reachable, as javac 25 judges it under `--should-stop=ifError=FLOW` (REQ-5352) |
+| `J20002` | `infinite-loop`                                          | an initializer block is a `while (true)` with no `break`                                                                                                                                                                            |
+| `J20002` | `return-in-initializer`                                  | an initializer block whose last statement is a `return`, which javac reports beside `ret.outside.meth`                                                                                                                              |
+| `J20002` | `always-throws`                                          | a static initializer ends in a `throw`                                                                                                                                                                                              |
+| `J20002` | `if-else-both-throw`                                     | an initializer's `if`/`else` throws on both branches                                                                                                                                                                                |
+| `J20002` | `non-constant-loop-condition`                            | near miss: an initializer loop whose condition isn't constant can end                                                                                                                                                               |
+| `J20002` | `if-without-else-throws`                                 | near miss: an initializer `if` with no `else` throws only on one path                                                                                                                                                               |
+| `J20003` | `if-without-else`                                        | a value method returns only inside an `if` with no `else`                                                                                                                                                                           |
+| `J20003` | `flow-after-attribution-error`                           | a body with a type error reports it and its missing return, as javac does past the type error                                                                                                                                       |
+| `J20003` | `no-return`                                              | a value method has no `return` at all                                                                                                                                                                                               |
+| `J20003` | `empty-else-branch`                                      | a value method's `else` branch returns nothing                                                                                                                                                                                      |
+| `J20003` | `loop-exited-by-break`                                   | a value method ends in `while (true)` that a `break` leaves                                                                                                                                                                         |
+| `J20003` | `ends-in-infinite-loop`                                  | near miss: a value method ends in `while (true)` with no `break`                                                                                                                                                                    |
+| `J20003` | `ends-in-throw`                                          | near miss: a value method ends in a `throw`                                                                                                                                                                                         |
+| `J20003` | `if-else-both-return`                                    | near miss: a value method ends in an `if`/`else` that returns on both branches                                                                                                                                                      |
+| `J20003` | `anonymous-class-method-falls-off`                       | a value method of an anonymous class returns only inside an `if`                                                                                                                                                                    |
+| `J20003` | `member-class-method-falls-off`                          | a value method of a static nested class returns only inside an `if`                                                                                                                                                                 |
+| `J20003` | `catch-completes-normally`                               | a value method's `try` returns and its `catch` falls through, with no call in the `try`                                                                                                                                             |
+| `J20003` | `legacy-enum-switch`                                     | a value method ends in a constant switch over an enum whose arms all return                                                                                                                                                         |
+| `J20003` | `enhanced-switch-arms-only`                              | near miss: a value method ends in an enhanced switch whose arms all return: sealed and `Object` selectors, a `null` label, a sealed selector with qualified enum constants, and the colon form                                      |
+| `J20003` | `annotated-value-result`                                 | a generic value method with an annotation between its type parameters and its result returns only inside an `if`                                                                                                                    |
+| `J20003` | `annotated-void-result`                                  | near miss: generic `void` methods in a class and an interface with annotations targeting `METHOD`, `TYPE_USE` or both between their type parameters and `void`                                                                      |
+| `J20004` | `bare-return-in-non-void-method`                         | a `return;` in a method with a non-`void` return type                                                                                                                                                                               |
+| `J20004` | `bare-return-in-void-lambda`                             | near miss: a `return;` in a `Runnable` lambda inside a value method                                                                                                                                                                 |
+| `J20005` | `value-return-in-void-method`                            | a `return` with a value in a `void` method                                                                                                                                                                                          |
+| `J20005` | `value-return-in-constructor`                            | a `return` with a value in a constructor                                                                                                                                                                                            |
+| `J20005` | `value-return-in-value-lambda`                           | near miss: a `return` with a value in a `Supplier` lambda inside a `void` method                                                                                                                                                    |
+| `J20006` | `rule-block-without-yield`                               | a switch-expression rule block has no `yield`                                                                                                                                                                                       |
+| `J20006` | `yield-on-some-paths`                                    | a switch-expression rule block yields on some paths and falls off the end on another                                                                                                                                                |
+| `J20006` | `yield-inside-try`                                       | near miss: a rule block yields from inside a `try` with resources and a `try` with a `finally`, which complete only as their bodies do                                                                                              |
+| `J20006` | `every-rule-path-yields`                                 | near miss: every rule is an expression or a block that yields on every path                                                                                                                                                         |
+| `J20006` | `colon-group-falls-off-the-end`                          | a colon-form switch expression whose last group, empty or a statement that completes, ends the switch without a `yield`                                                                                                             |
+| `J20006` | `colon-group-falls-into-yield`                           | near miss: a colon-form group that completes falls into a later group that yields, and a label-only group shares the next group's statements                                                                                        |
+| `J20007` | `every-arm-throws`                                       | every arm of a switch expression with a `default` throws                                                                                                                                                                            |
+| `J20007` | `sealed-arms-all-throw`                                  | every arm of a switch expression over a sealed type, with no `default`, throws                                                                                                                                                      |
+| `J20008` | `finally-ends-abruptly`                                  | with `-Xlint:finally`, a `finally` that throws and one that breaks out of its loop                                                                                                                                                  |
+| `J20008` | `finally-completes`                                      | near miss: a `finally` that only prints                                                                                                                                                                                             |
+| `J20008` | `after-failed-parse`                                     | a `finally` that throws, in a file whose parse failed, which javac reports past the parse error                                                                                                                                     |
+| `J20008` | `loop-on-constant-true-condition`                        | a `finally` ending in `while (FOREVER)` over a constant, in `while (true)` that a nested loop's `break` doesn't leave, and a lambda body's `finally` that returns                                                                   |
+| `J20008` | `loop-left-by-break-or-condition`                        | near miss: a `finally` ending in `while (true)` that a labeled `break` leaves, and in `while (i < n)`                                                                                                                               |
+| `J20008` | `initializer-bodies`                                     | a `finally` that returns in a lambda of a field initializer and of an enum constant's argument, and one that throws in an instance initializer block, which javac's `Flow` analyzes as it does a method                             |
+| `J20008` | `initializer-bodies-complete`                            | near miss: the same bodies with a `finally` that completes                                                                                                                                                                          |
+
+## Failure paths
+
+| Code     | Recovery                                                                                                                                                                              |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `J20001` | keep the node in the CFG and analyze unreachable blocks too, starting them from the vacuous state, so later diagnostics surface (`SPC-0620`); suppress on bodies with `Expr::Missing` |
+| `J20002` | treat the block end as a join point and continue with the class                                                                                                                       |
+| `J20003` | computed from the JLS 14.22 reachability walk; suppressed on bodies with `Expr::Missing`                                                                                              |
+| `J20004` | type the return as `TypeKind::Error`                                                                                                                                                  |
+| `J20005` | type the operand normally and drop its value                                                                                                                                          |
+| `J20006` | treat the arm as yielding `TypeKind::Error` and type the switch best-effort                                                                                                           |
+| `J20007` | type the switch as `TypeKind::Error`                                                                                                                                                  |
+| `J20008` | report and keep the block                                                                                                                                                             |

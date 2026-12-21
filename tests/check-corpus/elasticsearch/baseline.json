@@ -1,0 +1,3925 @@
+{
+  "entries": [
+    {
+      "file": "benchmarks/src/main/java/org/elasticsearch/benchmark/compute/operator/AggregatorBenchmark.java",
+      "line": 794,
+      "code": "J20006"
+    },
+    {
+      "file": "benchmarks/src/main/java/org/elasticsearch/benchmark/compute/operator/AggregatorBenchmark.java",
+      "line": 802,
+      "code": "J20006"
+    },
+    {
+      "file": "benchmarks/src/main/java/org/elasticsearch/benchmark/compute/operator/FetchGatherBenchmark.java",
+      "line": 156,
+      "code": "J20006"
+    },
+    {
+      "file": "benchmarks/src/main/java/org/elasticsearch/benchmark/compute/operator/FetchGatherBenchmark.java",
+      "line": 164,
+      "code": "J20006"
+    },
+    {
+      "file": "benchmarks/src/main/java/org/elasticsearch/benchmark/compute/operator/MultivalueDedupeBenchmark.java",
+      "line": 151,
+      "code": "J11003"
+    },
+    {
+      "file": "benchmarks/src/main/java/org/elasticsearch/benchmark/compute/operator/ValuesAggregatorBenchmark.java",
+      "line": 291,
+      "code": "J20006"
+    },
+    {
+      "file": "benchmarks/src/main/java/org/elasticsearch/benchmark/compute/operator/ValuesAggregatorBenchmark.java",
+      "line": 306,
+      "code": "J20006"
+    },
+    {
+      "file": "benchmarks/src/main/java/org/elasticsearch/benchmark/compute/operator/ValuesAggregatorBenchmark.java",
+      "line": 314,
+      "code": "J20006"
+    },
+    {
+      "file": "benchmarks/src/main/java/org/elasticsearch/benchmark/esql/MatchVsDslBenchmark.java",
+      "line": 548,
+      "code": "J20006"
+    },
+    {
+      "file": "benchmarks/src/main/java/org/elasticsearch/benchmark/esql/MatchVsDslBenchmark.java",
+      "line": 553,
+      "code": "J20006"
+    },
+    {
+      "file": "benchmarks/src/main/java/org/elasticsearch/benchmark/script/ScriptScoreBenchmark.java",
+      "line": 256,
+      "code": "J04001"
+    },
+    {
+      "file": "distribution/tools/plugin-cli/src/main/java/org/elasticsearch/plugins/cli/SyncPluginsAction.java",
+      "line": 236,
+      "code": "J23001"
+    },
+    {
+      "file": "libs/core/src/test/java/org/elasticsearch/core/GlobTests.java",
+      "line": 76,
+      "code": "J06005"
+    },
+    {
+      "file": "libs/entitlement/qa/entitlement-test-plugin/src/main/java/org/elasticsearch/entitlement/qa/test/PathActions.java",
+      "line": 70,
+      "code": "J11002"
+    },
+    {
+      "file": "libs/entitlement/qa/entitlement-test-plugin/src/main27/java/org/elasticsearch/entitlement/qa/test/StructuredTaskScopeActions.java",
+      "line": 43,
+      "code": "J08026"
+    },
+    {
+      "file": "libs/entitlement/src/main/java/org/elasticsearch/entitlement/config/FileInstrumentation.java",
+      "line": 99,
+      "code": "J27008"
+    },
+    {
+      "file": "libs/entitlement/src/main/java/org/elasticsearch/entitlement/config/FileSystemProviderInstrumentation.java",
+      "line": 49,
+      "code": "J27008"
+    },
+    {
+      "file": "libs/entitlement/src/main/java/org/elasticsearch/entitlement/config/NetworkInstrumentation.java",
+      "line": 303,
+      "code": "J27008"
+    },
+    {
+      "file": "libs/entitlement/src/main/java/org/elasticsearch/entitlement/config/PathInstrumentation.java",
+      "line": 32,
+      "code": "J08001"
+    },
+    {
+      "file": "libs/entitlement/src/main/java/org/elasticsearch/entitlement/config/SecurityInstrumentation.java",
+      "line": 64,
+      "code": "J27008"
+    },
+    {
+      "file": "libs/entitlement/src/main/java/org/elasticsearch/entitlement/config/SystemInstrumentation.java",
+      "line": 44,
+      "code": "J27008"
+    },
+    {
+      "file": "libs/entitlement/src/main/java/org/elasticsearch/entitlement/runtime/policy/PolicyParser.java",
+      "line": 52,
+      "code": "J08001"
+    },
+    {
+      "file": "libs/entitlement/src/main27/java/org/elasticsearch/entitlement/config/StructuredTaskScopeInstrumentation.java",
+      "line": 28,
+      "code": "J09004"
+    },
+    {
+      "file": "libs/entitlement/src/main27/java/org/elasticsearch/entitlement/config/StructuredTaskScopeInstrumentation.java",
+      "line": 33,
+      "code": "J09004"
+    },
+    {
+      "file": "libs/native/src/main/java/org/elasticsearch/nativeaccess/WindowsNativeAccess.java",
+      "line": 68,
+      "code": "J11006"
+    },
+    {
+      "file": "libs/simdjson/src/main/java/org/elasticsearch/simdjson/internal/parsers/SimdJsonVectorSupport.java",
+      "line": 12,
+      "code": "J04003"
+    },
+    {
+      "file": "libs/simdjson/src/main/java/org/elasticsearch/simdjson/internal/parsers/SimdJsonVectorSupport.java",
+      "line": 13,
+      "code": "J04003"
+    },
+    {
+      "file": "libs/simdjson/src/main/java/org/elasticsearch/simdjson/internal/parsers/SimdJsonVectorSupport.java",
+      "line": 52,
+      "code": "J04011"
+    },
+    {
+      "file": "libs/simdjson/src/main/java/org/elasticsearch/simdjson/internal/parsers/StringParser.java",
+      "line": 24,
+      "code": "J04003"
+    },
+    {
+      "file": "libs/simdjson/src/main/java/org/elasticsearch/simdjson/internal/parsers/StringParser.java",
+      "line": 25,
+      "code": "J04003"
+    },
+    {
+      "file": "libs/simdjson/src/main/java/org/elasticsearch/simdjson/internal/parsers/StringParser.java",
+      "line": 107,
+      "code": "J04011"
+    },
+    {
+      "file": "libs/simdjson/src/main/java/org/elasticsearch/simdjson/internal/parsers/StringParser.java",
+      "line": 107,
+      "code": "J04011"
+    },
+    {
+      "file": "libs/simdjson/src/main/java/org/elasticsearch/simdjson/internal/parsers/StringParser.java",
+      "line": 107,
+      "code": "J04011"
+    },
+    {
+      "file": "libs/simdjson/src/main/java/org/elasticsearch/simdjson/internal/parsers/StringParser.java",
+      "line": 107,
+      "code": "J04011"
+    },
+    {
+      "file": "libs/simdjson/src/main/java/org/elasticsearch/simdjson/internal/parsers/StringParser.java",
+      "line": 132,
+      "code": "J04011"
+    },
+    {
+      "file": "libs/simdjson/src/main/java/org/elasticsearch/simdjson/internal/parsers/StringParser.java",
+      "line": 132,
+      "code": "J04011"
+    },
+    {
+      "file": "libs/simdjson/src/main/java/org/elasticsearch/simdjson/internal/parsers/StringParser.java",
+      "line": 132,
+      "code": "J04011"
+    },
+    {
+      "file": "libs/simdjson/src/main/java/org/elasticsearch/simdjson/internal/parsers/StringParser.java",
+      "line": 132,
+      "code": "J04011"
+    },
+    {
+      "file": "libs/simdjson/src/main/java/org/elasticsearch/simdjson/internal/parsers/StringParser.java",
+      "line": 136,
+      "code": "J04011"
+    },
+    {
+      "file": "libs/simdvec/src/benchmark/java/org/elasticsearch/benchmark/vector/scorer/VectorScorerDistanceFunctionBenchmark.java",
+      "line": 211,
+      "code": "J01001"
+    },
+    {
+      "file": "libs/simdvec/src/benchmark/java/org/elasticsearch/benchmark/vector/scorer/VectorScorerDistanceFunctionBenchmark.java",
+      "line": 211,
+      "code": "J01104"
+    },
+    {
+      "file": "libs/ssl-config/src/main/java/org/elasticsearch/common/ssl/X509Field.java",
+      "line": 36,
+      "code": "J23001"
+    },
+    {
+      "file": "modules/aggregations/src/internalClusterTest/java/org/elasticsearch/aggregations/pipeline/DateDerivativeIT.java",
+      "line": 67,
+      "code": "J13006"
+    },
+    {
+      "file": "modules/aggregations/src/main/java/org/elasticsearch/aggregations/bucket/histogram/AutoDateHistogramAggregatorFactory.java",
+      "line": 34,
+      "code": "J10002"
+    },
+    {
+      "file": "modules/analysis-common/src/main/java/org/elasticsearch/analysis/common/SynonymTokenFilterFactory.java",
+      "line": 244,
+      "code": "J20006"
+    },
+    {
+      "file": "modules/data-streams/src/internalClusterTest/java/org/elasticsearch/datastreams/TSDBSyntheticIdsIT.java",
+      "line": 262,
+      "code": "J06004"
+    },
+    {
+      "file": "modules/data-streams/src/internalClusterTest/java/org/elasticsearch/datastreams/TSDBSyntheticIdsIT.java",
+      "line": 265,
+      "code": "J06004"
+    },
+    {
+      "file": "modules/data-streams/src/internalClusterTest/java/org/elasticsearch/datastreams/TSDBSyntheticIdsIT.java",
+      "line": 268,
+      "code": "J06004"
+    },
+    {
+      "file": "modules/data-streams/src/internalClusterTest/java/org/elasticsearch/datastreams/TSDBSyntheticIdsIT.java",
+      "line": 289,
+      "code": "J06004"
+    },
+    {
+      "file": "modules/data-streams/src/internalClusterTest/java/org/elasticsearch/datastreams/TSDBSyntheticIdsIT.java",
+      "line": 292,
+      "code": "J06004"
+    },
+    {
+      "file": "modules/data-streams/src/internalClusterTest/java/org/elasticsearch/datastreams/TSDBSyntheticIdsIT.java",
+      "line": 295,
+      "code": "J06004"
+    },
+    {
+      "file": "modules/data-streams/src/internalClusterTest/java/org/elasticsearch/datastreams/TSDBSyntheticIdsIT.java",
+      "line": 711,
+      "code": "J06004"
+    },
+    {
+      "file": "modules/data-streams/src/internalClusterTest/java/org/elasticsearch/datastreams/TSDBSyntheticIdsIT.java",
+      "line": 714,
+      "code": "J06004"
+    },
+    {
+      "file": "modules/data-streams/src/internalClusterTest/java/org/elasticsearch/datastreams/TSDBSyntheticIdsIT.java",
+      "line": 717,
+      "code": "J06004"
+    },
+    {
+      "file": "modules/ip-location/src/main/java/org/elasticsearch/ingest/geoip/direct/TransportGetDatabaseConfigurationAction.java",
+      "line": 219,
+      "code": "J08001"
+    },
+    {
+      "file": "modules/ip-location/src/main/java/org/elasticsearch/ingest/geoip/direct/TransportGetDatabaseConfigurationAction.java",
+      "line": 231,
+      "code": "J06005"
+    },
+    {
+      "file": "modules/lang-painless/src/main/java/org/elasticsearch/painless/symbol/Decorator.java",
+      "line": 43,
+      "code": "J11003"
+    },
+    {
+      "file": "modules/legacy-geo/src/main/java/org/elasticsearch/legacygeo/mapper/LegacyGeoShapeFieldMapper.java",
+      "line": 154,
+      "code": "J08001"
+    },
+    {
+      "file": "modules/legacy-geo/src/main/java/org/elasticsearch/legacygeo/mapper/LegacyGeoShapeFieldMapper.java",
+      "line": 168,
+      "code": "J08001"
+    },
+    {
+      "file": "modules/legacy-geo/src/main/java/org/elasticsearch/legacygeo/mapper/LegacyGeoShapeFieldMapper.java",
+      "line": 182,
+      "code": "J08001"
+    },
+    {
+      "file": "modules/legacy-geo/src/main/java/org/elasticsearch/legacygeo/mapper/LegacyGeoShapeFieldMapper.java",
+      "line": 190,
+      "code": "J08001"
+    },
+    {
+      "file": "modules/mapper-extras/src/main/java/org/elasticsearch/index/mapper/extras/RankFeatureFieldMapper.java",
+      "line": 54,
+      "code": "J08001"
+    },
+    {
+      "file": "modules/mapper-extras/src/main/java/org/elasticsearch/index/mapper/extras/RankFeatureFieldMapper.java",
+      "line": 62,
+      "code": "J08008"
+    },
+    {
+      "file": "modules/mapper-extras/src/main/java/org/elasticsearch/index/mapper/extras/ScaledFloatFieldMapper.java",
+      "line": 102,
+      "code": "J08001"
+    },
+    {
+      "file": "modules/mapper-extras/src/main/java/org/elasticsearch/index/mapper/extras/ScaledFloatFieldMapper.java",
+      "line": 113,
+      "code": "J08008"
+    },
+    {
+      "file": "modules/mapper-extras/src/main/java/org/elasticsearch/index/mapper/extras/ScaledFloatFieldMapper.java",
+      "line": 113,
+      "code": "J11003"
+    },
+    {
+      "file": "modules/mapper-extras/src/main/java/org/elasticsearch/index/mapper/extras/ScaledFloatFieldMapper.java",
+      "line": 117,
+      "code": "J08001"
+    },
+    {
+      "file": "modules/mapper-extras/src/main/java/org/elasticsearch/index/mapper/extras/TokenCountFieldMapper.java",
+      "line": 57,
+      "code": "J08001"
+    },
+    {
+      "file": "modules/repository-azure/src/main/java/org/elasticsearch/repositories/azure/AzureBlobStore.java",
+      "line": 1433,
+      "code": "J23001"
+    },
+    {
+      "file": "modules/repository-azure/src/main/java/org/elasticsearch/repositories/azure/AzureBlobStore.java",
+      "line": 1465,
+      "code": "J23001"
+    },
+    {
+      "file": "modules/repository-gcs/src/main/java/org/elasticsearch/repositories/gcs/GoogleCloudStorageBlobStore.java",
+      "line": 961,
+      "code": "J11003"
+    },
+    {
+      "file": "modules/repository-gcs/src/main/java/org/elasticsearch/repositories/gcs/GoogleCloudStorageBlobStore.java",
+      "line": 966,
+      "code": "J11003"
+    },
+    {
+      "file": "modules/repository-gcs/src/main/java/org/elasticsearch/repositories/gcs/GoogleCloudStorageBlobStore.java",
+      "line": 979,
+      "code": "J06006"
+    },
+    {
+      "file": "modules/repository-gcs/src/main/java/org/elasticsearch/repositories/gcs/GoogleCloudStorageBlobStore.java",
+      "line": 982,
+      "code": "J06006"
+    },
+    {
+      "file": "modules/repository-s3/src/test/java/org/elasticsearch/repositories/s3/S3BlobContainerRetriesTests.java",
+      "line": 164,
+      "code": "J11012"
+    },
+    {
+      "file": "modules/repository-s3/src/test/java/org/elasticsearch/repositories/s3/S3ServiceTests.java",
+      "line": 192,
+      "code": "J06005"
+    },
+    {
+      "file": "modules/repository-s3/src/test/java/org/elasticsearch/repositories/s3/S3ServiceTests.java",
+      "line": 192,
+      "code": "J06005"
+    },
+    {
+      "file": "plugins/repository-hdfs/src/test/java/org/elasticsearch/repositories/hdfs/HdfsBlobStoreContainerTests.java",
+      "line": 195,
+      "code": "J11003"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/action/admin/HotThreadsIT.java",
+      "line": 109,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/action/admin/HotThreadsIT.java",
+      "line": 149,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/action/admin/cluster/node/tasks/TasksIT.java",
+      "line": 565,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/action/admin/cluster/node/tasks/TasksIT.java",
+      "line": 566,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/action/admin/cluster/node/tasks/TasksIT.java",
+      "line": 567,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/action/admin/cluster/node/tasks/TasksIT.java",
+      "line": 568,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/action/admin/cluster/node/tasks/TasksIT.java",
+      "line": 575,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/action/admin/cluster/node/tasks/TasksIT.java",
+      "line": 577,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/action/admin/cluster/node/tasks/TasksIT.java",
+      "line": 579,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/action/admin/cluster/node/tasks/TasksIT.java",
+      "line": 580,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/action/admin/cluster/node/tasks/TasksIT.java",
+      "line": 586,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/action/admin/cluster/node/tasks/TasksIT.java",
+      "line": 588,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/action/admin/cluster/node/tasks/TasksIT.java",
+      "line": 590,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/action/admin/cluster/node/tasks/TasksIT.java",
+      "line": 591,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/cluster/PrevalidateNodeRemovalIT.java",
+      "line": 213,
+      "code": "J13006"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/cluster/metadata/MetadataCreateIndexServiceIT.java",
+      "line": 148,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/cluster/metadata/MetadataCreateIndexServiceIT.java",
+      "line": 158,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/cluster/metadata/MetadataCreateIndexServiceIT.java",
+      "line": 172,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/cluster/metadata/MetadataCreateIndexServiceIT.java",
+      "line": 184,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/document/ShardInfoIT.java",
+      "line": 86,
+      "code": "J13006"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/index/engine/MergeWithFailureIT.java",
+      "line": 385,
+      "code": "J13006"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/search/aggregations/bucket/DateHistogramIT.java",
+      "line": 88,
+      "code": "J13006"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/search/aggregations/bucket/DateRangeIT.java",
+      "line": 57,
+      "code": "J13006"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/search/basic/TransportTwoNodesSearchIT.java",
+      "line": 85,
+      "code": "J13006"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/search/profile/dfs/DfsProfilerIT.java",
+      "line": 123,
+      "code": "J13006"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/search/scroll/DuelScrollIT.java",
+      "line": 201,
+      "code": "J13006"
+    },
+    {
+      "file": "server/src/internalClusterTest/java/org/elasticsearch/search/sort/RangeFieldSortIT.java",
+      "line": 87,
+      "code": "J13006"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/action/admin/cluster/remote/RemoteClusterNodesAction.java",
+      "line": 44,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/action/admin/cluster/snapshots/status/TransportSnapshotsStatusAction.java",
+      "line": 164,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/action/admin/indices/diskusage/IndexDiskUsageAnalyzer.java",
+      "line": 270,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/action/admin/indices/diskusage/IndexDiskUsageAnalyzer.java",
+      "line": 272,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/action/admin/indices/diskusage/IndexDiskUsageAnalyzer.java",
+      "line": 485,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/action/admin/indices/resolve/TransportResolveClusterAction.java",
+      "line": 61,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/action/search/SearchTransportService.java",
+      "line": 1098,
+      "code": "J08009"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/action/support/broadcast/node/TransportBroadcastByNodeAction.java",
+      "line": 126,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/action/support/broadcast/node/TransportBroadcastByNodeAction.java",
+      "line": 331,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/action/support/nodes/TransportNodesAction.java",
+      "line": 120,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/action/support/nodes/TransportNodesAction.java",
+      "line": 171,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/action/support/replication/TransportWriteAction.java",
+      "line": 297,
+      "code": "J11003"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/action/support/tasks/TransportTasksAction.java",
+      "line": 83,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/action/support/tasks/TransportTasksAction.java",
+      "line": 107,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/cluster/ClusterInfoSimulator.java",
+      "line": 131,
+      "code": "J11003"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/cluster/ClusterSnapshotStats.java",
+      "line": 103,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/cluster/ClusterSnapshotStats.java",
+      "line": 133,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/cluster/SnapshotsInProgress.java",
+      "line": 1918,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/cluster/SnapshotsInProgress.java",
+      "line": 1927,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/cluster/SnapshotsInProgress.java",
+      "line": 1933,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/cluster/SnapshotsInProgress.java",
+      "line": 2008,
+      "code": "J14026"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/cluster/coordination/FollowersChecker.java",
+      "line": 298,
+      "code": "J08008"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/cluster/coordination/FollowersChecker.java",
+      "line": 298,
+      "code": "J11001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/cluster/coordination/FollowersChecker.java",
+      "line": 311,
+      "code": "J08008"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/cluster/coordination/FollowersChecker.java",
+      "line": 311,
+      "code": "J11001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/cluster/metadata/MappingMetadata.java",
+      "line": 211,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/cluster/metadata/MetadataMappingService.java",
+      "line": 570,
+      "code": "J23001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/cluster/routing/IndexShardRoutingTable.java",
+      "line": 359,
+      "code": "J08009"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/common/collect/ImmutableOpenMap.java",
+      "line": 301,
+      "code": "J10001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/common/collect/ImmutableOpenMap.java",
+      "line": 461,
+      "code": "J10001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/common/geo/GeometryNormalizer.java",
+      "line": 188,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/common/io/stream/StreamInput.java",
+      "line": 753,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/common/io/stream/StreamInput.java",
+      "line": 760,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/common/io/stream/StreamInput.java",
+      "line": 764,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/common/settings/AbstractScopedSettings.java",
+      "line": 182,
+      "code": "J23001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/common/util/concurrent/TaskLoadAttribution.java",
+      "line": 136,
+      "code": "J11003"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/common/util/concurrent/ThreadContext.java",
+      "line": 931,
+      "code": "J23001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/fielddata/fieldcomparator/DoubleValuesComparatorSource.java",
+      "line": 84,
+      "code": "J11001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/fielddata/fieldcomparator/FloatValuesComparatorSource.java",
+      "line": 79,
+      "code": "J11001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/fielddata/fieldcomparator/HalfFloatComparator.java",
+      "line": 73,
+      "code": "J11001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/fielddata/fieldcomparator/IntValuesComparatorSource.java",
+      "line": 58,
+      "code": "J11001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/BooleanFieldMapper.java",
+      "line": 109,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/DateScriptFieldType.java",
+      "line": 62,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/FieldMapper.java",
+      "line": 1742,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/IgnoredSourceFieldMapper.java",
+      "line": 197,
+      "code": "J24002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/LookupRuntimeFieldType.java",
+      "line": 66,
+      "code": "J24001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/LookupRuntimeFieldType.java",
+      "line": 69,
+      "code": "J24001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/LookupRuntimeFieldType.java",
+      "line": 76,
+      "code": "J24001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/NumberFieldMapper.java",
+      "line": 276,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/SourceFieldMapper.java",
+      "line": 171,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/TextFieldMapper.java",
+      "line": 311,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/TextFieldMapper.java",
+      "line": 649,
+      "code": "J11003"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/TextParams.java",
+      "line": 107,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/flattened/FlattenedFieldMapper.java",
+      "line": 240,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/flattened/FlattenedFieldMapper.java",
+      "line": 253,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/vectors/DenseVectorColumn.java",
+      "line": 61,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/vectors/DenseVectorFieldMapper.java",
+      "line": 356,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/vectors/DenseVectorFieldMapper.java",
+      "line": 370,
+      "code": "J08008"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/vectors/DenseVectorFieldMapper.java",
+      "line": 370,
+      "code": "J08008"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/mapper/vectors/DenseVectorFieldMapper.java",
+      "line": 376,
+      "code": "J08008"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/reindex/DeleteByQueryRequestBuilder.java",
+      "line": 57,
+      "code": "J23001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/reindex/ReindexRequestBuilder.java",
+      "line": 79,
+      "code": "J23001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/reindex/ResumeInfo.java",
+      "line": 54,
+      "code": "J14026"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/index/reindex/UpdateByQueryRequestBuilder.java",
+      "line": 61,
+      "code": "J23001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/indices/IndicesService.java",
+      "line": 1116,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/indices/recovery/plan/ShardSnapshotsService.java",
+      "line": 101,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/inference/InferenceString.java",
+      "line": 105,
+      "code": "J14026"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/node/NodeConstruction.java",
+      "line": 386,
+      "code": "J23001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/node/NodeConstruction.java",
+      "line": 568,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/node/NodeConstruction.java",
+      "line": 1142,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/aggregations/bucket/composite/CompositeAggregator.java",
+      "line": 365,
+      "code": "J11001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/aggregations/bucket/histogram/DateHistogramAggregatorFactory.java",
+      "line": 34,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/aggregations/bucket/histogram/HistogramAggregatorFactory.java",
+      "line": 48,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/aggregations/bucket/histogram/VariableWidthHistogramAggregatorFactory.java",
+      "line": 30,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/aggregations/bucket/range/BinaryRangeAggregator.java",
+      "line": 125,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/aggregations/bucket/range/BinaryRangeAggregator.java",
+      "line": 133,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/aggregations/bucket/range/DateRangeAggregationBuilder.java",
+      "line": 60,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/aggregations/bucket/range/GeoDistanceAggregationBuilder.java",
+      "line": 104,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/aggregations/bucket/sampler/DiversifiedAggregatorFactory.java",
+      "line": 32,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/aggregations/metrics/AvgAggregatorFactory.java",
+      "line": 44,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/aggregations/metrics/ExtendedStatsAggregatorFactory.java",
+      "line": 49,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/aggregations/metrics/MaxAggregatorFactory.java",
+      "line": 32,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/aggregations/metrics/MinAggregatorFactory.java",
+      "line": 32,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/aggregations/metrics/StatsAggregatorFactory.java",
+      "line": 47,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/aggregations/metrics/SumAggregatorFactory.java",
+      "line": 46,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/aggregations/support/MultiValuesSourceParseHelper.java",
+      "line": 73,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/builder/SearchSourceBuilder.java",
+      "line": 1233,
+      "code": "J10003"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/fetch/FetchPhase.java",
+      "line": 564,
+      "code": "J08014"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/fetch/FetchPhase.java",
+      "line": 572,
+      "code": "J11003"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/fetch/chunk/TransportFetchPhaseCoordinationAction.java",
+      "line": 280,
+      "code": "J10001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/fetch/subphase/highlight/FastVectorHighlighter.java",
+      "line": 170,
+      "code": "J11003"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/internal/ContextIndexSearcher.java",
+      "line": 697,
+      "code": "J11003"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/search/sort/GeoDistanceSortBuilder.java",
+      "line": 643,
+      "code": "J11001"
+    },
+    {
+      "file": "server/src/main/java/org/elasticsearch/tasks/TaskResult.java",
+      "line": 62,
+      "code": "J24002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/action/admin/cluster/allocation/TransportGetDesiredBalanceActionTests.java",
+      "line": 268,
+      "code": "J11006"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/action/admin/cluster/allocation/TransportGetDesiredBalanceActionTests.java",
+      "line": 270,
+      "code": "J11006"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/action/admin/cluster/node/tasks/list/TransportListTasksActionTests.java",
+      "line": 182,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/action/admin/cluster/stats/VersionStatsTests.java",
+      "line": 56,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/action/admin/indices/TransportAnalyzeActionTests.java",
+      "line": 153,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/action/admin/indices/TransportAnalyzeActionTests.java",
+      "line": 169,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/action/search/SearchAsyncActionTests.java",
+      "line": 427,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/action/support/TransportActionFilterChainRefCountingTests.java",
+      "line": 83,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/action/support/replication/ReplicationSplitHelperTests.java",
+      "line": 633,
+      "code": "J11003"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/coordination/ClusterBootstrapServiceTests.java",
+      "line": 105,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/routing/allocation/allocator/ClusterBalanceStatsTests.java",
+      "line": 470,
+      "code": "J08009"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/routing/allocation/decider/AllocationDecidersTests.java",
+      "line": 60,
+      "code": "J11003"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/routing/allocation/decider/AllocationDecidersTests.java",
+      "line": 72,
+      "code": "J11003"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/routing/allocation/decider/AllocationDecidersTests.java",
+      "line": 84,
+      "code": "J11003"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/service/MasterServiceTests.java",
+      "line": 758,
+      "code": "J09003"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/service/MasterServiceTests.java",
+      "line": 779,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/service/MasterServiceTests.java",
+      "line": 821,
+      "code": "J09003"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/service/MasterServiceTests.java",
+      "line": 833,
+      "code": "J09003"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/service/MasterServiceTests.java",
+      "line": 940,
+      "code": "J09003"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/service/MasterServiceTests.java",
+      "line": 1034,
+      "code": "J09003"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/service/MasterServiceTests.java",
+      "line": 1040,
+      "code": "J06006"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/service/MasterServiceTests.java",
+      "line": 1042,
+      "code": "J06006"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/service/MasterServiceTests.java",
+      "line": 1045,
+      "code": "J06006"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/service/MasterServiceTests.java",
+      "line": 2297,
+      "code": "J09003"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/service/TaskExecutorTests.java",
+      "line": 83,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/service/TaskExecutorTests.java",
+      "line": 84,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/cluster/service/TaskExecutorTests.java",
+      "line": 86,
+      "code": "J06005"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/common/collect/IteratorsTests.java",
+      "line": 218,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/common/io/stream/AbstractStreamTests.java",
+      "line": 375,
+      "code": "J08034"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/common/io/stream/AbstractStreamTests.java",
+      "line": 381,
+      "code": "J08034"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/common/io/stream/AbstractStreamTests.java",
+      "line": 386,
+      "code": "J08034"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/discovery/PeerFinderTests.java",
+      "line": 552,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/discovery/PeerFinderTests.java",
+      "line": 552,
+      "code": "J11001"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/index/analysis/AnalysisRegistryTests.java",
+      "line": 513,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/index/fielddata/ordinals/MultiOrdinalsTests.java",
+      "line": 243,
+      "code": "J13006"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/index/mapper/BinaryFieldMapperTests.java",
+      "line": 262,
+      "code": "J06006"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/index/mapper/DateFieldMapperTests.java",
+      "line": 686,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/index/mapper/GeoPointFieldMapperTests.java",
+      "line": 634,
+      "code": "J08001"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/index/mapper/NumberFieldTypeTests.java",
+      "line": 132,
+      "code": "J11003"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/index/mapper/vectors/DenseVectorFieldsApiTests.java",
+      "line": 399,
+      "code": "J11003"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/index/mapper/vectors/KnnDenseVectorScriptDocValuesTests.java",
+      "line": 231,
+      "code": "J06004"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/index/mapper/vectors/KnnDenseVectorScriptDocValuesTests.java",
+      "line": 300,
+      "code": "J06004"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/index/query/QueryRewriteAsyncActionTests.java",
+      "line": 246,
+      "code": "J10003"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/injection/InjectorTests.java",
+      "line": 114,
+      "code": "J14009"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/monitor/jvm/HotThreadsTests.java",
+      "line": 266,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/monitor/jvm/HotThreadsTests.java",
+      "line": 299,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/monitor/jvm/HotThreadsTests.java",
+      "line": 336,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/monitor/jvm/HotThreadsTests.java",
+      "line": 380,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/monitor/jvm/HotThreadsTests.java",
+      "line": 404,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/monitor/jvm/HotThreadsTests.java",
+      "line": 434,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/monitor/jvm/HotThreadsTests.java",
+      "line": 458,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/monitor/jvm/HotThreadsTests.java",
+      "line": 483,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/monitor/jvm/HotThreadsTests.java",
+      "line": 511,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/monitor/jvm/HotThreadsTests.java",
+      "line": 548,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/monitor/jvm/HotThreadsTests.java",
+      "line": 578,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/monitor/jvm/HotThreadsTests.java",
+      "line": 676,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/monitor/jvm/HotThreadsTests.java",
+      "line": 697,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/monitor/jvm/HotThreadsTests.java",
+      "line": 806,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/monitor/jvm/HotThreadsTests.java",
+      "line": 841,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/monitor/jvm/HotThreadsTests.java",
+      "line": 866,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/monitor/jvm/HotThreadsTests.java",
+      "line": 915,
+      "code": "J11002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/script/ScriptServiceTests.java",
+      "line": 232,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/script/ScriptServiceTests.java",
+      "line": 240,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/script/ScriptServiceTests.java",
+      "line": 323,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/script/ScriptServiceTests.java",
+      "line": 324,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/script/ScriptServiceTests.java",
+      "line": 334,
+      "code": "J08009"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/script/ScriptServiceTests.java",
+      "line": 462,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/script/ScriptServiceTests.java",
+      "line": 464,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/script/ScriptServiceTests.java",
+      "line": 468,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/script/ScriptServiceTests.java",
+      "line": 470,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/search/AbstractSearchTestCase.java",
+      "line": 145,
+      "code": "J11003"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/search/AbstractSearchTestCase.java",
+      "line": 156,
+      "code": "J11003"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/search/AbstractSearchTestCase.java",
+      "line": 167,
+      "code": "J11003"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/search/aggregations/bucket/ShardSizeTestCase.java",
+      "line": 93,
+      "code": "J13006"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/search/internal/QueryCacheBreakerWeightTests.java",
+      "line": 148,
+      "code": "J13006"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/search/query/QueryPhaseTimeoutTests.java",
+      "line": 235,
+      "code": "J07001"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/search/query/QueryPhaseTimeoutTests.java",
+      "line": 238,
+      "code": "J07001"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/search/query/QueryPhaseTimeoutTests.java",
+      "line": 315,
+      "code": "J07001"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/search/query/QueryPhaseTimeoutTests.java",
+      "line": 318,
+      "code": "J07001"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/search/query/QueryPhaseTimeoutTests.java",
+      "line": 388,
+      "code": "J07001"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/search/query/QueryPhaseTimeoutTests.java",
+      "line": 401,
+      "code": "J07001"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/search/rescore/QueryRescorerBuilderTests.java",
+      "line": 102,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/search/sort/AbstractSortTestCase.java",
+      "line": 284,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/search/suggest/phrase/SmoothingModelTestCase.java",
+      "line": 140,
+      "code": "J10002"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/transport/ClusterConnectionManagerTests.java",
+      "line": 523,
+      "code": "J11001"
+    },
+    {
+      "file": "server/src/test/java/org/elasticsearch/transport/TransportActionMetricsTests.java",
+      "line": 133,
+      "code": "J08001"
+    },
+    {
+      "file": "test/framework/src/main/java/org/elasticsearch/index/mapper/TestBlock.java",
+      "line": 483,
+      "code": "J11003"
+    },
+    {
+      "file": "test/framework/src/main/java/org/elasticsearch/ingest/RandomDocumentPicks.java",
+      "line": 244,
+      "code": "J08001"
+    },
+    {
+      "file": "test/framework/src/main/java/org/elasticsearch/test/ESIntegTestCase.java",
+      "line": 540,
+      "code": "J06005"
+    },
+    {
+      "file": "test/framework/src/main/java/org/elasticsearch/test/ExternalTestCluster.java",
+      "line": 150,
+      "code": "J23001"
+    },
+    {
+      "file": "test/framework/src/main/java/org/elasticsearch/test/hamcrest/ElasticsearchAssertions.java",
+      "line": 884,
+      "code": "J08001"
+    },
+    {
+      "file": "test/framework/src/test/java/org/elasticsearch/test/LambdaMatchersTests.java",
+      "line": 126,
+      "code": "J10002"
+    },
+    {
+      "file": "test/framework/src/test/java/org/elasticsearch/test/LambdaMatchersTests.java",
+      "line": 128,
+      "code": "J10002"
+    },
+    {
+      "file": "test/framework/src/test/java/org/elasticsearch/test/LambdaMatchersTests.java",
+      "line": 131,
+      "code": "J10002"
+    },
+    {
+      "file": "test/framework/src/test/java/org/elasticsearch/test/LambdaMatchersTests.java",
+      "line": 132,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/analytics/src/main/java/org/elasticsearch/xpack/analytics/multiterms/MultiTermsAggregationBuilder.java",
+      "line": 118,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/analytics/src/main/java/org/elasticsearch/xpack/analytics/multiterms/MultiTermsAggregationBuilder.java",
+      "line": 124,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/analytics/src/main/java/org/elasticsearch/xpack/analytics/multiterms/MultiTermsAggregationBuilder.java",
+      "line": 125,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/analytics/src/main/java/org/elasticsearch/xpack/analytics/rate/RateAggregatorFactory.java",
+      "line": 56,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/analytics/src/main/java/org/elasticsearch/xpack/analytics/rate/RateAggregatorFactory.java",
+      "line": 62,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/analytics/src/main/java/org/elasticsearch/xpack/analytics/rate/RateAggregatorFactory.java",
+      "line": 68,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/autoscaling/src/test/java/org/elasticsearch/xpack/autoscaling/policy/AutoscalingPolicyMetadataDiffableSerializationTests.java",
+      "line": 63,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/blob-cache/src/main/java/org/elasticsearch/blobcache/common/ProgressListenableActionFuture.java",
+      "line": 285,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/blob-cache/src/main/java/org/elasticsearch/blobcache/shared/SharedBlobCacheService.java",
+      "line": 338,
+      "code": "J09020"
+    },
+    {
+      "file": "x-pack/plugin/blob-cache/src/main/java/org/elasticsearch/blobcache/shared/SharedBlobCacheService.java",
+      "line": 345,
+      "code": "J09020"
+    },
+    {
+      "file": "x-pack/plugin/blob-cache/src/main/java/org/elasticsearch/blobcache/shared/SharedBlobCacheService.java",
+      "line": 855,
+      "code": "J09020"
+    },
+    {
+      "file": "x-pack/plugin/blob-cache/src/main/java/org/elasticsearch/blobcache/shared/SharedBlobCacheService.java",
+      "line": 868,
+      "code": "J09020"
+    },
+    {
+      "file": "x-pack/plugin/blob-cache/src/main/java/org/elasticsearch/blobcache/shared/SharedBlobCacheService.java",
+      "line": 876,
+      "code": "J09020"
+    },
+    {
+      "file": "x-pack/plugin/blob-cache/src/main/java/org/elasticsearch/blobcache/shared/SharedBlobCacheService.java",
+      "line": 884,
+      "code": "J09020"
+    },
+    {
+      "file": "x-pack/plugin/blob-cache/src/main/java/org/elasticsearch/blobcache/shared/SharedBlobCacheService.java",
+      "line": 896,
+      "code": "J09020"
+    },
+    {
+      "file": "x-pack/plugin/blob-cache/src/main/java/org/elasticsearch/blobcache/shared/SharedBlobCacheService.java",
+      "line": 905,
+      "code": "J09020"
+    },
+    {
+      "file": "x-pack/plugin/blob-cache/src/main/java/org/elasticsearch/blobcache/shared/SharedBlobCacheService.java",
+      "line": 1051,
+      "code": "J09020"
+    },
+    {
+      "file": "x-pack/plugin/blob-cache/src/main/java/org/elasticsearch/blobcache/shared/SharedBlobCacheService.java",
+      "line": 1059,
+      "code": "J09020"
+    },
+    {
+      "file": "x-pack/plugin/blob-cache/src/test/java/org/elasticsearch/blobcache/BlobCacheTestUtils.java",
+      "line": 71,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/blob-cache/src/test/java/org/elasticsearch/blobcache/BlobCacheTestUtils.java",
+      "line": 81,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/blob-cache/src/test/java/org/elasticsearch/blobcache/BlobCacheTestUtils.java",
+      "line": 82,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/blob-cache/src/test/java/org/elasticsearch/blobcache/common/BufferFillScopeTests.java",
+      "line": 440,
+      "code": "J20006"
+    },
+    {
+      "file": "x-pack/plugin/ccr/src/internalClusterTest/java/org/elasticsearch/xpack/ccr/AutoFollowIT.java",
+      "line": 83,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/ccr/src/internalClusterTest/java/org/elasticsearch/xpack/ccr/CcrTimeSeriesDataStreamsIT.java",
+      "line": 139,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/ccr/src/internalClusterTest/java/org/elasticsearch/xpack/ccr/CcrTimeSeriesDataStreamsIT.java",
+      "line": 142,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/ccr/src/internalClusterTest/java/org/elasticsearch/xpack/ccr/CcrTimeSeriesDataStreamsIT.java",
+      "line": 145,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/ccr/src/internalClusterTest/java/org/elasticsearch/xpack/ccr/CcrTimeSeriesDataStreamsIT.java",
+      "line": 168,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/ccr/src/internalClusterTest/java/org/elasticsearch/xpack/ccr/CcrTimeSeriesDataStreamsIT.java",
+      "line": 171,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/ccr/src/internalClusterTest/java/org/elasticsearch/xpack/ccr/CcrTimeSeriesDataStreamsIT.java",
+      "line": 174,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/ccr/src/test/java/org/elasticsearch/xpack/ccr/action/ShardChangesTests.java",
+      "line": 172,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/core/src/main/java/org/elasticsearch/xpack/core/inference/results/StreamingUnifiedChatCompletionResults.java",
+      "line": 38,
+      "code": "J14026"
+    },
+    {
+      "file": "x-pack/plugin/core/src/main/java/org/elasticsearch/xpack/core/ml/action/GetDeploymentStatsAction.java",
+      "line": 108,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/core/src/main/java/org/elasticsearch/xpack/core/ml/inference/ModelAliasMetadata.java",
+      "line": 182,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/core/src/main/java/org/elasticsearch/xpack/core/ml/inference/TrainedModelConfig.java",
+      "line": 1037,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/core/src/main/java/org/elasticsearch/xpack/core/security/authc/ldap/PoolingSessionFactorySettings.java",
+      "line": 33,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/core/src/main/java/org/elasticsearch/xpack/core/security/authc/ldap/PoolingSessionFactorySettings.java",
+      "line": 79,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/core/src/main/java/org/elasticsearch/xpack/core/security/authz/RoleDescriptor.java",
+      "line": 1530,
+      "code": "J11002"
+    },
+    {
+      "file": "x-pack/plugin/core/src/main/java/org/elasticsearch/xpack/core/security/authz/RoleDescriptor.java",
+      "line": 1534,
+      "code": "J11002"
+    },
+    {
+      "file": "x-pack/plugin/core/src/main/java/org/elasticsearch/xpack/core/security/authz/RoleDescriptor.java",
+      "line": 1542,
+      "code": "J11002"
+    },
+    {
+      "file": "x-pack/plugin/core/src/main/java/org/elasticsearch/xpack/core/security/authz/RoleDescriptor.java",
+      "line": 1546,
+      "code": "J11002"
+    },
+    {
+      "file": "x-pack/plugin/core/src/main/java/org/elasticsearch/xpack/core/security/authz/permission/FieldPermissionsDefinition.java",
+      "line": 122,
+      "code": "J11002"
+    },
+    {
+      "file": "x-pack/plugin/core/src/main/java/org/elasticsearch/xpack/core/security/authz/permission/FieldPermissionsDefinition.java",
+      "line": 123,
+      "code": "J11002"
+    },
+    {
+      "file": "x-pack/plugin/core/src/main/java/org/elasticsearch/xpack/core/ssl/X509KeyPairSettings.java",
+      "line": 40,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/core/src/main/java/org/elasticsearch/xpack/core/ssl/X509KeyPairSettings.java",
+      "line": 71,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/core/src/main/java/org/elasticsearch/xpack/core/ssl/X509KeyPairSettings.java",
+      "line": 102,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/core/src/test/java/org/elasticsearch/xpack/core/ml/datafeed/DatafeedConfigBuilderTests.java",
+      "line": 69,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/core/src/test/java/org/elasticsearch/xpack/core/ml/dataframe/analyses/ClassificationTests.java",
+      "line": 117,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/core/src/test/java/org/elasticsearch/xpack/core/ml/dataframe/analyses/RegressionTests.java",
+      "line": 107,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/core/src/test/java/org/elasticsearch/xpack/core/ml/inference/InferenceToXContentCompressorTests.java",
+      "line": 46,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/core/src/test/java/org/elasticsearch/xpack/core/ml/inference/InferenceToXContentCompressorTests.java",
+      "line": 71,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/core/src/test/java/org/elasticsearch/xpack/core/ml/inference/NamedXContentObjectsTests.java",
+      "line": 164,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/core/src/test/java/org/elasticsearch/xpack/core/ml/inference/TrainedModelDefinitionTests.java",
+      "line": 64,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/core/src/test/java/org/elasticsearch/xpack/core/ml/inference/TrainedModelDefinitionTests.java",
+      "line": 84,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/core/src/test/java/org/elasticsearch/xpack/core/ml/inference/preprocessing/MultiTests.java",
+      "line": 62,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/core/src/test/java/org/elasticsearch/xpack/core/ml/inference/preprocessing/MultiTests.java",
+      "line": 66,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/deprecation/src/main/java/org/elasticsearch/xpack/deprecation/NodeDeprecationChecker.java",
+      "line": 42,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/diskbbq/src/internalClusterTest/java/org/elasticsearch/xpack/diskbbq/BBQDiskAutoCalibrateProfileIT.java",
+      "line": 79,
+      "code": "J13006"
+    },
+    {
+      "file": "x-pack/plugin/dlm-frozen-transition/src/main/java/org/elasticsearch/xpack/dlm/frozen/DLMConvertToFrozen.java",
+      "line": 172,
+      "code": "J23001"
+    },
+    {
+      "file": "x-pack/plugin/downsample/src/test/java/org/elasticsearch/xpack/downsample/LastValueFieldDownsamplerTests.java",
+      "line": 184,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/downsample/src/test/java/org/elasticsearch/xpack/downsample/TDigestHistogramFieldDownsamplerTests.java",
+      "line": 167,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/downsample/src/test/java/org/elasticsearch/xpack/downsample/TDigestHistogramFieldDownsamplerTests.java",
+      "line": 167,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/enrich/src/main/java/org/elasticsearch/xpack/enrich/action/InternalExecutePolicyAction.java",
+      "line": 137,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/main/java/org/elasticsearch/xpack/eql/expression/function/EqlFunctionRegistry.java",
+      "line": 67,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/main/java/org/elasticsearch/xpack/eql/parser/EqlParser.java",
+      "line": 156,
+      "code": "J11001"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/main/java/org/elasticsearch/xpack/eql/plan/logical/Tail.java",
+      "line": 32,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/function/scalar/math/ToNumberFunctionPipeTests.java",
+      "line": 92,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/function/scalar/math/ToNumberFunctionPipeTests.java",
+      "line": 108,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/function/scalar/string/EndsWithFunctionPipeTests.java",
+      "line": 58,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/function/scalar/string/EndsWithFunctionPipeTests.java",
+      "line": 59,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/function/scalar/string/EndsWithFunctionPipeTests.java",
+      "line": 89,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/function/scalar/string/EndsWithFunctionPipeTests.java",
+      "line": 99,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/function/scalar/string/EndsWithFunctionPipeTests.java",
+      "line": 107,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/function/scalar/string/EndsWithFunctionPipeTests.java",
+      "line": 108,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/function/scalar/string/StringContainsFunctionPipeTests.java",
+      "line": 68,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/function/scalar/string/StringContainsFunctionPipeTests.java",
+      "line": 69,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/function/scalar/string/StringContainsFunctionPipeTests.java",
+      "line": 105,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/function/scalar/string/StringContainsFunctionPipeTests.java",
+      "line": 115,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/function/scalar/string/StringContainsFunctionPipeTests.java",
+      "line": 123,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/function/scalar/string/StringContainsFunctionPipeTests.java",
+      "line": 124,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/predicate/operator/comparison/InsensitiveBinaryComparisonPipeTests.java",
+      "line": 80,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/predicate/operator/comparison/InsensitiveBinaryComparisonPipeTests.java",
+      "line": 81,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/predicate/operator/comparison/InsensitiveBinaryComparisonPipeTests.java",
+      "line": 116,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/predicate/operator/comparison/InsensitiveBinaryComparisonPipeTests.java",
+      "line": 126,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/predicate/operator/comparison/InsensitiveBinaryComparisonPipeTests.java",
+      "line": 134,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/eql/src/test/java/org/elasticsearch/xpack/eql/expression/predicate/operator/comparison/InsensitiveBinaryComparisonPipeTests.java",
+      "line": 135,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/esql-datasource-grpc/src/main/java/org/elasticsearch/xpack/esql/datasource/grpc/GrpcDataSourcePlugin.java",
+      "line": 57,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/esql-datasource-ndjson/src/main/java/org/elasticsearch/xpack/esql/datasource/ndjson/NdJsonFormatReader.java",
+      "line": 152,
+      "code": "J24002"
+    },
+    {
+      "file": "x-pack/plugin/esql-datasource-parquet/src/test/java/org/elasticsearch/xpack/esql/datasource/parquet/ParquetPushdownMaskGridTests.java",
+      "line": 251,
+      "code": "J20006"
+    },
+    {
+      "file": "x-pack/plugin/esql-datasource-parquet/src/test/java/org/elasticsearch/xpack/esql/datasource/parquet/ParquetPushdownMaskGridTests.java",
+      "line": 263,
+      "code": "J20006"
+    },
+    {
+      "file": "x-pack/plugin/esql-datasource-parquet/src/test/java/org/elasticsearch/xpack/esql/datasource/parquet/ParquetPushdownMaskGridTests.java",
+      "line": 275,
+      "code": "J20006"
+    },
+    {
+      "file": "x-pack/plugin/esql-datasource-parquet/src/test/java/org/elasticsearch/xpack/esql/datasource/parquet/ParquetPushdownMaskGridTests.java",
+      "line": 287,
+      "code": "J20006"
+    },
+    {
+      "file": "x-pack/plugin/esql-datasource-parquet/src/test/java/org/elasticsearch/xpack/esql/datasource/parquet/ParquetPushedExpressionsEvaluatorTests.java",
+      "line": 2784,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/esql-datasource-parquet/src/test/java/org/elasticsearch/xpack/esql/datasource/parquet/ParquetPushedExpressionsEvaluatorTests.java",
+      "line": 2813,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/esql-datasource-parquet/src/test/java/org/elasticsearch/xpack/esql/datasource/parquet/ParquetPushedExpressionsEvaluatorTests.java",
+      "line": 2905,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/main/java/org/elasticsearch/compute/data/TDigestArrayBlock.java",
+      "line": 170,
+      "code": "J20006"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/main/java/org/elasticsearch/compute/lucene/query/LuceneCountOperator.java",
+      "line": 246,
+      "code": "J11002"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/main/java/org/elasticsearch/compute/operator/DriverCompletionInfo.java",
+      "line": 398,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/main/java/org/elasticsearch/compute/operator/DriverSleeps.java",
+      "line": 153,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/main/java/org/elasticsearch/compute/operator/topn/NumericTopNOperator.java",
+      "line": 419,
+      "code": "J20006"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/main/java/org/elasticsearch/compute/operator/topn/NumericTopNOperator.java",
+      "line": 431,
+      "code": "J20006"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/main/java/org/elasticsearch/compute/operator/topn/NumericTopNOperator.java",
+      "line": 446,
+      "code": "J20006"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/main/java/org/elasticsearch/compute/operator/topn/NumericTopNOperator.java",
+      "line": 458,
+      "code": "J20006"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/test/java/org/elasticsearch/compute/aggregation/WindowGroupingPartialAggregatorFunctionTests.java",
+      "line": 165,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/test/java/org/elasticsearch/compute/operator/DimsPackerTests.java",
+      "line": 282,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/test/java/org/elasticsearch/compute/operator/DriverSleepsTests.java",
+      "line": 160,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/test/java/org/elasticsearch/compute/operator/DriverSleepsTests.java",
+      "line": 182,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/test/java/org/elasticsearch/compute/operator/fetch/FetchGatherTests.java",
+      "line": 289,
+      "code": "J20006"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/test/java/org/elasticsearch/compute/operator/fetch/FetchGatherTests.java",
+      "line": 296,
+      "code": "J20006"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/test/java/org/elasticsearch/compute/operator/topn/NumericTopNOperatorTests.java",
+      "line": 532,
+      "code": "J20006"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/test/java/org/elasticsearch/compute/operator/topn/NumericTopNOperatorTests.java",
+      "line": 554,
+      "code": "J20006"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/test/java/org/elasticsearch/compute/operator/topn/NumericTopNOperatorTests.java",
+      "line": 576,
+      "code": "J20006"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/test/java/org/elasticsearch/compute/operator/topn/TopNOperatorTests.java",
+      "line": 1585,
+      "code": "J01001"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/test/java/org/elasticsearch/compute/operator/topn/TopNOperatorTests.java",
+      "line": 1585,
+      "code": "J01104"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/test/java/org/elasticsearch/compute/operator/topn/TopNOperatorTests.java",
+      "line": 1590,
+      "code": "J01001"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/test/java/org/elasticsearch/compute/operator/topn/TopNOperatorTests.java",
+      "line": 1590,
+      "code": "J01104"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/test/java/org/elasticsearch/compute/operator/topn/TopNOperatorTests.java",
+      "line": 2991,
+      "code": "J01001"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/test/java/org/elasticsearch/compute/operator/topn/TopNOperatorTests.java",
+      "line": 2991,
+      "code": "J01104"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/test/java/org/elasticsearch/compute/operator/topn/TopNOperatorTests.java",
+      "line": 2996,
+      "code": "J01001"
+    },
+    {
+      "file": "x-pack/plugin/esql/compute/src/test/java/org/elasticsearch/compute/operator/topn/TopNOperatorTests.java",
+      "line": 2996,
+      "code": "J01104"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/internalClusterTest/java/org/elasticsearch/xpack/esql/action/EsqlActionIT.java",
+      "line": 167,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/internalClusterTest/java/org/elasticsearch/xpack/esql/action/ExternalAsyncStopAndCancelIT.java",
+      "line": 133,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/internalClusterTest/java/org/elasticsearch/xpack/esql/action/FromDatasetViewIT.java",
+      "line": 875,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/internalClusterTest/java/org/elasticsearch/xpack/esql/action/ViewSettingsIT.java",
+      "line": 1174,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/internalClusterTest/java/org/elasticsearch/xpack/esql/spatial/SpatialGridLicenseTestCase.java",
+      "line": 54,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/internalClusterTest/java/org/elasticsearch/xpack/esql/spatial/SpatialPushDownGeoPointIT.java",
+      "line": 27,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/EsqlResolveFieldsAction.java",
+      "line": 49,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 156,
+      "code": "J01001"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 156,
+      "code": "J01104"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 156,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 156,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 156,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 157,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 157,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 158,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 158,
+      "code": "J19008"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 163,
+      "code": "J01001"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 163,
+      "code": "J01104"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 163,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 163,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 163,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 164,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 164,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 165,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/action/ResponseValueUtils.java",
+      "line": 165,
+      "code": "J19008"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/analysis/InsertDefaultInnerTimeSeriesAggregate.java",
+      "line": 79,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/analysis/rules/ResolveUnmapped.java",
+      "line": 511,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/datasources/DatasetResolver.java",
+      "line": 266,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/expression/function/aggregate/FromPartial.java",
+      "line": 77,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/expression/function/aggregate/ToPartial.java",
+      "line": 101,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/expression/function/fulltext/FullTextFunction.java",
+      "line": 311,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/expression/function/fulltext/FullTextFunction.java",
+      "line": 320,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/expression/function/fulltext/FullTextFunction.java",
+      "line": 320,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/expression/function/scalar/conditional/Case.java",
+      "line": 604,
+      "code": "J11002"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/expression/function/scalar/string/JsonString.java",
+      "line": 419,
+      "code": "J11002"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/expression/predicate/operator/arithmetic/Div.java",
+      "line": 85,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/expression/predicate/operator/arithmetic/Mod.java",
+      "line": 73,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/inference/InferenceService.java",
+      "line": 95,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/optimizer/rules/logical/PropagateEquals.java",
+      "line": 188,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/optimizer/rules/logical/PropagateEquals.java",
+      "line": 357,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/optimizer/rules/physical/local/PushFiltersToSource.java",
+      "line": 239,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/parser/EsqlBaseLexer.java",
+      "line": 520,
+      "code": "J08040"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/parser/PromqlParser.java",
+      "line": 240,
+      "code": "J11001"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/plan/logical/promql/selector/LabelMatchers.java",
+      "line": 172,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/main/java/org/elasticsearch/xpack/esql/plugin/DataNodeComputeHandler.java",
+      "line": 255,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/action/EsqlStreamResponseListenerTests.java",
+      "line": 786,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/analysis/DetermineUnmappedFieldsToKeepTests.java",
+      "line": 1108,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/analysis/DetermineUnmappedFieldsToKeepTests.java",
+      "line": 1108,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/core/async/StoredAsyncResponseTests.java",
+      "line": 83,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/datasources/DataSourceModuleLazyLoadingTests.java",
+      "line": 357,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/datasources/DataSourceModuleTests.java",
+      "line": 110,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/datasources/DataSourceModuleTests.java",
+      "line": 1264,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/datasources/FileSourceFactoryValidationTests.java",
+      "line": 251,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/datasources/StorageProviderRegistryTests.java",
+      "line": 55,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/expression/function/scalar/histogram/HistogramPercentileTests.java",
+      "line": 103,
+      "code": "J20006"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/expression/function/scalar/string/SplitTests.java",
+      "line": 50,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/optimizer/LogicalPlanOptimizerTests.java",
+      "line": 6840,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/optimizer/PhysicalPlanOptimizerTests.java",
+      "line": 3432,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/optimizer/PhysicalPlanOptimizerTests.java",
+      "line": 3433,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/optimizer/promql/PromqlCoverageAnalyzer.java",
+      "line": 351,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/optimizer/rules/logical/PropagateEqualsTests.java",
+      "line": 160,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/optimizer/rules/logical/PropagateEqualsTests.java",
+      "line": 173,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/optimizer/rules/logical/PropagateEqualsTests.java",
+      "line": 292,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/optimizer/rules/logical/PushDownAndCombineFiltersTests.java",
+      "line": 2886,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/parser/promql/PromqlParserUtilsTests.java",
+      "line": 71,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/plan/logical/InlineStatsSerializationTests.java",
+      "line": 40,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/plan/logical/ProjectSerializationTests.java",
+      "line": 32,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/plan/logical/highlight/HighlightSupportTests.java",
+      "line": 65,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/plan/logical/highlight/HighlightSupportTests.java",
+      "line": 79,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/plan/physical/AggregateExecSerializationTests.java",
+      "line": 54,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/plan/physical/AggregateExecSerializationTests.java",
+      "line": 83,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/plan/physical/ProjectExecSerializationTests.java",
+      "line": 36,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/tree/EsqlNodeSubclassTests.java",
+      "line": 805,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/esql/src/test/java/org/elasticsearch/xpack/esql/view/RestPutViewActionTests.java",
+      "line": 77,
+      "code": "J13006"
+    },
+    {
+      "file": "x-pack/plugin/fleet/src/internalClusterTest/java/org/elasticsearch/xpack/fleet/action/FleetSearchRemoteIndicesDisallowedIT.java",
+      "line": 31,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/fleet/src/internalClusterTest/java/org/elasticsearch/xpack/fleet/action/FleetSearchSliceSupportIT.java",
+      "line": 34,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/fleet/src/internalClusterTest/java/org/elasticsearch/xpack/fleet/action/GetGlobalCheckpointsActionIT.java",
+      "line": 47,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/fleet/src/internalClusterTest/java/org/elasticsearch/xpack/fleet/action/SearchUsageStatsIT.java",
+      "line": 38,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/ilm/src/test/java/org/elasticsearch/xpack/ilm/IndexLifecycleRunnerTests.java",
+      "line": 231,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/ilm/src/test/java/org/elasticsearch/xpack/ilm/IndexLifecycleRunnerTests.java",
+      "line": 1032,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/ilm/src/test/java/org/elasticsearch/xpack/ilm/PolicyStepsRegistryTests.java",
+      "line": 91,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/ilm/src/test/java/org/elasticsearch/xpack/ilm/PolicyStepsRegistryTests.java",
+      "line": 154,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/ilm/src/test/java/org/elasticsearch/xpack/ilm/PolicyStepsRegistryTests.java",
+      "line": 415,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/ilm/src/test/java/org/elasticsearch/xpack/ilm/PolicyStepsRegistryTests.java",
+      "line": 443,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/internalClusterTest/java/org/elasticsearch/xpack/inference/integration/AbstractInferenceFieldDiversifyRetrieverIT.java",
+      "line": 193,
+      "code": "J13006"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/mapper/SemanticFieldMapper.java",
+      "line": 263,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/mapper/SemanticFieldMapper.java",
+      "line": 274,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/mapper/SemanticFieldMapper.java",
+      "line": 292,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/mapper/SemanticFieldMapper.java",
+      "line": 304,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/mapper/SemanticFieldMapper.java",
+      "line": 336,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/SenderService.java",
+      "line": 202,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/SenderService.java",
+      "line": 223,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/ai21/completion/Ai21ChatCompletionServiceSettings.java",
+      "line": 70,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/ai21/completion/Ai21ChatCompletionServiceSettings.java",
+      "line": 71,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/ai21/completion/Ai21ChatCompletionServiceSettings.java",
+      "line": 185,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/alibabacloudsearch/embeddings/AlibabaCloudSearchEmbeddingsServiceSettings.java",
+      "line": 58,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/alibabacloudsearch/embeddings/AlibabaCloudSearchEmbeddingsServiceSettings.java",
+      "line": 59,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/alibabacloudsearch/embeddings/AlibabaCloudSearchEmbeddingsServiceSettings.java",
+      "line": 60,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/alibabacloudsearch/embeddings/AlibabaCloudSearchEmbeddingsServiceSettings.java",
+      "line": 61,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/alibabacloudsearch/embeddings/AlibabaCloudSearchEmbeddingsServiceSettings.java",
+      "line": 62,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/alibabacloudsearch/embeddings/AlibabaCloudSearchEmbeddingsServiceSettings.java",
+      "line": 174,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/alibabacloudsearch/embeddings/AlibabaCloudSearchEmbeddingsServiceSettings.java",
+      "line": 175,
+      "code": "J06006"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/alibabacloudsearch/embeddings/AlibabaCloudSearchEmbeddingsServiceSettings.java",
+      "line": 180,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/amazonbedrock/embeddings/AmazonBedrockEmbeddingsServiceSettings.java",
+      "line": 54,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/amazonbedrock/embeddings/AmazonBedrockEmbeddingsServiceSettings.java",
+      "line": 57,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/amazonbedrock/embeddings/AmazonBedrockEmbeddingsServiceSettings.java",
+      "line": 58,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/amazonbedrock/embeddings/AmazonBedrockEmbeddingsServiceSettings.java",
+      "line": 60,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/amazonbedrock/embeddings/AmazonBedrockEmbeddingsServiceSettings.java",
+      "line": 61,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/amazonbedrock/embeddings/AmazonBedrockEmbeddingsServiceSettings.java",
+      "line": 62,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/amazonbedrock/embeddings/AmazonBedrockEmbeddingsServiceSettings.java",
+      "line": 256,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/amazonbedrock/embeddings/AmazonBedrockEmbeddingsServiceSettings.java",
+      "line": 257,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/amazonbedrock/embeddings/AmazonBedrockEmbeddingsServiceSettings.java",
+      "line": 258,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/anthropic/completion/AnthropicChatCompletionServiceSettings.java",
+      "line": 75,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/anthropic/completion/AnthropicChatCompletionServiceSettings.java",
+      "line": 76,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/anthropic/completion/AnthropicChatCompletionServiceSettings.java",
+      "line": 77,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/anthropic/completion/AnthropicChatCompletionServiceSettings.java",
+      "line": 167,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/cohere/embeddings/CohereEmbeddingsServiceSettings.java",
+      "line": 126,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/cohere/embeddings/CohereEmbeddingsServiceSettings.java",
+      "line": 127,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/cohere/embeddings/CohereEmbeddingsServiceSettings.java",
+      "line": 128,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/elastic/response/ElasticInferenceServiceAuthorizationResponseEntity.java",
+      "line": 278,
+      "code": "J14026"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/groq/completion/GroqChatCompletionServiceSettings.java",
+      "line": 75,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/groq/completion/GroqChatCompletionServiceSettings.java",
+      "line": 76,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/groq/completion/GroqChatCompletionServiceSettings.java",
+      "line": 77,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/groq/completion/GroqChatCompletionServiceSettings.java",
+      "line": 78,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/groq/completion/GroqChatCompletionServiceSettings.java",
+      "line": 247,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/huggingface/completion/HuggingFaceChatCompletionServiceSettings.java",
+      "line": 76,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/huggingface/completion/HuggingFaceChatCompletionServiceSettings.java",
+      "line": 77,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/huggingface/completion/HuggingFaceChatCompletionServiceSettings.java",
+      "line": 78,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/huggingface/completion/HuggingFaceChatCompletionServiceSettings.java",
+      "line": 252,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/huggingface/elser/HuggingFaceElserServiceSettings.java",
+      "line": 74,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/huggingface/elser/HuggingFaceElserServiceSettings.java",
+      "line": 75,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/huggingface/elser/HuggingFaceElserServiceSettings.java",
+      "line": 230,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/huggingface/rerank/HuggingFaceRerankServiceSettings.java",
+      "line": 78,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/huggingface/rerank/HuggingFaceRerankServiceSettings.java",
+      "line": 79,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/huggingface/rerank/HuggingFaceRerankServiceSettings.java",
+      "line": 236,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/ibmwatsonx/embeddings/IbmWatsonxEmbeddingsServiceSettings.java",
+      "line": 59,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/ibmwatsonx/embeddings/IbmWatsonxEmbeddingsServiceSettings.java",
+      "line": 60,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/ibmwatsonx/embeddings/IbmWatsonxEmbeddingsServiceSettings.java",
+      "line": 61,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/ibmwatsonx/embeddings/IbmWatsonxEmbeddingsServiceSettings.java",
+      "line": 62,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/ibmwatsonx/embeddings/IbmWatsonxEmbeddingsServiceSettings.java",
+      "line": 63,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/ibmwatsonx/embeddings/IbmWatsonxEmbeddingsServiceSettings.java",
+      "line": 245,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/ibmwatsonx/embeddings/IbmWatsonxEmbeddingsServiceSettings.java",
+      "line": 246,
+      "code": "J06006"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/ibmwatsonx/embeddings/IbmWatsonxEmbeddingsServiceSettings.java",
+      "line": 251,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/llama/embeddings/LlamaEmbeddingsServiceSettings.java",
+      "line": 58,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/llama/embeddings/LlamaEmbeddingsServiceSettings.java",
+      "line": 59,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/llama/embeddings/LlamaEmbeddingsServiceSettings.java",
+      "line": 60,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/llama/embeddings/LlamaEmbeddingsServiceSettings.java",
+      "line": 61,
+      "code": "J08010"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/llama/embeddings/LlamaEmbeddingsServiceSettings.java",
+      "line": 62,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/llama/embeddings/LlamaEmbeddingsServiceSettings.java",
+      "line": 241,
+      "code": "J10003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/llama/embeddings/LlamaEmbeddingsServiceSettings.java",
+      "line": 242,
+      "code": "J06006"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/main/java/org/elasticsearch/xpack/inference/services/llama/embeddings/LlamaEmbeddingsServiceSettings.java",
+      "line": 247,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/test/java/org/elasticsearch/xpack/inference/common/parser/ServiceSettingsOPBuilderTests.java",
+      "line": 87,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/test/java/org/elasticsearch/xpack/inference/common/parser/ServiceSettingsOPBuilderTests.java",
+      "line": 103,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/test/java/org/elasticsearch/xpack/inference/common/parser/ServiceSettingsOPBuilderTests.java",
+      "line": 269,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/test/java/org/elasticsearch/xpack/inference/common/parser/ServiceSettingsOPBuilderTests.java",
+      "line": 354,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/test/java/org/elasticsearch/xpack/inference/common/parser/UpdateServiceSettingsOPBuilderTests.java",
+      "line": 52,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/test/java/org/elasticsearch/xpack/inference/common/parser/UpdateServiceSettingsOPBuilderTests.java",
+      "line": 61,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/test/java/org/elasticsearch/xpack/inference/common/parser/UpdateServiceSettingsOPBuilderTests.java",
+      "line": 70,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/test/java/org/elasticsearch/xpack/inference/common/parser/UpdateServiceSettingsOPBuilderTests.java",
+      "line": 79,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/test/java/org/elasticsearch/xpack/inference/common/parser/UpdateServiceSettingsOPBuilderTests.java",
+      "line": 179,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/test/java/org/elasticsearch/xpack/inference/services/custom/CustomServiceSettingsTests.java",
+      "line": 849,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/test/java/org/elasticsearch/xpack/inference/services/openai/OpenAiUnifiedStreamingProcessorTests.java",
+      "line": 585,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/test/java/org/elasticsearch/xpack/inference/services/openai/OpenAiUnifiedStreamingProcessorTests.java",
+      "line": 586,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/inference/src/test/java/org/elasticsearch/xpack/inference/services/openai/OpenAiUnifiedStreamingProcessorTests.java",
+      "line": 592,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/kql/src/test/java/org/elasticsearch/xpack/kql/query/KqlQueryBuilderTests.java",
+      "line": 116,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/logsdb/src/test/java/org/elasticsearch/xpack/logsdb/patterntext/PatternTextIntegrationTests.java",
+      "line": 447,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/mapper-aggregate-metric/src/main/java/org/elasticsearch/xpack/aggregatemetric/mapper/AggregateMetricDoubleFieldMapper.java",
+      "line": 163,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/mapper-unsigned-long/src/main/java/org/elasticsearch/xpack/unsignedlong/UnsignedLongFieldMapper.java",
+      "line": 131,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/ml/src/main/java/org/elasticsearch/xpack/ml/aggs/categorization/InternalCategorizationAggregation.java",
+      "line": 83,
+      "code": "J11002"
+    },
+    {
+      "file": "x-pack/plugin/ml/src/main/java/org/elasticsearch/xpack/ml/inference/nlp/NerProcessor.java",
+      "line": 174,
+      "code": "J14026"
+    },
+    {
+      "file": "x-pack/plugin/ml/src/main/java/org/elasticsearch/xpack/ml/job/process/autodetect/JobModelSnapshotUpgrader.java",
+      "line": 346,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/ml/src/main/java/org/elasticsearch/xpack/ml/rest/cat/RestCatTrainedModelsAction.java",
+      "line": 99,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/ml/src/test/java/org/elasticsearch/xpack/ml/action/job/TransportDeleteExpiredDataActionTests.java",
+      "line": 90,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/ml/src/test/java/org/elasticsearch/xpack/ml/action/job/TransportDeleteExpiredDataActionTests.java",
+      "line": 110,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/ml/src/test/java/org/elasticsearch/xpack/ml/action/job/TransportDeleteExpiredDataActionTests.java",
+      "line": 138,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/ml/src/test/java/org/elasticsearch/xpack/ml/aggs/frequentitemsets/FrequentItemSetWireSerializationTests.java",
+      "line": 19,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/profiling/src/internalClusterTest/java/org/elasticsearch/xpack/profiling/action/ProfilingTestCase.java",
+      "line": 79,
+      "code": "J13006"
+    },
+    {
+      "file": "x-pack/plugin/ql/src/main/java/org/elasticsearch/xpack/ql/optimizer/OptimizerRules.java",
+      "line": 477,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/ql/src/main/java/org/elasticsearch/xpack/ql/optimizer/OptimizerRules.java",
+      "line": 637,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/ql/src/main/java/org/elasticsearch/xpack/ql/optimizer/OptimizerRules.java",
+      "line": 766,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/ql/src/main/java/org/elasticsearch/xpack/ql/optimizer/OptimizerRules.java",
+      "line": 795,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/ql/src/test/java/org/elasticsearch/xpack/ql/async/StoredAsyncResponseTests.java",
+      "line": 83,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/ql/src/test/java/org/elasticsearch/xpack/ql/expression/function/FunctionRegistryTests.java",
+      "line": 174,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/ql/src/test/java/org/elasticsearch/xpack/ql/tree/NodeSubclassTests.java",
+      "line": 614,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/rank-vectors/src/main/java/org/elasticsearch/xpack/rank/vectors/mapper/RankVectorsFieldMapper.java",
+      "line": 78,
+      "code": "J24001"
+    },
+    {
+      "file": "x-pack/plugin/rank-vectors/src/main/java/org/elasticsearch/xpack/rank/vectors/mapper/RankVectorsFieldMapper.java",
+      "line": 83,
+      "code": "J24001"
+    },
+    {
+      "file": "x-pack/plugin/rank-vectors/src/main/java/org/elasticsearch/xpack/rank/vectors/mapper/RankVectorsFieldMapper.java",
+      "line": 91,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/rank-vectors/src/main/java/org/elasticsearch/xpack/rank/vectors/mapper/RankVectorsFieldMapper.java",
+      "line": 100,
+      "code": "J24001"
+    },
+    {
+      "file": "x-pack/plugin/rank-vectors/src/main/java/org/elasticsearch/xpack/rank/vectors/mapper/RankVectorsFieldMapper.java",
+      "line": 105,
+      "code": "J08008"
+    },
+    {
+      "file": "x-pack/plugin/rank-vectors/src/main/java/org/elasticsearch/xpack/rank/vectors/mapper/RankVectorsFieldMapper.java",
+      "line": 105,
+      "code": "J08008"
+    },
+    {
+      "file": "x-pack/plugin/rank-vectors/src/main/java/org/elasticsearch/xpack/rank/vectors/mapper/RankVectorsFieldMapper.java",
+      "line": 105,
+      "code": "J24001"
+    },
+    {
+      "file": "x-pack/plugin/rank-vectors/src/main/java/org/elasticsearch/xpack/rank/vectors/mapper/RankVectorsFieldMapper.java",
+      "line": 105,
+      "code": "J24001"
+    },
+    {
+      "file": "x-pack/plugin/rank-vectors/src/main/java/org/elasticsearch/xpack/rank/vectors/mapper/RankVectorsFieldMapper.java",
+      "line": 107,
+      "code": "J24001"
+    },
+    {
+      "file": "x-pack/plugin/rank-vectors/src/main/java/org/elasticsearch/xpack/rank/vectors/mapper/RankVectorsFieldMapper.java",
+      "line": 111,
+      "code": "J08008"
+    },
+    {
+      "file": "x-pack/plugin/rank-vectors/src/main/java/org/elasticsearch/xpack/rank/vectors/mapper/RankVectorsFieldMapper.java",
+      "line": 111,
+      "code": "J24001"
+    },
+    {
+      "file": "x-pack/plugin/rank-vectors/src/main/java/org/elasticsearch/xpack/rank/vectors/mapper/RankVectorsFieldMapper.java",
+      "line": 112,
+      "code": "J24001"
+    },
+    {
+      "file": "x-pack/plugin/searchable-snapshots/src/internalClusterTest/java/org/elasticsearch/xpack/searchablesnapshots/allocation/SearchableSnapshotDiskThresholdIntegTests.java",
+      "line": 96,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/searchable-snapshots/src/test/java/org/elasticsearch/xpack/searchablesnapshots/cache/full/PersistentCacheTests.java",
+      "line": 194,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/security/src/internalClusterTest/java/org/elasticsearch/xpack/security/authc/ApiKeyIntegTests.java",
+      "line": 2141,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/security/src/internalClusterTest/java/org/elasticsearch/xpack/security/authc/ApiKeyIntegTests.java",
+      "line": 3657,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/security/src/internalClusterTest/java/org/elasticsearch/xpack/security/authc/ApiKeyIntegTests.java",
+      "line": 3658,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/security/src/main/java/org/elasticsearch/xpack/security/authc/saml/SamlMetadataResolver.java",
+      "line": 456,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/security/src/main/java/org/elasticsearch/xpack/security/authc/saml/SamlMetadataResolver.java",
+      "line": 459,
+      "code": "J11002"
+    },
+    {
+      "file": "x-pack/plugin/security/src/main/java/org/elasticsearch/xpack/security/authc/service/UserManagedServiceAccountStore.java",
+      "line": 451,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/security/src/main/java/org/elasticsearch/xpack/security/authz/store/CompositeRolesStore.java",
+      "line": 842,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/security/src/main/java/org/elasticsearch/xpack/security/authz/store/CompositeRolesStore.java",
+      "line": 871,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/security/src/main/java/org/elasticsearch/xpack/security/transport/CrossClusterAccessTransportInterceptor.java",
+      "line": 249,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/security/src/main/java/org/elasticsearch/xpack/security/transport/CrossClusterAccessTransportInterceptor.java",
+      "line": 285,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/security/src/main/java/org/elasticsearch/xpack/security/transport/CrossClusterApiKeySigningConfigReloader.java",
+      "line": 119,
+      "code": "J23001"
+    },
+    {
+      "file": "x-pack/plugin/security/src/test/java/org/elasticsearch/xpack/security/action/user/TransportGetUsersActionTests.java",
+      "line": 576,
+      "code": "J08034"
+    },
+    {
+      "file": "x-pack/plugin/security/src/test/java/org/elasticsearch/xpack/security/authc/kerberos/KerberosAuthenticationTokenTests.java",
+      "line": 39,
+      "code": "J01001"
+    },
+    {
+      "file": "x-pack/plugin/security/src/test/java/org/elasticsearch/xpack/security/authc/kerberos/KerberosAuthenticationTokenTests.java",
+      "line": 39,
+      "code": "J01002"
+    },
+    {
+      "file": "x-pack/plugin/security/src/test/java/org/elasticsearch/xpack/security/authc/ldap/ActiveDirectoryRealmTests.java",
+      "line": 531,
+      "code": "J13006"
+    },
+    {
+      "file": "x-pack/plugin/security/src/test/java/org/elasticsearch/xpack/security/authc/service/ElasticServiceAccountsTests.java",
+      "line": 355,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/security/src/test/java/org/elasticsearch/xpack/security/authz/AuthorizationServiceIntegTests.java",
+      "line": 136,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/security/src/test/java/org/elasticsearch/xpack/security/authz/store/CompositeRolesStoreTests.java",
+      "line": 3334,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/security/src/test/java/org/elasticsearch/xpack/security/authz/store/CompositeRolesStoreTests.java",
+      "line": 3416,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/security/src/test/java/org/elasticsearch/xpack/security/operator/DefaultOperatorOnlyRegistryTests.java",
+      "line": 87,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/security/src/test/java/org/elasticsearch/xpack/security/support/SecurityIndexManagerTests.java",
+      "line": 519,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/security/src/test/java/org/elasticsearch/xpack/security/support/SecurityIndexManagerTests.java",
+      "line": 557,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/snapshot-repo-test-kit/src/internalClusterTest/java/org/elasticsearch/repositories/blobstore/testkit/integrity/RepositoryVerifyIntegrityIT.java",
+      "line": 177,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/snapshot-repo-test-kit/src/internalClusterTest/java/org/elasticsearch/repositories/blobstore/testkit/integrity/RepositoryVerifyIntegrityIT.java",
+      "line": 201,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/snapshot-repo-test-kit/src/internalClusterTest/java/org/elasticsearch/repositories/blobstore/testkit/integrity/RepositoryVerifyIntegrityIT.java",
+      "line": 218,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/snapshot-repo-test-kit/src/internalClusterTest/java/org/elasticsearch/repositories/blobstore/testkit/integrity/RepositoryVerifyIntegrityIT.java",
+      "line": 219,
+      "code": "J06004"
+    },
+    {
+      "file": "x-pack/plugin/snapshot-repo-test-kit/src/main/java/org/elasticsearch/repositories/blobstore/testkit/analyze/RepositoryAnalyzeAction.java",
+      "line": 845,
+      "code": "J11001"
+    },
+    {
+      "file": "x-pack/plugin/spatial/src/internalClusterTest/java/org/elasticsearch/xpack/spatial/search/GeoGridAggAndQueryConsistencyIT.java",
+      "line": 70,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/spatial/src/internalClusterTest/java/org/elasticsearch/xpack/spatial/search/GeoGridAggAndQueryConsistencyIT.java",
+      "line": 70,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/sql/qa/jdbc/src/main/java/org/elasticsearch/xpack/sql/qa/jdbc/ResultSetTestCase.java",
+      "line": 1041,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/sql/sql-proto/src/main/java/org/elasticsearch/xpack/sql/proto/SqlVersion.java",
+      "line": 51,
+      "code": "J08002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/analysis/analyzer/Analyzer.java",
+      "line": 689,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/analysis/analyzer/Analyzer.java",
+      "line": 715,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/analysis/analyzer/Analyzer.java",
+      "line": 995,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 158,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 159,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 182,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 184,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 190,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 191,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 192,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 193,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 194,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 195,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 206,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 207,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 208,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 209,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 210,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 211,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 212,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 213,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 215,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 216,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 217,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 224,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 238,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 240,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 243,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 249,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 256,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 257,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 259,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 261,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 264,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 265,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 266,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 267,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 270,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 271,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 275,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistry.java",
+      "line": 281,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/parser/SqlParser.java",
+      "line": 200,
+      "code": "J11001"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/plan/logical/command/Debug.java",
+      "line": 82,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/planner/QueryFolder.java",
+      "line": 841,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/querydsl/agg/Aggs.java",
+      "line": 111,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/main/java/org/elasticsearch/xpack/sql/session/SqlSession.java",
+      "line": 134,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/SqlFunctionRegistryTests.java",
+      "line": 106,
+      "code": "J10002"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateAddPipeTests.java",
+      "line": 65,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateAddPipeTests.java",
+      "line": 66,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateAddPipeTests.java",
+      "line": 67,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateAddPipeTests.java",
+      "line": 105,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateAddPipeTests.java",
+      "line": 116,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateAddPipeTests.java",
+      "line": 127,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateAddPipeTests.java",
+      "line": 135,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateAddPipeTests.java",
+      "line": 136,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateAddPipeTests.java",
+      "line": 137,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateDiffPipeTests.java",
+      "line": 69,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateDiffPipeTests.java",
+      "line": 70,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateDiffPipeTests.java",
+      "line": 71,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateDiffPipeTests.java",
+      "line": 111,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateDiffPipeTests.java",
+      "line": 122,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateDiffPipeTests.java",
+      "line": 133,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateDiffPipeTests.java",
+      "line": 141,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateDiffPipeTests.java",
+      "line": 142,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateDiffPipeTests.java",
+      "line": 143,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DatePartPipeTests.java",
+      "line": 64,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DatePartPipeTests.java",
+      "line": 65,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DatePartPipeTests.java",
+      "line": 95,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DatePartPipeTests.java",
+      "line": 105,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DatePartPipeTests.java",
+      "line": 113,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DatePartPipeTests.java",
+      "line": 114,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTimeFormatPipeTests.java",
+      "line": 78,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTimeFormatPipeTests.java",
+      "line": 79,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTimeFormatPipeTests.java",
+      "line": 109,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTimeFormatPipeTests.java",
+      "line": 120,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTimeFormatPipeTests.java",
+      "line": 129,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTimeFormatPipeTests.java",
+      "line": 130,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTimeParsePipeTests.java",
+      "line": 78,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTimeParsePipeTests.java",
+      "line": 79,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTimeParsePipeTests.java",
+      "line": 108,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTimeParsePipeTests.java",
+      "line": 119,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTimeParsePipeTests.java",
+      "line": 138,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTimeParsePipeTests.java",
+      "line": 139,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTruncPipeTests.java",
+      "line": 64,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTruncPipeTests.java",
+      "line": 65,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTruncPipeTests.java",
+      "line": 95,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTruncPipeTests.java",
+      "line": 105,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTruncPipeTests.java",
+      "line": 113,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/datetime/DateTruncPipeTests.java",
+      "line": 114,
+      "code": "J08007"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/string/BinaryStringNumericPipeTests.java",
+      "line": 78,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/string/BinaryStringNumericPipeTests.java",
+      "line": 79,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/string/BinaryStringNumericPipeTests.java",
+      "line": 108,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/string/BinaryStringNumericPipeTests.java",
+      "line": 118,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/string/BinaryStringNumericPipeTests.java",
+      "line": 126,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/string/BinaryStringNumericPipeTests.java",
+      "line": 127,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/string/BinaryStringStringPipeTests.java",
+      "line": 61,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/string/BinaryStringStringPipeTests.java",
+      "line": 62,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/string/BinaryStringStringPipeTests.java",
+      "line": 91,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/string/BinaryStringStringPipeTests.java",
+      "line": 101,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/string/BinaryStringStringPipeTests.java",
+      "line": 109,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/expression/function/scalar/string/BinaryStringStringPipeTests.java",
+      "line": 110,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/sql/src/test/java/org/elasticsearch/xpack/sql/optimizer/OptimizerRunTests.java",
+      "line": 189,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/main/java/org/elasticsearch/xpack/stateless/commits/VirtualBatchedCompoundCommit.java",
+      "line": 292,
+      "code": "J23001"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/cluster/coordination/BlobStoreSyncDirectoryTests.java",
+      "line": 154,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/commits/ReplicatedContentTests.java",
+      "line": 174,
+      "code": "J11002"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobCacheIndexInputTests.java",
+      "line": 377,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobCacheIndexInputTests.java",
+      "line": 1262,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobCacheIndexInputTests.java",
+      "line": 1356,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobCacheIndexInputTests.java",
+      "line": 1463,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobCacheIndexInputTests.java",
+      "line": 1527,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobStoreCacheDirectoryHintTests.java",
+      "line": 138,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobStoreCacheDirectoryHintTests.java",
+      "line": 160,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobStoreCacheDirectoryHintTests.java",
+      "line": 187,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobStoreCacheDirectoryHintTests.java",
+      "line": 223,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobStoreCacheDirectoryHintTests.java",
+      "line": 255,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobStoreCacheDirectoryHintTests.java",
+      "line": 285,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobStoreCacheDirectoryHintTests.java",
+      "line": 322,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobStoreCacheDirectoryHintTests.java",
+      "line": 349,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobStoreCacheDirectoryHintTests.java",
+      "line": 387,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobStoreCacheDirectoryHintTests.java",
+      "line": 410,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobStoreCacheDirectoryHintTests.java",
+      "line": 444,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobStoreCacheDirectoryHintTests.java",
+      "line": 472,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobStoreCacheDirectoryHintTests.java",
+      "line": 496,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/BlobStoreCacheDirectoryHintTests.java",
+      "line": 532,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/ReopeningIndexInputTests.java",
+      "line": 185,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/ReopeningIndexInputTests.java",
+      "line": 194,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/ReopeningIndexInputTests.java",
+      "line": 206,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/ReopeningIndexInputTests.java",
+      "line": 212,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/ReopeningIndexInputTests.java",
+      "line": 216,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/ReopeningIndexInputTests.java",
+      "line": 227,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/ReopeningIndexInputTests.java",
+      "line": 234,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/ReopeningIndexInputTests.java",
+      "line": 238,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/ReopeningIndexInputTests.java",
+      "line": 243,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/SearchDirectoryStoreMetricsTests.java",
+      "line": 49,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/SearchDirectoryStoreMetricsTests.java",
+      "line": 52,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/stateless/src/test/java/org/elasticsearch/xpack/stateless/lucene/SearchDirectoryStoreMetricsTests.java",
+      "line": 57,
+      "code": "J06005"
+    },
+    {
+      "file": "x-pack/plugin/text-structure/src/main/java/org/elasticsearch/xpack/textstructure/structurefinder/TimestampFormatFinder.java",
+      "line": 1284,
+      "code": "J08001"
+    },
+    {
+      "file": "x-pack/plugin/text-structure/src/main/java/org/elasticsearch/xpack/textstructure/structurefinder/TimestampFormatFinder.java",
+      "line": 1291,
+      "code": "J11003"
+    },
+    {
+      "file": "x-pack/plugin/transform/src/main/java/org/elasticsearch/xpack/transform/TransformUsageTransportAction.java",
+      "line": 155,
+      "code": "J11006"
+    },
+    {
+      "file": "x-pack/plugin/transform/src/main/java/org/elasticsearch/xpack/transform/action/TransportUpgradeTransformsAction.java",
+      "line": 248,
+      "code": "J08009"
+    },
+    {
+      "file": "x-pack/plugin/watcher/src/main/java/org/elasticsearch/xpack/watcher/trigger/schedule/CronnableSchedule.java",
+      "line": 24,
+      "code": "J24002"
+    },
+    {
+      "file": "x-pack/plugin/watcher/src/test/java/org/elasticsearch/xpack/watcher/actions/slack/SlackActionTests.java",
+      "line": 131,
+      "code": "J11003"
+    }
+  ],
+  "excluded_paths": []
+}

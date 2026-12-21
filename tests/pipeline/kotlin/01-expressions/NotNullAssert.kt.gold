@@ -1,0 +1,131 @@
+## Source
+fun len(s: String?): Int {
+    return s!!.length
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        3  "len"
+L_PAREN                      1  "("
+IDENT                        1  "s"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+QUESTION                     1  "?"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "s"
+BANG_BANG                    2  "!!"
+DOT                          1  "."
+IDENT                        6  "length"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "len"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "s"
+        COLON ":"
+        KT_NULLABLE_TYPE
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "String"
+          QUESTION "?"
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_DOT_EXPR
+          KT_POSTFIX_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "s"
+            BANG_BANG "!!"
+          DOT "."
+          KT_NAME_REF
+            IDENT "length"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (len)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "s" @Some(CstPtr { range: 8..18, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 8..18, kind: KT_PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 37..39, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::NotNullAssert(Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 37..41, kind: KT_POSTFIX_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::FieldAccess(Idx::<Expr<'_>>(1), "length") @Some(CstPtr { range: 37..48, kind: KT_DOT_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Return(value: Idx::<Expr<'_>>(2), target: None) @Some(CstPtr { range: 26..48, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(3)), ) @Some(CstPtr { range: 24..50, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (len)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## Inference: len
+  37..39      " s"                  Path                String?
+  37..41      " s!!"                NotNullAssert       String
+  37..48      " s!!.length"         FieldAccess         Int
+  26..48      ""                    Return              Nothing
+  24..50      " {"                  Block               Nothing
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

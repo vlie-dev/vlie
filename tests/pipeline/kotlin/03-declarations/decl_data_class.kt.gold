@@ -1,0 +1,88 @@
+## Source
+data class Point(val x: Int, val y: Int)
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IDENT                        4  "data"
+WHITESPACE                   1  " "
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        5  "Point"
+L_PAREN                      1  "("
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "data"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Point"
+    KT_PRIMARY_CONSTRUCTOR
+      KT_CLASS_PARAM_LIST
+        L_PAREN "("
+        KT_CLASS_PARAM
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "x"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+        COMMA ","
+        KT_CLASS_PARAM
+          WHITESPACE " "
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "y"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+        R_PAREN ")"
+  NEWLINE "\n"
+
+## Inference: Point.<init>
+  (no expressions)
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

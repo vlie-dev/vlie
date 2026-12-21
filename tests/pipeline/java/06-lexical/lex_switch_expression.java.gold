@@ -1,0 +1,218 @@
+## Source
+class C {
+    void m(int x) {
+        String result = switch (x) {
+            case 1 -> "one";
+            default -> "other";
+        };
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "C"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "m"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+IDENT                        6  "result"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+SWITCH_KW                    6  "switch"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+CASE_KW                      4  "case"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+STRING_LITERAL               5  ""one""
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+DEFAULT_KW                   7  "default"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+STRING_LITERAL               7  ""other""
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "String"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "result"
+              WHITESPACE " "
+              EQ "="
+              SWITCH_EXPR
+                WHITESPACE " "
+                SWITCH_KW "switch"
+                WHITESPACE " "
+                L_PAREN "("
+                NAME_EXPR
+                  NAME_REF
+                    IDENT "x"
+                R_PAREN ")"
+                SWITCH_BODY
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  SWITCH_RULE
+                    NEWLINE "\n"
+                    WHITESPACE "            "
+                    CASE_KW "case"
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "1"
+                    WHITESPACE " "
+                    ARROW "->"
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      STRING_LITERAL "\"one\""
+                    SEMICOLON ";"
+                  SWITCH_RULE
+                    NEWLINE "\n"
+                    WHITESPACE "            "
+                    DEFAULT_KW "default"
+                    WHITESPACE " "
+                    ARROW "->"
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      STRING_LITERAL "\"other\""
+                    SEMICOLON ";"
+                  NEWLINE "\n"
+                  WHITESPACE "        "
+                  R_BRACE "}"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (C.m)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 21..26, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "result" @Some(CstPtr { range: 44..137, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 21..26, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 83..85, kind: LITERAL_EXPR })
+    Idx::<Pat<'_>>(2) = Pat::Wild @None
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 44..137, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(3), type_ref: Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(4)), mut: true) @Some(CstPtr { range: 44..137, kind: DECLARATOR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 62..63, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 83..85, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: String("one") }) @Some(CstPtr { range: 88..94, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: String("other") }) @Some(CstPtr { range: 118..126, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(2), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(3), falls_through: false }]) @Some(CstPtr { range: 53..137, kind: SWITCH_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 27..144, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(5))
+}
+
+## Scopes (C.m)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(4) = Pattern (parent: Idx::<ScopeData<'_>>(3), bindings: [])
+  Idx::<ScopeData<'_>>(5) = Pattern (parent: Idx::<ScopeData<'_>>(3), bindings: [])
+}
+
+## Inference: C.m
+  62..63      "x"                   Path                Int
+  83..85      " 1"                  Literal             Int
+  88..94      " \"one\""            Literal             String
+  118..126    " \"other\""          Literal             String
+  53..137     " switch (x) {"       Match               String
+  27..144     " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

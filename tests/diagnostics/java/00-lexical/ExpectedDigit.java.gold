@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b48359dd8a05f56e compiler.err.malformed.fp.lit@2:22
+class A { double d = 1e; }
+                  // ^^ J00013 exponent-marker-without-digit
+
+## Diagnostics
+  (count: 1)
+J00013    JExpectedDigit                       This floating-point literal has no digit after its exponent marker. Add the exponent digits, e.g. 1.0e10.  2:22..2:24    "1e"

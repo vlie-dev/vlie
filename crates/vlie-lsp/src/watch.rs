@@ -1,0 +1,622 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! How the server learns of changes on disk (SPC-0140, SPC-0266): the
+//! client's watchers or the server's own, the background scanner, and the
+//! extensions' configuration watch.
+//!
+//! Everything the server's own watcher and scanner report carries the
+//! watch generation it was started under. A reload replaces the database
+//! and starts a new generation, so a batch the old watcher or scanner had
+//! buffered, such as one debounced across a folder's removal, is dropped
+//! rather than applied to the new database (REQ-9862).
+
+use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use gen_lsp_types::{
+    Registration, RegistrationParams, RegistrationRequest, Unregistration, UnregistrationParams,
+    UnregistrationRequest,
+};
+use serde_json::{Value, json};
+use vlie_vfs::{
+    BackgroundScanner, Debouncer, DiskSender, NativeWatcher, RawFileEvent, ScanSnapshot,
+    ScanTrigger, ScannerHandle,
+};
+
+use crate::disk_sync::{is_build_file, is_source};
+use crate::router::Router;
+use crate::server::ServerState;
+use crate::uri;
+use crate::window;
+use crate::workspace::files_changed;
+
+/// Default interval between background scanner passes.
+const DEFAULT_SCANNER_INTERVAL: Duration = Duration::from_secs(30);
+
+/// Default number of scanner passes between discovery walks (30 s × 2 = 60 s).
+const DEFAULT_SCANNER_WALK_EVERY_N_CYCLES: u64 = 2;
+
+/// The server's own change sources and the generation they report under.
+pub(crate) struct Watch {
+    /// The generation every event of the running sources carries; a reload
+    /// advances it.
+    generation: u64,
+    /// The server's own file watcher, for a client that registers none;
+    /// dropping it stops it.
+    native: Option<NativeWatcher>,
+    /// The background scanner; dropping its handle stops the thread.
+    scanner: Option<ScannerHandle>,
+    /// How the disk batcher groups the watcher's and scanner's events.
+    debouncer: Debouncer,
+    /// How often the scanner runs a pass when no trigger paces it.
+    scanner_interval: Duration,
+    /// How many scanner passes run between discovery walks.
+    walk_every_n_cycles: u64,
+    /// What runs each scanner pass instead of its interval, when set.
+    trigger: Option<ScanTrigger>,
+}
+
+impl Default for Watch {
+    fn default() -> Self {
+        Watch {
+            generation: 0,
+            native: None,
+            scanner: None,
+            debouncer: Debouncer::with_defaults(),
+            scanner_interval: DEFAULT_SCANNER_INTERVAL,
+            walk_every_n_cycles: DEFAULT_SCANNER_WALK_EVERY_N_CYCLES,
+            trigger: None,
+        }
+    }
+}
+
+impl Watch {
+    /// Stop the watcher and the scanner and start a new generation, so
+    /// nothing they reported before reaches the database that follows.
+    pub(crate) fn invalidate(&mut self) {
+        self.stop();
+        self.generation += 1;
+    }
+
+    /// The generation the running sources report under, which work begun
+    /// for the current database carries too.
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    fn stop(&mut self) {
+        self.native = None;
+        self.scanner = None;
+    }
+
+    /// Override the debouncer that batches disk events.
+    pub(crate) fn set_debouncer(&mut self, debouncer: Debouncer) {
+        self.debouncer = debouncer;
+    }
+
+    /// Override the interval between scanner passes.
+    pub(crate) fn set_scanner_interval(&mut self, interval: Duration) {
+        self.scanner_interval = interval;
+    }
+
+    /// Override how many scanner passes run between discovery walks.
+    pub(crate) fn set_walk_every_n_cycles(&mut self, cycles: u64) {
+        self.walk_every_n_cycles = cycles.max(1);
+    }
+
+    /// Run each scanner pass when `trigger` asks instead of on an interval.
+    pub(crate) fn set_trigger(&mut self, trigger: ScanTrigger) {
+        self.trigger = Some(trigger);
+    }
+}
+
+/// Watch the build files and sources of every folder: through the client,
+/// for a client that registers file watchers dynamically, and else through
+/// the server's own watcher, never both, so a change never arrives twice
+/// from two watchers. In both modes the background scanner also runs, for
+/// a change no watcher reported or one the operating system dropped
+/// (REQ-1095, REQ-8259). A registration id names one live registration, so
+/// watchers registered before, by an earlier indexing, are unregistered
+/// first and the new ones replace them.
+pub(crate) fn register_watchers(state: &mut ServerState) {
+    state.watch.stop();
+    let (disk_tx, disk_rx) = vlie_vfs::disk_channel(vlie_vfs::DISK_EVENT_CHANNEL_CAPACITY);
+    let mut started = false;
+
+    let negotiated = state.client.filter().negotiated();
+    if negotiated.watched_files_registration {
+        register_client_watchers(state, negotiated.watched_files_relative);
+    } else {
+        started |= watch_natively(state, disk_tx.clone());
+    }
+    started |= spawn_background_scanner(state, disk_tx);
+
+    if started {
+        let generation = state.watch.generation;
+        let client = state.client.clone();
+        let emit = move |events: Vec<RawFileEvent>| {
+            client.emit(DiskChanged { generation, events }).is_ok()
+        };
+        if let Err(e) = vlie_vfs::spawn_disk_batcher(disk_rx, state.watch.debouncer, emit) {
+            window::log_error(
+                &state.client,
+                format!(
+                    "the disk batcher didn't start, so changes on disk reach the server only through the editor: {e}"
+                ),
+            );
+            state.watch.stop();
+        }
+    }
+}
+
+/// Register the client's watchers for every folder's sources, build files
+/// and configuration, and for the extensions' configuration.
+fn register_client_watchers(state: &ServerState, relative: bool) {
+    let config = state
+        .roots
+        .first()
+        .and_then(|root| vlie_project::find_config_file(root));
+    let mut watchers = watchers(&state.roots, relative, config.as_deref());
+    watchers.extend(extension_config_watchers(
+        &state.roots,
+        relative,
+        &ExtensionConfigWatch::of(state),
+    ));
+    let registration = Registration {
+        id: WATCHERS.to_owned(),
+        method: "workspace/didChangeWatchedFiles".to_owned(),
+        register_options: Some(json!({"watchers": watchers})),
+    };
+    let registered = state.watchers_registered.clone();
+    let client = state.client.clone();
+    tokio::spawn(async move {
+        // Held across both requests and the client's answers, so a later
+        // registration waits for this one and replaces what it left.
+        let mut registered = registered.lock().await;
+        if *registered {
+            let _ = client
+                .request::<UnregistrationRequest>(UnregistrationParams {
+                    unregisterations: vec![Unregistration {
+                        id: WATCHERS.to_owned(),
+                        method: "workspace/didChangeWatchedFiles".to_owned(),
+                    }],
+                })
+                .await;
+            *registered = false;
+        }
+        *registered = client
+            .request::<RegistrationRequest>(RegistrationParams {
+                registrations: vec![registration],
+            })
+            .await
+            .is_ok();
+    });
+}
+
+/// Changes the server's own watcher or background scanner saw on disk,
+/// batched, for the main loop, with the watch generation that saw them.
+struct DiskChanged {
+    generation: u64,
+    events: Vec<RawFileEvent>,
+}
+
+/// The background scanner's request for the VFS's snapshot, answered on
+/// the main loop, with the watch generation of the scanner that asks.
+struct ScannerSnapshotRequested {
+    generation: u64,
+    reply: std::sync::mpsc::SyncSender<ScanSnapshot>,
+}
+
+/// Take a batch from the server's own watcher or scanner, unless a reload
+/// started a new generation since they saw it.
+fn disk_changed(state: &mut ServerState, DiskChanged { generation, events }: DiskChanged) {
+    if generation != state.watch.generation {
+        tracing::debug!(
+            "dropped {} disk event(s) of watch generation {generation}",
+            events.len()
+        );
+        return;
+    }
+    files_changed(state, events.into_iter().map(|e| (e.path, e.kind)));
+}
+
+/// Answer the scanner of the current generation with the VFS's snapshot; a
+/// scanner of an earlier one gets no answer and stops.
+fn snapshot_requested(
+    state: &ServerState,
+    ScannerSnapshotRequested { generation, reply }: ScannerSnapshotRequested,
+) {
+    if generation == state.watch.generation {
+        let _ = reply.send(state.vfs.snapshot_for_scanner());
+    }
+}
+
+/// Watch every folder with the server's own watcher, feeding `disk_tx`.
+/// Returns `true` if the watcher started.
+fn watch_natively(state: &mut ServerState, disk_tx: DiskSender) -> bool {
+    // The extensions' configuration files pass too, and each imported file
+    // no folder holds is watched itself, never its directory's tree
+    // (REQ-1497).
+    let config = ExtensionConfigWatch::of(state);
+    let outside: Vec<PathBuf> = config
+        .files
+        .iter()
+        .filter(|file| !state.roots.iter().any(|root| file.starts_with(root)))
+        .cloned()
+        .collect();
+    let keep = move |path: &Path| watched_by_server(path) || config.covers(path);
+    let mut watcher = match NativeWatcher::forwarding(disk_tx, keep) {
+        Ok(watcher) => watcher,
+        Err(e) => {
+            window::log_error(
+                &state.client,
+                format!(
+                    "the file watcher didn't start, so changes on disk reach the server only through the editor and the background scanner: {e}"
+                ),
+            );
+            return false;
+        }
+    };
+    for root in state.roots.iter().chain(&outside) {
+        if let Err(e) = watcher.watch(root) {
+            window::log_error(
+                &state.client,
+                format!("the file watcher can't watch {}: {e}", root.display()),
+            );
+        }
+    }
+    state.watch.native = Some(watcher);
+    true
+}
+
+/// Spawn [`BackgroundScanner`] over every folder, discovering new sources
+/// as indexing does, feeding `disk_tx` and asking the main loop for the
+/// VFS's snapshot. Returns `true` if the scanner started.
+fn spawn_background_scanner(state: &mut ServerState, disk_tx: DiskSender) -> bool {
+    if state.roots.is_empty() {
+        return false;
+    }
+    let generation = state.watch.generation;
+    let (snapshot_tx, snapshot_rx) = std::sync::mpsc::sync_channel(16);
+    let client = state.client.clone();
+    let bridge = std::thread::Builder::new()
+        .name("vlie-lsp-snapshot-bridge".to_owned())
+        .spawn(move || {
+            while let Ok(reply) = snapshot_rx.recv() {
+                if client
+                    .emit(ScannerSnapshotRequested { generation, reply })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        });
+    if let Err(e) = bridge {
+        window::log_error(
+            &state.client,
+            format!("the background scanner didn't start: {e}"),
+        );
+        return false;
+    }
+
+    let discover = vlie_workspace::discover_sources(state.roots.clone(), state.vfs.disk_reader());
+    let mut scanner = BackgroundScanner::new(discover, disk_tx, snapshot_tx)
+        .with_interval(state.watch.scanner_interval)
+        .with_walk_every_n_cycles(state.watch.walk_every_n_cycles);
+    if let Some(trigger) = &state.watch.trigger {
+        scanner = scanner.with_trigger(trigger.clone());
+    }
+    match scanner.spawn() {
+        Ok(handle) => {
+            state.watch.scanner = Some(handle);
+            true
+        }
+        Err(e) => {
+            window::log_error(
+                &state.client,
+                format!("the background scanner didn't start: {e}"),
+            );
+            false
+        }
+    }
+}
+
+/// Whether the server's watcher passes on an event at `path`: a source, a
+/// build file, the configuration, or a directory, which may hold sources;
+/// never the server's own store, which it writes itself.
+fn watched_by_server(path: &Path) -> bool {
+    if path
+        .components()
+        .any(|c| matches!(c.as_os_str().to_str(), Some(".git" | ".vlie")))
+    {
+        return false;
+    }
+    is_source(path)
+        || is_build_file(path)
+        || path
+            .file_name()
+            .is_some_and(|name| name == vlie_project::CONFIG_FILE_NAME)
+        || path.extension().is_none()
+}
+
+/// Register the handlers of the server's own watcher and scanner.
+pub(crate) fn register(router: &mut Router<ServerState>) {
+    router
+        .event::<DiskChanged>(|state, changed| {
+            disk_changed(state, changed);
+            ControlFlow::Continue(())
+        })
+        .event::<ScannerSnapshotRequested>(|state, requested| {
+            snapshot_requested(state, requested);
+            ControlFlow::Continue(())
+        });
+}
+
+/// What the extensions' configuration watch covers: the configuration file
+/// names the loaded extensions read, and every file their import lines
+/// name, on the disk (ADR-0688).
+struct ExtensionConfigWatch {
+    names: vlie_workspace::ConfigNames,
+    files: std::collections::BTreeSet<PathBuf>,
+}
+
+impl ExtensionConfigWatch {
+    fn of(state: &ServerState) -> Self {
+        let files = state
+            .db
+            .extension_config_files()
+            .map(|input| {
+                vlie_workspace::ExtensionConfig {
+                    root: input.root(&state.db).clone(),
+                    files: input.files(&state.db).clone(),
+                    imported: input.imported(&state.db).clone(),
+                }
+                .watched_paths()
+            })
+            .unwrap_or_default();
+        ExtensionConfigWatch {
+            names: vlie_workspace::ConfigNames::of_db(&state.db),
+            files,
+        }
+    }
+
+    fn covers(&self, path: &Path) -> bool {
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|name| self.names.contains(name))
+            || self.files.contains(path)
+    }
+}
+
+/// Whether `path` is a configuration file an extension reads, or one their
+/// import lines name.
+pub(crate) fn is_extension_config(state: &ServerState, path: &Path) -> bool {
+    ExtensionConfigWatch::of(state).covers(path)
+}
+
+/// Read the extensions' configuration files again after one was created,
+/// changed or deleted, and give the plugins the new text (REQ-1497). Only
+/// the Java files whose list of files changed rerun their plugins, because
+/// `vlie_def::extension_config` compares each file's list by value; a read
+/// that finds what the database holds changes nothing.
+pub(crate) fn reload_extension_config(state: &mut ServerState) {
+    use salsa::Setter;
+    let Some(root) = state.roots.first().cloned() else {
+        return;
+    };
+    let names = vlie_workspace::ConfigNames::of_db(&state.db);
+    let config = vlie_workspace::read_extension_config(&root, &names);
+    let before = ExtensionConfigWatch::of(state).files;
+    match state.db.extension_config_files() {
+        Some(input)
+            if input.files(&state.db) == &config.files
+                && input.imported(&state.db) == &config.imported =>
+        {
+            return;
+        }
+        Some(input) => {
+            state.internal_change();
+            input.set_files(&mut state.db).to(config.files);
+            input.set_imported(&mut state.db).to(config.imported);
+        }
+        None => {
+            state.internal_change();
+            let input = vlie_salsa::ExtensionConfigFiles::new(
+                &state.db,
+                config.root,
+                config.files,
+                config.imported,
+            );
+            state.db.set_extension_config_files(input);
+        }
+    }
+    // A new import line names a file the watchers don't cover yet.
+    if ExtensionConfigWatch::of(state).files != before {
+        register_watchers(state);
+    }
+    crate::delivery::configuration_changed(state);
+}
+
+/// The id of the file watchers' registration.
+const WATCHERS: &str = "vlie:watched-files";
+
+/// The file watchers for the extensions' configuration (REQ-1497): each
+/// configuration file name under every folder, and each imported file no
+/// folder holds, by its directory where the client takes relative patterns
+/// and by its path otherwise.
+fn extension_config_watchers(
+    roots: &[PathBuf],
+    relative: bool,
+    watch: &ExtensionConfigWatch,
+) -> Vec<Value> {
+    let globs: Vec<String> = watch.names.names().map(|n| format!("**/{n}")).collect();
+    let mut out: Vec<Value> = if relative && !roots.is_empty() {
+        roots
+            .iter()
+            .flat_map(|root| {
+                let base = uri::from_path(root).0;
+                globs
+                    .iter()
+                    .map(move |glob| json!({"globPattern": {"baseUri": base, "pattern": glob}}))
+            })
+            .collect()
+    } else {
+        globs.iter().map(|g| json!({"globPattern": g})).collect()
+    };
+    for file in &watch.files {
+        if roots.iter().any(|root| file.starts_with(root)) {
+            continue;
+        }
+        let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
+            continue;
+        };
+        out.push(if relative {
+            json!({"globPattern": {
+                "baseUri": uri::from_path(dir).0,
+                "pattern": name.to_string_lossy(),
+            }})
+        } else {
+            json!({"globPattern": file.to_string_lossy()})
+        });
+    }
+    out
+}
+
+/// The file watchers for `roots`: each folder's sources, build files and
+/// `.vlie.toml`. A folder-relative pattern, new in 3.18, keeps one folder's
+/// watcher off its neighbors' files, and it also watches `config`, the
+/// `.vlie.toml` in force, when that file lies above every folder, because
+/// no folder's pattern reaches it.
+fn watchers(roots: &[PathBuf], relative: bool, config: Option<&Path>) -> Vec<Value> {
+    let globs = [
+        "**/*.{java,kt,kts}",
+        "**/{build.gradle,build.gradle.kts,settings.gradle,settings.gradle.kts,pom.xml}",
+        "**/.vlie.toml",
+    ];
+    if !relative || roots.is_empty() {
+        return globs
+            .iter()
+            .map(|glob| json!({"globPattern": glob}))
+            .collect();
+    }
+    let mut watchers: Vec<Value> = roots
+        .iter()
+        .flat_map(|root| {
+            let base = uri::from_path(root).0;
+            globs
+                .iter()
+                .map(move |glob| json!({"globPattern": {"baseUri": base, "pattern": glob}}))
+        })
+        .collect();
+    if let Some(directory) = config.and_then(Path::parent)
+        && !roots.iter().any(|root| directory.starts_with(root))
+    {
+        watchers.push(json!({"globPattern": {
+            "baseUri": uri::from_path(directory).0,
+            "pattern": vlie_project::CONFIG_FILE_NAME,
+        }}));
+    }
+    watchers
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_vfs::ChangeKind;
+
+    use super::*;
+
+    /// A `.vlie.toml` above every folder gets a watcher of its own where the
+    /// client takes relative patterns, and one inside a folder needs none.
+    #[test]
+    fn a_config_above_every_folder_is_watched() {
+        let roots = [PathBuf::from("/w/app")];
+        let above = watchers(&roots, true, Some(Path::new("/w/.vlie.toml")));
+        assert_eq!(above.len(), 4);
+        assert_eq!(
+            above[3]["globPattern"],
+            json!({"baseUri": uri::from_path(Path::new("/w")).0, "pattern": ".vlie.toml"})
+        );
+        let inside = watchers(&roots, true, Some(Path::new("/w/app/.vlie.toml")));
+        assert_eq!(inside.len(), 3);
+        assert_eq!(
+            watchers(&roots, false, Some(Path::new("/w/.vlie.toml"))).len(),
+            3
+        );
+    }
+
+    /// REQ-9862: a batch the watcher or the scanner buffered while a folder
+    /// was removed carries the generation before the reload, so it never
+    /// reaches the new database; the same batch of the current generation
+    /// does.
+    #[tokio::test]
+    async fn a_batch_buffered_across_a_folder_removal_is_dropped() {
+        let kept = tempfile::tempdir().unwrap();
+        let removed = tempfile::tempdir().unwrap();
+        let kept_root = kept.path().canonicalize().unwrap();
+        let removed_root = removed.path().canonicalize().unwrap();
+        let mut state = ServerState::for_test();
+        state.roots = vec![kept_root.clone(), removed_root.clone()];
+        let stale = state.watch.generation;
+
+        // The folder goes, and the reload starts the next generation.
+        state.roots.retain(|root| *root != removed_root);
+        state.reload();
+        vlie_workspace::bootstrap_workspace(&mut state.db, &mut state.vfs, &kept_root);
+        assert_ne!(state.watch.generation, stale);
+
+        let source = removed_root.join("Gone.java");
+        std::fs::write(&source, "class Gone {}").unwrap();
+        let batch = |generation| DiskChanged {
+            generation,
+            events: vec![RawFileEvent {
+                path: source.clone(),
+                kind: ChangeKind::Created,
+            }],
+        };
+        let before = state.internal_changes;
+        disk_changed(&mut state, batch(stale));
+        assert_eq!(state.internal_changes, before);
+        assert!(state.vfs.lookup(&source).is_none());
+
+        let kept_source = kept_root.join("Kept.java");
+        std::fs::write(&kept_source, "class Kept {}").unwrap();
+        let current = state.watch.generation;
+        disk_changed(
+            &mut state,
+            DiskChanged {
+                generation: current,
+                events: vec![RawFileEvent {
+                    path: kept_source.clone(),
+                    kind: ChangeKind::Created,
+                }],
+            },
+        );
+        // The arrival is taken, and waits for the membership discovery to
+        // place it.
+        assert_eq!(state.internal_changes, before + 1);
+        assert!(state.vfs.lookup(&kept_source).is_some());
+    }
+
+    /// A scanner of an earlier generation gets no snapshot, so it stops.
+    #[test]
+    fn a_stale_scanner_gets_no_snapshot() {
+        let mut state = ServerState::for_test();
+        let stale = state.watch.generation;
+        state.watch.invalidate();
+        let (reply, answer) = std::sync::mpsc::sync_channel(1);
+        snapshot_requested(
+            &state,
+            ScannerSnapshotRequested {
+                generation: stale,
+                reply,
+            },
+        );
+        assert!(answer.recv().is_err());
+        let (reply, answer) = std::sync::mpsc::sync_channel(1);
+        let generation = state.watch.generation;
+        snapshot_requested(&state, ScannerSnapshotRequested { generation, reply });
+        assert!(answer.recv().is_ok());
+    }
+}

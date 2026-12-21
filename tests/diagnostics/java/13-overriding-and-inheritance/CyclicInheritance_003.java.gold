@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=d02d6b0cfb8d0a02 compiler.err.cyclic.inheritance@2:1
+interface I extends J {} interface J extends I {}
+//~^ J13001
+
+## Diagnostics
+  (count: 1)
+J13001    CyclicInheritance                    Cyclic inheritance involving 'I'. Remove one edge so the supertype hierarchy is acyclic.  2:1..2:12     "interface I"

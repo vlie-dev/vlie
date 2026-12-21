@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=9dc58341f746e4b9 compiler.err.override.incompatible.ret(compiler.misc.cant.override,-)@2:85
+class X {} class Y {} class P { X g(int n) { return null; } } class Q extends P { Y g(int n) { return null; } }
+                                                                                 // ^ J13004 unrelated-return-type
+
+## Diagnostics
+  (count: 1)
+J13004    OverrideIncompatibleReturn           Return type is not compatible with the overridden method. Use a subtype of the overridden return type.  2:85..2:86    "g"
+          related  2:35..2:36  "overridden method"

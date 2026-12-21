@@ -1,0 +1,9 @@
+## Source
+//! release: 20
+//! verdict: javac 25.0.5 reject h=489399467fcf62f3 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.deconstruction.patterns,-)@3:48
+class T { void f(Object o) { if (o instanceof R(int x)) {} } record R(int x) {} }
+//                                            ^^^^^^^^ J27007 record-pattern-below-release-21
+
+## Diagnostics
+  (count: 1)
+J27007    JRecordPatternsBelowMinVersion       record patterns require Java 21 or newer            3:47..3:55    "R(int x)"

@@ -1,0 +1,19 @@
+## Source
+//! verdict: javac 25.0.5 reject h=cde94744ec2e7d8e compiler.err.cant.resolve.args(-,kindname.constructor)@9:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@9:18
+abstract class Task {
+    Task(Integer id) {
+    }
+}
+
+class Runner {
+    void run() {
+        new Task("one") {};
+//               ^ J11003 anonymous-class-constructor
+//      ^ J11015
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J11015    AnonymousClassConstructorNotFound    The anonymous class has no constructor taking (String), because the constructor of 'Task' it would call rejects an argument. Fix that argument.  9:9..9:24     "new Task("one")"
+J11003    ArgumentTypeMismatch                 Argument 1 of 'Task' requires 'Integer' but 'String' was passed. Convert the argument, or pick a matching overload.  9:18..9:23    ""one""

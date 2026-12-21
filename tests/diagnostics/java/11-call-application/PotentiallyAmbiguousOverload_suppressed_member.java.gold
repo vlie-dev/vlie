@@ -1,0 +1,30 @@
+## Source
+//! tests: J11009 suppressed-method-leaves-the-rest
+//! xlint: overloads
+//! verdict: javac 25.0.5 accept h=365e4bcebd73b031 compiler.warn.potentially.ambiguous.overload@12:10 compiler.warn.potentially.ambiguous.overload@22:10
+interface A1 { void a(String s); }
+interface B1 { void b(String s); }
+interface C1 { void c(String s); }
+
+class Middle {
+    void m(A1 a) {}
+    @SuppressWarnings("overloads")
+    void m(B1 b) {}
+    void m(C1 c) {}
+    //~^ J11009 suppressed-method-leaves-the-rest
+}
+
+class Base {
+    @SuppressWarnings("overloads")
+    void n(A1 a) {}
+}
+
+class Inherits extends Base {
+    void n(B1 b) {}
+    //~^ J11009 suppressed-method-leaves-the-rest
+}
+
+## Diagnostics
+  (count: 2)
+J11009    PotentiallyAmbiguousOverload         'm(C1)' in 'Middle' and 'm(A1)' in 'Middle' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  12:10..12:11  "m"
+J11009    PotentiallyAmbiguousOverload         'n(B1)' in 'Inherits' and 'n(A1)' in 'Base' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  22:10..22:11  "n"

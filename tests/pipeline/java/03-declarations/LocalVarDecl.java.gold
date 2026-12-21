@@ -1,0 +1,330 @@
+## Source
+class LocalVarDecl {
+    int typed() { int x = 42; int y = x + 1; return y; }
+    int inferred() { var x = 42; var y = x + 1; return y; }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       12  "LocalVarDecl"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        5  "typed"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "42"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        8  "inferred"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        3  "var"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "42"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+IDENT                        3  "var"
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "LocalVarDecl"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "typed"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              WHITESPACE " "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "x"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "42"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              WHITESPACE " "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "y"
+              WHITESPACE " "
+              EQ "="
+              BINARY_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "x"
+                WHITESPACE " "
+                PLUS "+"
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "1"
+            SEMICOLON ";"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "y"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "inferred"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            VAR_TYPE
+              WHITESPACE " "
+              IDENT "var"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "x"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "42"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            VAR_TYPE
+              WHITESPACE " "
+              IDENT "var"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "y"
+              WHITESPACE " "
+              EQ "="
+              BINARY_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "x"
+                WHITESPACE " "
+                PLUS "+"
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "1"
+            SEMICOLON ";"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "y"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (LocalVarDecl.typed)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 42..49, kind: DECLARATOR })
+    Idx::<Binding<'_>>(1) = "y" @Some(CstPtr { range: 54..64, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 42..49, kind: DECLARATOR })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 54..64, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 42..49, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(3)), mut: true) @Some(CstPtr { range: 54..64, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 65..75, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(42) }) @Some(CstPtr { range: 46..49, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 58..60, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 62..64, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::BinaryOp(Idx::<Expr<'_>>(1), Add, Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 58..64, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["y"] }) @Some(CstPtr { range: 72..74, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Return(value: Idx::<Expr<'_>>(4), target: None) @Some(CstPtr { range: 65..75, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 36..77, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(6))
+}
+
+## Scopes (LocalVarDecl.typed)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(3) = Declaration (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+}
+
+## HIR (LocalVarDecl.inferred)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 102..109, kind: DECLARATOR })
+    Idx::<Binding<'_>>(1) = "y" @Some(CstPtr { range: 114..124, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 102..109, kind: DECLARATOR })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 114..124, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [], name: Name("var"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 102..109, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Named { qualifier: [], name: Name("var"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(3)), mut: true) @Some(CstPtr { range: 114..124, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 125..135, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(42) }) @Some(CstPtr { range: 106..109, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 118..120, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 122..124, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::BinaryOp(Idx::<Expr<'_>>(1), Add, Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 118..124, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["y"] }) @Some(CstPtr { range: 132..134, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Return(value: Idx::<Expr<'_>>(4), target: None) @Some(CstPtr { range: 125..135, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 96..137, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(6))
+}
+
+## Scopes (LocalVarDecl.inferred)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(3) = Declaration (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+}
+
+## Inference: LocalVarDecl.typed
+  46..49      " 42"                 Literal             Int
+  58..60      " x"                  Path                Int
+  62..64      " 1"                  Literal             Int
+  58..64      " x + 1"              BinaryOp            Int
+  72..74      " y"                  Path                Int
+  65..75      " return y;"          Return              Nothing
+  36..77      " { int x = 42; int y = x + 1; return y; }"  Block               Unit
+
+## Inference: LocalVarDecl.inferred
+  106..109    " 42"                 Literal             Int
+  118..120    " x"                  Path                Int
+  122..124    " 1"                  Literal             Int
+  118..124    " x + 1"              BinaryOp            Int
+  132..134    " y"                  Path                Int
+  125..135    " return y;"          Return              Nothing
+  96..137     " { var x = 42; var y = x + 1; return y; }"  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

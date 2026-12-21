@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=c4cdf9e219cb3af0 compiler.err.no.encl.instance.of.type.in.scope@7:12
+class Base {
+    class Nested { }
+}
+
+class Sub extends Base {
+    static class Part extends Base.Nested { }
+//~^ J07015 static-nested-class-of-a-subclass-of-the-outer
+}
+
+## Diagnostics
+  (count: 1)
+J07015    NoEnclosingInstanceInScope           This class extends an inner class of 'Base', but no instance of 'Base' encloses it, because the class is static. Make the class inner, or pass an instance with 'outer.super()'.  7:12..7:17    "class"

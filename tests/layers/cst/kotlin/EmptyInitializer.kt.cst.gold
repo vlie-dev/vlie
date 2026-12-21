@@ -1,0 +1,44 @@
+## Source
+fun f() {
+    val x =
+    val y = 1
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "x"
+        WHITESPACE " "
+        EQ "="
+        ERROR
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "y"
+        WHITESPACE " "
+        EQ "="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "1"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

@@ -1,0 +1,13 @@
+## Source
+// ===== file: lib.kt =====
+package x
+object Registry {
+    fun add() {}
+}
+// ===== file: main.kt =====
+import x.Registry.*
+//~^ K03004
+
+## Diagnostics
+  (count: 1)
+K03004    KCannotAllUnderImportFromSingleton   Cannot import on demand from object 'Registry'. Import its members individually.  7:1..7:20     "import x.Registry.*"

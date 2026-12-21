@@ -1,0 +1,98 @@
+## Source
+fun main() {
+    println("Hello, World!")
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        4  "main"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        7  "println"
+L_PAREN                      1  "("
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART        13  "Hello, World!"
+STRING_TEMPLATE_END          1  """
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "main"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_CALL_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "println"
+        KT_VALUE_ARG_LIST
+          L_PAREN "("
+          KT_VALUE_ARG
+            KT_STRING_TEMPLATE_EXPR
+              STRING_TEMPLATE_START "\""
+              STRING_TEMPLATE_PART "Hello, World!"
+              STRING_TEMPLATE_END "\""
+          R_PAREN ")"
+      NEWLINE "\n"
+      R_BRACE "}"
+
+## HIR (main)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: String("Hello, World!") }) @None
+    Idx::<Expr<'_>>(1) = Expr::StringConcat([Idx::<Expr<'_>>(0)]) @Some(CstPtr { range: 25..40, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Call(method: "println", args: [Idx::<Expr<'_>>(1)], type_args: []) @Some(CstPtr { range: 12..41, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(2)), ) @Some(CstPtr { range: 10..43, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (main)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## Inference: main
+  <no range>  <?>                   Literal             String
+  25..40      "\"Hello, World!\""   StringConcat        String
+  12..41      ""                    Call                Unit
+  10..43      " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

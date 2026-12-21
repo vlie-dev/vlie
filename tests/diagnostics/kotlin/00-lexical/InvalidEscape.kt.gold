@@ -1,0 +1,7 @@
+## Source
+val s = "bad \q escape"
+          // ^^ K00006
+
+## Diagnostics
+  (count: 1)
+K00006    KInvalidEscape                       invalid escape sequence                             1:14..1:16    "\q"

@@ -1,0 +1,35 @@
+# Where each TextMate grammar comes from. `scripts/derive-textmate.mjs` reads
+# this file, fetches `path` from `repository` at `commit`, applies the changes
+# listed under `changes` and writes `output`; CI runs it again and fails when
+# the result differs from the committed file (vlie ADR-0472).
+
+[grammars.java]
+output = "textmate/java.tmLanguage.json"
+scope = "source.java.vlie"
+name = "Java (Vlie)"
+repository = "https://github.com/atom/language-java"
+commit = "047fd33bd12f4926bc5dbc0c930cd9d5fa280602"
+path = "grammars/java.cson"
+license = "MIT"
+license_file = "third-party/atom-language-java/LICENSE.md"
+changes = [
+  "converted from CSON to JSON",
+  "root scope renamed from source.java to source.java.vlie, and the name set",
+  "a text-block rule for \"\"\" strings added ahead of the double-quoted string rule, because the grammar was archived before Java 15",
+]
+
+[grammars.kotlin]
+output = "textmate/kotlin.tmLanguage.json"
+scope = "source.kotlin.vlie"
+name = "Kotlin (Vlie)"
+repository = "https://github.com/nishtahir/language-kotlin"
+commit = "a4c6c66097906c84fe33f3648ae3f242c6510430"
+path = "dist/Kotlin.JSON-tmLanguage"
+license = "Apache-2.0"
+license_file = "third-party/language-kotlin/LICENSE"
+notice_file = "third-party/language-kotlin/NOTICE"
+changes = [
+  "root scope renamed from source.kotlin to source.kotlin.vlie, and the name set",
+  "built-in-types moved from inside types to the top-level repository, because generic-parameter-list includes it from outside types and never reached it",
+  "the include #annotation in object-literal corrected to #annotations, the rule the grammar defines",
+]

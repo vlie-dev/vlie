@@ -1,0 +1,49 @@
+---
+id: SPC-1590
+artifact: spec
+status: live
+revised: 2026-12-20
+states: [REQ-5951]
+---
+
+# Kotlin type compatibility diagnostics (K08)
+
+## Status
+
+- **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with `Counterpart::Kotlinc`, and 9 gold fixtures under `tests/diagnostics/kotlin/08-type-compatibility/` (3 firing `K08001` and 6 clean).
+- **Reserved cards:** 0.
+- **Emitting crate:** `vlie-infer` (`walk/flow.rs`, in `let_binding_type`).
+
+## Scope
+
+Theme `08` covers core assignability in Kotlin via `K08001 TypeMismatch` at `val`/`var` initializer positions, reporting when an initializer expression's type is not a subtype of the declared variable type.
+
+## Boundary
+
+- `K08001` is a model by-product of the `inference` walk (`vlie-infer`, `walk/flow.rs`).
+- It relies on the classpath-independent Kotlin builtin type provider (`Int`, `String`, `Boolean`, `Any`, `Number`, `CharSequence`, `Comparable`, and their subtype chains), so it stays sound without a `kotlin-stdlib` JAR.
+- **Nullability hand-off**: A mismatch caused purely by nullability belongs to theme `12` Nullability (`K12001`, `K12002`) or theme `46` Nullness (`K46001` for Java platform-type coercion). `K08001` skips mismatches whose non-null forms are assignable — rather than reporting all assignability failures under one code like `kotlinc`'s `TYPE_MISMATCH` family — so nullability quick fixes (`?.`, `!!`, null guards) attach to the dedicated theme-12 nullability diagnostics without double-reporting `K08001` on the same root cause. As a consequence, `K08001` performs a second assignability check on the non-null forms before emitting, and Vlie does not map 1:1 onto `kotlinc`'s `TYPE_MISMATCH` (nullability-only mismatches produce a theme-12 diagnostic on that line instead of `K08001`). This split holds unless nullability quick fixes move to key on `K08001` with a nullability flag instead of a separate theme-12 code, or a mismatch whose non-null forms are assignable differs in more than nullability (such as generic type-argument variance), causing the skip to hide a real `K08001`.
+
+## Behaviour
+
+Every descriptor in this theme has severity `Error` and carries `Counterpart::Kotlinc` in `crates/vlie-common/src/diagnostics/kind.rs`.
+
+| Code     | Descriptor      | Level | Counterpart                                             | Stage     | Status  |
+| -------- | --------------- | ----- | ------------------------------------------------------- | --------- | ------- |
+| `K08001` | `KTypeMismatch` | Error | `kotlinc["INITIALIZER_TYPE_MISMATCH", "TYPE_MISMATCH"]` | Inference | Emitted |
+
+### K08001 TypeMismatch
+
+- Trigger: in `let_binding_type` (`crates/vlie-infer/src/walk/flow.rs`) at a Kotlin `val`/`var` initializer, `ctx.table.unify(init_ty, declared_ty)` fails, both `actual` and `expected` are `InferTy::Resolved`, and `SubtypeChecker::is_assignable(actual, expected)` returns `false`. (REQ-5951)
+- A property selected from an object expression supplies its declared type to this check. For `val o = object { val z: String = "OK" }`, `o.z` is assignable to `String` and the check reports a mismatch when the declared type is `Int`.
+- Skipped when the mismatch is purely due to nullability (non-null forms are assignable; handed off to theme `12`).
+- Skipped when either `actual` or `expected` is an `Applied` type whose base class declares type parameters.
+- Skipped when either type contains a nested `TypeKind::Error` subterm.
+- An integer or floating-point literal initializer stays flexible (`InferTy::IntLiteral`, etc.) and adapts to a compatible declared numeric type.
+- Message: `"Initializer type mismatch: expected '{1}', actual '{0}'. Convert the value, or change the declared type."`
+- Emission: inference (`crates/vlie-infer/src/walk/flow.rs`); FIR `TYPE_MISMATCH` family (`INITIALIZER_TYPE_MISMATCH`, with `isMismatchDueToNullability = false`).
+
+## Failure paths
+
+- The declared type remains the bound variable's type on a best-effort basis, so downstream expressions see the intended shape and the offending initializer is not re-flagged.
+- When either the declared or initializer type is not confidently known (unsolved inference variable, `TypeKind::Error`, or generic base), nothing is reported.

@@ -1,0 +1,20 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3d57cdd374495977 compiler.err.override.weaker.access(compiler.misc.cant.override,-)@3:12 compiler.err.override.weaker.access(compiler.misc.cant.override,-)@7:17 compiler.err.override.weaker.access(compiler.misc.cant.override,-)@11:20
+class Label {
+    String toString() { return "?"; }
+    //~^ J13005 object-method-narrowed
+}
+class Code {
+    private int hashCode() { return 0; }
+    //~^ J13005 object-method-narrowed
+}
+class Copy {
+    private Object clone() { return null; }
+    //~^ J13005 protected-object-method-narrowed
+}
+
+## Diagnostics
+  (count: 3)
+J13005    OverrideWeakerAccess                 Cannot assign weaker access privileges ('package-private') than the overridden 'public' method. Widen the override's visibility.  3:12..3:20    "toString"
+J13005    OverrideWeakerAccess                 Cannot assign weaker access privileges ('private') than the overridden 'public' method. Widen the override's visibility.  7:17..7:25    "hashCode"
+J13005    OverrideWeakerAccess                 Cannot assign weaker access privileges ('private') than the overridden 'protected' method. Widen the override's visibility.  11:20..11:25  "clone"

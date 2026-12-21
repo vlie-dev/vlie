@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=9130d7a2f97f166d compiler.err.illegal.combination.of.modifiers@2:49
+abstract class Foo { abstract synchronized void f(); }
+                           // ^^^^^^^^^^^^ J02013 abstract-synchronized-method
+
+## Diagnostics
+  (count: 1)
+J02013    JAbstractSynchronized                A method cannot be both 'abstract' (no body) and 'synchronized' (acquires a monitor). Remove one of the modifiers.  2:31..2:43    "synchronized"
+          reported  2:49

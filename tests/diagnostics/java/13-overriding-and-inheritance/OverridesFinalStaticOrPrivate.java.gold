@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3715255a17e2007f compiler.err.override.meth(compiler.misc.cant.override,-)@2:56
+class A { final void f() {} } class B extends A { void f() {} }
+                                                    // ^ J13007 final-method
+
+## Diagnostics
+  (count: 1)
+J13007    OverridesFinalStaticOrPrivate        Cannot override the final method 'f' from the supertype. Remove 'final' on the base, or rename the method.  2:56..2:57    "f"
+          related  2:22..2:23  "overridden method"

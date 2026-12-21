@@ -1,0 +1,7 @@
+## Source
+val s = "\uZ"
+      // ^^ K00007
+
+## Diagnostics
+  (count: 1)
+K00007    KInvalidUnicodeEscape                invalid unicode escape                              1:10..1:12    "\u"

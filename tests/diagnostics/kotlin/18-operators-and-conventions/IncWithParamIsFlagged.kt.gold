@@ -1,0 +1,9 @@
+## Source
+class C {
+    operator fun inc(n: Int): C = this
+                 // ^^^^^^^^ K18002
+}
+
+## Diagnostics
+  (count: 1)
+K18002    KInapplicableOperatorModifier        'operator' function 'inc' must declare 0 value parameter(s), but has 1. Match the operator's arity, or remove 'operator'.  2:21..2:29    "(n: Int)"

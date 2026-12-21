@@ -1,0 +1,7 @@
+## Source
+val c = '😀'
+     // ^^^ K00010
+
+## Diagnostics
+  (count: 1)
+K00010    KMultipleSurrogates                  multiple surrogate pairs in character literal       1:9..1:12     "'😀'"

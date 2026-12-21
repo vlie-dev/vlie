@@ -1,0 +1,17 @@
+## Source
+//! tests: J33005 release-8
+//! tests: J33006 release-8
+//! tests: J33007 release-8
+//! release: 8
+//! compilation: J33005 J33006 J33007
+//! verdict: javac 25.0.5 accept h=d200715399b09a89 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0
+class ObsoleteSourceLevelRelease {
+}
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33005 Source level 8 is obsolete, and a future javac will refuse it. Compile at a newer level.
+J33006 Target level 8 is obsolete, and a future javac will refuse it. Compile for a newer release.
+J33007 This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.

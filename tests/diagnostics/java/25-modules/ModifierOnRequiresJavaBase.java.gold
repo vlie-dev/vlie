@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3e493dbe2f972705 compiler.err.mod.not.allowed.here@4:5
+// ===== file: m/module-info.java =====
+module m {
+    requires static java.base;
+    //~^ J25027 static-java-base
+}
+
+## Diagnostics
+  (count: 1)
+J25027    ModifierOnRequiresJavaBase           'requires java.base' cannot be 'static': every module reads 'java.base'. Remove the modifier.  4:5..4:31     "requires static java.base;"

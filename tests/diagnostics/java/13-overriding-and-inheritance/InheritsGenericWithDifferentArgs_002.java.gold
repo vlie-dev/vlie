@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8db69d0884e551eb compiler.err.cant.inherit.diff.arg@2:43 compiler.err.repeated.interface@2:73
+interface Box<T> {} class A {} class B {} class D implements Box<A>, Box<B> {}
+                                       // ^^^^^^^ J13002 direct-different-arguments
+//~^^ J13003 different-parameterizations-repeat
+
+## Diagnostics
+  (count: 2)
+J13002    InheritsGenericWithDifferentArgs     'Box' cannot be inherited with different arguments '<A>' and '<B>'. A type may implement a generic interface with only one parameterization.  2:43..2:50    "class D"
+J13003    RepeatedInterface                    Interface 'Box' is listed more than once. Remove the duplicate.  2:73..2:76    "<B>"

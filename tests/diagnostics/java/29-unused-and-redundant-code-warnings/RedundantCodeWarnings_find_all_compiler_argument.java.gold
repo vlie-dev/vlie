@@ -1,0 +1,25 @@
+## Source
+//! tests: J29004 compiler-argument
+//! tests: J29005 compiler-argument
+//! tests: J29006 compiler-argument
+//! options: -XDfind=all,-diamond
+//! verdict: javac 25.0.5 accept h=06e0182fb53d7634 compiler.warn.potential.lambda.found@10:28 compiler.warn.local.redundant.type@13:16 compiler.warn.method.redundant.typeargs@15:37
+class Finds<X> {
+    interface Task { void run(); }
+    <Z> Z same(Z z) { return z; }
+    Finds<String> kept = new Finds<String>();
+    Task task = new Task() { public void run() { } };
+//~^ J29005 compiler-argument
+    void test() {
+        String name = "";
+//~^ J29004 compiler-argument
+        Object s = this.<String>same("");
+//~^ J29006 compiler-argument
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J29005    AnonymousClassCouldBeLambda          This anonymous class only implements the one method of functional interface 'Task'. Write a lambda instead.  10:28..10:53  "{ public void run() { } }"
+J29004    RedundantLocalType                   This variable's type is its initializer's own. Declare it with 'var' instead.  13:16..13:25  "name = """
+J29006    RedundantMethodTypeArguments         These type arguments are the ones inference infers from the call's arguments. Remove them.  15:37..15:38  "("

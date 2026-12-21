@@ -1,0 +1,289 @@
+## Source
+class Outer {
+    class Inner {}
+}
+
+class Sub extends Outer.Inner {
+    Sub(Outer o) {
+        o.super();
+    }
+
+    <T> Sub(T t, Outer o) {
+        <T>this(o);
+    }
+
+    Sub() {
+        this(new Outer());
+        this.<String>m();
+        super.<String>n();
+    }
+
+    <T> void m() {}
+
+    <T> void n() {}
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Outer"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CLASS_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        CLASS_KW "class"
+        NAME
+          WHITESPACE " "
+          IDENT "Inner"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Sub"
+    WHITESPACE " "
+    EXTENDS_KW "extends"
+    SUPER_CLASS
+      CLASS_TYPE
+        NAME_REF
+          WHITESPACE " "
+          IDENT "Outer"
+        DOT "."
+        NAME_REF
+          IDENT "Inner"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "Sub"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Outer"
+            NAME
+              WHITESPACE " "
+              IDENT "o"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            CALL_EXPR
+              SUPER_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    IDENT "o"
+                DOT "."
+                SUPER_KW "super"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        TYPE_PARAM_LIST
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          LT "<"
+          TYPE_PARAM
+            NAME
+              IDENT "T"
+          GT ">"
+        NAME
+          WHITESPACE " "
+          IDENT "Sub"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "T"
+            NAME
+              WHITESPACE " "
+              IDENT "t"
+          COMMA ","
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                WHITESPACE " "
+                IDENT "Outer"
+            NAME
+              WHITESPACE " "
+              IDENT "o"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            CALL_EXPR
+              TYPE_ARG_LIST
+                NEWLINE "\n"
+                WHITESPACE "        "
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "T"
+                GT ">"
+              THIS_KW "this"
+              ARG_LIST
+                L_PAREN "("
+                NAME_EXPR
+                  NAME_REF
+                    IDENT "o"
+                R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        NAME
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "Sub"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            CALL_EXPR
+              THIS_EXPR
+                NEWLINE "\n"
+                WHITESPACE "        "
+                THIS_KW "this"
+              ARG_LIST
+                L_PAREN "("
+                NEW_EXPR
+                  NEW_KW "new"
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "Outer"
+                  ARG_LIST
+                    L_PAREN "("
+                    R_PAREN ")"
+                R_PAREN ")"
+            SEMICOLON ";"
+          EXPR_STMT
+            CALL_EXPR
+              THIS_EXPR
+                NEWLINE "\n"
+                WHITESPACE "        "
+                THIS_KW "this"
+              DOT "."
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "String"
+                GT ">"
+              NAME_REF
+                IDENT "m"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          EXPR_STMT
+            CALL_EXPR
+              SUPER_EXPR
+                NEWLINE "\n"
+                WHITESPACE "        "
+                SUPER_KW "super"
+              DOT "."
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "String"
+                GT ">"
+              NAME_REF
+                IDENT "n"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        TYPE_PARAM_LIST
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          LT "<"
+          TYPE_PARAM
+            NAME
+              IDENT "T"
+          GT ">"
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        TYPE_PARAM_LIST
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          LT "<"
+          TYPE_PARAM
+            NAME
+              IDENT "T"
+          GT ">"
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "n"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

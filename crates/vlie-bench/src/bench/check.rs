@@ -1,0 +1,394 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! `cargo xtask bench check`: whole `vlie check` runs on the probe set.
+//!
+//! Reports the **minimum** of N runs, never the mean (REQ-7060): thermal
+//! throttling and background load can only add time, so the fastest run is
+//! the one least disturbed. The spread across runs is reported beside it,
+//! with a warning above 5%, because a single run at this scale carries
+//! several percent of noise (REQ-3908).
+//!
+//! Throughput is computed against **file analysis**, not the whole analysis
+//! phase: decoding the classpath into stubs is demand-driven and lands inside
+//! that phase, so including it makes a classpath-heavy project read as a slow
+//! analyzer.
+//!
+//! Memory is split by holder (REQ-3914): the peak resident set from the
+//! reporter in [`vlie_corpus::rusage`], the memory Salsa's memos hold once analysis
+//! ends as `vlie check` reports it under `VLIE_MEMORY=1`, and the stub
+//! cache's size on disk. At `--jobs 1` every run also records the phase
+//! report of `VLIE_PHASES=1`, the only worker count where phase times compare
+//! (REQ-3917).
+
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use clap::Args;
+
+use super::probe::{self, Selected};
+use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
+
+#[derive(Args)]
+pub(crate) struct CheckArgs {
+    /// Measure one corpus project, by name, instead of the probe set.
+    #[arg(long)]
+    project: Option<String>,
+    /// Runs per project; the minimum is reported.
+    #[arg(long, default_value_t = 5)]
+    runs: usize,
+    /// Clear the stub cache before every run, measuring cold start. Cold and
+    /// warm are different measurements and are never quoted interchangeably.
+    #[arg(long)]
+    cold: bool,
+    /// Analysis workers, passed to `vlie check --jobs`; the default lets
+    /// `vlie` choose. At 1, each run also records time per phase.
+    #[arg(long)]
+    jobs: Option<usize>,
+    /// The name the results are saved under in `target/bench/`, after the
+    /// revision.
+    #[arg(long)]
+    label: Option<String>,
+}
+
+pub(crate) fn run(args: &CheckArgs) -> Result<()> {
+    let root = probe::workspace_root()?;
+    let (binary, profile) = probe::benchmark_binary(&root)?;
+    let selected = probe::select(&root, args.project.as_deref())?;
+    let conditions = Conditions::current(profile, args.jobs, args.cold);
+    let phases = args.jobs == Some(1);
+
+    let mut projects = Vec::new();
+    for project in &selected {
+        eprintln!("benchmarking {} ({} runs)...", project.name, args.runs);
+        projects.push(measure(&binary, project, args, phases)?);
+    }
+
+    let label = args.label.clone().unwrap_or_else(|| {
+        format!(
+            "check-{}-j{}",
+            conditions.cache,
+            args.jobs
+                .map_or_else(|| "auto".to_string(), |n| n.to_string())
+        )
+    });
+    let record = Record {
+        kind: "check".to_string(),
+        label,
+        conditions,
+        projects,
+    };
+    report(&record, &selected);
+    let path = record.save(&root)?;
+    println!();
+    println!("saved {}", path.display());
+    Ok(())
+}
+
+/// One run's figures, read from `vlie check`'s report.
+#[derive(Default)]
+struct Sample {
+    total: f64,
+    file_analysis: f64,
+    stub_decode: f64,
+    files: f64,
+    lines: f64,
+    jars: f64,
+    peak_rss: Option<f64>,
+    memos: Option<f64>,
+    /// One per `phase` line of the report.
+    phases: Vec<PhaseSample>,
+}
+
+/// One phase's self time and counted work in one run.
+struct PhaseSample {
+    name: String,
+    secs: f64,
+    counts: Vec<(String, f64)>,
+}
+
+fn measure(
+    binary: &Path,
+    project: &Selected,
+    args: &CheckArgs,
+    phases: bool,
+) -> Result<ProjectRecord> {
+    let mut samples = Vec::new();
+    let mut stub_cache = Vec::new();
+    for _ in 0..args.runs.max(1) {
+        if args.cold {
+            probe::clear_stub_cache();
+        }
+        // Under a peak-RSS reporter when this machine has one — see
+        // [`vlie_corpus::rusage`] for why `getrusage(RUSAGE_CHILDREN)` cannot
+        // work here, and why the reporter is optional.
+        let mut command = vlie_corpus::rusage::command_reporting_peak_rss(binary);
+        command
+            .arg("check")
+            .arg(&project.dir)
+            .env("VLIE_MEMORY", "1");
+        if let Some(jobs) = args.jobs {
+            command.arg("--jobs").arg(jobs.to_string());
+        }
+        if phases {
+            command.env("VLIE_PHASES", "1");
+        }
+        let out = command.output().with_context(|| {
+            format!("running {} on {}", binary.display(), project.dir.display())
+        })?;
+        // `vlie check` exits non-zero when it finds diagnostics, which every
+        // corpus project does; only the report on stderr matters here.
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let sample = parse(&stderr).with_context(|| {
+            format!(
+                "could not parse the timing report for {}; stderr was:\n{stderr}",
+                project.name
+            )
+        })?;
+        samples.push(sample);
+        stub_cache.push(probe::stub_cache_bytes() as f64);
+    }
+
+    let series =
+        |f: &dyn Fn(&Sample) -> Option<f64>| -> Vec<f64> { samples.iter().filter_map(f).collect() };
+    let mut figures = vec![
+        Figure::new("total", Unit::Seconds, series(&|s| Some(s.total))),
+        Figure::new(
+            "file_analysis",
+            Unit::Seconds,
+            series(&|s| Some(s.file_analysis)),
+        ),
+        Figure::new(
+            "stub_decode",
+            Unit::Seconds,
+            series(&|s| Some(s.stub_decode)),
+        ),
+        Figure::new("peak_rss", Unit::Bytes, series(&|s| s.peak_rss)),
+        Figure::new("memos", Unit::Bytes, series(&|s| s.memos)),
+        Figure::new("stub_cache", Unit::Bytes, stub_cache),
+    ];
+    if let Some(last) = samples.last() {
+        figures.push(Figure::new("files", Unit::Count, vec![last.files]));
+        figures.push(Figure::new("lines", Unit::Count, vec![last.lines]));
+        figures.push(Figure::new("jars", Unit::Count, vec![last.jars]));
+        for phase in &last.phases {
+            let times: Vec<f64> = samples
+                .iter()
+                .filter_map(|s| s.phases.iter().find(|p| p.name == phase.name))
+                .map(|p| p.secs)
+                .collect();
+            figures.push(Figure::new(
+                format!("phase:{}", phase.name),
+                Unit::Seconds,
+                times,
+            ));
+            for (counter, value) in &phase.counts {
+                figures.push(Figure::new(
+                    format!("count:{counter}"),
+                    Unit::Count,
+                    vec![*value],
+                ));
+            }
+        }
+    }
+    figures.retain(|f| !f.samples.is_empty());
+    Ok(ProjectRecord {
+        name: project.name.clone(),
+        figures,
+    })
+}
+
+/// Pull one run's figures out of `vlie check`'s report on stderr.
+fn parse(stderr: &str) -> Option<Sample> {
+    let mut sample = Sample {
+        peak_rss: probe::parse_peak_rss(stderr).map(|b| b as f64),
+        ..Sample::default()
+    };
+    let (mut total, mut analysis) = (None, None);
+    for line in stderr.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("Analyzed ") {
+            // "N file(s), M line(s), X MiB source; J classpath jar(s), Y MiB."
+            let mut fields = rest.split(',');
+            sample.files = leading_number(fields.next()).unwrap_or(0.0);
+            sample.lines = leading_number(fields.next()).unwrap_or(0.0);
+            sample.jars = leading_number(rest.split(';').nth(1)).unwrap_or(0.0);
+        }
+        if trimmed.starts_with("analysis ") && trimmed.contains("stub decode") {
+            sample.stub_decode = probe::after(trimmed, "stub decode ")
+                .and_then(probe::parse_secs)?
+                .as_secs_f64();
+            analysis = probe::after(trimmed, "file analysis ")
+                .and_then(probe::parse_secs)
+                .map(|d| d.as_secs_f64());
+        }
+        if let Some(rest) = trimmed.strip_prefix("Cold run ") {
+            total = probe::parse_secs(rest).map(|d| d.as_secs_f64());
+        }
+        if let Some(rest) = trimmed.strip_prefix("Memos: ") {
+            sample.memos = leading_number(Some(rest));
+        }
+        if let Some(rest) = line.strip_prefix("  phase ") {
+            let mut fields = rest.split_whitespace();
+            let (Some(name), Some(secs)) = (fields.next(), fields.next()) else {
+                continue;
+            };
+            let secs = probe::parse_secs(secs)?.as_secs_f64();
+            let counts = fields
+                .filter_map(|field| field.split_once('='))
+                .filter_map(|(k, v)| v.parse::<f64>().ok().map(|v| (k.to_string(), v)))
+                .collect();
+            sample.phases.push(PhaseSample {
+                name: name.to_string(),
+                secs,
+                counts,
+            });
+        }
+    }
+    sample.total = total?;
+    sample.file_analysis = analysis?;
+    Some(sample)
+}
+
+fn leading_number(field: Option<&str>) -> Option<f64> {
+    field?.split_whitespace().next()?.parse().ok()
+}
+
+fn report(record: &Record, selected: &[Selected]) {
+    println!();
+    println!("`vlie check` on the probe set — minimum of runs");
+    println!("{}", record.conditions.describe());
+    println!();
+    println!(
+        "{:<18} {:>7} {:>9} {:>5} {:>9} {:>9} {:>7} {:>10} {:>8} {:>9} {:>9} {:>9}  probe",
+        "project",
+        "files",
+        "lines",
+        "jars",
+        "analysis",
+        "total",
+        "spread",
+        "lines/s",
+        "decode",
+        "peak RSS",
+        "memos",
+        "stubs"
+    );
+    let min = |p: &ProjectRecord, name: &str| p.figure(name).and_then(Figure::stats).map(|s| s.min);
+    let mut noisy = Vec::new();
+    for (p, project) in record.projects.iter().zip(selected) {
+        let analysis = p.figure("file_analysis").and_then(Figure::stats);
+        let spread = analysis.map_or(0.0, |s| s.spread());
+        let lines = min(p, "lines").unwrap_or(0.0);
+        let best = analysis.map_or(0.0, |s| s.min);
+        println!(
+            "{:<18} {:>7} {:>9} {:>5} {:>8.3}s {:>8.3}s {:>6.1}% {:>10.0} {:>7.3}s {:>9} {:>9} {:>9} {}",
+            p.name,
+            min(p, "files").unwrap_or(0.0),
+            lines,
+            min(p, "jars").unwrap_or(0.0),
+            best,
+            min(p, "total").unwrap_or(0.0),
+            100.0 * spread,
+            if best > 0.0 { lines / best } else { 0.0 },
+            min(p, "stub_decode").unwrap_or(0.0),
+            probe::format_mb(min(p, "peak_rss")),
+            probe::format_mb(min(p, "memos")),
+            probe::format_mb(min(p, "stub_cache")),
+            if project.expect_movement {
+                ""
+            } else {
+                "falsification"
+            }
+        );
+        if spread > 0.05 {
+            noisy.push((p.name.as_str(), spread));
+        }
+    }
+
+    println!();
+    for project in selected {
+        println!("  {:<18} {}", project.name, project.question);
+    }
+
+    if !noisy.is_empty() {
+        println!();
+        println!(
+            "warning: {} project(s) varied more than 5% across runs — a difference \
+             smaller than a project's spread is noise:",
+            noisy.len()
+        );
+        for (name, spread) in noisy {
+            println!("  {name:<18} {:.1}%", 100.0 * spread);
+        }
+    }
+
+    report_phases(record);
+
+    println!();
+    println!(
+        "Projects marked `falsification` are expected NOT to move. A change that \
+         improves every project is evidence the measurement is wrong."
+    );
+}
+
+/// Time per phase, minimum of runs, for a `--jobs 1` record.
+fn report_phases(record: &Record) {
+    let has_phases = record
+        .projects
+        .iter()
+        .any(|p| p.figures.iter().any(|f| f.name.starts_with("phase:")));
+    if !has_phases {
+        return;
+    }
+    println!();
+    println!("Self time per phase, minimum of runs (spread):");
+    for p in &record.projects {
+        let cells: Vec<String> = p
+            .figures
+            .iter()
+            .filter_map(|f| {
+                let phase = f.name.strip_prefix("phase:")?;
+                let stats = f.stats()?;
+                Some(format!(
+                    "{phase} {:.3}s ({:.1}%)",
+                    stats.min,
+                    100.0 * stats.spread()
+                ))
+            })
+            .collect();
+        println!("  {:<18} {}", p.name, cells.join(", "));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_reads_the_check_report() {
+        let stderr = "\
+Analyzed 3 file(s), 120 line(s), 0.1 MiB source; 4 classpath jar(s), 9.0 MiB.
+Cold run 1.500s = workspace 0.100s + classpath 0.200s + shared warmup 0.050s + prefetch 0.010s + analysis 1.140s. No build-system invocation.
+  analysis 1.140s = stub decode 0.140s (12%) + file analysis 1.000s (120 lines/s analyzed).
+Phase totals (self time; counted work):
+  phase lexing 0.010000s files_lexed=3 tokens_lexed=900
+  phase parsing 0.020000s full_parses=3
+Memos: 4096 bytes in 12 memo(s), inline size and metadata only.
+";
+        let sample = parse(stderr).unwrap();
+        assert_eq!(sample.files, 3.0);
+        assert_eq!(sample.lines, 120.0);
+        assert_eq!(sample.jars, 4.0);
+        assert_eq!(sample.total, 1.5);
+        assert_eq!(sample.file_analysis, 1.0);
+        assert_eq!(sample.stub_decode, 0.14);
+        assert_eq!(sample.memos, Some(4096.0));
+        assert_eq!(sample.phases.len(), 2);
+        assert_eq!(sample.phases[0].name, "lexing");
+        assert_eq!(
+            sample.phases[0].counts[1],
+            ("tokens_lexed".to_string(), 900.0)
+        );
+    }
+}

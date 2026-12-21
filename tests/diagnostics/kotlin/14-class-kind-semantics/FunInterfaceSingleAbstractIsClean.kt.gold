@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+fun interface Parser {
+    fun parse(s: String): Int
+}
+
+## Diagnostics
+  (count: 0)

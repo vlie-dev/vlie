@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e41ba6f7e9f7eb15 compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.method)@2:56
+class T { static void greet(String name) {} void f() { greet("a", "b"); } }
+                                                    // ^^^^^^^^^^^^^^^ J11001 too-many-arguments
+
+## Diagnostics
+  (count: 1)
+J11001    InvalidArgumentCount                 Method 'greet' expects 1 argument but 2 were provided. Add or remove arguments to match a valid overload.  2:56..2:71    "greet("a", "b")"

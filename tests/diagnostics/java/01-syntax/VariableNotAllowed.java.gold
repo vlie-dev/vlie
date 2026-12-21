@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5044a0852c59d46c compiler.err.variable.not.allowed@4:23
+class Bodies {
+    void f(boolean flag) {
+        if (flag) int count = 1;
+//~^ J01077 declaration-as-an-if-body
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J01077    JVariableNotAllowed                  A variable declaration is not allowed as the body of a control-flow statement. Wrap it in a block '{ ... }'.  4:19..4:33    "int count = 1;"

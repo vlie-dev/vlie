@@ -1,0 +1,180 @@
+## Source
+fun testExtensionPropertyInWhenSubject() {
+    when (val Int.a: String = "") {
+        "" -> a
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                       34  "testExtensionPropertyInWhenSubject"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_WHEN_KW                   4  "when"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+DOT                          1  "."
+IDENT                        1  "a"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_END          1  """
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_END          1  """
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "testExtensionPropertyInWhenSubject"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_WHEN_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_WHEN_KW "when"
+        KT_WHEN_SUBJECT
+          WHITESPACE " "
+          L_PAREN "("
+          KT_PROPERTY_DECL
+            KT_VAL_KW "val"
+            KT_RECEIVER_TYPE
+              KT_USER_TYPE
+                WHITESPACE " "
+                IDENT "Int"
+            DOT "."
+            KT_NAME
+              IDENT "a"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "String"
+            WHITESPACE " "
+            EQ "="
+            KT_STRING_TEMPLATE_EXPR
+              WHITESPACE " "
+              STRING_TEMPLATE_START "\""
+              STRING_TEMPLATE_END "\""
+          R_PAREN ")"
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_WHEN_ENTRY
+          KT_WHEN_CONDITION
+            KT_STRING_TEMPLATE_EXPR
+              NEWLINE "\n"
+              WHITESPACE "        "
+              STRING_TEMPLATE_START "\""
+              STRING_TEMPLATE_END "\""
+          WHITESPACE " "
+          ARROW "->"
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "a"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (testExtensionPropertyInWhenSubject)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "a" @Some(CstPtr { range: 53..75, kind: KT_PROPERTY_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 53..75, kind: KT_PROPERTY_DECL })
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(4)) @None
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }, init: Some(Idx::<Expr<'_>>(1)), mut: false) @Some(CstPtr { range: 53..75, kind: KT_PROPERTY_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: String("") }) @None
+    Idx::<Expr<'_>>(1) = Expr::StringConcat([Idx::<Expr<'_>>(0)]) @Some(CstPtr { range: 72..75, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["a"] }) @None
+    Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: String("") }) @None
+    Idx::<Expr<'_>>(4) = Expr::StringConcat([Idx::<Expr<'_>>(3)]) @Some(CstPtr { range: 78..89, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 92..94, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Match(Idx::<Expr<'_>>(2), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(5), falls_through: false }]) @Some(CstPtr { range: 42..100, kind: KT_WHEN_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: Some(Idx::<Expr<'_>>(6)), ) @None
+    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(7)), ) @Some(CstPtr { range: 40..102, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(8))
+}
+
+## Scopes (testExtensionPropertyInWhenSubject)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = When (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## Inference: testExtensionPropertyInWhenSubject
+  <no range>  <?>                   Literal             String
+  72..75      " \"\""               StringConcat        String
+  <no range>  <?>                   Path                String
+  <no range>  <?>                   Literal             String
+  78..89      ""                    StringConcat        String
+  92..94      " a"                  Path                String
+  42..100     ""                    Match               String
+  <no range>  <?>                   Block               String
+  40..102     " {"                  Block               String
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

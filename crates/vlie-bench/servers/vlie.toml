@@ -1,0 +1,56 @@
+# Vlie itself, built from this checkout, so it runs through the same
+# client, readiness rule and report as every other server (ADR-0486).
+name = "Vlie"
+version = "workspace"
+license = "Apache-2.0"
+jvm = false
+diagnostics_delay = """\
+crates/vlie-lsp/src/delivery.rs: push diagnostics debounce edits by 200 ms \
+(DEBOUNCE, REQ-8803); a client that declares textDocument.diagnostic, as \
+client-capabilities.json does, pulls them instead and gets no debounce."""
+
+[install]
+kind = "workspace"
+build = [["cargo", "build", "--profile", "dist", "-p", "vlie"]]
+entry = "target/dist/vlie"
+
+# The decoded library stubs and the extracted library sources go under the
+# run's state, not the user's cache, which other Vlie processes on the machine
+# share (REQ-3986); both are read from `$XDG_CACHE_HOME/vlie`.
+[launch]
+args = ["{entry}", "lsp"]
+env = { XDG_CACHE_HOME = "{state}/cache" }
+
+[transport]
+kind = "stdio"
+
+# `initializationOptions.telemetry` and the `vlie` section are what
+# `crates/vlie-lsp` reads; telemetry is off, and a changed build file asks
+# before it runs the build tool.
+[settings]
+initialization_options = { telemetry = false }
+configuration = { vlie = { telemetry = false, sync = "ask" } }
+
+# The stub cache and the extracted library sources under the run's state, and
+# the project's own stub cache and workspace index under `.vlie/cache`;
+# `.vlie/project.json` is the model `vlie sync` prepares, not state.
+[state]
+persists = true
+paths = ["{state}/cache", "{project}/.vlie/cache"]
+
+[import]
+kind = "model"
+command = ["{install}/target/dist/vlie", "sync", "--project-dir", "{project}"]
+
+# Indexing is the work-done progress `crates/vlie-lsp/src/server.rs` starts
+# after `initialized`, titled `Indexing` and ended with `Indexed <n> files`.
+# The only end Vlie sends before indexing is done is a cancelled or
+# superseded one. On 2026-11-28 the end was followed at once by the server
+# requests `workspace/diagnostic/refresh` and the other refreshes the client
+# declares. Diagnostics are pulled, so no notification marks them.
+[readiness]
+indexed = [{ method = "$/progress", pointer = "/value/kind", equals = "end" }]
+settled = [
+  { method = "$/progress", pointer = "/value/kind", equals = "end" },
+  { method = "workspace/diagnostic/refresh" },
+]

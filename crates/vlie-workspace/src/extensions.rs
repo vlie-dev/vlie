@@ -1,0 +1,753 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Builds the [`ExtensionSet`] input a project loads (ADR-0686, REQ-1457).
+//!
+//! The bundled extensions and each directory under the project's
+//! `.vlie/extensions/` that holds a `vlie-extension.toml` are read here, the
+//! same way for `vlie check` and the language server. Every manifest and
+//! entry file is untrusted input: the manifest is validated before its
+//! entry is read, the entry must sit inside the extension's directory and
+//! be reached through no symbolic link, and an extension that fails any
+//! check is left out and reported (REQ-1459).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use smol_str::SmolStr;
+use vlie_project::Config;
+use vlie_salsa::{
+    Db, ExtensionConfigFile, ExtensionConfigFiles, ExtensionOrigin, ExtensionSet, ExtensionSource,
+};
+use vlie_starlark::{BUNDLED, MANIFEST_FILE, Manifest, manifest::MAX_SOURCE_BYTES};
+
+/// The directory, under a project's root, that holds its own extensions.
+pub const PROJECT_EXTENSIONS_DIR: &str = ".vlie/extensions";
+
+/// An extension that wasn't loaded, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefusedExtension {
+    /// The directory it was read from, or its id for a bundled one.
+    pub location: String,
+    pub reason: String,
+}
+
+impl std::fmt::Display for RefusedExtension {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "extension {} wasn't loaded: {}",
+            self.location, self.reason
+        )
+    }
+}
+
+/// One in-project extension's directory, read and checked.
+fn read_project_extension(dir: &Path) -> Result<(SmolStr, ExtensionSource), String> {
+    let manifest_path = dir.join(MANIFEST_FILE);
+    let manifest_text = read_regular_file(&manifest_path)?;
+    let manifest = Manifest::parse(&manifest_text).map_err(|e| e.to_string())?;
+    let entry_path = dir.join(&manifest.entry);
+    // The manifest's entry is a relative path with no `..`; a symbolic
+    // link anywhere on it could still leave the directory.
+    let mut walked = dir.to_path_buf();
+    for segment in Path::new(&manifest.entry).components() {
+        walked.push(segment);
+        let meta = std::fs::symlink_metadata(&walked)
+            .map_err(|e| format!("can't read {}: {e}", walked.display()))?;
+        if meta.file_type().is_symlink() {
+            return Err(format!(
+                "{} is a symbolic link, which an extension may not use",
+                walked.display()
+            ));
+        }
+    }
+    let entry_text = read_regular_file(&entry_path)?;
+    Ok((
+        manifest.id.clone(),
+        ExtensionSource {
+            origin: ExtensionOrigin::Project(dir.to_path_buf()),
+            manifest: Arc::from(manifest_text),
+            entry: Arc::from(entry_text),
+        },
+    ))
+}
+
+/// The text of the regular file `path`, refusing one over the size cap.
+fn read_regular_file(path: &Path) -> Result<String, String> {
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    if !meta.file_type().is_file() {
+        return Err(format!("{} isn't a regular file", path.display()));
+    }
+    if meta.len() > MAX_SOURCE_BYTES as u64 {
+        return Err(format!(
+            "{} is larger than {MAX_SOURCE_BYTES} bytes",
+            path.display()
+        ));
+    }
+    std::fs::read_to_string(path).map_err(|e| format!("can't read {}: {e}", path.display()))
+}
+
+/// The directories under `root`'s `.vlie/extensions/` that hold a
+/// manifest, in path order so every run reads them alike.
+fn project_extension_dirs(root: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(root.join(PROJECT_EXTENSIONS_DIR)) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.path())
+        .filter(|p| p.join(MANIFEST_FILE).exists())
+        .collect();
+    dirs.sort();
+    dirs
+}
+
+/// The extensions `project_root` loads, and those refused: the bundled
+/// ones, each replaced by an in-project extension of the same id, and the
+/// other in-project ones. Two in-project extensions with one id are both
+/// refused, because neither is the project's evident choice.
+pub fn collect_extensions(project_root: &Path) -> (Vec<ExtensionSource>, Vec<RefusedExtension>) {
+    let mut refused = Vec::new();
+    let mut by_id: BTreeMap<SmolStr, Vec<ExtensionSource>> = BTreeMap::new();
+    for dir in project_extension_dirs(project_root) {
+        match read_project_extension(&dir) {
+            Ok((id, source)) => by_id.entry(id).or_default().push(source),
+            Err(reason) => refused.push(RefusedExtension {
+                location: dir.display().to_string(),
+                reason,
+            }),
+        }
+    }
+    let mut sources = Vec::new();
+    for bundled in BUNDLED {
+        let id = match Manifest::parse(bundled.manifest) {
+            Ok(m) => m.id,
+            Err(e) => {
+                refused.push(RefusedExtension {
+                    location: "bundled".into(),
+                    reason: e.to_string(),
+                });
+                continue;
+            }
+        };
+        if by_id.contains_key(&id) {
+            continue;
+        }
+        sources.push(ExtensionSource {
+            origin: ExtensionOrigin::Bundled,
+            manifest: Arc::from(bundled.manifest),
+            entry: Arc::from(bundled.entry),
+        });
+    }
+    for (id, mut found) in by_id {
+        if found.len() == 1 {
+            sources.extend(found.pop());
+            continue;
+        }
+        for source in found {
+            let location = match &source.origin {
+                ExtensionOrigin::Project(dir) => dir.display().to_string(),
+                ExtensionOrigin::Bundled => id.to_string(),
+            };
+            refused.push(RefusedExtension {
+                location,
+                reason: format!("another extension in the project also has id `{id}`"),
+            });
+        }
+    }
+    (sources, refused)
+}
+
+/// Sets `db`'s [`ExtensionSet`] from the extensions `project_root` loads and
+/// `config`'s `[extensions]` table, and returns the extensions refused, each
+/// also logged, for the caller to show (REQ-1459).
+pub fn apply_extensions<D: Db>(
+    db: &mut D,
+    config: &Config,
+    project_root: &Path,
+) -> Vec<RefusedExtension> {
+    let (sources, refused) = collect_extensions(project_root);
+    for r in &refused {
+        tracing::warn!(reason = %r, "extension refused");
+    }
+    let enable: BTreeSet<SmolStr> = config.extensions.enable.iter().map(SmolStr::new).collect();
+    let disable: BTreeSet<SmolStr> = config.extensions.disable.iter().map(SmolStr::new).collect();
+    let config_names = ConfigNames::of(&sources);
+    let set = ExtensionSet::new(db, Arc::from(sources), enable, disable);
+    db.set_extension_set(set);
+    let config = read_extension_config(project_root, &config_names);
+    let input = ExtensionConfigFiles::new(db, config.root, config.files, config.imported);
+    db.set_extension_config_files(input);
+    refused
+}
+
+/// The configuration file names the loaded extensions read, each with the
+/// keyword its import lines start with, if any (ADR-0687, ADR-0688).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConfigNames {
+    keywords: BTreeMap<SmolStr, Option<SmolStr>>,
+}
+
+impl ConfigNames {
+    /// The names the manifests of `sources` give.
+    pub fn of(sources: &[ExtensionSource]) -> ConfigNames {
+        let mut keywords = BTreeMap::new();
+        for manifest in sources
+            .iter()
+            .filter_map(|s| Manifest::parse(&s.manifest).ok())
+        {
+            for name in manifest.config {
+                keywords.insert(name, manifest.config_import.clone());
+            }
+        }
+        ConfigNames { keywords }
+    }
+
+    /// The names of the database's loaded extensions, the bundled ones when
+    /// it holds no set.
+    pub fn of_db(db: &dyn Db) -> ConfigNames {
+        match db.extension_set() {
+            Some(set) => ConfigNames::of(set.sources(db)),
+            None => ConfigNames::of(&bundled_sources()),
+        }
+    }
+
+    /// Whether a file of this name is a configuration file.
+    pub fn contains(&self, name: &str) -> bool {
+        self.keywords.contains_key(name)
+    }
+
+    /// The configuration file names, in order.
+    pub fn names(&self) -> impl Iterator<Item = &SmolStr> {
+        self.keywords.keys()
+    }
+}
+
+/// What the bootstrap read for the extensions' configuration.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExtensionConfig {
+    /// The project root's logical path.
+    pub root: SmolStr,
+    pub files: Arc<[ExtensionConfigFile]>,
+    pub imported: Arc<[ExtensionConfigFile]>,
+}
+
+impl ExtensionConfig {
+    /// The files on the disk an edit to which changes this configuration:
+    /// each file read, and for an archive entry the archive.
+    pub fn watched_paths(&self) -> BTreeSet<PathBuf> {
+        self.files
+            .iter()
+            .chain(self.imported.iter())
+            .map(|f| {
+                let path = f.path();
+                let disk = path.split_once("!/").map_or(path.as_str(), |(a, _)| a);
+                PathBuf::from(disk.to_string())
+            })
+            .collect()
+    }
+}
+
+/// Reads every configuration file `names` names under `project_root`, and
+/// every file their import lines name, logging each file it refuses
+/// (REQ-1484, REQ-1498). The language server calls it again when one of
+/// them changes (REQ-1497).
+pub fn read_extension_config(project_root: &Path, names: &ConfigNames) -> ExtensionConfig {
+    let (mut files, mut skipped) =
+        collect_config_files(project_root, &names.names().cloned().collect());
+    let imported = read_imports(&mut files, names, &mut skipped);
+    for reason in &skipped {
+        tracing::warn!(%reason, "extension configuration file refused");
+    }
+    let root = std::fs::canonicalize(project_root).unwrap_or_else(|_| project_root.to_path_buf());
+    ExtensionConfig {
+        root: vlie_common::logical_path(&root),
+        files: Arc::from(files),
+        imported: Arc::from(imported),
+    }
+}
+
+/// The bundled extensions' sources, which a database without an
+/// [`ExtensionSet`] runs.
+fn bundled_sources() -> Vec<ExtensionSource> {
+    BUNDLED
+        .iter()
+        .map(|b| ExtensionSource {
+            origin: ExtensionOrigin::Bundled,
+            manifest: b.manifest.into(),
+            entry: b.entry.into(),
+        })
+        .collect()
+}
+
+/// The path an import line of `keyword` names, or `None` for any other
+/// line.
+fn import_target<'a>(line: &'a str, keyword: &str) -> Option<&'a str> {
+    let line = line.trim();
+    let rest = line.strip_prefix(keyword)?;
+    if !rest.starts_with([' ', '\t']) {
+        return None;
+    }
+    let target = rest.trim();
+    (!target.is_empty()).then_some(target)
+}
+
+/// `written` with each `<NAME>` replaced by the environment variable
+/// `NAME`, and a leading `~` by the home directory.
+fn expand(written: &str) -> Result<String, String> {
+    let mut out = String::new();
+    let mut rest = written;
+    while let Some(start) = rest.find('<') {
+        let Some(len) = rest[start..].find('>') else {
+            break;
+        };
+        let name = &rest[start + 1..start + len];
+        let value =
+            std::env::var(name).map_err(|_| format!("environment variable `{name}` isn't set"))?;
+        out.push_str(&rest[..start]);
+        out.push_str(&value);
+        rest = &rest[start + len + 1..];
+    }
+    out.push_str(rest);
+    if let Some(tail) = out.strip_prefix('~')
+        && (tail.is_empty() || tail.starts_with('/'))
+    {
+        let home =
+            std::env::var("HOME").map_err(|_| "the home directory isn't known".to_string())?;
+        out = format!("{home}{tail}");
+    }
+    Ok(out)
+}
+
+/// A file an import names: on the disk, or an entry of an archive.
+struct ImportTarget {
+    disk: PathBuf,
+    entry: Option<String>,
+}
+
+impl ImportTarget {
+    fn resolve(dir: &Path, written: &str) -> Result<ImportTarget, String> {
+        let expanded = expand(written)?;
+        let (disk, entry) = match expanded.split_once("!/") {
+            Some((archive, entry)) if !entry.is_empty() => (archive, Some(entry.to_string())),
+            _ => (expanded.as_str(), None),
+        };
+        let disk = dir.join(disk);
+        let disk = std::fs::canonicalize(&disk)
+            .map_err(|e| format!("can't read {}: {e}", disk.display()))?;
+        Ok(ImportTarget { disk, entry })
+    }
+
+    /// The logical directory and name the file is recorded under.
+    fn location(&self) -> (SmolStr, SmolStr) {
+        match &self.entry {
+            Some(entry) => (
+                smol_str::format_smolstr!("{}!", vlie_common::logical_path(&self.disk)),
+                entry.into(),
+            ),
+            None => (
+                self.disk
+                    .parent()
+                    .map(vlie_common::logical_path)
+                    .unwrap_or_default(),
+                self.disk
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into())
+                    .unwrap_or_default(),
+            ),
+        }
+    }
+
+    fn read(&self) -> Result<String, String> {
+        let Some(entry) = &self.entry else {
+            let kind = std::fs::metadata(&self.disk)
+                .map(|m| m.file_type())
+                .map_err(|e| format!("can't read {}: {e}", self.disk.display()))?;
+            return read_config_file(&self.disk, kind);
+        };
+        use std::io::Read as _;
+        let mut archive = vlie_stubs::open_archive(&self.disk)
+            .map_err(|e| format!("can't read {}: {e}", self.disk.display()))?;
+        let file = archive
+            .by_name(entry)
+            .map_err(|e| format!("can't read {entry} in {}: {e}", self.disk.display()))?;
+        if file.size() > MAX_CONFIG_BYTES {
+            return Err(format!(
+                "{entry} in {} is larger than {MAX_CONFIG_BYTES} bytes, so no extension reads it",
+                self.disk.display()
+            ));
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_CONFIG_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("can't read {entry} in {}: {e}", self.disk.display()))?;
+        String::from_utf8(bytes).map_err(|_| {
+            format!(
+                "{entry} in {} isn't UTF-8, so no extension reads it",
+                self.disk.display()
+            )
+        })
+    }
+}
+
+/// Reads the files the import lines of `files` name, and the files theirs
+/// name, filling each file's `imports`, and returns the imported files. A
+/// file named twice is read once, which also ends an import cycle; a file
+/// past [`MAX_CONFIG_FILES`] in all, or one that can't be read, is refused
+/// with its reason (REQ-1498).
+fn read_imports(
+    files: &mut [ExtensionConfigFile],
+    names: &ConfigNames,
+    skipped: &mut Vec<String>,
+) -> Vec<ExtensionConfigFile> {
+    let mut reader = ImportReader {
+        seen: files.iter().map(ExtensionConfigFile::path).collect(),
+        total: files.len(),
+        imported: Vec::new(),
+        pending: Vec::new(),
+        skipped,
+    };
+    for file in files.iter_mut() {
+        let Some(Some(keyword)) = names.keywords.get(&file.name) else {
+            continue;
+        };
+        let dir = PathBuf::from(file.dir.as_str());
+        file.imports = reader.imports_of(&dir, &file.text, keyword);
+    }
+    // An imported file's own imports, in the order the files were read.
+    let mut next = 0;
+    while next < reader.pending.len() {
+        let (dir, keyword) = reader.pending[next].clone();
+        let text = reader.imported[next].text.clone();
+        reader.imported[next].imports = reader.imports_of(&dir, &text, &keyword);
+        next += 1;
+    }
+    reader.imported
+}
+
+/// The state of [`read_imports`]: what was read, in order, with each
+/// imported file's directory on the disk and keyword in `pending`.
+struct ImportReader<'a> {
+    seen: BTreeSet<SmolStr>,
+    total: usize,
+    imported: Vec<ExtensionConfigFile>,
+    pending: Vec<(PathBuf, SmolStr)>,
+    skipped: &'a mut Vec<String>,
+}
+
+impl ImportReader<'_> {
+    /// The paths the import lines of `text`, a file in `dir`, name, each
+    /// file not read before read and queued.
+    fn imports_of(&mut self, dir: &Path, text: &str, keyword: &str) -> Box<[SmolStr]> {
+        let mut out = Vec::new();
+        for written in text.lines().filter_map(|l| import_target(l, keyword)) {
+            let target = match ImportTarget::resolve(dir, written) {
+                Ok(t) => t,
+                Err(reason) => {
+                    self.skipped
+                        .push(format!("an import of `{written}` was skipped: {reason}"));
+                    continue;
+                }
+            };
+            let (tdir, tname) = target.location();
+            let mut file = ExtensionConfigFile {
+                dir: tdir,
+                name: tname,
+                text: Arc::from(""),
+                imports: Box::default(),
+            };
+            let path = file.path();
+            out.push(path.clone());
+            if self.seen.contains(&path) {
+                continue;
+            }
+            if self.total >= MAX_CONFIG_FILES {
+                self.skipped.push(format!(
+                    "{path} is past the first {MAX_CONFIG_FILES} configuration files, so no extension reads it"
+                ));
+                continue;
+            }
+            match target.read() {
+                Ok(text) => {
+                    self.seen.insert(path);
+                    self.total += 1;
+                    file.text = Arc::from(text);
+                    let parent = target
+                        .disk
+                        .parent()
+                        .map(Path::to_path_buf)
+                        .unwrap_or_default();
+                    self.pending.push((parent, keyword.into()));
+                    self.imported.push(file);
+                }
+                Err(reason) => self.skipped.push(reason),
+            }
+        }
+        out.into_boxed_slice()
+    }
+}
+
+/// The largest configuration file an extension may read (ADR-0687).
+pub const MAX_CONFIG_BYTES: u64 = 64 * 1024;
+
+/// The most configuration files a project may give its extensions.
+pub const MAX_CONFIG_FILES: usize = 1000;
+
+/// Directories never searched for configuration files: hidden ones and the
+/// usual build output and dependency caches.
+fn skipped_dir(name: &str) -> bool {
+    name.starts_with('.') || matches!(name, "target" | "build" | "out" | "node_modules")
+}
+
+/// Every file under `root` whose name is in `names`, read as untrusted
+/// input: a symbolic link, a file over [`MAX_CONFIG_BYTES`], one that isn't
+/// UTF-8, and any past the first [`MAX_CONFIG_FILES`] are left out, each
+/// with its reason (REQ-1484). Directories are read in name order, so every
+/// run finds the same files.
+pub fn collect_config_files(
+    root: &Path,
+    names: &BTreeSet<SmolStr>,
+) -> (Vec<ExtensionConfigFile>, Vec<String>) {
+    let mut files = Vec::new();
+    let mut skipped = Vec::new();
+    if names.is_empty() {
+        return (files, skipped);
+    }
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let mut stack = vec![root];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
+        entries.sort_by_key(|e| e.file_name());
+        let mut subdirs = Vec::new();
+        for entry in entries {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if kind.is_dir() {
+                if !skipped_dir(&name) {
+                    subdirs.push(entry.path());
+                }
+                continue;
+            }
+            if !names.contains(name.as_str()) {
+                continue;
+            }
+            let path = entry.path();
+            if files.len() >= MAX_CONFIG_FILES {
+                skipped.push(format!(
+                    "{} is past the first {MAX_CONFIG_FILES} configuration files, so no extension reads it",
+                    path.display()
+                ));
+                continue;
+            }
+            match read_config_file(&path, kind) {
+                Ok(text) => files.push(ExtensionConfigFile {
+                    dir: vlie_common::logical_path(&dir),
+                    name: name.into(),
+                    text: Arc::from(text),
+                    imports: Box::default(),
+                }),
+                Err(reason) => skipped.push(reason),
+            }
+        }
+        // Popped in reverse, so the walk reads directories in name order.
+        stack.extend(subdirs.into_iter().rev());
+    }
+    (files, skipped)
+}
+
+fn read_config_file(path: &Path, kind: std::fs::FileType) -> Result<String, String> {
+    if !kind.is_file() {
+        return Err(format!(
+            "{} isn't a regular file, so no extension reads it",
+            path.display()
+        ));
+    }
+    let len = std::fs::metadata(path).map(|m| m.len()).unwrap_or(u64::MAX);
+    if len > MAX_CONFIG_BYTES {
+        return Err(format!(
+            "{} is larger than {MAX_CONFIG_BYTES} bytes, so no extension reads it",
+            path.display()
+        ));
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    String::from_utf8(bytes)
+        .map_err(|_| format!("{} isn't UTF-8, so no extension reads it", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MANIFEST: &str = r#"
+[extension]
+id = "lombok"
+version = "2.0.0"
+api = ">=1.0, <2.0"
+kinds = ["plugin"]
+
+[plugin]
+entry = "main.star"
+
+[enable]
+always = true
+"#;
+
+    fn write_extension(root: &Path, dir: &str, manifest: &str) {
+        let dir = root.join(PROJECT_EXTENSIONS_DIR).join(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(MANIFEST_FILE), manifest).unwrap();
+        std::fs::write(
+            dir.join("main.star"),
+            "PLUGIN = plugin(annotations = [], members = lambda cls: [])\n",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn configuration_files_are_read_as_untrusted_input() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        let write = |rel: &str, bytes: &[u8]| {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        };
+        write("lombok.config", b"lombok.accessors.chain = true\n");
+        write("src/p/lombok.config", b"config.stopBubbling = true\n");
+        write("src/q/lombok.config", &[0xff, 0xfe]);
+        write(
+            "src/r/lombok.config",
+            &vec![b'#'; MAX_CONFIG_BYTES as usize + 1],
+        );
+        write(".hidden/lombok.config", b"x = y\n");
+        write("build/lombok.config", b"x = y\n");
+        write("src/other.config", b"x = y\n");
+        let names = BTreeSet::from([SmolStr::new("lombok.config")]);
+        let (files, skipped) = collect_config_files(root, &names);
+        let canonical = std::fs::canonicalize(root).unwrap();
+        let rel: Vec<String> = files
+            .iter()
+            .map(|f| {
+                f.dir
+                    .strip_prefix(vlie_common::logical_path(&canonical).as_str())
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(rel, ["", "/src/p"]);
+        assert_eq!(skipped.len(), 2, "{skipped:?}");
+        assert!(skipped.iter().any(|s| s.contains("isn't UTF-8")));
+        assert!(skipped.iter().any(|s| s.contains("larger than")));
+    }
+
+    #[test]
+    fn a_project_without_extensions_loads_the_bundled_ones() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (sources, refused) = collect_extensions(tmp.path());
+        assert!(refused.is_empty());
+        assert_eq!(sources.len(), BUNDLED.len());
+        assert!(sources.iter().all(|s| s.origin == ExtensionOrigin::Bundled));
+    }
+
+    #[test]
+    fn an_in_project_extension_replaces_the_bundled_one_of_its_id() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        write_extension(tmp.path(), "my-lombok", MANIFEST);
+        let (sources, refused) = collect_extensions(tmp.path());
+        assert!(refused.is_empty(), "{refused:?}");
+        assert_eq!(sources.len(), BUNDLED.len());
+        assert!(
+            sources
+                .iter()
+                .any(|s| matches!(&s.origin, ExtensionOrigin::Project(_)))
+        );
+    }
+
+    #[test]
+    fn an_invalid_or_duplicate_extension_is_refused_and_named() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        write_extension(tmp.path(), "a", &MANIFEST.replace("lombok", "dup"));
+        write_extension(tmp.path(), "b", &MANIFEST.replace("lombok", "dup"));
+        write_extension(tmp.path(), "c", &MANIFEST.replace(">=1.0, <2.0", ">=9.0"));
+        let (sources, refused) = collect_extensions(tmp.path());
+        assert_eq!(sources.len(), BUNDLED.len());
+        assert_eq!(refused.len(), 3, "{refused:?}");
+        assert!(refused.iter().any(|r| r.reason.contains("API")));
+    }
+
+    /// REQ-1498: an import line names a file relative to its own, an
+    /// absolute one, one through an environment variable and an archive's
+    /// entry; each is read once, a cycle ends, and a missing file is skipped.
+    #[test]
+    fn import_lines_read_the_files_they_name() {
+        use std::io::Write as _;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let outside = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        let write = |dir: &Path, rel: &str, text: &str| {
+            let path = dir.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let archive = outside.path().join("conf.jar");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+        zip.start_file(
+            "lombok/base.config",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(b"from = archive\n").unwrap();
+        zip.finish().unwrap();
+        write(outside.path(), "abs.config", "from = absolute\n");
+        write(outside.path(), "env.config", "from = env\n");
+        write(root, "shared/a.config", "import b.config\nfrom = a\n");
+        write(root, "shared/b.config", "import a.config\nfrom = b\n");
+        // SAFETY: the test sets a variable no other test of this crate reads.
+        unsafe { std::env::set_var("VLIE_TEST_CONFIG_DIR", outside.path()) };
+        write(
+            root,
+            "src/lombok.config",
+            &format!(
+                "import ../shared/a.config\nimport {}\nimport <VLIE_TEST_CONFIG_DIR>/env.config\nimport {}!/lombok/base.config\nimport missing.config\n",
+                outside.path().join("abs.config").display(),
+                archive.display(),
+            ),
+        );
+        let names = ConfigNames {
+            keywords: BTreeMap::from([(SmolStr::new("lombok.config"), Some("import".into()))]),
+        };
+        let config = read_extension_config(root, &names);
+        let [file] = &config.files[..] else {
+            panic!("{:?}", config.files);
+        };
+        assert_eq!(file.imports.len(), 4, "{:?}", file.imports);
+        let texts: Vec<&str> = config.imported.iter().map(|f| f.text.trim()).collect();
+        assert_eq!(
+            texts,
+            [
+                "import b.config\nfrom = a",
+                "from = absolute",
+                "from = env",
+                "from = archive",
+                "import a.config\nfrom = b",
+            ]
+        );
+        // b.config names a.config back, which isn't read again.
+        assert_eq!(config.imported[4].imports.len(), 1);
+        assert!(
+            config.imported[3]
+                .path()
+                .ends_with("conf.jar!/lombok/base.config")
+        );
+        assert_eq!(config.watched_paths().len(), 6);
+    }
+}

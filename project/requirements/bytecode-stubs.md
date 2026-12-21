@@ -1,0 +1,321 @@
+---
+artifact: requirements
+topic: bytecode-stubs
+revised: 2026-12-20
+---
+
+# Bytecode Stubs requirements
+
+## REQ-3100
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs, crates/vlie-stubs/tests/it/jimage.rs]
+
+Bytecode stub extraction MUST NOT extract method bodies, bytecode instructions, stack maps, or debug tables until a diagnostic needs control-flow facts from dependencies.
+
+## REQ-3101
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-stubs/src/nullability.rs, crates/vlie-stubs/src/class_parser.rs]
+
+Stub parsing MUST recognize nullability annotations from the `org.jetbrains.annotations`, JSR-305, Jakarta, JSpecify (`org.jspecify.annotations`), Android, `org.eclipse.jdt.annotation`, Checker Framework, FindBugs, and Error Prone families, and apply them to `ClassStub::nullability_default` and `MemberStub::nullability`.
+
+## REQ-3102
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs, crates/vlie-stubs/tests/it/jimage.rs, crates/vlie-stubs/src/kotlin_metadata.rs]
+
+Kotlin metadata enrichment MUST override the visibility, modality, Kotlin name, and nullability of the structurally parsed member that matches a decoded function or property by name and JVM descriptor, and add a new member, typed from its metadata, only when no structural member matches, because a duplicate of a matched member lets a lookup match the stale `private` original.
+
+## REQ-3103
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs, crates/vlie-stubs/tests/it/jimage.rs, crates/vlie-stubs/src/kotlin_proto.rs, crates/vlie-stubs/src/kotlin_metadata.rs, crates/vlie-stubs/src/klib.rs, crates/vlie-stubs/src/jar.rs]
+
+When a Kotlin metadata tag has the wrong wire type, the payload is truncated or overlong, or decoding exceeds the nesting or total type expansion limit, the decoder MUST return a `ProtoError` and preserve the structural JVM members. The 65,536-type expansion budget MUST cover all declarations of each class, package or package fragment. Archive metadata reads MUST be bounded by entry count and total bytes.
+
+## REQ-3104
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs, crates/vlie-stubs/tests/it/jimage.rs, crates/vlie-stubs/tests/it/jar_integration.rs]
+
+The Kotlin metadata decoder MUST choose how to interpret `d1` by the container kind `k`: decode `ProtoBuf.Class` for `k = 1`, decode `ProtoBuf.Package` for `k = 2` and `k = 5`, extract multi-file facade part internal names directly from `d1` for `k = 4`, and perform no payload decode for `k = 3` (synthetic) or any kind it does not enumerate.
+
+## REQ-3105
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs, crates/vlie-stubs/tests/it/jimage.rs]
+
+`KotlinClassInfo.kind` MUST keep its default value for every metadata container whose `k` is not 1, because the class kind answers a different question than the container kind.
+
+## REQ-3106
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+A protobuf field number the metadata decoder reads MUST be verified by decoding a real jar before code depends on it, never copied from memory or from a specification. An earlier guess of 1/2/3 for `ProtoBuf.Package` was wrong; the verified numbers are 3/4/5.
+
+## REQ-3107
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A classpath entry that is a directory of `.class` files MUST be indexed, readable, cached, and invalidated as a JAR entry is, so that classes in a build's own output tree resolve.
+
+## REQ-3108
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A classpath entry's fingerprint MUST change when the entry's content changes, or a stale index survives an edit.
+
+## REQ-3109
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+Support for directory classpath entries MUST NOT add a per-entry `stat` to a classpath made only of JARs.
+
+## REQ-3110
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-stubs/src/jar.rs, crates/vlie-def/src/decl_queries.rs, crates/vlie-workspace/src/bootstrap.rs, src/lib.rs, tests/diagnostics/java/06-resolution/ClassFileUnreadable_legacy_base_negative.java]
+
+For an archive declaring `Multi-Release: true` in its main manifest section, stub loading MUST select each class's highest versioned entry from 9 through the requesting compilation's `--release` or, without it, compiling JDK feature version. If no such entry exists it MUST use the base entry when present. A compilation MUST NOT see another compilation's higher version. Plain archives and class directories MUST share one index across releases.
+
+## REQ-3111
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A stub's origin MUST record the selected multi-release entry path, so diagnostics and navigation can name the class version used.
+
+## REQ-3112
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
+
+Each stub cache write MUST become visible atomically, so a crash never leaves a partially written stub in place.
+
+## REQ-3113
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
+
+When the stub cache's recorded format version is missing or differs from the current format version, every cache read MUST behave as a miss.
+
+## REQ-3114
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+Stub cache writes MUST happen outside Salsa queries, so that `lookup_class_stub` stays pure.
+
+## REQ-3115
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
+
+When several threads miss the archive index memo for one archive at the same time, the process MUST build that archive's index exactly once and hand every thread the same index.
+
+## REQ-3116
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+The archive index memo's map lock MUST NOT be held while an index is built, so indexing one archive never blocks a thread that wants a different one.
+
+## REQ-3117
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-stubs/src/queries.rs]
+
+When an archive index build unwinds, by a panic or a Salsa cancellation, the archive index memo MUST stay usable and the next caller for that archive MUST build the index again, with every later caller sharing that build.
+
+## REQ-3118
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
+
+When two classpath archives hold a class with the same fully qualified name, class lookup MUST return the one in the earlier archive, as JVM classpath shadowing does.
+
+## REQ-3119
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+The merged classpath index MUST NOT hold database-lifetime handles; it names an archive by classpath position so it stays a plain derived value.
+
+## REQ-3120
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Analysis results MUST NOT depend on whether classpath prefetch has reached an archive; prefetch decides only whether a later lookup blocks.
+
+## REQ-3121
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Classpath prefetch MUST run on its own pool, separate from the analysis pool, capped at `min(4, jobs)` threads, so a run pinned to `--jobs 1` does not acquire four more threads.
+
+## REQ-3122
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a bytecode member carries no return type, the analyzer MUST treat its return type as unknown (`Error`), never as `Unit`.
+
+## REQ-3123
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+Kotlin metadata MUST be decoded at the stub boundary, so later semantic phases see Kotlin declarations instead of JVM artifacts.
+
+## REQ-3124
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Vlie MUST NOT ship prebuilt stub bundles for third-party libraries; stubs come from the project's own dependencies.
+
+## REQ-3125
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Stub loading MUST parse a `.class` file only when a lookup first needs it, because most dependencies are never touched in a given session.
+
+## REQ-3126
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+The stub cache MUST key cached `ClassStub` values on the archive's content hash, not on file timestamps.
+
+## REQ-6036
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs, crates/vlie-stubs/tests/it/jimage.rs]
+
+Vlie MUST read classes from a Java Development Kit (JDK) runtime image (`lib/modules`) in both jimage format 1.0 and jimage format 1.1.
+
+JDK 27 writes its runtime image in jimage format 1.1; failing to decode format 1.1 leaves a compilation on a JDK 27 toolchain with no platform classes.
+
+## REQ-6037
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs, crates/vlie-stubs/tests/it/jimage.rs]
+
+Vlie MUST NOT read classes from a JDK runtime image's preview entries under `/<module>/META-INF/preview/` for a compilation that does not enable preview features.
+
+`javac` loads preview versions of platform classes from a runtime image only when `--enable-preview` is enabled.
+
+## REQ-7380
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
+
+When two threads or two `vlie` processes write the same stub cache entry concurrently, the stub cache MUST NOT hold a corrupt entry afterwards.
+
+## REQ-7383
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-stubs/tests/it/jar_integration.rs, crates/vlie-stubs/src/disk_cache.rs, crates/vlie-stubs/src/queries.rs]
+
+A per-archive index SHOULD be reused by every project on the machine that depends on the same archive.
+
+## REQ-7385
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+The number of CPU-bound analysis threads `vlie check` runs MUST NOT exceed the configured `jobs` value.

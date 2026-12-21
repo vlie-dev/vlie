@@ -1,0 +1,10 @@
+## Source
+//! expect: none
+fun forEachInt(block: (Int) -> Unit) {}
+
+fun use() {
+    forEachInt { it }
+}
+
+## Diagnostics
+  (count: 0)

@@ -1,0 +1,14 @@
+## Source
+//! tests: J33017 add-modules-and-limit-modules-bad-names
+//! options: --add-modules Bad!Name --limit-modules java.base,class
+//! compilation: J33017 J33017
+//! verdict: javac 25.0.5 reject h=c17fb1d018845a2d compiler.err.bad.name.for.option@0:0 compiler.err.bad.name.for.option@0:0
+class BadModuleNames {
+}
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33017 The compiler option '--add-modules' names 'Bad!Name', which isn't a valid module name. Correct the name.
+J33017 The compiler option '--limit-modules' names 'class', which isn't a valid module name. Correct the name.

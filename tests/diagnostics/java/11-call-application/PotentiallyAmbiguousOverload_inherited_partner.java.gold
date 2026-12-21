@@ -1,0 +1,57 @@
+## Source
+//! tests: J11009 inherited-partner
+//! xlint: overloads
+//! verdict: javac 25.0.5 accept h=ef8ba6c4bade1ba5 compiler.warn.potentially.ambiguous.overload@15:10 compiler.warn.potentially.ambiguous.overload@17:10 compiler.warn.potentially.ambiguous.overload@19:10 compiler.warn.potentially.ambiguous.overload@28:19 compiler.warn.potentially.ambiguous.overload@34:10 compiler.warn.potentially.ambiguous.overload@39:10 compiler.warn.potentially.ambiguous.overload@44:17
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+class Base {
+    void m(Consumer<String> c) {}
+    static void s(Consumer<String> c) {}
+    protected void p(Consumer<String> c) {}
+}
+
+class Child extends Base {
+    void m(Function<String, Integer> f) {}
+    //~^ J11009 inherited-partner
+    void s(Function<String, Integer> f) {}
+    //~^ J11009 inherited-partner
+    void p(Function<String, Integer> f) {}
+    //~^ J11009 inherited-partner
+}
+
+interface Port {
+    void m(Consumer<String> c);
+}
+
+abstract class Implementor implements Port {
+    abstract void m(Function<String, Integer> f);
+    //~^ J11009 inherited-partner
+}
+
+class Pair {
+    void m(Consumer<String> c) {}
+    void m(Function<String, Integer> f) {}
+    //~^ J11009 inherited-partner
+}
+
+class Adds extends Pair {
+    void m(Predicate<String> p) {}
+    //~^ J11009 inherited-partner
+}
+
+abstract class Items implements Iterable<String> {
+    public void forEach(Function<String, Integer> f) {}
+    //~^ J11009 inherited-partner
+}
+
+## Diagnostics
+  (count: 7)
+J11009    PotentiallyAmbiguousOverload         'm(Function<String, Integer>)' in 'Child' and 'm(Consumer<String>)' in 'Base' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  15:10..15:11  "m"
+J11009    PotentiallyAmbiguousOverload         's(Function<String, Integer>)' in 'Child' and 's(Consumer<String>)' in 'Base' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  17:10..17:11  "s"
+J11009    PotentiallyAmbiguousOverload         'p(Function<String, Integer>)' in 'Child' and 'p(Consumer<String>)' in 'Base' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  19:10..19:11  "p"
+J11009    PotentiallyAmbiguousOverload         'm(Function<String, Integer>)' in 'Implementor' and 'm(Consumer<String>)' in 'Port' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  28:19..28:20  "m"
+J11009    PotentiallyAmbiguousOverload         'm(Function<String, Integer>)' in 'Pair' and 'm(Consumer<String>)' in 'Pair' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  34:10..34:11  "m"
+J11009    PotentiallyAmbiguousOverload         'm(Predicate<String>)' in 'Adds' and 'm(Function<String, Integer>)' in 'Pair' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  39:10..39:11  "m"
+J11009    PotentiallyAmbiguousOverload         'forEach(Function<String, Integer>)' in 'Items' and 'forEach(Consumer<? super String>)' in 'Iterable' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  44:17..44:24  "forEach"

@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+fun d() {
+    lam@{ return@lam }
+}
+
+## Diagnostics
+  (count: 0)

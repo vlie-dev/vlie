@@ -1,0 +1,315 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The one dispatcher of the refresh requests the server sends (ADR-0461).
+//!
+//! A refresh asks the client to request a feature again, because something
+//! other than the document it shows changed the answer. Each [`Cause`]
+//! names the features it can stale, and the dispatcher sends one refresh
+//! per stale feature to a client that declares the feature's refresh,
+//! collecting a burst of causes, such as typing that changes a declaration
+//! with each keystroke, into one request each.
+
+use std::ops::ControlFlow;
+use std::time::Duration;
+
+use gen_lsp_types::{
+    CodeLensRefreshRequest, DiagnosticRefreshRequest, FoldingRangeRefreshRequest,
+    InlayHintRefreshRequest, InlineValueRefreshRequest, SemanticTokensRefreshRequest,
+};
+use rustc_hash::FxHashMap;
+use vlie_common::FileId;
+
+use crate::router::Router;
+use crate::server::ServerState;
+
+/// How long the dispatcher collects causes before it sends their refreshes.
+const COALESCE: Duration = Duration::from_millis(50);
+
+/// What can stale the answers of features the client already holds.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Cause {
+    /// The availability level rose, so a feature that answers below
+    /// `FullSemantic` answers with more than the client holds (REQ-1383).
+    LevelReached,
+    /// Indexing ended, after a start, a reload or a sync.
+    Indexed,
+    /// The inlay hint kinds the editor settings show changed (REQ-9937).
+    InlayHintSettingsChanged,
+    /// `.vlie.toml` changed, which sets the language versions every feature
+    /// reads and every code's severity (REQ-9950).
+    ConfigurationChanged,
+    /// A file was created or deleted, or changed on disk.
+    FilesChanged,
+    /// A file's declarations changed, which changes the answers in the
+    /// files that read them.
+    DeclarationsChanged,
+    /// An open document's text changed, which moves the names a debugger
+    /// shows values for (REQ-9854).
+    DocumentEdited,
+    /// The background collection counted the workspace's uses again, after
+    /// indexing or a save, which changes the counts lenses show.
+    UsagesCollected,
+}
+
+/// A feature with a refresh request.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+enum Feature {
+    /// Pulled diagnostics; a client that gets them pushed gets the fresh
+    /// ones published instead.
+    Diagnostics,
+    SemanticTokens,
+    FoldingRanges,
+    /// Inlay hints, whose types and names other files declare and whose
+    /// kinds the settings choose (REQ-9936).
+    InlayHints,
+    /// The variables a stopped debugger shows (REQ-9854).
+    InlineValues,
+    /// The reference and implementation counts, which an edit anywhere
+    /// changes (REQ-9840).
+    CodeLenses,
+    /// The served library documents, refreshed one by one when their text
+    /// changed (ADR-0448).
+    LibraryContent,
+}
+
+impl Cause {
+    /// The features this cause can stale.
+    fn stales(self) -> &'static [Feature] {
+        match self {
+            // A file's report gains a stage and its tokens a classification
+            // at each level. No other feature with a refresh answers
+            // differently below `FullSemantic`, and reaching that level
+            // ends with `Indexed`.
+            Cause::LevelReached => &[Feature::Diagnostics, Feature::SemanticTokens],
+            Cause::Indexed => &[
+                Feature::Diagnostics,
+                Feature::SemanticTokens,
+                Feature::FoldingRanges,
+                Feature::InlayHints,
+                Feature::InlineValues,
+                Feature::CodeLenses,
+                Feature::LibraryContent,
+            ],
+            Cause::InlayHintSettingsChanged => &[Feature::InlayHints],
+            Cause::ConfigurationChanged | Cause::FilesChanged | Cause::DeclarationsChanged => &[
+                Feature::Diagnostics,
+                Feature::SemanticTokens,
+                Feature::InlayHints,
+                Feature::InlineValues,
+                Feature::CodeLenses,
+            ],
+            // A body edit adds or drops a use another file's count shows,
+            // which the collection after the save counts: lenses refresh
+            // then, not on each keystroke, which would rerun every visible
+            // lens's search for a client that counts them in the list.
+            Cause::DocumentEdited => &[Feature::InlineValues],
+            Cause::UsagesCollected => &[Feature::CodeLenses],
+        }
+    }
+}
+
+/// The dispatcher's state: the features waiting for their refresh, and
+/// each open file's declarations at its last edit.
+#[derive(Default)]
+pub struct Refresh {
+    pending: Vec<Feature>,
+    scheduled: bool,
+    /// Each open document's declaration hash at its last edit.
+    declarations: FxHashMap<FileId, vlie_service::DeclarationHash>,
+}
+
+impl Refresh {
+    /// Forget every declaration hash, because a reload gives the files new
+    /// ids, and a hash kept under an old id would be compared with another
+    /// file's declarations.
+    pub(crate) fn forget_declarations(&mut self) {
+        self.declarations.clear();
+    }
+
+    /// Whether any feature waits for its refresh.
+    #[cfg(test)]
+    pub(crate) fn is_pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
+    /// Take the features waiting as sent, as the dispatcher leaves them
+    /// once the collection window ends.
+    #[cfg(test)]
+    pub(crate) fn settle(&mut self) {
+        self.pending.clear();
+    }
+
+    /// Whether any open file's declaration hash is kept.
+    #[cfg(test)]
+    pub(crate) fn tracks_declarations(&self) -> bool {
+        !self.declarations.is_empty()
+    }
+}
+
+/// The collection window ended.
+struct RefreshDue;
+
+/// Record that `cause` happened; its refreshes go out when the collection
+/// window ends.
+pub fn request(state: &mut ServerState, cause: Cause) {
+    for &feature in cause.stales() {
+        if !state.refresh.pending.contains(&feature) {
+            state.refresh.pending.push(feature);
+        }
+    }
+    if state.refresh.scheduled {
+        return;
+    }
+    state.refresh.scheduled = true;
+    let client = state.client.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(COALESCE).await;
+        let _ = client.emit(RefreshDue);
+    });
+}
+
+/// `file` changed: its own inline values are stale, and when its
+/// declarations differ from their last edit's, so are the files that read
+/// them. The declaration hash holds no position and no body, so an edit
+/// inside a body or one that only moves declarations changes nothing the
+/// other files read, and sends no refresh of them. Only an open document
+/// keeps its last hash; a file changed on disk asks for `FilesChanged`
+/// itself.
+pub fn document_changed(state: &mut ServerState, file: FileId) {
+    let Some(source) = state.db.lookup_file(file) else {
+        return;
+    };
+    request(state, Cause::DocumentEdited);
+    if !state.open.values().any(|document| document.file == file) {
+        return;
+    }
+    let hash = vlie_service::file_declaration_hash(&state.db, source);
+    let changed = state
+        .refresh
+        .declarations
+        .insert(file, hash)
+        .is_some_and(|previous| previous != hash);
+    if changed {
+        request(state, Cause::DeclarationsChanged);
+    }
+}
+
+/// `file` closed, so its declarations are read from disk again.
+pub fn document_closed(state: &mut ServerState, file: FileId) {
+    state.refresh.declarations.remove(&file);
+}
+
+/// Send each pending feature's refresh to a client that declares it.
+fn send(state: &mut ServerState) {
+    state.refresh.scheduled = false;
+    let pending = std::mem::take(&mut state.refresh.pending);
+    let negotiated = state.client.filter().negotiated().clone();
+    let pull = state.delivery.mode() == crate::delivery::Mode::Pull;
+    for feature in pending {
+        let client = state.client.clone();
+        match feature {
+            Feature::Diagnostics if pull && negotiated.diagnostic_refresh => {
+                tokio::spawn(async move {
+                    let _ = client.request::<DiagnosticRefreshRequest>(()).await;
+                });
+            }
+            Feature::SemanticTokens if negotiated.semantic_refresh => {
+                tokio::spawn(async move {
+                    let _ = client.request::<SemanticTokensRefreshRequest>(()).await;
+                });
+            }
+            Feature::FoldingRanges if negotiated.folding_refresh => {
+                tokio::spawn(async move {
+                    let _ = client.request::<FoldingRangeRefreshRequest>(()).await;
+                });
+            }
+            Feature::InlayHints if negotiated.inlay_hint_refresh => {
+                tokio::spawn(async move {
+                    let _ = client.request::<InlayHintRefreshRequest>(()).await;
+                });
+            }
+            Feature::CodeLenses if negotiated.code_lens_refresh => {
+                tokio::spawn(async move {
+                    let _ = client.request::<CodeLensRefreshRequest>(()).await;
+                });
+            }
+            Feature::InlineValues if negotiated.inline_value_refresh => {
+                tokio::spawn(async move {
+                    let _ = client.request::<InlineValueRefreshRequest>(()).await;
+                });
+            }
+            Feature::LibraryContent => crate::library::refresh(state),
+            _ => {}
+        }
+    }
+}
+
+/// Register the collection window's end.
+pub fn register(router: &mut Router<ServerState>) {
+    router.event::<RefreshDue>(|state, RefreshDue| {
+        send(state);
+        ControlFlow::Continue(())
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use gen_lsp_types::{DidOpenTextDocumentParams, LanguageKind, TextDocumentItem};
+    use vlie_salsa::AvailabilityLevel;
+
+    use super::*;
+
+    fn open(state: &mut ServerState, path: &str, language: &'static str, text: &str) {
+        state.did_open(DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: crate::uri::from_path(Path::new(path)),
+                language_id: LanguageKind::from(language),
+                version: 1,
+                text: text.to_owned(),
+            },
+        });
+    }
+
+    /// The features waiting for a refresh that a level's rise stales.
+    fn level_features(state: &ServerState) -> Vec<Feature> {
+        state
+            .refresh
+            .pending
+            .iter()
+            .copied()
+            .filter(|feature| Cause::LevelReached.stales().contains(feature))
+            .collect()
+    }
+
+    /// REQ-1383: the first open document raises the level, which stales the
+    /// tokens and the pulled diagnostics a client holds; a later one opens
+    /// at the level already reached, in Java and Kotlin.
+    #[tokio::test]
+    async fn a_reached_level_stales_tokens_and_pulled_diagnostics_once() {
+        let documents = [
+            ("/w/A.java", "java", "class A {}\n"),
+            ("/w/B.kt", "kotlin", "class B\n"),
+        ];
+        for first in [0, 1] {
+            let mut state = ServerState::for_test();
+            assert_eq!(state.db.availability(), AvailabilityLevel::Lexical);
+            let (path, language, text) = documents[first];
+            open(&mut state, path, language, text);
+            assert_eq!(state.db.availability(), AvailabilityLevel::OpenFilesParsed);
+            assert_eq!(
+                level_features(&state),
+                [Feature::Diagnostics, Feature::SemanticTokens],
+                "{path}"
+            );
+            state.refresh.pending.clear();
+            state.open_files_parsed();
+            assert_eq!(level_features(&state), [], "{path}");
+            let (path, language, text) = documents[1 - first];
+            open(&mut state, path, language, text);
+            assert_eq!(state.db.availability(), AvailabilityLevel::OpenFilesParsed);
+        }
+    }
+}

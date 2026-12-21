@@ -1,0 +1,68 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+mod assign_operator;
+mod call;
+mod candidate;
+mod checked;
+mod contracts;
+mod convention;
+mod delegate;
+mod deprecation;
+mod drive;
+mod entry;
+mod expr;
+mod final_fields;
+mod flow;
+mod func;
+mod functional;
+mod guard_assign;
+mod identity;
+mod java_call;
+mod kind_check;
+mod kotlin_call;
+mod lint;
+mod loops;
+mod member_delegate;
+mod overload;
+mod processor_facts;
+mod receivers;
+mod resolve;
+mod serial_access;
+mod solve;
+mod switch_labels;
+
+#[cfg(test)]
+mod tests;
+
+pub(crate) use call::DiamondSelection;
+pub(crate) use call::substitute_solved_infer_vars;
+pub(crate) use checked::check_exceptions;
+pub(crate) use deprecation::check_deprecated_uses;
+pub(crate) use entry::walk_body;
+pub(crate) use final_fields::check_final_field_assignments;
+pub(crate) use func::{ReferenceSite, ReferencedMethod};
+pub(crate) use guard_assign::check_guard_assignments;
+pub(crate) use identity::check_requires_identity;
+pub(crate) use kind_check::check_unexpected_type;
+pub(crate) use lint::check_lints;
+pub(crate) use member_delegate::member_delegate_diagnostics;
+pub(crate) use overload::ReceiverSelection;
+pub(crate) use receivers::resolve_narrow_target;
+pub(crate) use serial_access::check_serializable_access;
+pub(crate) use solve::NestedCall;
+pub(crate) use switch_labels::check_switch_labels;
+
+/// The capture of `ty`, the type of the Java expression `id`, identified by
+/// that expression (ADR-0610).
+pub(crate) fn capture_at_expression<'db>(
+    ctx: &crate::context::InferenceContext<'db>,
+    id: vlie_hir::ExprId<'db>,
+    ty: vlie_types::Type<'db>,
+) -> vlie_types::Type<'db> {
+    resolve::capture_java_type(
+        ctx,
+        ty,
+        vlie_types::CaptureSite::Expression(id.into_raw().into_u32()),
+    )
+}

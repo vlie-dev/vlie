@@ -1,0 +1,233 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! A benchmark run's figures, as written to `target/bench/` and read back by
+//! `bench compare`.
+//!
+//! A run is never committed: a timing taken on one machine doesn't compare
+//! with one taken on another, so the base and the change are measured in the
+//! same session and only their comparison goes into the pull request
+//! (ADR-0406). Every record names the conditions it was measured under
+//! (REQ-3920), so two records with different conditions can be told apart.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+
+/// The conditions a figure was measured under (REQ-3920).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Conditions {
+    /// The commit measured, with `-dirty` when the tree had changes.
+    pub revision: String,
+    /// The build profile of the code measured: `dist`, `release` or `debug`.
+    pub profile: String,
+    /// The machine: OS, architecture, processor and core count.
+    pub machine: String,
+    /// The analysis worker count, or `auto`.
+    pub jobs: String,
+    /// `cold` when the stub cache was cleared before every run, else `warm`.
+    pub cache: String,
+}
+
+impl Conditions {
+    /// The conditions of a run measured now, in this checkout.
+    pub(crate) fn current(profile: &str, jobs: Option<usize>, cold: bool) -> Self {
+        Self {
+            revision: revision(),
+            profile: profile.to_string(),
+            machine: machine(),
+            jobs: jobs.map_or_else(|| "auto".to_string(), |n| n.to_string()),
+            cache: if cold { "cold" } else { "warm" }.to_string(),
+        }
+    }
+
+    /// One line naming every condition, for a report header.
+    pub(crate) fn describe(&self) -> String {
+        format!(
+            "revision {}, profile {}, {} jobs, {} stub cache, on {}",
+            self.revision, self.profile, self.jobs, self.cache, self.machine
+        )
+    }
+}
+
+/// What a figure measures, which decides how `bench compare` treats it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Unit {
+    /// Wall time in seconds, compared under REQ-3918.
+    Seconds,
+    /// Memory in bytes, compared under REQ-3918.
+    Bytes,
+    /// Counted work, which has no noise and is reported when it changes.
+    Count,
+}
+
+/// One figure of one project: every run's value.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Figure {
+    pub name: String,
+    pub unit: Unit,
+    pub samples: Vec<f64>,
+}
+
+impl Figure {
+    pub(crate) fn new(name: impl Into<String>, unit: Unit, samples: Vec<f64>) -> Self {
+        Self {
+            name: name.into(),
+            unit,
+            samples,
+        }
+    }
+
+    /// The minimum and spread of the runs, or `None` with no runs.
+    pub(crate) fn stats(&self) -> Option<Stats> {
+        Stats::of(&self.samples)
+    }
+}
+
+/// One project's figures.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct ProjectRecord {
+    pub name: String,
+    pub figures: Vec<Figure>,
+}
+
+impl ProjectRecord {
+    pub(crate) fn figure(&self, name: &str) -> Option<&Figure> {
+        self.figures.iter().find(|f| f.name == name)
+    }
+}
+
+/// A whole run of `bench check` or `bench edit`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Record {
+    /// `check` or `edit`.
+    pub kind: String,
+    /// The name the run was saved under, beside its revision.
+    pub label: String,
+    pub conditions: Conditions,
+    pub projects: Vec<ProjectRecord>,
+}
+
+impl Record {
+    /// Write the record to `target/bench/<revision>-<label>.json`, returning
+    /// the path.
+    pub(crate) fn save(&self, root: &Path) -> Result<PathBuf> {
+        let dir = root.join("target/bench");
+        std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+        let path = dir.join(format!("{}-{}.json", self.conditions.revision, self.label));
+        let json = serde_json::to_string_pretty(self).context("serializing the bench record")?;
+        std::fs::write(&path, json).with_context(|| format!("writing {}", path.display()))?;
+        Ok(path)
+    }
+
+    /// Read a record from `name`: a path, or a file name under
+    /// `target/bench/` with or without its `.json`.
+    pub(crate) fn load(root: &Path, name: &str) -> Result<Self> {
+        let direct = PathBuf::from(name);
+        let path = if direct.exists() {
+            direct
+        } else {
+            let file = if name.ends_with(".json") {
+                name.to_string()
+            } else {
+                format!("{name}.json")
+            };
+            root.join("target/bench").join(file)
+        };
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("reading {}", path.display()))?;
+        serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+    }
+}
+
+/// The minimum of repeated runs and their spread (REQ-7060, REQ-7062).
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub(crate) struct Stats {
+    pub min: f64,
+    pub max: f64,
+}
+
+impl Stats {
+    pub(crate) fn of(samples: &[f64]) -> Option<Self> {
+        let mut values = samples.iter().copied().filter(|v| v.is_finite());
+        let first = values.next()?;
+        let (min, max) = values.fold((first, first), |(lo, hi), v| (lo.min(v), hi.max(v)));
+        Some(Self { min, max })
+    }
+
+    /// The spread between the slowest and fastest run, as a fraction of the
+    /// fastest.
+    pub(crate) fn spread(&self) -> f64 {
+        if self.min <= 0.0 {
+            return 0.0;
+        }
+        (self.max - self.min) / self.min
+    }
+}
+
+/// The commit this checkout is at, marked `-dirty` when the tree has
+/// uncommitted changes, so a figure taken on a working tree says so.
+fn revision() -> String {
+    let head = Command::new("git")
+        .args(["rev-parse", "--short=12", "HEAD"])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .unwrap_or_else(|| "unknown".to_string());
+    let dirty = Command::new("git")
+        .args(["status", "--porcelain", "--untracked-files=no"])
+        .output()
+        .ok()
+        .is_some_and(|out| out.status.success() && !out.stdout.is_empty());
+    if dirty { format!("{head}-dirty") } else { head }
+}
+
+/// The machine, as far as a figure needs it to be compared: OS, architecture,
+/// processor model where the OS reports one, and core count.
+fn machine() -> String {
+    let cores = std::thread::available_parallelism().map_or(0, |n| n.get());
+    let model = processor_model().unwrap_or_else(|| "unknown processor".to_string());
+    format!(
+        "{} {} {model}, {cores} cores",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    )
+}
+
+fn processor_model() -> Option<String> {
+    if cfg!(target_os = "macos") {
+        let out = Command::new("sysctl")
+            .args(["-n", "machdep.cpu.brand_string"])
+            .output()
+            .ok()?;
+        let model = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        return (!model.is_empty()).then_some(model);
+    }
+    let cpuinfo = std::fs::read_to_string("/proc/cpuinfo").ok()?;
+    cpuinfo
+        .lines()
+        .find(|line| line.starts_with("model name"))
+        .and_then(|line| line.split_once(':'))
+        .map(|(_, model)| model.trim().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stats_take_the_minimum_and_the_spread_against_it() {
+        let stats = Stats::of(&[1.2, 1.0, 1.1]).unwrap();
+        assert_eq!(stats.min, 1.0);
+        assert!((stats.spread() - 0.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn stats_of_no_runs_is_none() {
+        assert_eq!(Stats::of(&[]), None);
+    }
+}

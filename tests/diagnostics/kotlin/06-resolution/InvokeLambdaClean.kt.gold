@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+fun f(action: () -> Unit) {
+    action()
+}
+
+## Diagnostics
+  (count: 0)

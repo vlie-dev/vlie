@@ -1,0 +1,85 @@
+# java-language-server, built on the javac compiler API
+# (https://github.com/georgewfraser/java-language-server). It tags no
+# releases, so the description pins a commit: 58daaa29a0, "0.2.49", of
+# 2026-07-06.
+name = "java-language-server"
+version = "0.2.49+58daaa29a0"
+license = "MIT"
+jvm = true
+diagnostics_delay = """\
+JavaLanguageServer.java and lsp/LSP.java at 58daaa29a0: didOpen and \
+didChange only mark the document unchecked; the message loop polls its queue \
+with a 200 ms timeout, and when a poll returns nothing after a message it runs \
+doAsyncWork, which lints the last edited document. So diagnostics follow the \
+first 200 ms with no incoming message. didSave lints every open document at \
+once."""
+
+# The README's build is `./scripts/download_<os>_jdk.sh`,
+# `./scripts/link_<os>.sh` and `mvn package -DskipTests`. The first two fetch
+# an unpinned OpenJDK and link a private runtime from it, so the build skips
+# them and the server runs on the shared JDK instead. The generated protobuf
+# sources are committed, so `gen_proto.sh` isn't needed either.
+[install]
+kind = "git"
+commit = "58daaa29a0e2fe22764283607da6801cf8b493b9"
+url = "https://github.com/georgewfraser/java-language-server/archive/58daaa29a0e2fe22764283607da6801cf8b493b9.tar.gz"
+sha256 = "244583b2b353cdb3aaee9f2f8b99055bc1cac756627b2e3c6c717d07ba5b57ee"
+strip = 1
+build = [["mvn", "--batch-mode", "--quiet", "package", "-DskipTests"]]
+entry = "dist/classpath/java-language-server.jar"
+
+# The flags `dist/launch_mac.sh` and `dist/launch_linux.sh` pass, on the
+# shared JDK. The launch scripts name protobuf-java 3.19.6 while `pom.xml`
+# copies 3.25.5 into `dist/classpath`, so the class path is the directory's
+# wildcard.
+[launch]
+args = [
+  "{jdk}/bin/java",
+  "-Xmx{heap}",
+  "{collector}",
+  "--add-exports",
+  "jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED",
+  "--add-exports",
+  "jdk.compiler/com.sun.tools.javac.code=ALL-UNNAMED",
+  "--add-exports",
+  "jdk.compiler/com.sun.tools.javac.comp=ALL-UNNAMED",
+  "--add-exports",
+  "jdk.compiler/com.sun.tools.javac.main=ALL-UNNAMED",
+  "--add-exports",
+  "jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED",
+  "--add-exports",
+  "jdk.compiler/com.sun.tools.javac.model=ALL-UNNAMED",
+  "--add-exports",
+  "jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED",
+  "--add-opens",
+  "jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED",
+  "-classpath",
+  "{install}/dist/classpath/*",
+  "org.javacs.Main",
+]
+
+[transport]
+kind = "stdio"
+
+# The server reads its settings only from `workspace/didChangeConfiguration`'s
+# `java` section, and infers the class path from the build when
+# `classPath` is empty.
+[settings]
+initialization_options = {}
+configuration = { java = { externalDependencies = [], classPath = [] } }
+
+# Everything lives in the process.
+[state]
+persists = false
+paths = []
+
+[import]
+kind = "self"
+
+# `java/startProgress`, `java/reportProgress` and `java/endProgress` frame the
+# compiler's configuration, which runs on the first request that needs the
+# compiler, not at startup.
+[readiness]
+diagnostics = [{ method = "textDocument/publishDiagnostics" }]
+indexed = [{ method = "java/endProgress" }]
+settled = [{ method = "java/endProgress" }]

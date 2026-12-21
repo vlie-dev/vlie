@@ -1,0 +1,11 @@
+## Source
+enum class Planet(val mass: Double) {
+    EARTH(5.97e24);
+
+    constructor(m: Double, scale: Double) : super(m * scale) {}
+                                         // ^^^^^^^^^^^^^^^^ K24003
+}
+
+## Diagnostics
+  (count: 1)
+K24003    KDelegationSuperCallInEnumConstructor  An enum constructor cannot delegate to a superclass constructor with 'super'. Delegate to another enum constructor with 'this(...)', or remove the 'super' call.  4:45..4:61    "super(m * scale)"

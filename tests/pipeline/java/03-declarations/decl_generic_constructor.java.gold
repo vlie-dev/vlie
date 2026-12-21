@@ -1,0 +1,232 @@
+## Source
+class GenericConstructor {
+    <T> GenericConstructor() {
+        <Object>super();
+    }
+    <T> GenericConstructor(T arg) {
+        <String>this();
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       18  "GenericConstructor"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+LT                           1  "<"
+IDENT                        1  "T"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                       18  "GenericConstructor"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+LT                           1  "<"
+IDENT                        6  "Object"
+GT                           1  ">"
+SUPER_KW                     5  "super"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+LT                           1  "<"
+IDENT                        1  "T"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                       18  "GenericConstructor"
+L_PAREN                      1  "("
+IDENT                        1  "T"
+WHITESPACE                   1  " "
+IDENT                        3  "arg"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+LT                           1  "<"
+IDENT                        6  "String"
+GT                           1  ">"
+THIS_KW                      4  "this"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "GenericConstructor"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        TYPE_PARAM_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          LT "<"
+          TYPE_PARAM
+            NAME
+              IDENT "T"
+          GT ">"
+        NAME
+          WHITESPACE " "
+          IDENT "GenericConstructor"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            CALL_EXPR
+              TYPE_ARG_LIST
+                NEWLINE "\n"
+                WHITESPACE "        "
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "Object"
+                GT ">"
+              SUPER_KW "super"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        TYPE_PARAM_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          LT "<"
+          TYPE_PARAM
+            NAME
+              IDENT "T"
+          GT ">"
+        NAME
+          WHITESPACE " "
+          IDENT "GenericConstructor"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "T"
+            NAME
+              WHITESPACE " "
+              IDENT "arg"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            CALL_EXPR
+              TYPE_ARG_LIST
+                NEWLINE "\n"
+                WHITESPACE "        "
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "String"
+                GT ">"
+              THIS_KW "this"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (GenericConstructor.GenericConstructor)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 57..82, kind: EXPR_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Call(method: "super", args: [], type_args: [Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }]) @Some(CstPtr { range: 57..81, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 55..88, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(1))
+}
+
+## Scopes (GenericConstructor.GenericConstructor)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (GenericConstructor.GenericConstructor)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "arg" @Some(CstPtr { range: 116..121, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 116..121, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 124..148, kind: EXPR_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Call(method: "this", args: [], type_args: [Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }]) @Some(CstPtr { range: 124..147, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 122..154, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(1))
+}
+
+## Scopes (GenericConstructor.GenericConstructor)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: GenericConstructor.<init>
+  57..81      ""                    Call                Unit
+  55..88      " {"                  Block               Unit
+
+## Inference: GenericConstructor.<init>
+  124..147    ""                    Call                Unit
+  122..154    " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

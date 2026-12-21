@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=6fc449a223056ad0 compiler.err.illegal.combination.of.modifiers@2:32
+class Foo { final volatile int x; }
+               // ^^^^^^^^ J02009 final-volatile-field
+
+## Diagnostics
+  (count: 1)
+J02009    JConflictingModifiers                These modifiers conflict (e.g. 'public' with 'private'). Keep only one of them.  2:19..2:27    "volatile"
+          reported  2:32

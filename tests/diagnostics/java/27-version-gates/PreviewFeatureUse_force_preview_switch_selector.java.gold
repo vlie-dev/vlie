@@ -1,0 +1,23 @@
+## Source
+//! tests: J27022 force-preview-switch-selector
+//! preview: true
+//! xlint: preview
+//! options: -XDforcePreview
+//! verdict: javac 25.0.5 accept h=568b9431eb0e8dad compiler.warn.preview.feature.use.plural(compiler.misc.feature.pattern.switch,-)@8:16 compiler.warn.preview.feature.use.plural(compiler.misc.feature.pattern.switch,-)@12:16
+class SwitchOnObject {
+    void m(Object o, Object p) {
+        switch (o) {
+//             ^^^ J27022 force-preview-switch-selector
+            default:
+        }
+        switch (p) {
+//             ^^^ J27022 force-preview-switch-selector
+            default:
+        }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J27022    PreviewFeatureUse                    Using a pattern in switch relies on a preview feature, which a later release may change or remove. Avoid it in code that must outlive this release.  8:16..8:19    "(o)"
+J27022    PreviewFeatureUse                    Using a pattern in switch relies on a preview feature, which a later release may change or remove. Avoid it in code that must outlive this release.  12:16..12:19  "(p)"

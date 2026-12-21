@@ -1,0 +1,13 @@
+## Source
+class Widget
+
+fun take(a: Any) {}
+
+fun f() {
+    take(Widget)
+      // ^^^^^^ K06005
+}
+
+## Diagnostics
+  (count: 1)
+K06005    KResolutionToClassifier              Resolution to the classifier 'Widget' is not appropriate here. Use a value, a constructor call 'Widget(...)', or the companion object.  6:10..6:16    "Widget"

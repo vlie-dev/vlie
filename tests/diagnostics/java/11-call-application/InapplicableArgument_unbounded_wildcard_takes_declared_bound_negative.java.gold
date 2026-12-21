@@ -1,0 +1,22 @@
+## Source
+//! tests: J11003 unbounded-wildcard-takes-declared-bound
+//! expect: none
+//! verdict: javac 25.0.5 accept h=1fc3ccad5b285314
+import java.util.List;
+
+interface Description {}
+
+interface Filterable<T, S extends Filterable<T, S>> extends List<T> {}
+
+interface Parameters<T extends Description> extends Filterable<T, Parameters<T>> {}
+
+class Substituting {
+    Substituting(Object owner, List<? extends Description> parameters) {}
+
+    static Substituting of(Parameters<?> parameters) {
+        return new Substituting(null, parameters);
+    }
+}
+
+## Diagnostics
+  (count: 0)

@@ -1,0 +1,16 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b4c127a0425e5748 compiler.err.restricted.type.not.allowed.array@6:9 compiler.err.expected@6:23 compiler.err.cant.infer.local.var.type(compiler.misc.local.missing.init,-)@6:24
+// javac reports brackets after a `var` name before it reads the next
+// declarator, so the missing name after the comma hides nothing.
+class C {
+    void m() {
+        var a[] = {1}, ;
+//      ^ J02003 reported-before-later-syntax-error
+//                    ^ J01006
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J02003    JVarWithArrayNotation                'var' cannot be combined with array brackets. Use an explicit array type such as 'int[]', or let 'var' infer the type from the right-hand side.  6:9..6:25     "var a[] = {1}, ;"
+J01006    JExpectedIdent                       An identifier (name) is required here. Provide a valid name.  6:23..6:23    ""

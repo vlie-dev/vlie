@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f671a6e305051a0c compiler.err.type.var.may.not.be.followed.by.other.bounds@2:36
+class C<V, T extends V & Comparable<T>> {}
+                  // ^ J09009 class-type-parameter
+
+## Diagnostics
+  (count: 1)
+J09009    MalformedTypeParameterBounds         Type variable 'V' may not be followed by other bounds. Put the class or interface bound first.  2:22..2:39    "V & Comparable<T>"

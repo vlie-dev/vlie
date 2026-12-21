@@ -1,0 +1,427 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// Java Un-Grammar.
+//
+// This grammar specifies the structure of Java's concrete syntax tree.
+// It does not specify parsing rules (ambiguities, precedence, etc are out of scope).
+// Tokens are processed — contextual keywords are recognised, compound operators glued.
+//
+// Legend:
+//
+//   //          — comment
+//   Name =     — non-terminal definition
+//   'ident'    — token (terminal)
+//   A B        — sequence
+//   A | B      — alternation
+//   A*         — zero or more repetition
+//   A?         — zero or one repetition
+//   (A)        — same as A
+//   label:A    — suggested name for field of AST node
+
+//*************************//
+//     Top-level           //
+//*************************//
+
+SourceFile =
+  PackageDecl? (ImportDecl | ImportModuleDecl)* Item*
+
+PackageDecl =
+  Annotation* 'package' NameRef ('.' NameRef)* ';'
+
+ImportDecl =
+  'import' 'static'? NameRef ('.' NameRef)* ('.' '*')? ';'
+
+ImportModuleDecl =
+  'import' 'module' NameRef ('.' NameRef)* ';'
+
+Item =
+  ClassDecl
+| InterfaceDecl
+| EnumDecl
+| RecordDecl
+| AnnotationDecl
+| ModuleDecl
+
+//*************************//
+//     Declarations        //
+//*************************//
+
+ClassDecl =
+  ModifierList? 'class' Name TypeParamList? SuperClass? ImplementsList? PermitsList? ClassBody
+
+InterfaceDecl =
+  ModifierList? 'interface' Name TypeParamList? ExtendsList? PermitsList? ClassBody
+
+EnumDecl =
+  ModifierList? 'enum' Name ImplementsList? EnumBody
+
+RecordDecl =
+  ModifierList? 'record' Name TypeParamList? ParamList ImplementsList? ClassBody
+
+AnnotationDecl =
+  ModifierList? '@' 'interface' Name ClassBody
+
+MethodDecl =
+  ModifierList? TypeParamList? type:Type Name ParamList Dimensions? ThrowsList? body:Block?
+
+FieldDecl =
+  ModifierList? type:Type Declarator*
+
+ConstructorDecl =
+  ModifierList? TypeParamList? Name ParamList ThrowsList? body:Block
+
+EnumConstant =
+  ModifierList? Name ArgList? ClassBody?
+
+RecordComponent =
+  ModifierList? type:Type '...'? Name Dimensions?
+
+InitializerBlock =
+  'static'? Block
+
+//*************************//
+//     Statements          //
+//*************************//
+
+Stmt =
+  Block
+| LocalVarDecl
+| IfStmt
+| ForStmt
+| ForEachStmt
+| WhileStmt
+| DoWhileStmt
+| SwitchStmt
+| ReturnStmt
+| ThrowStmt
+| TryStmt
+| BreakStmt
+| ContinueStmt
+| AssertStmt
+| SynchronizedStmt
+| LabeledStmt
+| ExprStmt
+| EmptyStmt
+| YieldStmt
+// Local type declarations appear directly as block statements (JLS §14.3).
+| ClassDecl
+| InterfaceDecl
+| EnumDecl
+| RecordDecl
+| AnnotationDecl
+
+Block =
+  '{' Stmt* '}'
+
+LocalVarDecl =
+  ModifierList? type:Type Declarator*
+
+IfStmt =
+  'if' '(' condition:Expr ')' then_branch:Stmt ('else' else_branch:Stmt)?
+
+ForStmt =
+  'for' '(' init:(LocalVarDecl | Expr (',' Expr)*)? ';' condition:Expr? ';' update:(Expr (',' Expr)*)? ')' body:Stmt
+
+ForEachStmt =
+  'for' '(' ModifierList? type:Type Name ('[' ']')* ':' iterable:Expr ')' body:Stmt
+
+WhileStmt =
+  'while' '(' condition:Expr ')' body:Stmt
+
+DoWhileStmt =
+  'do' body:Stmt 'while' '(' condition:Expr ')' ';'
+
+SwitchStmt =
+  'switch' '(' selector:Expr ')' SwitchBody
+
+ReturnStmt =
+  'return' Expr? ';'
+
+ThrowStmt =
+  'throw' Expr ';'
+
+TryStmt =
+  'try' ResourceList? body:Block CatchClause* FinallyClause?
+
+BreakStmt =
+  'break' NameRef? ';'
+
+ContinueStmt =
+  'continue' NameRef? ';'
+
+AssertStmt =
+  'assert' condition:Expr (':' detail:Expr)? ';'
+
+SynchronizedStmt =
+  'synchronized' '(' Expr ')' Block
+
+LabeledStmt =
+  Name ':' Stmt
+
+ExprStmt =
+  Expr ';'
+
+EmptyStmt =
+  ';'
+
+YieldStmt =
+  'yield' Expr ';'
+
+//*************************//
+//     Expressions         //
+//*************************//
+
+Expr =
+  BinaryExpr
+| UnaryExpr
+| PostfixExpr
+| CastExpr
+| TernaryExpr
+| AssignExpr
+| CallExpr
+| FieldAccessExpr
+| ArrayAccessExpr
+| NewExpr
+| NewArrayExpr
+| LambdaExpr
+| MethodRefExpr
+| InstanceofExpr
+| SwitchExpr
+| LiteralExpr
+| NameExpr
+| ParenExpr
+| ThisExpr
+| SuperExpr
+| ClassLiteralExpr
+| ArrayInitExpr
+
+BinaryExpr =
+  lhs:Expr op:('||' | '&&' | '|' | '^' | '&' | '==' | '!=' | '<' | '>' | '<=' | '>=' | '<<' | '>>' | '>>>' | '+' | '-' | '*' | '/' | '%') rhs:Expr
+
+UnaryExpr =
+  op:('+' | '-' | '~' | '!' | '++' | '--') Expr
+
+PostfixExpr =
+  Expr op:('++' | '--')
+
+CastExpr =
+  '(' type:Type ')' Expr
+
+TernaryExpr =
+  condition:Expr '?' then_branch:Expr ':' else_branch:Expr
+
+AssignExpr =
+  target:Expr op:('=' | '+=' | '-=' | '*=' | '/=' | '%=' | '&=' | '|=' | '^=' | '<<=' | '>>=' | '>>>=') value:Expr
+
+CallExpr =
+  receiver:Expr ArgList
+
+FieldAccessExpr =
+  receiver:Expr '.' NameRef
+
+ArrayAccessExpr =
+  array:Expr '[' index:Expr ']'
+
+NewExpr =
+  'new' TypeArgList? type:ClassType ArgList ClassBody?
+
+NewArrayExpr =
+  'new' type:Type ('[' Expr? ']')* ArrayInitExpr?
+
+LambdaExpr =
+  ParamList '->' body:(Expr | Block)
+
+MethodRefExpr =
+  receiver:Expr '::' TypeArgList? NameRef
+
+// The parser always wraps the operand in a pattern node (TYPE_PATTERN for the
+// non-binding `o instanceof String` form too), so a bare `Type` is never produced.
+InstanceofExpr =
+  Expr 'instanceof' (TypePattern | RecordPattern)
+
+SwitchExpr =
+  'switch' '(' selector:Expr ')' SwitchBody
+
+LiteralExpr =
+  value:('int_literal' | 'long_literal' | 'float_literal' | 'double_literal' | 'string_literal' | 'char_literal' | 'true' | 'false' | 'null')
+
+NameExpr =
+  NameRef
+
+ParenExpr =
+  '(' Expr ')'
+
+ThisExpr =
+  (qualifier:NameRef '.')? 'this'
+
+SuperExpr =
+  (qualifier:NameRef '.')? 'super'
+
+ClassLiteralExpr =
+  type:Type '.' 'class'
+
+ArrayInitExpr =
+  '{' (Expr (',' Expr)* ','?)? '}'
+
+//*************************//
+//     Types               //
+//*************************//
+
+Type =
+  PrimitiveType
+| ClassType
+| ArrayType
+| WildcardType
+| VarType
+
+PrimitiveType =
+  'byte' | 'short' | 'int' | 'long' | 'float' | 'double' | 'char' | 'boolean' | 'void'
+
+ClassType =
+  qualifier:ClassType? '.' Annotation* NameRef TypeArgList?
+
+ArrayType =
+  element_type:Type Dimensions
+
+WildcardType =
+  '?' (('extends' | 'super') Type)?
+
+VarType =
+  'var'
+
+TypeArgList =
+  '<' (TypeArg (',' TypeArg)*)? '>'
+
+TypeArg =
+  Type | WildcardType
+
+TypeParamList =
+  '<' (TypeParam (',' TypeParam)*)? '>'
+
+TypeParam =
+  Annotation* Name TypeBound?
+
+TypeBound =
+  'extends' Type ('&' Type)*
+
+//*************************//
+//     Patterns            //
+//*************************//
+
+// `Name` is optional: a non-binding `o instanceof String` is parsed as a
+// TYPE_PATTERN with no bound name, and annotations ahead of its type stay in
+// the type. A bound name's annotations and `final` are its ModifierList.
+TypePattern =
+  ModifierList? type:Type Name?
+
+// A record pattern takes no modifiers; the syntax analysis reports any.
+RecordPattern =
+  ModifierList? type:ClassType '(' (pattern:Pattern (',' pattern:Pattern)*)? ')'
+
+// javac accepts modifiers ahead of `_`, as in `R(final _)`.
+UnnamedPattern =
+  ModifierList? '_'
+
+// A `when` guard (Java 21+) is emitted as flat `'when' Expr` siblings inside the
+// switch label, mirroring the reference parser's tree — there is no dedicated guarded-pattern node.
+Pattern =
+  TypePattern
+| RecordPattern
+| UnnamedPattern
+
+//*************************//
+//     Auxiliary           //
+//*************************//
+
+Name =
+  'ident'
+
+// A single identifier reference. Qualified names are emitted as flat
+// `NameRef ('.' NameRef)*` sibling sequences at each use site (matching the parser
+// and the Kotlin `KtNameRef` convention), not as one NameRef wrapping the path.
+NameRef =
+  'ident'
+
+ModifierList =
+  (Annotation | 'public' | 'protected' | 'private' | 'static' | 'final' | 'abstract' | 'native' | 'synchronized' | 'transient' | 'volatile' | 'strictfp' | 'default' | 'sealed' | 'non' '-' 'sealed')*
+
+Annotation =
+  '@' NameRef ('.' NameRef)* ('(' AnnotationElem* ')')?
+
+AnnotationElem =
+  NameRef '=' Expr
+| Expr
+
+ParamList =
+  '(' (Param (',' Param)*)? ')'
+
+Param =
+  ModifierList? type:Type '...'? Name Dimensions?
+
+ArgList =
+  '(' (Expr (',' Expr)*)? ')'
+
+ClassBody =
+  '{' (MethodDecl | FieldDecl | ConstructorDecl | ClassDecl | InterfaceDecl | EnumDecl | RecordDecl | AnnotationDecl | InitializerBlock | EnumConstant)* '}'
+
+EnumBody =
+  '{' EnumConstant* ';'? (MethodDecl | FieldDecl | ConstructorDecl | ClassDecl | InterfaceDecl | InitializerBlock)* '}'
+
+SwitchBody =
+  '{' (SwitchCase | SwitchRule)* '}'
+
+// A `when` guard (Java 21+) is emitted as flat `'when' Expr` siblings before the
+// `:` / `->` (see the Patterns note above).
+SwitchCase =
+  ('case' Expr (',' Expr)* | 'default') ('when' Expr)? ':' Stmt*
+
+SwitchRule =
+  ('case' Expr (',' Expr)* | 'default') ('when' Expr)? '->' (Block | Expr ';' | ThrowStmt)
+
+// The catch parameter is emitted flat (no PARAM wrapper) to match the reference
+// parser's elided catch-section parameter: modifiers, the (possibly multi-`|`) type, and the
+// bound name are direct children of CATCH_CLAUSE.
+CatchClause =
+  'catch' '(' ModifierList? Type ('|' Type)* Name ')' Block
+
+FinallyClause =
+  'finally' Block
+
+ResourceList =
+  '(' (LocalVarDecl | Expr) (';' (LocalVarDecl | Expr))* ')'
+
+ThrowsList =
+  'throws' Type (',' Type)*
+
+ImplementsList =
+  'implements' Type (',' Type)*
+
+ExtendsList =
+  'extends' Type (',' Type)*
+
+PermitsList =
+  'permits' Type (',' Type)*
+
+Declarator =
+  Name Dimensions? ('=' Expr)?
+
+Dimensions =
+  ('[' ']')*
+
+SuperClass =
+  'extends' Type
+
+ModuleDecl =
+  Annotation* 'open'? 'module' NameRef ('.' NameRef)* ModuleBody
+
+ModuleBody =
+  '{' ModuleDirective* '}'
+
+// Each module / package / service name below is a qualified `NameRef ('.' NameRef)*`.
+ModuleDirective =
+  'requires' ('static' | 'transitive')* NameRef ('.' NameRef)* ';'
+| 'exports' NameRef ('.' NameRef)* ('to' NameRef ('.' NameRef)* (',' NameRef ('.' NameRef)*)*)? ';'
+| 'opens' NameRef ('.' NameRef)* ('to' NameRef ('.' NameRef)* (',' NameRef ('.' NameRef)*)*)? ';'
+| 'uses' NameRef ('.' NameRef)* ';'
+| 'provides' NameRef ('.' NameRef)* 'with' NameRef ('.' NameRef)* (',' NameRef ('.' NameRef)*)* ';'

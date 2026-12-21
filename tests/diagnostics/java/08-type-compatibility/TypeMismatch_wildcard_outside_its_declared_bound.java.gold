@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b8c75e3c2e4d90a6 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@6:49
+interface UseNumber<T extends Number> {}
+
+class Narrow {
+    static UseNumber<? extends Integer> narrow(UseNumber<? extends Comparable<?>> obj) {
+        UseNumber<? extends Integer> narrowed = obj;
+                                             // ^^^ J08001 wildcard-outside-its-declared-bound
+        return narrowed;
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J08001    TypeMismatch                         Incompatible types: 'UseNumber<capture of ? extends ... & ...>' cannot be converted to 'UseNumber<? extends Integer>'. Convert the value, or change the declared type.  6:49..6:52    "obj"

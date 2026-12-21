@@ -1,0 +1,34 @@
+## Source
+var names: List<@Label String> = emptyList()
+    get
+    private set(value) { field = value }
+
+class C {
+    var x: Int = 0
+        get() = field
+        set(v) { field = v }
+    val y = 1
+}
+
+fun label(value: @Label String): @Label String = value
+
+## HIR (label)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "value" @Some(CstPtr { range: 202..222, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 202..222, kind: KT_PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["value"] }) @Some(CstPtr { range: 240..246, kind: KT_NAME_EXPR })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (label)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+}

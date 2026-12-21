@@ -1,0 +1,23 @@
+## Source
+//! tests: J09015 reported-at-first-parameter
+//! xlint: unchecked
+//! verdict: javac 25.0.5 accept h=f9098bd4145276a5 compiler.warn.unchecked.varargs.non.reifiable.type@10:19 compiler.warn.unchecked.varargs.non.reifiable.type@14:29
+import java.util.List;
+
+// javac reports at the first formal parameter, so a declaration that breaks
+// its parameters over lines reports the line of the first; a receiver
+// parameter is no formal parameter.
+class Spread {
+    Spread(String first,
+    //~^ J09015 reported-at-first-parameter
+            List<Integer>... rest) {}
+
+    void m(Spread this, int count,
+    //~^ J09015 reported-at-first-parameter
+            List<String>... rest) {}
+}
+
+## Diagnostics
+  (count: 2)
+J09015    PossibleHeapPollutionVarargs         This varargs parameter has a non-reifiable element type, so callers may pollute the heap. Add '@SafeVarargs' if the method is safe.  10:19..10:24  "first"
+J09015    PossibleHeapPollutionVarargs         This varargs parameter has a non-reifiable element type, so callers may pollute the heap. Add '@SafeVarargs' if the method is safe.  14:29..14:34  "count"

@@ -1,0 +1,25 @@
+## Source
+//! expect: none
+//! verdict: javac 25.0.5 accept h=7bb75f2450e8f258
+// ===== file: A.java =====
+class A {
+    void m() {}
+}
+// ===== file: B.java =====
+class B {
+    void f() {
+        new A().m();
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## After edit of A.java
+class A {
+    void n() {}
+}
+
+## Diagnostics after edit
+  (count: 1)
+J06005    UnresolvedMethod                     Cannot find method 'm'. Check the name, the argument types, or the receiver's type.  10:9..10:20   "new A().m()"

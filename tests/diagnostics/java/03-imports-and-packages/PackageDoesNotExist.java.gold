@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=d029ee395526f053 compiler.err.doesnt.exist@2:11
+import com.nowhere.*;
+//~^ J03002 missing-package
+class C {}
+
+## Diagnostics
+  (count: 1)
+J03002    PackageDoesNotExist                  Package 'com.nowhere' does not exist. Add the dependency that provides it, or correct the package name.  2:1..2:22     "import com.nowhere.*;"

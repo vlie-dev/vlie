@@ -1,0 +1,18 @@
+## Source
+//! verdict: javac 25.0.5 reject h=d47ddee4ec5d9a91 compiler.err.incomparable.types@10:29
+class Holder<T> {
+    Class<? super T> get() {
+        return null;
+    }
+}
+
+class Lower {
+    static boolean differs(Holder<? super Integer> holder) {
+        return holder.get() != String.class;
+            // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ J08005 super-wildcard-of-a-super-bounded-receiver
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J08005    IncomparableTypes                    Incomparable types: 'Class<capture of ? super capture of ? super ...>' and 'Class<String>' can never be equal with '=='. Use '.equals(...)', or compare compatible types.  10:16..10:44  "holder.get() != String.class"

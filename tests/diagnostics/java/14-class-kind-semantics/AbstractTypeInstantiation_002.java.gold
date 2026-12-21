@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=cfe7b3a5bfd2cada compiler.err.abstract.cant.be.instantiated@2:57
+abstract class Shape {} class T { void f() { Object o = new Shape(); } }
+                                                     // ^^^^^^^^^^^ J14008 abstract-class
+
+## Diagnostics
+  (count: 1)
+J14008    AbstractTypeInstantiation            'Shape' is abstract and cannot be instantiated. Provide a concrete implementation, e.g. an anonymous class or a lambda.  2:57..2:68    "new Shape()"

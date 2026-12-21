@@ -1,0 +1,9 @@
+## Source
+data class Point(val x: Int, val y: Int) {
+    fun copy(x: Int, y: Int): Point = this
+     // ^^^^ K14021
+}
+
+## Diagnostics
+  (count: 1)
+K14021    KDataClassOwnMemberConflict          A 'data class' cannot declare 'copy' with the same signature as the compiler-generated member. Remove or rename 'copy', or drop 'data'.  2:9..2:13     "copy"

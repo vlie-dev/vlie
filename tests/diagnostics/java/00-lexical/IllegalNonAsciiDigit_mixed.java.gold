@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=192c9cef416313ae compiler.err.illegal.nonascii.digit@2:20
+class A { int n = 1٣; }
+               // ^^ J00003 non-ascii-digit-after-ascii-digit
+
+## Diagnostics
+  (count: 1)
+J00003    JIllegalNonAsciiDigit                Java numeric literals must use ASCII digits 0–9. Replace the non-ASCII digit with its ASCII equivalent.  2:19..2:21    "1٣"

@@ -1,0 +1,14 @@
+## Source
+val x = §🦀42
+
+## Lexer
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+ERROR                        2  "§"
+ERROR                        4  "🦀"
+INT_LITERAL                  2  "42"
+NEWLINE                      1  "\n"

@@ -1,0 +1,13 @@
+## Source
+class Counter {
+    var value: Int = 0
+    operator fun minusAssign(n: Int): Boolean {
+                                   // ^^^^^^^ K18001
+        value -= n
+        return false
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K18001    KAssignmentOperatorReturnsUnit       Assignment operator 'minusAssign' must return 'Unit', not 'Boolean'. Change the declared return type to 'Unit'.  3:39..3:46    "Boolean"

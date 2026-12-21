@@ -1,0 +1,522 @@
+{
+  "source": "microsoft/language-server-protocol, _specifications/lsp/3.18/metaModel/metaModel.json",
+  "version": "3.18.0",
+  "requests": [
+    {
+      "method": "callHierarchy/incomingCalls",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.callHierarchy",
+      "serverCapability": "callHierarchyProvider"
+    },
+    {
+      "method": "callHierarchy/outgoingCalls",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.callHierarchy",
+      "serverCapability": "callHierarchyProvider"
+    },
+    {
+      "method": "client/registerCapability",
+      "messageDirection": "serverToClient"
+    },
+    {
+      "method": "client/unregisterCapability",
+      "messageDirection": "serverToClient"
+    },
+    {
+      "method": "codeAction/resolve",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.codeAction.resolveSupport",
+      "serverCapability": "codeActionProvider.resolveProvider"
+    },
+    {
+      "method": "codeLens/resolve",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.codeLens.resolveSupport",
+      "serverCapability": "codeLensProvider.resolveProvider"
+    },
+    {
+      "method": "completionItem/resolve",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.completion.completionItem.resolveSupport",
+      "serverCapability": "completionProvider.resolveProvider"
+    },
+    {
+      "method": "documentLink/resolve",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.documentLink",
+      "serverCapability": "documentLinkProvider.resolveProvider"
+    },
+    {
+      "method": "initialize",
+      "messageDirection": "clientToServer"
+    },
+    {
+      "method": "inlayHint/resolve",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.inlayHint.resolveSupport",
+      "serverCapability": "inlayHintProvider.resolveProvider"
+    },
+    {
+      "method": "shutdown",
+      "messageDirection": "clientToServer"
+    },
+    {
+      "method": "textDocument/codeAction",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.codeAction",
+      "serverCapability": "codeActionProvider"
+    },
+    {
+      "method": "textDocument/codeLens",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.codeLens",
+      "serverCapability": "codeLensProvider"
+    },
+    {
+      "method": "textDocument/colorPresentation",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.colorProvider",
+      "serverCapability": "colorProvider"
+    },
+    {
+      "method": "textDocument/completion",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.completion",
+      "serverCapability": "completionProvider"
+    },
+    {
+      "method": "textDocument/declaration",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.declaration",
+      "serverCapability": "declarationProvider"
+    },
+    {
+      "method": "textDocument/definition",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.definition",
+      "serverCapability": "definitionProvider"
+    },
+    {
+      "method": "textDocument/diagnostic",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.diagnostic",
+      "serverCapability": "diagnosticProvider"
+    },
+    {
+      "method": "textDocument/documentColor",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.colorProvider",
+      "serverCapability": "colorProvider"
+    },
+    {
+      "method": "textDocument/documentHighlight",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.documentHighlight",
+      "serverCapability": "documentHighlightProvider"
+    },
+    {
+      "method": "textDocument/documentLink",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.documentLink",
+      "serverCapability": "documentLinkProvider"
+    },
+    {
+      "method": "textDocument/documentSymbol",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.documentSymbol",
+      "serverCapability": "documentSymbolProvider"
+    },
+    {
+      "method": "textDocument/foldingRange",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.foldingRange",
+      "serverCapability": "foldingRangeProvider"
+    },
+    {
+      "method": "textDocument/formatting",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.formatting",
+      "serverCapability": "documentFormattingProvider"
+    },
+    {
+      "method": "textDocument/hover",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.hover",
+      "serverCapability": "hoverProvider"
+    },
+    {
+      "method": "textDocument/implementation",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.implementation",
+      "serverCapability": "implementationProvider"
+    },
+    {
+      "method": "textDocument/inlayHint",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.inlayHint",
+      "serverCapability": "inlayHintProvider"
+    },
+    {
+      "method": "textDocument/inlineCompletion",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.inlineCompletion",
+      "serverCapability": "inlineCompletionProvider"
+    },
+    {
+      "method": "textDocument/inlineValue",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.inlineValue",
+      "serverCapability": "inlineValueProvider"
+    },
+    {
+      "method": "textDocument/linkedEditingRange",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.linkedEditingRange",
+      "serverCapability": "linkedEditingRangeProvider"
+    },
+    {
+      "method": "textDocument/moniker",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.moniker",
+      "serverCapability": "monikerProvider"
+    },
+    {
+      "method": "textDocument/onTypeFormatting",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.onTypeFormatting",
+      "serverCapability": "documentOnTypeFormattingProvider"
+    },
+    {
+      "method": "textDocument/prepareCallHierarchy",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.callHierarchy",
+      "serverCapability": "callHierarchyProvider"
+    },
+    {
+      "method": "textDocument/prepareRename",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.rename.prepareSupport",
+      "serverCapability": "renameProvider.prepareProvider"
+    },
+    {
+      "method": "textDocument/prepareTypeHierarchy",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.typeHierarchy",
+      "serverCapability": "typeHierarchyProvider"
+    },
+    {
+      "method": "textDocument/rangeFormatting",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.rangeFormatting",
+      "serverCapability": "documentRangeFormattingProvider"
+    },
+    {
+      "method": "textDocument/rangesFormatting",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.rangeFormatting.rangesSupport",
+      "serverCapability": "documentRangeFormattingProvider.rangesSupport"
+    },
+    {
+      "method": "textDocument/references",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.references",
+      "serverCapability": "referencesProvider"
+    },
+    {
+      "method": "textDocument/rename",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.rename",
+      "serverCapability": "renameProvider"
+    },
+    {
+      "method": "textDocument/selectionRange",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.selectionRange",
+      "serverCapability": "selectionRangeProvider"
+    },
+    {
+      "method": "textDocument/semanticTokens/full",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.semanticTokens",
+      "serverCapability": "semanticTokensProvider"
+    },
+    {
+      "method": "textDocument/semanticTokens/full/delta",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.semanticTokens.requests.full.delta",
+      "serverCapability": "semanticTokensProvider.full.delta"
+    },
+    {
+      "method": "textDocument/semanticTokens/range",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.semanticTokens.requests.range",
+      "serverCapability": "semanticTokensProvider.range"
+    },
+    {
+      "method": "textDocument/signatureHelp",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.signatureHelp",
+      "serverCapability": "signatureHelpProvider"
+    },
+    {
+      "method": "textDocument/typeDefinition",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.typeDefinition",
+      "serverCapability": "typeDefinitionProvider"
+    },
+    {
+      "method": "textDocument/willSaveWaitUntil",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.synchronization.willSaveWaitUntil",
+      "serverCapability": "textDocumentSync.willSaveWaitUntil"
+    },
+    {
+      "method": "typeHierarchy/subtypes",
+      "messageDirection": "clientToServer"
+    },
+    {
+      "method": "typeHierarchy/supertypes",
+      "messageDirection": "clientToServer"
+    },
+    {
+      "method": "window/showDocument",
+      "messageDirection": "serverToClient",
+      "clientCapability": "window.showDocument.support"
+    },
+    {
+      "method": "window/showMessageRequest",
+      "messageDirection": "serverToClient",
+      "clientCapability": "window.showMessage"
+    },
+    {
+      "method": "window/workDoneProgress/create",
+      "messageDirection": "serverToClient",
+      "clientCapability": "window.workDoneProgress"
+    },
+    {
+      "method": "workspace/applyEdit",
+      "messageDirection": "serverToClient",
+      "clientCapability": "workspace.applyEdit"
+    },
+    {
+      "method": "workspace/codeLens/refresh",
+      "messageDirection": "serverToClient",
+      "clientCapability": "workspace.codeLens"
+    },
+    {
+      "method": "workspace/configuration",
+      "messageDirection": "serverToClient",
+      "clientCapability": "workspace.configuration"
+    },
+    {
+      "method": "workspace/diagnostic",
+      "messageDirection": "clientToServer",
+      "clientCapability": "workspace.diagnostics",
+      "serverCapability": "diagnosticProvider.workspaceDiagnostics"
+    },
+    {
+      "method": "workspace/diagnostic/refresh",
+      "messageDirection": "serverToClient",
+      "clientCapability": "workspace.diagnostics.refreshSupport"
+    },
+    {
+      "method": "workspace/executeCommand",
+      "messageDirection": "clientToServer",
+      "clientCapability": "workspace.executeCommand",
+      "serverCapability": "executeCommandProvider"
+    },
+    {
+      "method": "workspace/foldingRange/refresh",
+      "messageDirection": "serverToClient",
+      "clientCapability": "workspace.foldingRange.refreshSupport"
+    },
+    {
+      "method": "workspace/inlayHint/refresh",
+      "messageDirection": "serverToClient",
+      "clientCapability": "workspace.inlayHint.refreshSupport"
+    },
+    {
+      "method": "workspace/inlineValue/refresh",
+      "messageDirection": "serverToClient",
+      "clientCapability": "workspace.inlineValue.refreshSupport"
+    },
+    {
+      "method": "workspace/semanticTokens/refresh",
+      "messageDirection": "serverToClient",
+      "clientCapability": "workspace.semanticTokens.refreshSupport"
+    },
+    {
+      "method": "workspace/symbol",
+      "messageDirection": "clientToServer",
+      "clientCapability": "workspace.symbol",
+      "serverCapability": "workspaceSymbolProvider"
+    },
+    {
+      "method": "workspace/textDocumentContent",
+      "messageDirection": "clientToServer",
+      "clientCapability": "workspace.textDocumentContent",
+      "serverCapability": "workspace.textDocumentContent"
+    },
+    {
+      "method": "workspace/textDocumentContent/refresh",
+      "messageDirection": "serverToClient"
+    },
+    {
+      "method": "workspace/willCreateFiles",
+      "messageDirection": "clientToServer",
+      "clientCapability": "workspace.fileOperations.willCreate",
+      "serverCapability": "workspace.fileOperations.willCreate"
+    },
+    {
+      "method": "workspace/willDeleteFiles",
+      "messageDirection": "clientToServer",
+      "clientCapability": "workspace.fileOperations.willDelete",
+      "serverCapability": "workspace.fileOperations.willDelete"
+    },
+    {
+      "method": "workspace/willRenameFiles",
+      "messageDirection": "clientToServer",
+      "clientCapability": "workspace.fileOperations.willRename",
+      "serverCapability": "workspace.fileOperations.willRename"
+    },
+    {
+      "method": "workspace/workspaceFolders",
+      "messageDirection": "serverToClient",
+      "clientCapability": "workspace.workspaceFolders",
+      "serverCapability": "workspace.workspaceFolders"
+    },
+    {
+      "method": "workspaceSymbol/resolve",
+      "messageDirection": "clientToServer",
+      "clientCapability": "workspace.symbol.resolveSupport",
+      "serverCapability": "workspaceSymbolProvider.resolveProvider"
+    }
+  ],
+  "notifications": [
+    {
+      "method": "$/cancelRequest",
+      "messageDirection": "both"
+    },
+    {
+      "method": "$/logTrace",
+      "messageDirection": "serverToClient"
+    },
+    {
+      "method": "$/progress",
+      "messageDirection": "both"
+    },
+    {
+      "method": "$/setTrace",
+      "messageDirection": "clientToServer"
+    },
+    {
+      "method": "exit",
+      "messageDirection": "clientToServer"
+    },
+    {
+      "method": "initialized",
+      "messageDirection": "clientToServer"
+    },
+    {
+      "method": "notebookDocument/didChange",
+      "messageDirection": "clientToServer"
+    },
+    {
+      "method": "notebookDocument/didClose",
+      "messageDirection": "clientToServer"
+    },
+    {
+      "method": "notebookDocument/didOpen",
+      "messageDirection": "clientToServer"
+    },
+    {
+      "method": "notebookDocument/didSave",
+      "messageDirection": "clientToServer"
+    },
+    {
+      "method": "telemetry/event",
+      "messageDirection": "serverToClient"
+    },
+    {
+      "method": "textDocument/didChange",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.synchronization",
+      "serverCapability": "textDocumentSync"
+    },
+    {
+      "method": "textDocument/didClose",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.synchronization",
+      "serverCapability": "textDocumentSync.openClose"
+    },
+    {
+      "method": "textDocument/didOpen",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.synchronization",
+      "serverCapability": "textDocumentSync.openClose"
+    },
+    {
+      "method": "textDocument/didSave",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.synchronization.didSave",
+      "serverCapability": "textDocumentSync.save"
+    },
+    {
+      "method": "textDocument/publishDiagnostics",
+      "messageDirection": "serverToClient",
+      "clientCapability": "textDocument.publishDiagnostics"
+    },
+    {
+      "method": "textDocument/willSave",
+      "messageDirection": "clientToServer",
+      "clientCapability": "textDocument.synchronization.willSave",
+      "serverCapability": "textDocumentSync.willSave"
+    },
+    {
+      "method": "window/logMessage",
+      "messageDirection": "serverToClient"
+    },
+    {
+      "method": "window/showMessage",
+      "messageDirection": "serverToClient",
+      "clientCapability": "window.showMessage"
+    },
+    {
+      "method": "window/workDoneProgress/cancel",
+      "messageDirection": "clientToServer"
+    },
+    {
+      "method": "workspace/didChangeConfiguration",
+      "messageDirection": "clientToServer",
+      "clientCapability": "workspace.didChangeConfiguration"
+    },
+    {
+      "method": "workspace/didChangeWatchedFiles",
+      "messageDirection": "clientToServer",
+      "clientCapability": "workspace.didChangeWatchedFiles"
+    },
+    {
+      "method": "workspace/didChangeWorkspaceFolders",
+      "messageDirection": "clientToServer",
+      "serverCapability": "workspace.workspaceFolders.changeNotifications"
+    },
+    {
+      "method": "workspace/didCreateFiles",
+      "messageDirection": "clientToServer",
+      "clientCapability": "workspace.fileOperations.didCreate",
+      "serverCapability": "workspace.fileOperations.didCreate"
+    },
+    {
+      "method": "workspace/didDeleteFiles",
+      "messageDirection": "clientToServer",
+      "clientCapability": "workspace.fileOperations.didDelete",
+      "serverCapability": "workspace.fileOperations.didDelete"
+    },
+    {
+      "method": "workspace/didRenameFiles",
+      "messageDirection": "clientToServer",
+      "clientCapability": "workspace.fileOperations.didRename",
+      "serverCapability": "workspace.fileOperations.didRename"
+    }
+  ]
+}

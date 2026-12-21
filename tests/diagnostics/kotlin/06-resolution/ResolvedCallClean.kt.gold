@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+fun helper(): Int = 1
+
+fun compute(): Int = helper()
+
+## Diagnostics
+  (count: 0)

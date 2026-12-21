@@ -1,0 +1,378 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The usage index (ADR-0452): each file's resolved type and member uses,
+//! keyed by `SymbolId::index_key` (ADR-0455), with each use's context,
+//! persisted with the workspace declaration fingerprint they were resolved
+//! under.
+//!
+//! A fresh entry, one whose fingerprint matches the workspace's, answers
+//! find references and completion's usage counts with no inference. A stale
+//! one is resolved again, which is the confirmation REQ-7433 asks of every
+//! result, and the new list replaces it in the store.
+
+use std::sync::Arc;
+
+use rowan::TextRange;
+use serde::{Deserialize, Serialize};
+use smol_str::SmolStr;
+use vlie_def::persist::PerFileIndex;
+use vlie_hir::DefKind;
+use vlie_salsa::{Db, SourceFile};
+use vlie_store::Table;
+
+use crate::declarations::workspace_declaration_fingerprint;
+use crate::references::{ReferenceKind, file_references};
+use crate::symbol::{index_key, type_index_key};
+use crate::workspace_symbols::stored_range;
+
+/// One use of a type or member.
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    Serialize,
+    Deserialize,
+    rkyv::Archive,
+    rkyv::Serialize,
+    rkyv::Deserialize,
+)]
+pub struct Usage {
+    /// The symbol it names, by its `SymbolId::index_key`.
+    pub key: SmolStr,
+    /// The name as the file spells it.
+    #[serde(with = "stored_range")]
+    #[rkyv(with = vlie_store::rkyv_with::Coordinate)]
+    pub range: TextRange,
+    /// How it uses the symbol.
+    pub kind: ReferenceKind,
+    /// At a member use, the index key of the receiver's class, or of the
+    /// enclosing class for a use with no receiver.
+    pub receiver: Option<SmolStr>,
+    /// For a use that fills an argument or a declared local's initializer,
+    /// the index key of the class it is expected to have.
+    pub expected: Option<SmolStr>,
+}
+
+/// The uses one file makes, in source order, and the workspace declaration
+/// fingerprint they were resolved under.
+#[derive(
+    Clone,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    rkyv::Archive,
+    rkyv::Serialize,
+    rkyv::Deserialize,
+)]
+pub struct FileUsages {
+    /// The fingerprint the uses were resolved under.
+    pub fingerprint: u64,
+    /// The uses, in source order.
+    pub usages: Box<[Usage]>,
+}
+
+impl FileUsages {
+    /// The uses of the symbol `key` names.
+    pub fn of<'a>(&'a self, key: &'a str) -> impl Iterator<Item = &'a Usage> {
+        self.usages.iter().filter(move |u| u.key == key)
+    }
+}
+
+/// The uses of `file`: the stored list while the file's content and the
+/// workspace declaration fingerprint are both unchanged, so it runs no
+/// inference, and else the list resolved from the file's references.
+///
+/// A local is never in it, because only its own file names it.
+#[salsa::tracked(returns(clone))]
+pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages> {
+    let fingerprint = workspace_declaration_fingerprint(db);
+    if let Some(stored) = archived(db, file, |v| {
+        rkyv::deserialize::<FileUsages, rkyv::rancor::Error>(v).ok()
+    })
+    .flatten()
+    {
+        return Arc::new(stored);
+    }
+    let references = file_references(db, file);
+    let mut usages: Vec<Usage> = Vec::new();
+    for (symbol, uses) in references.iter() {
+        if matches!(symbol, DefKind::Local { .. }) {
+            continue;
+        }
+        let Some(key) = index_key(db, symbol) else {
+            continue;
+        };
+        for &(range, kind) in uses {
+            let context = references.context(range);
+            usages.push(Usage {
+                key: key.clone(),
+                range,
+                kind,
+                receiver: context.receiver.and_then(|tid| type_index_key(db, tid)),
+                expected: context.expected.and_then(|tid| type_index_key(db, tid)),
+            });
+        }
+    }
+    usages.sort_by(|a, b| (a.range.start(), &a.key).cmp(&(b.range.start(), &b.key)));
+    Arc::new(FileUsages {
+        fingerprint,
+        usages: usages.into(),
+    })
+}
+
+/// The workspace's usage counts, summed from every file's usage list, which
+/// completion ranks by once the language server sets them as the
+/// `CompletionStats` input (SPC-0300). Two views of one file count once.
+///
+/// It resolves every file whose stored list is stale, so the server runs it
+/// in the background, never on a request.
+pub fn usage_counts(db: &dyn Db) -> vlie_salsa::UsageCounts {
+    let mut counts = vlie_salsa::UsageCounts::default();
+    let mut counted: rustc_hash::FxHashSet<SmolStr> = rustc_hash::FxHashSet::default();
+    let files = db
+        .workspace()
+        .map(|w| w.files(db).to_vec())
+        .unwrap_or_default();
+    for file in files {
+        let Some(source) = db.lookup_file(file) else {
+            continue;
+        };
+        if !counted.insert(source.path(db).clone()) {
+            continue;
+        }
+        let mut add = |name: &str, receiver: Option<&str>, expected: Option<&str>| {
+            *counts.overall.entry(name.into()).or_default() += 1;
+            if let Some(r) = receiver {
+                *counts
+                    .by_receiver
+                    .entry((r.into(), name.into()))
+                    .or_default() += 1;
+            }
+            if let Some(e) = expected {
+                *counts
+                    .by_expected
+                    .entry((e.into(), name.into()))
+                    .or_default() += 1;
+            }
+        };
+        if archived(db, source, |v| {
+            for u in v.usages.iter() {
+                add(
+                    u.key.as_str(),
+                    u.receiver.as_ref().map(|r| r.as_str()),
+                    u.expected.as_ref().map(|e| e.as_str()),
+                );
+            }
+        })
+        .is_none()
+        {
+            for u in file_usages(db, source).usages.iter() {
+                add(&u.key, u.receiver.as_deref(), u.expected.as_deref());
+            }
+        }
+    }
+    counts
+}
+
+/// The usage list as a per-file index in the workspace store.
+pub struct UsageIndex;
+
+impl PerFileIndex for UsageIndex {
+    const TABLE: Table = Table::Usage;
+    /// Archived usage lists keyed by the declaration and classpath
+    /// fingerprint. 7: one list per compilation view of a shared source.
+    /// 8 includes Kotlin import usages without the import keyword.
+    const FORMAT_VERSION: u32 = 8;
+    const NEEDS_CURRENT_CHECK: bool = true;
+    /// Each compilation resolves a shared source against its own classpath.
+    const PER_COMPILATION: bool = true;
+    type Value = FileUsages;
+
+    fn current(db: &dyn Db, file: SourceFile) -> Arc<FileUsages> {
+        file_usages(db, file)
+    }
+
+    fn is_current(db: &dyn Db, file: SourceFile) -> bool {
+        archived(db, file, |_| ()).is_some()
+    }
+}
+
+fn archived<R>(
+    db: &dyn Db,
+    file: SourceFile,
+    f: impl FnOnce(&ArchivedFileUsages) -> R,
+) -> Option<R> {
+    let fingerprint = workspace_declaration_fingerprint(db);
+    vlie_def::persist::with_archived::<UsageIndex, _>(db, file, |v| {
+        (v.fingerprint.to_native() == fingerprint).then(|| f(v))
+    })?
+}
+
+pub(crate) fn for_key(
+    db: &dyn Db,
+    file: SourceFile,
+    key: &str,
+    mut emit: impl FnMut(TextRange, ReferenceKind),
+) {
+    if archived(db, file, |v| {
+        for usage in v.usages.iter().filter(|u| u.key.as_str() == key) {
+            if let Ok(kind) = rkyv::deserialize::<ReferenceKind, rkyv::rancor::Error>(&usage.kind) {
+                emit((&usage.range).into(), kind);
+            }
+        }
+    })
+    .is_none()
+    {
+        for u in file_usages(db, file).of(key) {
+            emit(u.range, u.kind);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use parking_lot::Mutex;
+    use rowan::TextSize;
+    use salsa::Setter;
+    use vlie_common::{ContentHash, FileId};
+    use vlie_salsa::{AvailabilityLevel, Language, VlieDatabase, Workspace};
+
+    use super::*;
+    use crate::references::find_references;
+
+    const LIB: &str =
+        "package p;\npublic class Lib { public static int twice(int v) { return v; } }";
+    const USER: &str = "package q;\nclass User { int f() { return p.Lib.twice(p.Lib.twice(1)); } }";
+
+    fn open(db: &mut VlieDatabase, texts: &[(&str, &str)]) -> Vec<SourceFile> {
+        db.set_availability(AvailabilityLevel::FullSemantic);
+        let files: Vec<SourceFile> = texts
+            .iter()
+            .enumerate()
+            .map(|(i, (path, text))| {
+                let id = FileId::new(i as u32);
+                let file = SourceFile::new(
+                    db,
+                    id,
+                    Arc::from(*text),
+                    ContentHash::of(text),
+                    Language::Java,
+                    (*path).into(),
+                );
+                db.insert_file(id, file);
+                file
+            })
+            .collect();
+        let ids: Arc<[FileId]> = files.iter().map(|f| f.file_id(db)).collect();
+        let workspace = Workspace::new(db, ids);
+        db.set_workspace(workspace);
+        files
+    }
+
+    fn twice_refs(db: &VlieDatabase, lib: SourceFile) -> Vec<(FileId, TextRange, ReferenceKind)> {
+        let offset = TextSize::from(LIB.find("twice").unwrap() as u32);
+        let symbol = crate::symbol_at(db, lib, offset).unwrap();
+        find_references(db, &symbol, false)
+            .into_iter()
+            .map(|r| (r.file, r.range, r.kind))
+            .collect()
+    }
+
+    /// REQ-8775: completion ranks by the project's usage only once the
+    /// counts are set; before that, two equal members sort by name.
+    #[test]
+    fn completion_ranks_by_usage_once_the_counts_are_set() {
+        let api = "package p;\npublic class Api { public void alpha() {} public void beta() {} }";
+        let user = "package q;\nclass User { void f(p.Api a) { a.beta(); a.beta(); a.beta(); } }";
+        let edit = "package q;\nclass Edit { void g(p.Api a) { a. } }";
+        let mut db = VlieDatabase::new();
+        let files = open(
+            &mut db,
+            &[
+                ("p/Api.java", api),
+                ("q/User.java", user),
+                ("q/Edit.java", edit),
+            ],
+        );
+        let at = TextSize::from((edit.find("a. ").unwrap() + 2) as u32);
+        let labels = |db: &VlieDatabase| -> Vec<SmolStr> {
+            crate::completion(db, files[2], at)
+                .items
+                .into_iter()
+                .map(|i| i.label)
+                .filter(|l| l == "alpha" || l == "beta")
+                .collect()
+        };
+        assert_eq!(labels(&db), ["alpha", "beta"]);
+
+        let counts = usage_counts(&db);
+        assert_eq!(
+            counts
+                .by_receiver
+                .get(&(SmolStr::new("p/Api"), SmolStr::new("p/Api#beta()"))),
+            Some(&3)
+        );
+        let stats = vlie_salsa::CompletionStats::new(&db, Arc::new(counts));
+        db.set_completion_stats(stats);
+        assert_eq!(labels(&db), ["beta", "alpha"]);
+    }
+
+    /// ADR-0452: a warm find references reads stored usages and runs no
+    /// inference, matches the cold answer, and after another file's
+    /// declaration changes it gives the cold answer for the new text.
+    #[test]
+    fn warm_find_references_runs_no_inference_and_stays_right() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = vlie_store::Store::shared(dir.path()).unwrap();
+        let indexes = crate::workspace_indexes();
+        let texts = [("p/Lib.java", LIB), ("q/User.java", USER)];
+
+        let mut cold = VlieDatabase::new();
+        let files = open(&mut cold, &texts);
+        let expected = twice_refs(&cold, files[0]);
+        assert_eq!(expected.len(), 2);
+        vlie_def::persist::persist(&cold, &store, &files, &indexes).unwrap();
+
+        let logs = Arc::new(Mutex::new(None));
+        let mut warm = VlieDatabase::with_logs(logs.clone());
+        let files = open(&mut warm, &texts);
+        vlie_def::persist::load(&mut warm, &store, &files, &indexes);
+        *logs.lock() = Some(Vec::new());
+        assert_eq!(twice_refs(&warm, files[0]), expected);
+        let ran = logs.lock().take().unwrap();
+        assert!(
+            ran.iter()
+                .any(|event| event.contains("workspace_declaration_fingerprint"))
+                && !ran.iter().any(|event| event.contains("file_usages(")),
+            "stored references must validate the fingerprint without materializing a usage list: {ran:?}"
+        );
+        assert!(
+            !ran.iter().any(|event| event.contains("inference")),
+            "a warm search ran inference: {ran:?}"
+        );
+
+        // A declaration change in another file makes the stored usages
+        // stale, so they are resolved again.
+        let changed =
+            "package q;\nclass User { int f() { return p.Lib.twice(1); } int g() { return 0; } }";
+        files[1].set_content(&mut warm).to(Arc::from(changed));
+        files[1]
+            .set_content_hash(&mut warm)
+            .to(ContentHash::of(changed));
+        let mut fresh = VlieDatabase::new();
+        let fresh_files = open(&mut fresh, &[("p/Lib.java", LIB), ("q/User.java", changed)]);
+        assert_eq!(
+            twice_refs(&warm, files[0]),
+            twice_refs(&fresh, fresh_files[0])
+        );
+        assert_eq!(twice_refs(&warm, files[0]).len(), 1);
+    }
+}

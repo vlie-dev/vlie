@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=94c27407658296d9 compiler.err.cant.resolve.location(compiler.misc.location.1,kindname.variable)@4:34
+class Base { int a; }
+class Sub extends Base {}
+class C { int f(Sub s) { return s.ghost; } }
+                             // ^^^^^^^ J06006 missing-field-through-source-supertype
+
+## Diagnostics
+  (count: 1)
+J06006    UnresolvedField                      Cannot resolve field 'ghost' on type 'Sub'. Check the spelling or the receiver's type.  4:33..4:40    "s.ghost"

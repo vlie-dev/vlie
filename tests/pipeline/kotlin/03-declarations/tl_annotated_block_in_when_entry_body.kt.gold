@@ -1,0 +1,152 @@
+## Source
+fun f(x: Int) { when (x) { 1 -> @Ann { } } }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+KT_WHEN_KW                   4  "when"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+AT                           1  "@"
+IDENT                        3  "Ann"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "x"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_WHEN_EXPR
+        WHITESPACE " "
+        KT_WHEN_KW "when"
+        KT_WHEN_SUBJECT
+          WHITESPACE " "
+          L_PAREN "("
+          KT_NAME_EXPR
+            KT_NAME_REF
+              IDENT "x"
+          R_PAREN ")"
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_WHEN_ENTRY
+          KT_WHEN_CONDITION
+            KT_LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "1"
+          WHITESPACE " "
+          ARROW "->"
+          KT_ANNOTATED_EXPR
+            KT_ANNOTATION
+              WHITESPACE " "
+              AT "@"
+              IDENT "Ann"
+            KT_BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              WHITESPACE " "
+              R_BRACE "}"
+        WHITESPACE " "
+        R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (f)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 6..12, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 6..12, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(1)) @None
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 22..23, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 26..28, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 36..40, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(3) = Expr::Annotated(Idx::<Expr<'_>>(2), [AnnotationRef { name: "Ann", qualifier: None, arguments: [] }]) @Some(CstPtr { range: 31..40, kind: KT_ANNOTATED_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(3), falls_through: false }]) @Some(CstPtr { range: 15..42, kind: KT_WHEN_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(4)), ) @Some(CstPtr { range: 13..44, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(5))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = When (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: f
+  22..23      "x"                   Path                Int
+  26..28      " 1"                  Literal             Int
+  36..40      " { }"                Block               Unit
+  31..40      " @Ann { }"           Annotated           Unit
+  15..42      " when (x) { 1 -> @Ann { } }"  Match               Unit
+  13..44      " { when (x) { 1 -> @Ann { } } }"  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

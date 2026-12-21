@@ -1,0 +1,22 @@
+## Source
+//! tests: J15002 record-component-not-targeted
+//! verdict: javac 25.0.5 reject h=0298f618155dc43d compiler.err.annotation.type.not.applicable@12:14 compiler.err.annotation.type.not.applicable@15:14
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Target;
+
+@Target(ElementType.TYPE)
+@interface OnType {}
+
+@Target(ElementType.LOCAL_VARIABLE)
+@interface OnLocal {}
+
+record Typed(@OnType int value) {}
+//~^ J15002 record-component-not-targeted
+
+record Local(@OnLocal int value) {}
+//~^ J15002 record-component-not-targeted
+
+## Diagnostics
+  (count: 2)
+J15002    AnnotationNotApplicable              Annotation '@OnType' is not applicable to this kind of declaration. Apply it only to the targets allowed by its '@Target'.  12:14..12:21  "@OnType"
+J15002    AnnotationNotApplicable              Annotation '@OnLocal' is not applicable to this kind of declaration. Apply it only to the targets allowed by its '@Target'.  15:14..15:22  "@OnLocal"

@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "file": "src/test/java/com/puppycrawl/tools/checkstyle/bdd/InlineConfigParser.java",
+      "line": 964,
+      "code": "J06005"
+    },
+    {
+      "file": "src/test/resources/com/puppycrawl/tools/checkstyle/xpath/xpathmapper/InputXpathMapperStringConcat.java",
+      "line": 5,
+      "code": "J90002"
+    }
+  ],
+  "excluded_paths": []
+}

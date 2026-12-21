@@ -1,0 +1,66 @@
+## Source
+class Box<T extends Comparable<T>> {}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        3  "Box"
+LT                           1  "<"
+IDENT                        1  "T"
+WHITESPACE                   1  " "
+EXTENDS_KW                   7  "extends"
+WHITESPACE                   1  " "
+IDENT                       10  "Comparable"
+LT                           1  "<"
+IDENT                        1  "T"
+GT_GT                        2  ">>"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Box"
+    TYPE_PARAM_LIST
+      LT "<"
+      TYPE_PARAM
+        NAME
+          IDENT "T"
+        TYPE_BOUND
+          WHITESPACE " "
+          EXTENDS_KW "extends"
+          CLASS_TYPE
+            NAME_REF
+              WHITESPACE " "
+              IDENT "Comparable"
+            TYPE_ARG_LIST
+              LT "<"
+              TYPE_ARG
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "T"
+              GT ">"
+      GT ">"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

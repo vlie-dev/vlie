@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+class C(vararg val xs: Int)
+
+## Diagnostics
+  (count: 0)

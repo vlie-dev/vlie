@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=0e9bb9b0b4688930 compiler.err.record.cannot.declare.instance.fields@3:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@5:24
+record Box(int w) {
+    int area;
+//~^ J14006 beside-later-stage-errors
+    void m() { int x = "s"; }
+//~^ J08001
+}
+
+## Diagnostics
+  (count: 2)
+J14006    RecordInstanceField                  field declarations in records cannot declare instance fields  3:9..3:13     "area"
+          reported  3:14
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  5:24..5:27    ""s""

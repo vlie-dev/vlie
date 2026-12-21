@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f60c4284dc57355e compiler.err.expected@2:18
+class Foo { int x ++ = 5; }
+               // ^^ J01049 operator-after-name
+
+## Diagnostics
+  (count: 1)
+J01049    JUnexpectedInFieldDeclaration        This token cannot appear in a field declaration. Fix the field type, name, or initializer.  2:19..2:21    "++"
+          reported  2:18

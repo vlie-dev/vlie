@@ -1,0 +1,9 @@
+## Source
+data class Point(val x: Int, val y: Int) {
+    fun component1(): Int = x
+     // ^^^^^^^^^^ K14021
+}
+
+## Diagnostics
+  (count: 1)
+K14021    KDataClassOwnMemberConflict          A 'data class' cannot declare 'component1' with the same signature as the compiler-generated member. Remove or rename 'component1', or drop 'data'.  2:9..2:19     "component1"

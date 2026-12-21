@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=ef999d950169cd53 compiler.err.not.within.bounds@6:35
+interface Face {}
+class Impl implements Face {}
+class NotFace {}
+class Holder<T extends Face> {}
+class C { Holder<Impl> ok; Holder<NotFace> bad; }
+                               // ^^^^^^^ J09003 interface-bound
+
+## Diagnostics
+  (count: 1)
+J09003    TypeArgumentNotWithinBounds          Type argument 'NotFace' is not within the bounds of type variable 'T' (extends 'Face'). Use a subtype of 'Face'.  6:35..6:42    "NotFace"

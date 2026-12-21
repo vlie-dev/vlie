@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7a43735f22c01125 compiler.err.array.req.but.found@2:53
+class T { void f() { boolean b = true; boolean x = b[0]; } }
+                                                // ^^^^ J08004 primitive-indexed
+
+## Diagnostics
+  (count: 1)
+J08004    ArrayRequired                        Array required, but 'boolean' found. Index an array type, or use an accessor method.  2:52..2:56    "b[0]"

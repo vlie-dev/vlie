@@ -1,0 +1,10 @@
+## Source
+//! tests: J01015 trailing-dot-in-import
+//! at: J01015@4:18
+//! verdict: javac 25.0.5 reject h=c2db4e32567cea89 compiler.err.expected@4:18
+import java.util.;
+class Foo { }
+
+## Diagnostics
+  (count: 1)
+J01015    JExpectedDot                         A dot '.' is required here to continue a qualified name or member access. Add '.'.  4:18..4:18    ""

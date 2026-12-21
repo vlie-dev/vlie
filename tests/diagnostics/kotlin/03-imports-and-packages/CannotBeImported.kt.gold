@@ -1,0 +1,13 @@
+## Source
+// ===== file: lib.kt =====
+package a.b
+class C {
+    fun member() {}
+}
+// ===== file: main.kt =====
+import a.b.C.member
+//~^ K03003
+
+## Diagnostics
+  (count: 1)
+K03003    KCannotBeImported                    Cannot import 'member'. Functions and properties can only be imported from packages or objects. Import from a companion object or the enclosing object instead.  7:1..7:20     "import a.b.C.member"

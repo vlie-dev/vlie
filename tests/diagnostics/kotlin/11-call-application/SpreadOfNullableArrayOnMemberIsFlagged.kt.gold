@@ -1,0 +1,12 @@
+## Source
+class C {
+    fun f(vararg n: Int) {}
+    fun g(xs: IntArray?) {
+        f(*xs)
+        // ^^ K11009
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K11009    KSpreadOfNullableArray               Spread of a nullable array is not allowed here. Assert non-null with '!!', or provide a non-null array.  4:12..4:14    "xs"

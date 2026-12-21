@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=31a9f37929ee1799 compiler.err.class.not.allowed@2:45
+class T { void f(int[] a) { for (int x : a) enum E { A } } }
+                                         // ^^^^^^^^^^^^ J01075 enum-as-for-each-body
+
+## Diagnostics
+  (count: 1)
+J01075    JStatementNotExpected                A type declaration is not allowed as the body of a control-flow statement. Wrap it in a block '{ ... }', or move it out.  2:45..2:57    "enum E { A }"

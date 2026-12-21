@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 accept h=bb0938abb437144d compiler.warn.sun.proprietary@3:13 compiler.warn.sun.proprietary@5:21
+class T {
+    sun.misc.Unsafe a;
+//          ^^^^^^^ J30003 jdk-unsupported-type
+    com.sun.nio.file.ExtendedOpenOption d;
+//                  ^^^^^^^^^^^^^^^^^^^ J30003 jdk-unsupported-type
+}
+
+## Diagnostics
+  (count: 2)
+J30003    InternalProprietaryApiUse            'sun.misc.Unsafe' is internal proprietary API of the Java Development Kit and may be removed in a future release. Move to a supported API.  3:13..3:20    ".Unsafe"
+J30003    InternalProprietaryApiUse            'com.sun.nio.file.ExtendedOpenOption' is internal proprietary API of the Java Development Kit and may be removed in a future release. Move to a supported API.  5:21..5:40    ".ExtendedOpenOption"

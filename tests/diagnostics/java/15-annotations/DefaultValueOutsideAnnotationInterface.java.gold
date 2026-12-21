@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=fd46f7d7bf60c6e1 compiler.err.default.allowed.in.intf.annotation.member@3:12
+interface Settings {
+    String value() default "";
+    //~^ J15037 default-value-in-interface
+}
+
+## Diagnostics
+  (count: 1)
+J15037    DefaultValueOutsideAnnotationInterface  Only an annotation interface element can declare a default value. Remove 'default ...', or declare an '@interface'.  3:12..3:17    "value"

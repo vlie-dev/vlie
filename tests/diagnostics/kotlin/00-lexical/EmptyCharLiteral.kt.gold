@@ -1,0 +1,7 @@
+## Source
+val c = ''
+     // ^^ K00008
+
+## Diagnostics
+  (count: 1)
+K00008    KEmptyCharLiteral                    empty character literal                             1:9..1:11     "''"

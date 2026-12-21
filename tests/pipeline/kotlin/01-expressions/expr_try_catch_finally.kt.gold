@@ -1,0 +1,196 @@
+## Source
+fun f() {
+    val v = try { a } catch (e: Exception) { b } finally { c }
+}
+
+## Diagnostics
+  (count: 3)
+K06004    KUnresolvedReference                 Unresolved reference 'a'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:19..2:20    "a"
+K06004    KUnresolvedReference                 Unresolved reference 'b'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:46..2:47    "b"
+K06004    KUnresolvedReference                 Unresolved reference 'c'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:60..2:61    "c"
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "v"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+KT_TRY_KW                    3  "try"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+IDENT                        5  "catch"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "e"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        9  "Exception"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+IDENT                        7  "finally"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        1  "c"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "v"
+        WHITESPACE " "
+        EQ "="
+        KT_TRY_EXPR
+          WHITESPACE " "
+          KT_TRY_KW "try"
+          KT_BLOCK
+            WHITESPACE " "
+            L_BRACE "{"
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "a"
+            WHITESPACE " "
+            R_BRACE "}"
+          KT_CATCH_CLAUSE
+            WHITESPACE " "
+            IDENT "catch"
+            KT_PARAM_LIST
+              WHITESPACE " "
+              L_PAREN "("
+              KT_PARAM
+                KT_NAME
+                  IDENT "e"
+                COLON ":"
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Exception"
+              R_PAREN ")"
+            KT_BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+              WHITESPACE " "
+              R_BRACE "}"
+          KT_FINALLY_CLAUSE
+            WHITESPACE " "
+            IDENT "finally"
+            KT_BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "c"
+              WHITESPACE " "
+              R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "catch" @Some(CstPtr { range: 31..58, kind: KT_CATCH_CLAUSE })
+    Idx::<Binding<'_>>(1) = "v" @Some(CstPtr { range: 9..72, kind: KT_PROPERTY_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 9..72, kind: KT_PROPERTY_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(6)), mut: false) @Some(CstPtr { range: 9..72, kind: KT_PROPERTY_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 27..29, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(0)), ) @Some(CstPtr { range: 25..31, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 54..56, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(2)), ) @Some(CstPtr { range: 52..58, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["c"] }) @Some(CstPtr { range: 68..70, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(4)), ) @Some(CstPtr { range: 66..72, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(6) = Expr::Try(Idx::<Expr<'_>>(1), [CatchClause { binding: Idx::<Binding<'_>>(0), exception_types: [], body: Idx::<Expr<'_>>(3) }], Some(Idx::<Expr<'_>>(5))) @Some(CstPtr { range: 21..72, kind: KT_TRY_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..74, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(7))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Catch (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
+}
+
+## Inference: f
+  27..29      " a"                  Path                <error>
+  25..31      " { a }"              Block               <error>
+  54..56      " b"                  Path                <error>
+  52..58      " { b }"              Block               <error>
+  68..70      " c"                  Path                <error>
+  66..72      " { c }"              Block               <error>
+  21..72      " try { a } catch (e: Exception) { b } finally { c }"  Try                 <error>
+  7..74       " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

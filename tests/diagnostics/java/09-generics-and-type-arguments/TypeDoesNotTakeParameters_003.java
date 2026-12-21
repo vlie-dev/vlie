@@ -1,0 +1,3 @@
+//! verdict: javac 25.0.5 reject h=9eaba76658d9516a compiler.err.type.doesnt.take.params@2:31
+class Plain {} class T { Plain<String> f() { return null; } }
+                      // ^^^^^^^^^^^^^ J09005 source-non-generic-type

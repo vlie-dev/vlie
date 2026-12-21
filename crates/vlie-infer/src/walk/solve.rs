@@ -1,0 +1,1915 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The call-site entry point to the constraint engine (`SPC-0570`, "The
+//! constraint system" and "Language policy"; `SPC-0580`).
+//!
+//! Every consumer that infers type arguments for one call goes through
+//! [`solve`]: a source generic method, a bytecode generic method, a diamond
+//! constructor, a Kotlin call's phase-1 expected types handed to callback
+//! arguments, and a method reference's signature. Each builds a [`Problem`]
+//! from the types it already resolved — with the callee's type parameters
+//! still standing as `TypeParam { owner, index }` placeholders — and reads
+//! back a [`Solution`]. The policy is chosen by language: `JavaPolicy` or
+//! `KotlinPolicy`.
+//!
+//! A Java invocation's check phase (`walk::java_call`) solves once per
+//! argument that waits on its input variables, and once in full; a Kotlin
+//! call evaluates its plain arguments before its callback arguments, phase 1
+//! solving in `Applicability` mode what the plain arguments and the target
+//! determine, phase 2 the whole call once the lambdas are typed, with their
+//! return types and a builder lambda's recorded body calls.
+
+use vlie_salsa::TypeId;
+use vlie_types::{InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
+
+use crate::context::InferenceContext;
+use crate::infer::java::JavaPolicy;
+use crate::infer::kotlin::KotlinPolicy;
+use crate::infer::{
+    Bound, BoundSource, CompletionMode, Constraint, InferencePolicy, InferenceSession, Rel,
+};
+
+/// One call's inference problem, in terms of the callee's placeholders.
+pub(super) struct Problem<'db> {
+    /// The owner of the callee's type-parameter placeholders.
+    pub owner: TypeId<'db>,
+    /// Each type parameter's declared bounds, placeholders intact, so an
+    /// F-bounded `B extends Builder<M, B>` bounds the variable by itself.
+    pub declared_bounds: Vec<Vec<Type<'db>>>,
+    /// `(parameter, argument)` pairs; each becomes `argument → parameter`.
+    pub pairs: Vec<(Type<'db>, Type<'db>)>,
+    /// `(declared return type, target)` when the call has a target; it
+    /// becomes `return → target` (§18.5.2.1).
+    pub return_target: Option<(Type<'db>, Type<'db>)>,
+    /// Further lower bounds on particular variables: what a Kotlin builder
+    /// lambda's body recorded against its receiver (PCLA).
+    pub lower: Vec<(u16, Type<'db>)>,
+    /// Variables fixed by an explicit type argument (§15.12.2.1), which then
+    /// only have to satisfy their declared bounds.
+    pub exact: Vec<(u16, Type<'db>)>,
+    /// How far resolution may go. `Applicability` stops before resolving a
+    /// variable from its upper bounds alone: a call in argument position
+    /// leaves such a variable to the enclosing call (§18.5.2), and phase-1
+    /// expected types must not pin what only a lambda could still decide.
+    pub mode: CompletionMode,
+    /// What the call's exceptions say about its variables (JLS 18.1.3,
+    /// 18.2.5).
+    pub exceptions: Exceptions<'db>,
+}
+
+/// A Java generic method invocation in argument position whose target is not
+/// yet a proper type, kept so that the enclosing invocation can solve it
+/// jointly (JLS 18.5.2, ADR-0611): javac's `Infer` adds the nested call's
+/// inference variables and bounds to the enclosing call's inference context
+/// and meets its return type with the enclosing parameter, rather than
+/// solving the nested call alone first.
+///
+/// Every type keeps the callee's placeholders, owned by `owner`, as a
+/// [`Problem`]'s do.
+#[derive(Clone, Debug)]
+pub(crate) struct NestedCall<'db> {
+    /// The nested invocation or diamond creation.
+    pub call: vlie_hir::ExprId<'db>,
+    /// The owner of the nested callee's type-parameter placeholders.
+    pub owner: TypeId<'db>,
+    /// Each type parameter's declared bounds (JLS 18.1.3).
+    pub declared_bounds: Vec<Vec<Type<'db>>>,
+    /// `(parameter, argument)` pairs of the nested call's own arguments.
+    pub pairs: Vec<(Type<'db>, Type<'db>)>,
+    /// The nested call's own arguments that are nested calls in turn.
+    pub joined: Vec<Joined<'db>>,
+    /// The declared return type, which meets the enclosing parameter.
+    pub ret: Type<'db>,
+    /// The type parameters the callee's `throws` clause names.
+    pub throws: Vec<u16>,
+    /// The variables the enclosing check phase resolved before it
+    /// attributed one of `pending`, each with its instantiation (JLS
+    /// 18.5.2.2).
+    pub exact: Vec<(u16, Type<'db>)>,
+    /// The nested call's implicitly typed lambdas and inexact method
+    /// references not attributed yet, each with its pair in `pairs`: their
+    /// input variables are resolved in the enclosing invocation's context,
+    /// which attributes them (JLS 18.5.2.2).
+    pub pending: Vec<(usize, vlie_hir::ExprId<'db>)>,
+}
+
+/// One argument of an invocation that joins its inference: the index of its
+/// pair in the invocation's pairs, and what it joins.
+#[derive(Clone, Debug)]
+pub(crate) struct Joined<'db> {
+    pub pair: usize,
+    pub kind: JoinedKind<'db>,
+}
+
+/// What a joined argument brings to the enclosing invocation's bound set.
+#[derive(Clone, Debug)]
+pub(crate) enum JoinedKind<'db> {
+    /// A generic method call or a diamond: its problem, whose return type
+    /// meets the parameter.
+    Call(Box<NestedCall<'db>>),
+    /// A lambda whose body is attributed: an explicitly typed one, or an
+    /// implicitly typed one the check phase attributed once its input
+    /// variables were resolved (JLS 18.5.2.2).
+    Lambda(JoinedLambda<'db>),
+    /// An inexact method reference to a generic method whose return type
+    /// names its own type parameters (ADR-0652): JLS 18.2.1 reduces it to
+    /// the bound set of an invocation of that method with the function
+    /// type's parameters as arguments and its result as the target (JLS
+    /// 18.5.2.1), whose variables join the enclosing call's.
+    MethodRef(super::func::ReferencedMethod<'db>),
+}
+
+/// What an attributed lambda brings to an invocation's bound set:
+/// `‹lambda → T›` reduces to `‹Fi = Gi›` for each declared parameter type
+/// `Fi` of an explicitly typed lambda and the function type's parameter
+/// `Gi`, and to `‹e → R›` for each result expression `e` and the function
+/// type's result `R`, each on its own, with no common type formed across
+/// them (JLS 18.2.1, 15.27.3). A body with no result expression adds no
+/// result constraint, whether it is void-compatible or can't complete
+/// normally. A generic call or diamond among the results propagates its
+/// inference context into the invocation's, as javac's `Infer` does
+/// (`shouldPropagate`).
+#[derive(Clone, Debug)]
+pub(crate) struct JoinedLambda<'db> {
+    /// The declared parameter types of an explicitly typed lambda; `None`
+    /// for an implicitly typed one, whose parameters are the function
+    /// type's own and bound nothing.
+    pub params: Option<Vec<Type<'db>>>,
+    /// One entry per result expression.
+    pub results: Vec<LambdaResult<'db>>,
+}
+
+/// One result expression of a joined lambda.
+#[derive(Clone, Debug)]
+pub(crate) enum LambdaResult<'db> {
+    /// A generic call or diamond that kept its problem.
+    Call(Box<NestedCall<'db>>),
+    /// Any other result, by its type.
+    Type(Type<'db>),
+}
+
+const _: () = assert!(std::mem::size_of::<LambdaResult<'_>>() <= 32);
+const _: () = assert!(std::mem::size_of::<JoinedKind<'_>>() <= 96);
+
+/// The exception facts of one call's inference problem.
+#[derive(Default)]
+pub(super) struct Exceptions<'db> {
+    /// The callee's type parameters its `throws` clause names, each of which
+    /// takes the `throws α` bound (JLS 18.1.3).
+    pub throws: Vec<u16>,
+    /// Each lambda or method-reference argument's index and parameter type,
+    /// callee placeholders intact, with the checked exceptions the argument
+    /// can throw: a lambda body's, or the referenced method's (JLS 18.2.5).
+    pub callbacks: Vec<(u16, Type<'db>, Vec<Type<'db>>)>,
+}
+
+/// What the engine concluded about a [`Problem`].
+pub(super) struct Solution<'db> {
+    /// Each variable's instantiation; `None` when nothing resolved it.
+    pub types: Vec<Option<Type<'db>>>,
+    /// Whether each variable received a bound from the call's arguments or
+    /// its target — `false` is K2's "no information" (K10003). Declared
+    /// bounds and what a builder lambda's body recorded do not count: the
+    /// first is not information about this call, and the second is what a
+    /// variable with no information falls back on.
+    pub informed: Vec<bool>,
+    /// A contradiction was derived.
+    pub inconsistent: bool,
+    /// The contradiction is attributed to a declared bound (J10003 / K10005)
+    /// rather than to the call's own arguments or target (J10002 / K10004).
+    pub violates_declared_bound: bool,
+    /// Per variable, whether its instantiation is denotable, as javac's
+    /// `Check.checkDenotable` reads it: it mentions no capture and no
+    /// intersection. [`Self::types`] has each capture replaced already, so
+    /// only this says that one was there.
+    pub denotable: Vec<bool>,
+    /// The pair whose lambda or method reference, reduced once its input
+    /// variables were resolved, made the system inconsistent (JLS 18.5.2.2):
+    /// that argument doesn't fit its parameter, javac's argument mismatch.
+    pub mismatched_argument: Option<u16>,
+    /// Incorporation didn't settle (`InferenceSession::unsettled`): the
+    /// solution says nothing, every type unresolved and no contradiction,
+    /// and the call reports an internal error.
+    pub unsettled: bool,
+    /// Each joined nested invocation's variables as the joint solve
+    /// resolved them, by the nested invocation, `None` for one it left open;
+    /// a capture of an argument stays a capture (JLS 18.5.2.2).
+    pub nested: Vec<(vlie_hir::ExprId<'db>, Vec<Option<Type<'db>>>)>,
+    /// [`Self::types`] with every capture kept, what the check phase fixes
+    /// a lambda's input variables to (JLS 18.5.2.2, REQ-5835).
+    pub inputs: Vec<Option<Type<'db>>>,
+    /// Each variable's instantiation with every capture kept, whether or not
+    /// anything informed it: what JLS 18.5.2.2 resolves the input variables
+    /// of an argument it selects to, as JLS 18.4 resolves any variable.
+    pub resolutions: Vec<Option<Type<'db>>>,
+    /// Which variable each variable of the whole inference context reaches
+    /// through the bounds before resolution, read by the check phase to
+    /// order its waiting arguments (JLS 18.5.2.2); empty outside the check
+    /// phase.
+    pub influence: Influence<'db>,
+    /// The return type's compatibility with the target reduced to `false`
+    /// by itself (JLS 18.5.2.1): no instantiation makes the return type fit
+    /// the target, whatever the arguments say, javac's
+    /// `infer.no.conforming.instance.exists`.
+    pub target_irreducible: bool,
+    /// The target's constraint reduced, but the bound set it joined is
+    /// contradictory where the arguments alone are consistent, so this
+    /// solution is the arguments' alone ([`Retry::WithoutTarget`]): javac's
+    /// `incompatible.bounds` at an invocation in an assignment or return
+    /// context.
+    pub target_contradicted: bool,
+}
+
+/// A variable of a joint inference context: `None` for the solved
+/// invocation's own, or the nested invocation that owns it, with its index.
+pub(super) type VarKey<'db> = (Option<vlie_hir::ExprId<'db>>, u16);
+
+/// The closure of the inference graph of one joint inference context
+/// (javac's `InferenceGraph`), by [`VarKey`]: whether one variable's bounds
+/// reach another, directly or through further variables.
+#[derive(Default)]
+pub(super) struct Influence<'db> {
+    keys: Vec<VarKey<'db>>,
+    reach: Vec<Vec<usize>>,
+}
+
+impl<'db> Influence<'db> {
+    /// Whether `from`'s bounds reach `to`, which a variable does itself.
+    pub(super) fn reaches(&self, from: VarKey<'db>, to: VarKey<'db>) -> bool {
+        if from == to {
+            return true;
+        }
+        let at = |key: VarKey<'db>| self.keys.iter().position(|k| *k == key);
+        match (at(from), at(to)) {
+            (Some(f), Some(t)) => self.reach.get(f).is_some_and(|r| r.contains(&t)),
+            _ => false,
+        }
+    }
+}
+
+/// How much of a nested invocation's context joins the enclosing one
+/// (javac's `InferenceContext.min`): the variables a root reaches through
+/// the bounds, so a variable no root reaches can't decide the enclosing
+/// inference.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Minimize {
+    /// The whole context: eager resolution's test reads it so.
+    Whole,
+    /// What the return type reaches: a candidate's applicability.
+    ToReturn,
+    /// What the return type, each argument still waiting or attributed in
+    /// the check phase and each `throws` variable reach: the check phase.
+    ToCheck,
+}
+
+impl<'db> Solution<'db> {
+    /// Each variable's type, `Error` where nothing resolved it: a missing fact
+    /// stays a missing fact (invariant 1).
+    pub fn types_or_error(&self, db: &'db dyn vlie_salsa::Db) -> Vec<Type<'db>> {
+        self.types
+            .iter()
+            .map(|t| t.unwrap_or_else(|| Type::new_error(db)))
+            .collect()
+    }
+}
+
+/// How far a call's own solve may go.
+///
+/// JLS §15.12 makes an invocation a poly expression only in an assignment or
+/// invocation context, and §18.5.2 has one in argument position join the
+/// enclosing call's system instead of resolving on its own. Vlie solves the
+/// enclosing call separately, so a nested call stops at `Applicability` —
+/// leaving a variable bounded only from above unresolved for the enclosing
+/// call to decide — unless joining would change nothing: a qualifier is a
+/// standalone expression (§18.4), a target that is already a proper type
+/// is exactly what the enclosing system would have handed down, and a Java
+/// invocation applicable only by an unchecked conversion has an erased
+/// result the enclosing call can't refine (§18.5.2.1).
+pub(super) fn completion_mode<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: vlie_hir::ExprId<'db>,
+    target: Option<Type<'db>>,
+) -> CompletionMode {
+    let unchecked = super::flow::is_java(ctx)
+        && ctx
+            .in_progress
+            .invocations
+            .get(&expr_id)
+            .is_some_and(|i| i.is_unchecked());
+    // A lambda's result is in the same position as an argument: its target is
+    // the function type's result, which the enclosing call is still
+    // inferring until that call gives the lambda a proper target (JLS
+    // 18.2.1).
+    let in_argument_position = !unchecked
+        && (ctx.call_arguments.contains(&expr_id) || ctx.lambda_results.contains(&expr_id))
+        && !ctx.call_receivers.contains(&expr_id);
+    let proper_target = target
+        .is_some_and(|t| !t.has_error(ctx.db) && !super::call::type_contains_any_postponed(ctx, t));
+    if in_argument_position && !proper_target {
+        CompletionMode::Applicability
+    } else {
+        CompletionMode::Full
+    }
+}
+
+/// The `(parameter, argument)` pairs of one invocation, variable arity
+/// included (§15.12.2.4): each argument past the fixed parameters is paired
+/// with the vararg's element type, unless a single argument in that position
+/// is already an array (§15.12.4.2's direct array pass).
+pub(super) fn argument_pairs<'db>(
+    ctx: &InferenceContext<'db>,
+    params: &[Type<'db>],
+    args: &[Type<'db>],
+    is_vararg: bool,
+) -> Vec<(Type<'db>, Type<'db>)> {
+    let db = ctx.db;
+    let fixed = if is_vararg {
+        params.len().saturating_sub(1)
+    } else {
+        params.len()
+    };
+    // Kotlin binds a *trailing lambda* to the callee's last parameter, with
+    // omitted leading parameters taking their defaults. A classfile records
+    // no default information (Kotlin puts it in a synthetic `$default`
+    // bridge plus `@Metadata` flags, neither decoded), so a plain
+    // positional zip pairs the lambda with parameter 0 —
+    // `runBlocking { … }` matched its lambda against `CoroutineContext`
+    // and so never constrained the callee's own type parameter
+    // (mockito's `SuspendTest`, K11003). For valid code the arity gap is a
+    // sufficient signal: the omitted parameters must have had defaults.
+    if !is_vararg
+        && args.len() < params.len()
+        && args
+            .last()
+            .is_some_and(|a| matches!(a.kind(db), TypeKind::Function { .. }))
+        && !args.is_empty()
+    {
+        let mut pairs: Vec<(Type<'db>, Type<'db>)> = params
+            .iter()
+            .take(args.len() - 1)
+            .copied()
+            .zip(args.iter().copied())
+            .collect();
+        pairs.push((params[params.len() - 1], args[args.len() - 1]));
+        return pairs;
+    }
+
+    let mut pairs: Vec<(Type<'db>, Type<'db>)> = params
+        .iter()
+        .take(fixed)
+        .copied()
+        .zip(args.iter().copied())
+        .collect();
+    if is_vararg
+        && let Some(vararg) = params.last()
+        && let TypeKind::Array(elem) = vararg.kind(db)
+    {
+        match &args[fixed.min(args.len())..] {
+            [single] if single_vararg_binds_array(db, *single, *vararg) => {
+                pairs.push((*vararg, *single));
+            }
+            rest => pairs.extend(rest.iter().map(|a| (*elem, *a))),
+        }
+    }
+    // A Java lambda or method reference is typed only against a functional
+    // interface; against a bare inference variable its constraint waits until
+    // the variable is resolved from elsewhere, the target among them (JLS
+    // 18.2.1, 18.5.2). Its standalone function type says nothing about the
+    // variable: `Set<Callable<String>> s = singleton(() -> "x")` takes `T`
+    // from the target.
+    if super::flow::is_java(ctx) {
+        pairs.retain(|(param, arg)| {
+            !(matches!(param.kind(db), TypeKind::TypeParam { .. })
+                && matches!(arg.kind(db), TypeKind::Function { .. }))
+        });
+    }
+    pairs
+}
+
+/// Whether a lone argument `arg_ty` in a variable-arity parameter's slot binds
+/// the whole array parameter `vararg_param` rather than its element type
+/// (JLS 15.12.2.4, 15.12.4.2): true for an array whose element is not a
+/// primitive incompatible with `vararg_param`'s element (e.g. `byte[]` cannot be
+/// passed as `T[]` or `Object[]`, so it binds the element `T` / `Object`).
+pub(super) fn single_vararg_binds_array<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    arg_ty: Type<'db>,
+    vararg_param: Type<'db>,
+) -> bool {
+    let (TypeKind::Array(arg_elem), TypeKind::Array(param_elem)) =
+        (arg_ty.kind(db), vararg_param.kind(db))
+    else {
+        return false;
+    };
+    let primitive_mismatch = (matches!(arg_elem.kind(db), TypeKind::Primitive(_))
+        || matches!(param_elem.kind(db), TypeKind::Primitive(_)))
+        && arg_elem.kind(db) != param_elem.kind(db);
+    !primitive_mismatch
+}
+
+/// Solve `p` with the engine, under the policy for the file's language.
+///
+/// When the system with the target is contradictory, the call is solved
+/// again from its arguments alone. If they are consistent, the mismatch is
+/// reported once: by the enclosing assignment's or invocation's own check,
+/// with both types in hand, when the return type can't fit the target at all
+/// ([`Solution::target_irreducible`]), and otherwise, for a Java invocation,
+/// as the invocation's inference failure ([`Solution::target_contradicted`]).
+/// If they are not, their own contradiction is the one reported: it is the
+/// call's defect whatever the target says.
+pub(super) fn solve<'db>(ctx: &InferenceContext<'db>, p: &Problem<'db>) -> Solution<'db> {
+    solve_joint(ctx, p, &[], Retry::WithoutTarget)
+}
+
+/// Whether a solve the target contradicts is solved again from the
+/// arguments alone.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum Retry {
+    /// The target is an assignment's or a return's: when the arguments alone
+    /// are consistent, the mismatch is reported once, as [`solve`] says
+    /// (REQ-2464).
+    WithoutTarget,
+    /// The target is a parameter of an enclosing invocation, or a lambda's
+    /// result there: the invocation's own inference meets it, and a
+    /// contradiction is that inference's (JLS 18.5.2), never a reason to
+    /// resolve the call from its arguments alone.
+    Never,
+}
+
+/// [`solve`], with each argument in `joined` solved together with the call
+/// (JLS 18.5.2, ADR-0611): the nested call's variables join this call's
+/// bound set, its own arguments bound them, and its return type meets the
+/// parameter its pair names in place of the argument's standalone type.
+pub(super) fn solve_joint<'db>(
+    ctx: &InferenceContext<'db>,
+    p: &Problem<'db>,
+    joined: &[Joined<'db>],
+    retry: Retry,
+) -> Solution<'db> {
+    let with_target = solve_with(
+        ctx,
+        p,
+        joined,
+        true,
+        Rel::Compatible,
+        false,
+        Minimize::ToCheck,
+    );
+    if retry == Retry::WithoutTarget
+        && with_target.inconsistent
+        && !with_target.unsettled
+        && p.return_target.is_some()
+    {
+        let mut alone = solve_with(
+            ctx,
+            p,
+            joined,
+            false,
+            Rel::Compatible,
+            false,
+            Minimize::ToCheck,
+        );
+        alone.target_contradicted = !alone.inconsistent && !with_target.target_irreducible;
+        return alone;
+    }
+    with_target
+}
+
+/// How a solve of the invocation `expr_id` treats a target it contradicts
+/// ([`Retry`]): an argument and a lambda's result are in an invocation
+/// context; anything else is not.
+pub(super) fn retry_for<'db>(ctx: &InferenceContext<'db>, expr_id: vlie_hir::ExprId<'db>) -> Retry {
+    if super::flow::is_java(ctx)
+        && (ctx.call_arguments.contains(&expr_id) || ctx.lambda_results.contains(&expr_id))
+        && !ctx.call_receivers.contains(&expr_id)
+    {
+        Retry::Never
+    } else {
+        Retry::WithoutTarget
+    }
+}
+
+/// §15.12.2.2 to §15.12.2.4: solve `p` to decide whether a candidate is
+/// applicable, reading a `?` argument as its capture, so that a `?` whose
+/// declared bound never reaches a `? extends T` parameter's class rules the
+/// candidate out (JLS 4.5.1). A final solve keeps `?` lenient instead,
+/// because a poly argument's standalone type, such as the lub of the
+/// elements of a nested generic call, can hold a `?` that javac's joint
+/// inference never forms. Each argument in `joined`, a nested generic
+/// invocation or an explicitly typed lambda, adds its own constraints for the
+/// candidate under test (JLS 18.5.1), in a bound set of the candidate's own;
+/// a nested invocation's context minimized to what its return type reaches.
+pub(super) fn solve_for_applicability<'db>(
+    ctx: &InferenceContext<'db>,
+    p: &Problem<'db>,
+    joined: &[Joined<'db>],
+) -> Solution<'db> {
+    solve_with(
+        ctx,
+        p,
+        joined,
+        true,
+        Rel::Compatible,
+        true,
+        Minimize::ToReturn,
+    )
+}
+
+/// §18.5.4, for §15.12.2.5: solve `p` with each argument a *subtype* of its
+/// parameter, not merely compatible with it — whether one candidate's
+/// parameter types can stand where another's are declared.
+pub(super) fn solve_as_subtyping<'db>(
+    ctx: &InferenceContext<'db>,
+    p: &Problem<'db>,
+) -> Solution<'db> {
+    solve_with(ctx, p, &[], false, Rel::Subtype, false, Minimize::Whole)
+}
+
+/// The checked exceptions each lambda or method-reference argument of a call
+/// can throw, paired with the parameter it is passed to (JLS 18.2.5). A
+/// lambda's are what escapes its body; a method reference's are its
+/// referenced method's `throws`. An argument whose exceptions can't be read
+/// yet, a lambda not typed so far among them, contributes none.
+pub(super) fn callback_exceptions<'db>(
+    ctx: &InferenceContext<'db>,
+    params: &[Type<'db>],
+    args: &[vlie_hir::ExprId<'db>],
+) -> Vec<(u16, Type<'db>, Vec<Type<'db>>)> {
+    params
+        .iter()
+        .zip(args.iter())
+        .enumerate()
+        .filter_map(|(k, (param, &arg))| {
+            let thrown = super::checked::callback_thrown(ctx, arg)?;
+            Some((u16::try_from(k).unwrap_or(u16::MAX), *param, thrown))
+        })
+        .collect()
+}
+
+fn solve_with<'db>(
+    ctx: &InferenceContext<'db>,
+    p: &Problem<'db>,
+    joined: &[Joined<'db>],
+    use_target: bool,
+    rel: Rel,
+    capture_star_arguments: bool,
+    minimize: Minimize,
+) -> Solution<'db> {
+    let db = ctx.db;
+    let policy: &dyn InferencePolicy<'db> = if super::flow::is_java(ctx) {
+        &JavaPolicy
+    } else {
+        &KotlinPolicy
+    };
+    let mut sess = InferenceSession::new(ctx.view);
+    let mut joined_vars: JoinedVars<'db> = Vec::new();
+    sess.capture_star_arguments = capture_star_arguments;
+    sess.uncaptured_wildcards = rel == Rel::Subtype;
+    // The captures of the enclosing invocation a poly argument's target holds
+    // outlive this solve while that invocation is checked (ADR-0541), so
+    // `complete(nullRef())` on a `CompletableFuture<?>` solves `T` to the
+    // receiver's capture, as javac's joint inference does.
+    let mut kept: Vec<Type<'db>> = Vec::new();
+    if ctx.keep_target_captures
+        && use_target
+        && let Some((_, target)) = p.return_target
+    {
+        collect_captures(db, target, &mut kept);
+    }
+
+    let ids: Vec<InferVarId> = (0..p.declared_bounds.len())
+        .map(|_| sess.new_var(InferVarFlavour::Invocation))
+        .collect();
+    let var_tys: Vec<Type<'db>> = ids.iter().map(|id| sess.var_type(db, *id)).collect();
+    let to_vars = |t: Type<'db>| super::call::substitute_type_params(ctx, p.owner, t, &var_tys);
+    // JLS 18.1.3: a type parameter the callee's `throws` clause names gets the
+    // `throws α` bound.
+    if super::flow::is_java(ctx) {
+        for index in &p.exceptions.throws {
+            if let Some(id) = ids.get(usize::from(*index)) {
+                sess.mark_throws(*id);
+            }
+        }
+    }
+
+    // §18.1.3 initial bounds. A bound that itself carries `Error` — a class
+    // whose own type argument came from a receiver this system left
+    // unresolved, say — is not a declared fact about this variable; treating
+    // it as one would fail resolution outright the moment the variable takes
+    // that bound, rather than leaving the variable uninformed the way a
+    // missing bound already does (invariant 1). Neither is a bound javac
+    // attributes as erroneous.
+    for (id, declared) in ids.iter().zip(p.declared_bounds.iter()) {
+        let declared: &[Type<'db>] =
+            if crate::declared_bounds::bound_is_erroneous(db, ctx.view, p.owner, declared) {
+                &[]
+            } else {
+                declared
+            };
+        let declared: Vec<Type<'db>> = declared
+            .iter()
+            .map(|b| to_vars(*b))
+            .filter(|b| !b.has_error(ctx.db))
+            .collect();
+        let initial = match sess.var(*id) {
+            Some(var) => policy.initial_bounds(db, var, &declared),
+            None => continue,
+        };
+        for b in initial {
+            sess.push_bound(*id, b);
+        }
+    }
+
+    // Invariant 1: a variable that an argument or the target would have
+    // informed, had its type been known, is *blind*. A blind variable nothing
+    // else informed stays unresolved rather than being resolved from its
+    // declared bound alone — the bound would be a confident answer standing in
+    // for a missing fact.
+    let mut blind = vec![false; ids.len()];
+    let mut mark_blind = |sess: &InferenceSession<'db>, t: Type<'db>| {
+        for (j, id) in ids.iter().enumerate() {
+            if sess.mentions(db, t, *id) {
+                blind[j] = true;
+            }
+        }
+    };
+
+    // §18.5.1: each argument is compatible with its parameter. `Error`, and a
+    // Kotlin builder receiver that is itself still being inferred, carry no
+    // information yet; an argument with `Error` somewhere inside still says
+    // what it can, but not everything it would.
+    for (k, (param, arg)) in p.pairs.iter().enumerate() {
+        let source = BoundSource::Argument(u16::try_from(k).unwrap_or(u16::MAX));
+        // A nested generic call solves with this one (JLS 18.5.2): its
+        // return type, in its own variables, meets the parameter.
+        if let Some(j) = joined.iter().find(|j| j.pair == k) {
+            join_argument(
+                ctx,
+                policy,
+                &mut sess,
+                &mut joined_vars,
+                j,
+                *param,
+                &to_vars,
+                source,
+                minimize,
+                &mut Vec::new(),
+            );
+            continue;
+        }
+        let accepts_nullable = param.nullability(db) == Nullability::Nullable
+            && matches!(param.kind(db), TypeKind::TypeParam { owner, .. } if *owner == p.owner);
+        let declared = to_vars(*param);
+        let param = to_vars(as_function_type(ctx, *param, *arg));
+        // A parameter that mentions no variable can inform none. Whether the
+        // argument fits it is applicability, decided by overload resolution
+        // and reported as an argument mismatch — not an inference failure.
+        if !ids.iter().any(|id| sess.mentions(db, param, *id)) {
+            continue;
+        }
+        let unknown = matches!(arg.kind(db), TypeKind::Error)
+            || super::call::type_contains_any_postponed(ctx, *arg);
+        // A lambda already typed against the parameter before this solve
+        // carries `Error` for each input that named a variable still open,
+        // and those inputs are the target's own, which bound nothing (JLS
+        // 18.2.1): with a known result it is blind to nothing and bounds the
+        // variables through its result alone, so spoon's `getElements(x ->
+        // true)` for `<E extends CtElement> List<E> getElements(Filter<E>)`
+        // resolves `E` to its bound as javac does (JLS 18.5.2.2). Only a
+        // functional interface parameter is such a target; a class that
+        // implements one is none (JLS 9.8).
+        let java = super::flow::is_java(ctx);
+        if java
+            && !unknown
+            && let TypeKind::Function { ret, .. } = arg.kind(db)
+            && arg.has_error(ctx.db)
+            && !ret.has_error(ctx.db)
+            && let Some(result) = super::func::function_type(declared, ctx).map(|f| f.ret)
+        {
+            if !matches!(result.kind(db), TypeKind::Unit) {
+                sess.add_constraint(
+                    db,
+                    policy,
+                    Constraint {
+                        lhs: *ret,
+                        rhs: result,
+                        rel: Rel::Compatible,
+                        source: BoundSource::Argument(u16::try_from(k).unwrap_or(u16::MAX)),
+                    },
+                );
+            }
+            continue;
+        }
+        if unknown || arg.has_error(ctx.db) {
+            // A Java argument still untyped at a functional interface
+            // parameter is a lambda or method reference waiting for its
+            // target: JLS 18.5.2.2 resolves the variables its function type's
+            // parameters mention from their other bounds before it looks at
+            // the expression, which can then say something only about the
+            // result. So only the result's variables are blind, and guava's
+            // `CacheBuilder<Integer, Integer>.weigher((k, v) -> 1)` resolves
+            // `<K1 extends K>` to `Integer`.
+            let blind_part = match super::func::function_type(param, ctx) {
+                Some(function) if java && unknown => function.ret,
+                _ => param,
+            };
+            mark_blind(&sess, blind_part);
+        }
+        if unknown {
+            continue;
+        }
+        // An argument expression's type is captured (JLS 6.5.6.1, 15.12.2.2),
+        // so a `List<? extends S>` argument gives an invariant variable
+        // position a fresh capture, not `S`. A comparison of two methods'
+        // parameter types (§18.5.4) reads declared types and captures none.
+        // Each argument's capture is its own, so `m(list, list)` against
+        // `<T> m(List<T>, List<T>)` gives `T` two equality bounds that
+        // disagree (ADR-0541).
+        let arg = if java && rel == Rel::Compatible {
+            super::overload::captured_argument(ctx, *arg, param, k)
+        } else if !java
+            && rel == Rel::Compatible
+            && accepts_nullable
+            && arg.nullability(db) == Nullability::Nullable
+            && !matches!(arg.kind(db), TypeKind::Never)
+        {
+            // A parameter written T? lets the call infer T from the non-null
+            // part of the argument, as requireNotNull(String?) infers String.
+            Type::new(db, arg.kind(db).clone(), Nullability::NotNull)
+        } else {
+            *arg
+        };
+        sess.add_constraint(
+            db,
+            policy,
+            Constraint {
+                lhs: arg,
+                rhs: param,
+                rel,
+                source: BoundSource::Argument(u16::try_from(k).unwrap_or(u16::MAX)),
+            },
+        );
+    }
+
+    // §18.5.2.1: the return type is compatible with the call's target. A
+    // target with an unresolved part leaves the variables it would have
+    // informed blind even when its constraint is left out, because a solve
+    // retried without the target still lacks what the target would have said
+    // (REQ-2415).
+    // A Java invocation whose target is `void` is a lambda's expression body
+    // for a `void` function type: a statement expression, whose value any
+    // type may be, so the target bounds nothing (javac's
+    // `ExpressionLambdaReturnContext.compatible` accepts any type against
+    // `void`, JLS 15.27.3).
+    let void_target = super::flow::is_java(ctx)
+        && p.return_target
+            .is_some_and(|(_, t)| matches!(t.kind(db), TypeKind::Unit));
+    let mut target_irreducible = false;
+    if let Some((ret, target)) = p.return_target.filter(|_| !void_target) {
+        let ret = to_vars(ret);
+        let unknown = matches!(target.kind(db), TypeKind::Error)
+            || super::call::type_contains_any_postponed(ctx, target);
+        if unknown || target.has_error(ctx.db) {
+            mark_blind(&sess, ret);
+        }
+        if use_target && !unknown {
+            let ret = if super::flow::is_java(ctx) {
+                match eager_return(ctx, policy, &mut sess, ret, target) {
+                    Some(captured) => captured,
+                    None => capture_bound(ctx, &mut sess, ret),
+                }
+            } else {
+                ret
+            };
+            target_irreducible = !sess.add_constraint(
+                db,
+                policy,
+                Constraint {
+                    lhs: ret,
+                    rhs: target,
+                    rel: Rel::Compatible,
+                    source: BoundSource::ExpectedType,
+                },
+            );
+        }
+    }
+
+    // JLS 18.2.5: a lambda or method reference whose function type throws a
+    // type that mentions a variable gives that variable the `throws` bound,
+    // and each checked exception it throws that no proper type in the clause
+    // covers is a lower bound of every such type.
+    if super::flow::is_java(ctx) {
+        let mut checker = crate::SubtypeChecker::new(db, ctx.view);
+        for (k, param, thrown) in &p.exceptions.callbacks {
+            let Some(function) = super::func::function_type(*param, ctx) else {
+                continue;
+            };
+            let clause: Vec<Type<'db>> = function.thrown.iter().map(|t| to_vars(*t)).collect();
+            let (open, proper): (Vec<Type<'db>>, Vec<Type<'db>>) = clause
+                .iter()
+                .partition(|t| ids.iter().any(|id| sess.mentions(db, **t, *id)));
+            if open.is_empty() {
+                continue;
+            }
+            for e in &open {
+                if let Some(id) = sess.var_of(db, *e) {
+                    sess.mark_throws(id);
+                }
+            }
+            for x in thrown {
+                if proper.iter().any(|p| checker.is_subtype(*x, *p)) {
+                    continue;
+                }
+                for e in &open {
+                    sess.add_constraint(
+                        db,
+                        policy,
+                        Constraint {
+                            lhs: *x,
+                            rhs: *e,
+                            rel: Rel::Subtype,
+                            source: BoundSource::Argument(*k),
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    // PCLA: what a builder lambda's body did to its receiver bounds the
+    // variable from below. A recorded type that is itself unresolved says
+    // nothing.
+    for &(i, t) in &p.lower {
+        if matches!(t.kind(db), TypeKind::Error) || super::call::type_contains_any_postponed(ctx, t)
+        {
+            continue;
+        }
+        if let Some(id) = ids.get(usize::from(i)) {
+            sess.push_bound(*id, Bound::lower(t, BoundSource::Receiver));
+        }
+    }
+    for &(i, t) in &p.exact {
+        if let Some(id) = ids.get(usize::from(i)) {
+            sess.push_bound(*id, Bound::equal(t, BoundSource::Explicit));
+        }
+    }
+
+    // Which variables each one's declared bounds mention (`R extends
+    // Collection<V>`), read from the declaration as written.
+    let depends_on: Vec<Vec<usize>> = p
+        .declared_bounds
+        .iter()
+        .enumerate()
+        .map(|(j, bounds)| {
+            (0..ids.len())
+                .filter(|&k| {
+                    k != j
+                        && bounds.iter().any(|b| {
+                            b.mentions_type_param(
+                                ctx.db,
+                                p.owner,
+                                u16::try_from(k).unwrap_or(u16::MAX),
+                            )
+                        })
+                })
+                .collect()
+        })
+        .collect();
+    // The check phase orders its waiting arguments by what each variable's
+    // bounds reach before any is resolved (JLS 18.5.2.2).
+    let influence = if minimize == Minimize::ToCheck && super::flow::is_java(ctx) {
+        sess.incorporate(db, policy);
+        let keys: Vec<(VarKey<'db>, InferVarId)> = ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| ((None, u16::try_from(i).unwrap_or(u16::MAX)), *id))
+            .chain(joined_vars.iter().flat_map(|(call, vars)| {
+                vars.iter()
+                    .enumerate()
+                    .map(|(i, id)| ((Some(*call), u16::try_from(i).unwrap_or(u16::MAX)), *id))
+            }))
+            .filter(|(_, id)| sess.var(*id).is_some())
+            .collect();
+        let vars: Vec<InferVarId> = keys.iter().map(|(_, id)| *id).collect();
+        Influence {
+            reach: sess.reach(db, &vars),
+            keys: keys.into_iter().map(|(key, _)| key).collect(),
+        }
+    } else {
+        Influence::default()
+    };
+    sess.solve(db, policy, p.mode);
+    // The only capture variables are those of the return type's capture
+    // (JLS 18.5.2.1), so one that fails is the return type not fitting the
+    // target: javac holds that capture fixed, and its failure is
+    // `infer.no.conforming.instance.exists`.
+    let target_irreducible = target_irreducible || sess.capture_failed;
+    if sess.unsettled {
+        return Solution {
+            types: vec![None; ids.len()],
+            informed: vec![false; ids.len()],
+            inconsistent: false,
+            violates_declared_bound: false,
+            denotable: vec![true; ids.len()],
+            mismatched_argument: None,
+            unsettled: true,
+            nested: Vec::new(),
+            inputs: vec![None; ids.len()],
+            resolutions: vec![None; ids.len()],
+            influence,
+            target_irreducible,
+            target_contradicted: false,
+        };
+    }
+    let kept_captures = Kept {
+        captures: &kept,
+        expressions: p.mode != crate::infer::CompletionMode::Applicability,
+        all: false,
+    };
+    let every_capture = Kept {
+        captures: &[],
+        expressions: true,
+        all: true,
+    };
+    let with_captures = |id: &InferVarId| {
+        sess.var(*id)
+            .and_then(|v| v.instantiation)
+            .map(|t| close(db, &sess, &every_capture, t, &mut Vec::new()))
+            .filter(|t| !t.has_error(ctx.db) && sess.vars_in(db, *t).is_empty())
+    };
+    let mut types = Vec::with_capacity(ids.len());
+    let mut informed = Vec::with_capacity(ids.len());
+    let mut denotable = Vec::with_capacity(ids.len());
+    for (j, id) in ids.iter().enumerate() {
+        let var = sess.var(*id);
+        denotable.push(
+            var.and_then(|v| v.instantiation)
+                .is_none_or(|t| is_denotable(db, &sess, t, &mut vec![*id])),
+        );
+        // A variable's own declared bounds are upper bounds, so an equal or
+        // lower bound attributed to a declared bound was derived from another
+        // variable's: `C = List<String>` with `C extends Collection<T>` gives
+        // `T = String` (JLS 18.3.1), which the arguments inform. The one
+        // exception is the other side of a declared bound between two
+        // variables, `T :> U` for `U extends T`, which incorporation keeps
+        // on `T` and which says nothing about `T` by itself.
+        informed.push(var.is_some_and(|v| {
+            v.bounds.all().any(|b| {
+                matches!(
+                    b.source,
+                    BoundSource::Argument(_)
+                        | BoundSource::ExpectedType
+                        | BoundSource::Incorporated
+                ) || (b.source == BoundSource::DeclaredBound
+                    && b.kind != crate::infer::bounds::BoundKind::Upper
+                    && sess.var_of(db, b.ty).is_none())
+            })
+        }));
+        // What a builder lambda's body recorded is exactly the information a
+        // postponed argument could not give yet, so it lifts the blindness.
+        let recorded =
+            var.is_some_and(|v| v.bounds.all().any(|b| b.source == BoundSource::Receiver));
+        types.push(
+            var.and_then(|v| v.instantiation)
+                .filter(|_| informed[j] || recorded || !blind[j])
+                .map(|t| close(db, &sess, &kept_captures, t, &mut Vec::new()))
+                .filter(|t| !matches!(t.kind(db), TypeKind::Error)),
+        );
+    }
+    // A variable bounded in terms of another is informed only as far as that
+    // other one is: `R <: Set<?>` beside `R <: Collection<V>` with nothing
+    // saying what `V` is resolves `R` through `V`'s default, a guess, and a
+    // caller that pushes `R` to a nested call as a proper target would then
+    // solve that call from the guess instead of letting it join this
+    // inference (JLS 18.5.2): eclipse-collections' `flatCollect(f,
+    // UnifiedSet.newSet())` for a `Set<?>` took `UnifiedSet<Object>`.
+    loop {
+        let mut changed = false;
+        for j in 0..ids.len() {
+            if !informed[j] {
+                continue;
+            }
+            if depends_on[j].iter().any(|&k| !informed[k]) {
+                informed[j] = false;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let nested = joined_vars
+        .into_iter()
+        .map(|(call, vars)| (call, vars.iter().map(&with_captures).collect()))
+        .collect();
+    let inputs = ids
+        .iter()
+        .zip(&types)
+        .map(|(id, closed)| closed.and(with_captures(id)))
+        .collect();
+    let resolutions = ids.iter().map(&with_captures).collect();
+    Solution {
+        types,
+        resolutions,
+        inputs,
+        informed,
+        inconsistent: sess.inconsistent,
+        violates_declared_bound: sess
+            .failure
+            .is_some_and(|c| c.source == BoundSource::DeclaredBound),
+        denotable,
+        mismatched_argument: match sess.stuck_failure {
+            Some(BoundSource::Argument(k)) => Some(k),
+            _ => None,
+        },
+        unsettled: false,
+        nested,
+        influence,
+        target_irreducible,
+        target_contradicted: false,
+    }
+}
+
+/// The variables a solve gave each nested invocation it joined, by the
+/// nested invocation.
+type JoinedVars<'db> = Vec<(vlie_hir::ExprId<'db>, Vec<InferVarId>)>;
+
+/// Adds the joined argument `j`, passed to `param`, to `sess`: a nested
+/// call's return type meets the parameter, and a joined lambda's results
+/// each meet its function type's result (JLS 18.2.1). `to_vars` reads the
+/// invocation's placeholders as its variables. A nested call joins as
+/// `minimize` has it, and `deferred` gathers the variables of each lambda
+/// and method reference whose constraints wait on their inputs, which an
+/// enclosing nested call keeps when it joins minimized for the check phase.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameters not yet grouped; #865"
+)]
+fn join_argument<'db>(
+    ctx: &InferenceContext<'db>,
+    policy: &dyn InferencePolicy<'db>,
+    sess: &mut InferenceSession<'db>,
+    joined_vars: &mut JoinedVars<'db>,
+    j: &Joined<'db>,
+    param: Type<'db>,
+    to_vars: &dyn Fn(Type<'db>) -> Type<'db>,
+    source: BoundSource,
+    minimize: Minimize,
+    deferred: &mut Vec<InferVarId>,
+) {
+    let db = ctx.db;
+    let meet = |sess: &mut InferenceSession<'db>, lhs: Type<'db>, rhs: Type<'db>| {
+        sess.add_constraint(
+            db,
+            policy,
+            Constraint {
+                lhs,
+                rhs,
+                rel: Rel::Compatible,
+                source,
+            },
+        );
+    };
+    match &j.kind {
+        JoinedKind::Call(call) => {
+            let ret = join_call(
+                ctx,
+                policy,
+                sess,
+                joined_vars,
+                call,
+                source,
+                minimize,
+                deferred,
+            );
+            meet(sess, ret, to_vars(param));
+        }
+        JoinedKind::Lambda(lambda) => {
+            let (target, inferred) = match &lambda.params {
+                Some(declared) => super::functional::explicit_lambda_target(ctx, param, declared),
+                None => (param, None),
+            };
+            let Some((params, ret)) = super::func::extract_sam_signature(target, ctx) else {
+                return;
+            };
+            let ret = to_vars(ret);
+            let mut constraints = Vec::new();
+            if let Some(inferred) = inferred {
+                constraints.push(Constraint {
+                    lhs: to_vars(inferred),
+                    rhs: to_vars(param),
+                    rel: Rel::Subtype,
+                    source,
+                });
+            }
+            if let Some(declared) = &lambda.params {
+                if declared.len() != params.len() {
+                    return;
+                }
+                for (declared, own) in declared.iter().zip(&params) {
+                    if declared.has_error(ctx.db) {
+                        continue;
+                    }
+                    constraints.push(Constraint {
+                        lhs: declared.with_nullability_stripped(db),
+                        rhs: to_vars(*own),
+                        rel: Rel::Equal,
+                        source,
+                    });
+                }
+            }
+            if !matches!(ret.kind(db), TypeKind::Unit) {
+                for result in &lambda.results {
+                    let lhs = match result {
+                        // A generic call among the results whose return
+                        // variable JLS 18.5.2.1 resolves first meets the
+                        // result with its instantiation's capture, as an
+                        // argument does (javac's `shouldPropagate`).
+                        LambdaResult::Call(call) => {
+                            let joined = join_call(
+                                ctx,
+                                policy,
+                                sess,
+                                joined_vars,
+                                call,
+                                source,
+                                minimize,
+                                deferred,
+                            );
+                            if super::flow::is_java(ctx) {
+                                eager_return(ctx, policy, sess, joined, ret).unwrap_or(joined)
+                            } else {
+                                joined
+                            }
+                        }
+                        LambdaResult::Type(t) => *t,
+                    };
+                    constraints.push(compatible(lhs, ret, source));
+                }
+            }
+            if lambda.params.is_some() {
+                for c in constraints {
+                    sess.add_constraint(db, policy, c);
+                }
+                return;
+            }
+            let inputs: Vec<InferVarId> = params
+                .iter()
+                .flat_map(|p| sess.vars_in(db, to_vars(*p)))
+                .collect();
+            let outputs = sess.vars_in(db, ret);
+            // While inputs are pending, a result call's variables occur
+            // only in the deferred constraints. Keep them through minimization
+            // so that releasing the callback can still constrain its output.
+            for constraint in &constraints {
+                deferred.extend(sess.vars_in(db, constraint.lhs));
+            }
+            deferred.extend(inputs.iter().chain(&outputs));
+            sess.add_stuck(db, policy, inputs, outputs, constraints);
+        }
+        JoinedKind::MethodRef(method) => {
+            let Some((sam_params, sam_ret)) = super::func::extract_sam_signature(param, ctx) else {
+                return;
+            };
+            let vars = fresh_vars(
+                ctx,
+                policy,
+                sess,
+                method.owner,
+                &method.declared_bounds,
+                &[],
+            );
+            let to_ref_vars =
+                |t: Type<'db>| super::call::substitute_type_params(ctx, method.owner, t, &vars);
+            // An inexact reference is stuck on the function type's
+            // parameters (JLS 18.5.2.2): javac resolves them first and
+            // searches the reference's method with their instantiations, so
+            // `call(S::gen)` for `<T, R> R call(Function<T, R>)` and `<X>
+            // List<X> gen(String)` resolves `T` to `Object`, which `gen`
+            // doesn't take.
+            let mut constraints: Vec<Constraint<'db>> = method
+                .params
+                .iter()
+                .zip(method.actuals(&sam_params))
+                .map(|(declared, actual)| {
+                    compatible(to_vars(*actual), to_ref_vars(*declared), source)
+                })
+                .collect();
+            let sam_ret = to_vars(sam_ret);
+            let mut outputs = sess.vars_in(db, sam_ret);
+            if !matches!(sam_ret.kind(db), TypeKind::Unit) {
+                let site = match source {
+                    BoundSource::Argument(k) => vlie_types::CaptureSite::Argument(k),
+                    _ => vlie_types::CaptureSite::Argument(u16::MAX),
+                };
+                let ret = super::resolve::capture_java_type(ctx, to_ref_vars(method.ret), site);
+                outputs.extend(sess.vars_in(db, ret));
+                constraints.push(compatible(ret, sam_ret, source));
+            }
+            outputs.extend(vars.iter().filter_map(|v| sess.var_of(db, *v)));
+            let inputs: Vec<InferVarId> = sam_params
+                .iter()
+                .flat_map(|p| sess.vars_in(db, to_vars(*p)))
+                .collect();
+            deferred.extend(inputs.iter().chain(&outputs));
+            sess.add_stuck(db, policy, inputs, outputs, constraints);
+        }
+    }
+}
+
+/// `‹lhs → rhs›` (JLS 18.2.2), attributed to `source`.
+fn compatible<'db>(lhs: Type<'db>, rhs: Type<'db>, source: BoundSource) -> Constraint<'db> {
+    Constraint {
+        lhs,
+        rhs,
+        rel: Rel::Compatible,
+        source,
+    }
+}
+
+/// Fresh variables in `sess` for the type parameters `owner`'s placeholders
+/// stand for, a nested call's or a referenced method's, each with its
+/// `declared_bounds` (JLS 18.1.3) and the `throws` bound where `throws` names
+/// it, as the types that stand for them.
+fn fresh_vars<'db>(
+    ctx: &InferenceContext<'db>,
+    policy: &dyn InferencePolicy<'db>,
+    sess: &mut InferenceSession<'db>,
+    owner: TypeId<'db>,
+    declared_bounds: &[Vec<Type<'db>>],
+    throws: &[u16],
+) -> Vec<Type<'db>> {
+    let db = ctx.db;
+    let ids: Vec<InferVarId> = (0..declared_bounds.len())
+        .map(|_| sess.new_var(InferVarFlavour::Invocation))
+        .collect();
+    let var_tys: Vec<Type<'db>> = ids.iter().map(|id| sess.var_type(db, *id)).collect();
+    let to_vars = |t: Type<'db>| super::call::substitute_type_params(ctx, owner, t, &var_tys);
+    for index in throws {
+        if let Some(id) = ids.get(usize::from(*index)) {
+            sess.mark_throws(*id);
+        }
+    }
+    for (id, declared) in ids.iter().zip(declared_bounds) {
+        let declared: &[Type<'db>] =
+            if crate::declared_bounds::bound_is_erroneous(db, ctx.view, owner, declared) {
+                &[]
+            } else {
+                declared
+            };
+        let declared: Vec<Type<'db>> = declared
+            .iter()
+            .map(|b| to_vars(*b))
+            .filter(|b| !b.has_error(ctx.db))
+            .collect();
+        let initial = match sess.var(*id) {
+            Some(var) => policy.initial_bounds(db, var, &declared),
+            None => continue,
+        };
+        for b in initial {
+            sess.push_bound(*id, b);
+        }
+    }
+    var_tys
+}
+
+/// Adds the nested call `call` to `sess` (JLS 18.5.2): fresh variables for
+/// its type parameters with their declared bounds and `throws` bounds, and
+/// the constraints of its own arguments, nested calls among them joined in
+/// turn. Returns its return type in its variables, a wildcard in it captured
+/// by fresh variables as JLS 18.5.2.1 has a return type meet its target.
+/// Each bound counts as coming from `source`, the enclosing argument, so
+/// what the nested call says informs the variables it reaches.
+///
+/// The context then joins minimized as `minimize` says (javac's
+/// `InferenceContext.min`): its variables that neither its return type nor,
+/// in the check phase, a waiting or attributed lambda or method reference of
+/// it or of a call nested in it, nor a `throws` variable reach through the
+/// bounds are dropped with what names them, so a contradiction among them
+/// can't decide the enclosing inference. `deferred` gathers the variables of
+/// those lambdas and references for an enclosing nested call's own
+/// minimization.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameters not yet grouped; #865"
+)]
+fn join_call<'db>(
+    ctx: &InferenceContext<'db>,
+    policy: &dyn InferencePolicy<'db>,
+    sess: &mut InferenceSession<'db>,
+    joined_vars: &mut JoinedVars<'db>,
+    call: &NestedCall<'db>,
+    source: BoundSource,
+    minimize: Minimize,
+    deferred: &mut Vec<InferVarId>,
+) -> Type<'db> {
+    let db = ctx.db;
+    let first = sess.var_count();
+    let var_tys = fresh_vars(
+        ctx,
+        policy,
+        sess,
+        call.owner,
+        &call.declared_bounds,
+        &call.throws,
+    );
+    let ids: Vec<InferVarId> = var_tys.iter().filter_map(|t| sess.var_of(db, *t)).collect();
+    joined_vars.push((call.call, ids.clone()));
+    // The inputs the enclosing check phase resolved before it attributed a
+    // lambda of this call keep that instantiation (JLS 18.5.2.2).
+    for &(index, ty) in &call.exact {
+        if let Some(id) = ids.get(usize::from(index)) {
+            sess.push_bound(*id, Bound::equal(ty, BoundSource::Explicit));
+        }
+    }
+    let to_vars = |t: Type<'db>| super::call::substitute_type_params(ctx, call.owner, t, &var_tys);
+    let mut own_deferred: Vec<InferVarId> = Vec::new();
+    for &(k, _) in &call.pending {
+        if let Some((param, _)) = call.pairs.get(k) {
+            own_deferred.extend(sess.vars_in(db, to_vars(*param)));
+        }
+    }
+    for (k, (param, arg)) in call.pairs.iter().enumerate() {
+        if let Some(j) = call.joined.iter().find(|j| j.pair == k) {
+            join_argument(
+                ctx,
+                policy,
+                sess,
+                joined_vars,
+                j,
+                *param,
+                &to_vars,
+                source,
+                minimize,
+                &mut own_deferred,
+            );
+            continue;
+        }
+        let param = to_vars(as_function_type(ctx, *param, *arg));
+        // An argument with an unknown part still says what it can, as in the
+        // enclosing call's own pairs: a callback whose echoed parameters were
+        // dropped bounds the call's variables by its result.
+        if !ids.iter().any(|id| sess.mentions(db, param, *id))
+            || matches!(arg.kind(db), TypeKind::Error)
+            || super::call::type_contains_any_postponed(ctx, *arg)
+        {
+            continue;
+        }
+        let arg = super::overload::captured_argument(ctx, *arg, param, k);
+        sess.add_constraint(
+            db,
+            policy,
+            Constraint {
+                lhs: arg,
+                rhs: param,
+                rel: Rel::Compatible,
+                source,
+            },
+        );
+    }
+    // javac captures a propagated return type outright (`Infer.
+    // generateReturnConstraints`, whose result info's type holds the
+    // enclosing call's variables), so `Collectors.toList()`'s
+    // `Collector<T, ?, List<T>>` meets `Collector<? super T, A, R>` as
+    // `Collector<α, CAP, List<α>>` and `A` is that capture.
+    let site = match source {
+        BoundSource::Argument(k) => vlie_types::CaptureSite::Argument(k),
+        _ => vlie_types::CaptureSite::Argument(u16::MAX),
+    };
+    let ret = to_vars(call.ret);
+    if minimize != Minimize::Whole {
+        sess.incorporate(db, policy);
+        let mut roots = sess.vars_in(db, ret);
+        if minimize == Minimize::ToCheck {
+            roots.extend(&own_deferred);
+            roots.extend(
+                call.throws
+                    .iter()
+                    .filter_map(|&index| ids.get(usize::from(index)).copied()),
+            );
+        }
+        sess.minimize(db, first, &roots);
+    }
+    deferred.extend(own_deferred);
+    capture_propagated_return(ctx, sess, ret, site)
+}
+
+/// Capture a propagated nested call's return type before it meets the enclosing
+/// call's parameter: ground wildcards (such as `Collectors.toList()`'s `?`) and
+/// `? super` wildcards are captured via [`capture_java_type`], while a
+/// covariant wildcard whose bound mentions an inference variable
+/// (`Class<? extends α>`) stays uncaptured so `reduce_type_argument` matches
+/// javac's `Infer.generateReturnConstraints` (`g(toClass(c))` with
+/// `<T> Class<? extends T> toClass(Class<T>)`).
+fn capture_propagated_return<'db>(
+    ctx: &InferenceContext<'db>,
+    sess: &InferenceSession<'db>,
+    ret: Type<'db>,
+    site: vlie_types::CaptureSite,
+) -> Type<'db> {
+    let db = ctx.db;
+    let TypeKind::Applied { base, args, outer } = ret.kind(db) else {
+        return ret;
+    };
+    let has_improper_covariant = args
+        .iter()
+        .any(|a| matches!(a, TypeArg::Covariant(t) if !sess.is_ground(db, *t)));
+    if !has_improper_covariant {
+        return super::resolve::capture_java_type(ctx, ret, site);
+    }
+    let captured = super::resolve::capture_java_type(ctx, ret, site);
+    let TypeKind::Applied {
+        args: captured_args,
+        ..
+    } = captured.kind(db)
+    else {
+        return captured;
+    };
+    let merged: Box<[TypeArg<'db>]> = args
+        .iter()
+        .zip(captured_args.iter())
+        .map(|(orig, cap)| match orig {
+            TypeArg::Covariant(t) if !sess.is_ground(db, *t) => orig.clone(),
+            _ => cap.clone(),
+        })
+        .collect();
+    Type::new(
+        db,
+        TypeKind::Applied {
+            base: *base,
+            args: merged,
+            outer: *outer,
+        },
+        ret.nullability(db),
+    )
+}
+
+/// Whether the Java invocation `call`, an argument whose parameter is
+/// `target`, resolves its return variable before it meets `target` (JLS
+/// 18.5.2.1), so it joins no enclosing inference: javac's `shouldPropagate`
+/// refuses to propagate it. The test reads the bound set the call's own
+/// arguments give ([`crate::infer::java::needs_eager_resolution`]).
+pub(super) fn resolves_eagerly<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &NestedCall<'db>,
+    target: Type<'db>,
+) -> bool {
+    let db = ctx.db;
+    if !super::flow::is_java(ctx)
+        || !matches!(call.ret.kind(db), TypeKind::TypeParam { owner, .. } if *owner == call.owner)
+    {
+        return false;
+    }
+    let mut sess = InferenceSession::new(ctx.view);
+    let ret = join_call(
+        ctx,
+        &JavaPolicy,
+        &mut sess,
+        &mut Vec::new(),
+        call,
+        BoundSource::Argument(0),
+        Minimize::Whole,
+        &mut Vec::new(),
+    );
+    sess.incorporate(db, &JavaPolicy);
+    sess.var_of(db, ret)
+        .is_some_and(|var| crate::infer::java::needs_eager_resolution(db, &sess, var, target))
+}
+
+/// JLS 18.5.2.1's third case for the invocation whose session is `sess`, its
+/// return type the variable `ret` and its target `target`: when the bound
+/// set calls for it, `ret` is resolved first, on a copy of the set, and its
+/// instantiation fixed, and the constraint that remains is its capture
+/// against `target`. `None` leaves the return type to meet `target` as it
+/// is, `‹R θ → T›`.
+fn eager_return<'db>(
+    ctx: &InferenceContext<'db>,
+    policy: &dyn InferencePolicy<'db>,
+    sess: &mut InferenceSession<'db>,
+    ret: Type<'db>,
+    target: Type<'db>,
+) -> Option<Type<'db>> {
+    let db = ctx.db;
+    let var = sess.var_of(db, ret)?;
+    sess.incorporate(db, policy);
+    if sess.inconsistent
+        || sess.unsettled
+        || !crate::infer::java::needs_eager_resolution(db, sess, var, target)
+    {
+        return None;
+    }
+    let mut early = sess.clone();
+    early.solve(db, policy, CompletionMode::Full);
+    if early.inconsistent || early.unsettled {
+        return None;
+    }
+    let kept = Kept {
+        captures: &[],
+        expressions: true,
+        all: false,
+    };
+    let instantiation = early
+        .var(var)
+        .and_then(|v| v.instantiation)
+        .map(|t| close(db, &early, &kept, t, &mut Vec::new()))
+        .filter(|t| !t.has_error(ctx.db))?;
+    sess.fix(db, policy, var, instantiation);
+    Some(super::resolve::capture_java_type(
+        ctx,
+        instantiation,
+        vlie_types::CaptureSite::Resolution(var),
+    ))
+}
+
+/// Whether `t`, an instantiation in `sess`, is a type a program could write
+/// (javac's `Check.checkDenotable`): no capture (JLS 5.1.10) and no
+/// intersection appears in it, read through each variable it is fixed to.
+fn is_denotable<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    sess: &InferenceSession<'db>,
+    t: Type<'db>,
+    expanding: &mut Vec<InferVarId>,
+) -> bool {
+    match t.kind(db) {
+        TypeKind::Captured { .. } | TypeKind::Intersection(_) => false,
+        TypeKind::InferVar { id, .. } => match sess.var(*id).and_then(|v| v.instantiation) {
+            Some(inst) if !expanding.contains(id) => {
+                expanding.push(*id);
+                let denotable = is_denotable(db, sess, inst, expanding);
+                expanding.pop();
+                denotable
+            }
+            _ => true,
+        },
+        TypeKind::Applied { args, outer, .. } => {
+            outer.is_none_or(|o| is_denotable(db, sess, o, expanding))
+                && args.iter().all(|a| match a {
+                    TypeArg::Invariant(x) | TypeArg::Covariant(x) | TypeArg::Contravariant(x) => {
+                        is_denotable(db, sess, *x, expanding)
+                    }
+                    TypeArg::Star => true,
+                })
+        }
+        TypeKind::Array(elem) => is_denotable(db, sess, *elem, expanding),
+        _ => true,
+    }
+}
+
+/// JLS 18.5.2.1: a return type `G<A1, ..., An>` with a wildcard argument
+/// meets its target as `G<β1, ..., βn>`, each wildcard's `β` a fresh variable
+/// of the bound `G<β1, ..., βn> = capture(G<A1, ..., An>)`, so the target
+/// bounds the capture and not the wildcard. Any other return type is `ret`.
+fn capture_bound<'db>(
+    ctx: &InferenceContext<'db>,
+    sess: &mut InferenceSession<'db>,
+    ret: Type<'db>,
+) -> Type<'db> {
+    let db = ctx.db;
+    let TypeKind::Applied { base, args, outer } = ret.kind(db) else {
+        return ret;
+    };
+    if args.iter().all(|a| matches!(a, TypeArg::Invariant(_))) {
+        return ret;
+    }
+    let decl = ctx.type_decl(*base);
+    let args: Box<[TypeArg<'db>]> = args
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            if matches!(a, TypeArg::Invariant(_)) {
+                return a.clone();
+            }
+            let index = i as u16;
+            // Only a bound naming a class that takes no type argument and
+            // mentions no other type parameter is read, so it is exact.
+            let declared = match decl.type_param_bounds(db, i).as_ref() {
+                [bound]
+                    if decl.type_param_bound_vars(db, i).is_empty()
+                        && vlie_hir::class_type_params(db, ctx.view, *bound).is_empty() =>
+                {
+                    Some(Type::new(
+                        db,
+                        TypeKind::Applied {
+                            base: *bound,
+                            args: Box::new([]),
+                            outer: None,
+                        },
+                        vlie_types::Nullability::Unknown,
+                    ))
+                }
+                _ => None,
+            };
+            let beta = sess.new_var(InferVarFlavour::Invocation);
+            sess.mark_captured(
+                beta,
+                crate::infer::CaptureOf {
+                    owner: *base,
+                    index,
+                    wildcard: a.clone(),
+                    declared,
+                },
+            );
+            // JLS 18.3.2: the declared bound of the type parameter bounds
+            // its capture variable, as JLS 18.1.3 bounds any variable.
+            if let Some(declared) =
+                declared.filter(|d| !d.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject))
+            {
+                sess.push_bound(beta, Bound::upper(declared, BoundSource::DeclaredBound));
+            }
+            TypeArg::Invariant(sess.var_type(db, beta))
+        })
+        .collect();
+    Type::new(
+        db,
+        TypeKind::Applied {
+            base: *base,
+            args,
+            outer: *outer,
+        },
+        ret.nullability(db),
+    )
+}
+
+/// What `t` is fixed to, through any chain of variables fixed to variables;
+/// a variable met again on the chain, which two variables fixed to each
+/// other form, ends it at `t`.
+fn fixed_through<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    sess: &InferenceSession<'db>,
+    t: Type<'db>,
+) -> Type<'db> {
+    let mut seen: Vec<InferVarId> = Vec::new();
+    let mut t = t;
+    while let TypeKind::InferVar { id, .. } = t.kind(db) {
+        if seen.contains(id) {
+            break;
+        }
+        seen.push(*id);
+        match sess.var(*id).and_then(|v| v.instantiation) {
+            Some(next) => t = next,
+            None => break,
+        }
+    }
+    t
+}
+
+/// The capture `t` is, or is fixed to.
+fn resolved_capture<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    sess: &InferenceSession<'db>,
+    t: Type<'db>,
+) -> Option<Type<'db>> {
+    let t = fixed_through(db, sess, t);
+    matches!(t.kind(db), TypeKind::Captured { .. }).then_some(t)
+}
+
+/// Every capture `t` mentions, at any depth.
+pub(super) fn collect_captures<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    t: Type<'db>,
+    out: &mut Vec<Type<'db>>,
+) {
+    match t.kind(db) {
+        TypeKind::Captured { .. } => {
+            if !out.contains(&t) {
+                out.push(t);
+            }
+        }
+        TypeKind::Applied { args, outer, .. } => {
+            if let Some(o) = outer {
+                collect_captures(db, *o, out);
+            }
+            for a in args.iter() {
+                match a {
+                    TypeArg::Invariant(x) | TypeArg::Covariant(x) | TypeArg::Contravariant(x) => {
+                        collect_captures(db, *x, out);
+                    }
+                    TypeArg::Star => {}
+                }
+            }
+        }
+        TypeKind::Array(elem) => collect_captures(db, *elem, out),
+        _ => {}
+    }
+}
+
+/// The bounds of the capture `t` is, or is fixed to.
+fn capture_bounds<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    sess: &InferenceSession<'db>,
+    t: Type<'db>,
+) -> Option<(Type<'db>, Option<Type<'db>>)> {
+    match fixed_through(db, sess, t).kind(db) {
+        TypeKind::Captured { upper, lower, .. } => Some((*upper, *lower)),
+        _ => None,
+    }
+}
+
+/// Whether a capture minted at `site` outlives the invocation being solved:
+/// an expression's own capture is part of that expression's type, which the
+/// body's result keeps (ADR-0610).
+fn outlives_invocation(site: vlie_types::CaptureSite) -> bool {
+    matches!(site, vlie_types::CaptureSite::Expression(_))
+}
+
+/// The captures [`close`] keeps as themselves.
+struct Kept<'a, 'db> {
+    /// The captures of the enclosing invocation a poly argument's re-typing
+    /// meets (ADR-0541).
+    captures: &'a [Type<'db>],
+    /// Whether an expression's own capture stays itself (ADR-0610): in every
+    /// solve but a nested call's applicability solve, whose variables the
+    /// enclosing call would grow past the capture in javac's joint inference
+    /// (JLS 18.5.2), which a separate solve can't do, so there it closes to
+    /// its bound as an invocation's own capture does.
+    expressions: bool,
+    /// Whether every capture stays itself: what the check phase fixes a
+    /// lambda's input variables to keeps an argument's capture until the
+    /// invocation is resolved (JLS 18.5.2.2, REQ-5835).
+    all: bool,
+}
+
+/// Whether `t` is a capture an expression's type carries.
+fn is_expression_capture<'db>(db: &'db dyn vlie_salsa::Db, t: Type<'db>) -> bool {
+    matches!(t.kind(db), TypeKind::Captured { site, .. } if outlives_invocation(*site))
+}
+
+/// `t` with every fixed variable of `sess` replaced by its instantiation, and
+/// no variable of `sess` left in it. A capture an invocation made becomes
+/// the wildcard it captured in a type-argument position and its upper bound
+/// elsewhere, the type a member access on it sees (JLS 4.9), because it is
+/// fresh to that invocation and never outlives it; a capture an argument
+/// expression's type carries stays itself (ADR-0610).
+///
+/// A variable can be instantiated to a type that mentions another variable —
+/// or itself, for an F-bounded `B extends Builder<M, B>` resolved from its
+/// declared bound. A variable still open, or one met again inside its own
+/// expansion, becomes a wildcard in type-argument position (§18.4 would
+/// instantiate it to a fresh capture bounded by its own bound, and a wildcard
+/// is the nearest type this model has) and `Error` anywhere else. The
+/// session's variables must never reach the walker, whose own inference
+/// variables share the id space. A capture in `kept`, one the enclosing
+/// invocation made, stays itself.
+fn close<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    sess: &InferenceSession<'db>,
+    kept: &Kept<'_, 'db>,
+    t: Type<'db>,
+    expanding: &mut Vec<InferVarId>,
+) -> Type<'db> {
+    match t.kind(db) {
+        TypeKind::Captured { site, .. }
+            if kept.all
+                || kept.captures.contains(&t)
+                || kept.expressions && outlives_invocation(*site) =>
+        {
+            t
+        }
+        TypeKind::InferVar { id, .. } if sess.var(*id).is_some() => {
+            match sess.var(*id).and_then(|v| v.instantiation) {
+                Some(inst) if !expanding.contains(id) => {
+                    expanding.push(*id);
+                    let closed = close(db, sess, kept, inst, expanding);
+                    expanding.pop();
+                    closed
+                }
+                _ => Type::new_error(db),
+            }
+        }
+        TypeKind::Captured { upper, .. } => close(db, sess, kept, *upper, expanding),
+        TypeKind::Applied { base, args, outer } => {
+            let outer = outer.map(|o| close(db, sess, kept, o, expanding));
+            let args: Box<[TypeArg<'db>]> = args
+                .iter()
+                .map(|a| {
+                    let (inner, rebuild): (Type<'db>, fn(Type<'db>) -> TypeArg<'db>) = match a {
+                        TypeArg::Invariant(x) => (*x, TypeArg::Invariant),
+                        TypeArg::Covariant(x) => (*x, TypeArg::Covariant),
+                        TypeArg::Contravariant(x) => (*x, TypeArg::Contravariant),
+                        TypeArg::Star => return TypeArg::Star,
+                    };
+                    if let TypeArg::Invariant(x) = a
+                        && let Some(capture) = resolved_capture(db, sess, *x)
+                        && (kept.all
+                            || kept.captures.contains(&capture)
+                            || kept.expressions && is_expression_capture(db, capture))
+                    {
+                        return TypeArg::Invariant(capture);
+                    }
+                    if let TypeArg::Invariant(x) = a
+                        && let Some((upper, lower)) = capture_bounds(db, sess, *x)
+                    {
+                        let bound = match lower {
+                            Some(lower) => close(db, sess, kept, lower, expanding),
+                            None => close(db, sess, kept, upper, expanding),
+                        };
+                        // A capture of an unknown bound is itself unknown,
+                        // not a wildcard around `Error`: a missing fact
+                        // stays missing (invariant 1), so what reads it
+                        // stays silent rather than meeting a capture.
+                        if matches!(bound.kind(db), TypeKind::Error) {
+                            return TypeArg::Invariant(bound);
+                        }
+                        return match lower {
+                            Some(_) => TypeArg::Contravariant(bound),
+                            None if upper
+                                .is_bare(db, vlie_salsa::WellKnownType::JavaLangObject) =>
+                            {
+                                TypeArg::Star
+                            }
+                            None => TypeArg::Covariant(bound),
+                        };
+                    }
+                    let closed = close(db, sess, kept, inner, expanding);
+                    if matches!(closed.kind(db), TypeKind::Error)
+                        && matches!(inner.kind(db), TypeKind::InferVar { .. })
+                    {
+                        TypeArg::Star
+                    } else {
+                        rebuild(closed)
+                    }
+                })
+                .collect();
+            Type::new(
+                db,
+                TypeKind::Applied {
+                    base: *base,
+                    args,
+                    outer,
+                },
+                t.nullability(db),
+            )
+        }
+        TypeKind::Array(elem) => {
+            let elem = close(db, sess, kept, *elem, expanding);
+            Type::new(db, TypeKind::Array(elem), t.nullability(db))
+        }
+        TypeKind::Function {
+            receiver,
+            params,
+            ret,
+            suspend,
+        } => {
+            let receiver = receiver.map(|r| close(db, sess, kept, r, expanding));
+            let params: Box<[Type<'db>]> = params
+                .iter()
+                .map(|p| close(db, sess, kept, *p, expanding))
+                .collect();
+            let ret = close(db, sess, kept, *ret, expanding);
+            Type::new(
+                db,
+                TypeKind::Function {
+                    receiver,
+                    params,
+                    ret,
+                    suspend: *suspend,
+                },
+                t.nullability(db),
+            )
+        }
+        _ => t,
+    }
+}
+
+/// `param` as a function type when `arg` is an already-typed lambda — Vlie's
+/// native `TypeKind::Function` — and `param` a functional interface.
+///
+/// JLS §18.2.1 reduces a lambda against a functional interface through the
+/// interface's function type; an explicitly typed lambda records its own type
+/// as a `Function`, and so does every Kotlin lambda, so without this step the
+/// pair has no common shape and the variables in the interface's return
+/// position (`<R> map(MyFunc<T, R>)`'s `R`) get no bound at all. The
+/// interface's own type arguments, placeholders included, are substituted into
+/// the function type, so `reduce` sees the callee's variables where they were.
+fn as_function_type<'db>(
+    ctx: &InferenceContext<'db>,
+    param: Type<'db>,
+    arg: Type<'db>,
+) -> Type<'db> {
+    let db = ctx.db;
+    let TypeKind::Function {
+        receiver: None,
+        params: arg_params,
+        ..
+    } = arg.kind(db)
+    else {
+        return param;
+    };
+    if !matches!(param.kind(db), TypeKind::Applied { .. }) {
+        return param;
+    }
+    match super::func::extract_sam_signature(param, ctx) {
+        Some((params, ret)) if params.len() == arg_params.len() => Type::new(
+            db,
+            TypeKind::Function {
+                receiver: None,
+                params: params.into_boxed_slice(),
+                ret,
+                suspend: false,
+            },
+            param.nullability(db),
+        ),
+        _ => param,
+    }
+}

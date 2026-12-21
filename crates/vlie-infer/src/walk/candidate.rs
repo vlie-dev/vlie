@@ -1,0 +1,872 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The candidate of an invocation (JLS 15.12.2): one value per potentially
+//! applicable method, built once from the declaration queries whatever
+//! declares the method, a source file, a class file or a Kotlin declaration
+//! through its JVM projection (ADR-0704, ADR-0679). Selection, invocation
+//! inference and the checks of a call read only this value, so a call gets
+//! the same diagnostics and type whichever origin declares its method.
+
+use std::sync::Arc;
+
+use smol_str::SmolStr;
+use vlie_def::TypeRef;
+use vlie_hir::FunctionLoc;
+use vlie_resolve::{FileImportMap, ResolvedName};
+use vlie_salsa::{DeclOrigin, TypeId};
+use vlie_types::{Nullability, Type, TypeArg, TypeKind};
+
+use crate::context::{
+    InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_owner,
+    resolve_type_ref_with_type_params,
+};
+use crate::member_parameters::{DeclaredSignature, declared_signature, source_signature};
+
+use super::overload::ClsSubst;
+
+/// The receiver of a call through an expression or a type, as the class
+/// whose member is looked up sees it.
+#[derive(Copy, Clone, Debug)]
+pub(super) struct Receiver<'db> {
+    /// The receiver's type, whose arguments the member's declaring class
+    /// takes, through the supertype chain when that class is an ancestor.
+    pub(super) ty: Type<'db>,
+    /// The receiver's type where the member search started, which a
+    /// self-typed result (`SELF` of `X<SELF extends X<SELF>>` reached through
+    /// `X<?>`) names.
+    pub(super) whole: Type<'db>,
+    /// The receiver's type as the call writes it, which decides whether the
+    /// member is reached through a raw type (JLS 4.8); `None` when unknown.
+    pub(super) written: Option<Type<'db>>,
+}
+
+impl<'db> Receiver<'db> {
+    /// A receiver whose type is the one the call writes.
+    pub(super) fn written(ty: Type<'db>) -> Self {
+        Self {
+            ty,
+            whole: ty,
+            written: Some(ty),
+        }
+    }
+}
+
+/// How a call reaches its method, which decides what the declaring class's
+/// type variables stand for in the candidate.
+#[derive(Copy, Clone, Debug)]
+pub(super) enum Site<'db> {
+    /// As declared, the class's type variables left as they are.
+    Declared,
+    /// An unqualified call, through the enclosing class's view of the
+    /// declaring class (JLS 15.12.1).
+    ImplicitSelf,
+    /// A call through a receiver.
+    Receiver(Receiver<'db>),
+}
+
+/// A method's own type parameters, as a candidate holds them.
+#[derive(Clone, Debug)]
+pub(super) struct OwnTypeParams<'db> {
+    /// The owner of the type variables, keyed by the method's location
+    /// (`vlie_def::method_type_param_owner`).
+    pub(super) owner: TypeId<'db>,
+    /// Each type parameter's name.
+    pub(super) names: Box<[SmolStr]>,
+    /// Each type parameter's declared bounds, substituted as the candidate's
+    /// parameter types are, the method's own variables intact so an
+    /// F-bounded parameter bounds itself.
+    pub(super) bounds: Vec<Vec<Type<'db>>>,
+    /// When `owner` is a synthetic combined owner (a JLS 15.9.3 diamond
+    /// constructor combining the class's and constructor's type parameters),
+    /// the real rigid `TypeKind::TypeParam` for each index so JLS 18.5.4
+    /// `more_specific` reads its declared bounds without colliding with the
+    /// other candidate's inference owner.
+    pub(super) rigid_params: Option<Box<[Type<'db>]>>,
+}
+
+/// A candidate's result carries its origin through substitutions. Probing
+/// it to type arguments or compare overloads must not add an edge to the
+/// implicit-return graph. Only consuming the chosen result does that.
+#[derive(Copy, Clone, Debug)]
+pub(super) struct CandidateResult<'db> {
+    ty: Type<'db>,
+    /// The function whose implicit return type `ty` is, if it is one.
+    implicit_return: Option<FunctionLoc<'db>>,
+}
+
+impl<'db> CandidateResult<'db> {
+    /// A result its declaration states, or one a synthetic member has.
+    pub(super) fn declared(ty: Type<'db>) -> Self {
+        Self {
+            ty,
+            implicit_return: None,
+        }
+    }
+
+    fn inferred(
+        ctx: &InferenceContext<'db>,
+        file: vlie_salsa::SourceFile,
+        callee: FunctionLoc<'db>,
+    ) -> Self {
+        Self {
+            ty: ctx
+                .viewed_implicit_return_type(file, callee)
+                .unwrap_or_else(|| Type::new_error(ctx.db)),
+            implicit_return: Some(callee),
+        }
+    }
+
+    /// Inspect a possible result before overload selection.
+    pub(super) fn probe(self) -> Type<'db> {
+        self.ty
+    }
+
+    /// The result type, recorded as used by the body under inference.
+    pub(super) fn read(self, ctx: &InferenceContext<'db>) -> Type<'db> {
+        if let Some(callee) = self.implicit_return {
+            ctx.record_implicit_return(callee);
+        }
+        self.ty
+    }
+
+    /// The result with its type mapped by `f`, as substituting the
+    /// candidate's type variables does: still the same function's result.
+    pub(super) fn map(self, f: impl FnOnce(Type<'db>) -> Type<'db>) -> Self {
+        Self {
+            ty: f(self.ty),
+            implicit_return: self.implicit_return,
+        }
+    }
+}
+
+/// One potentially applicable method of an invocation.
+#[derive(Clone, Debug)]
+pub(super) struct Candidate<'db> {
+    /// The method's identity and owner.
+    pub(super) name: ResolvedName<'db>,
+    /// The method's simple name, `<init>` for a constructor.
+    pub(super) method_name: SmolStr,
+    /// Its own type parameters; `None` when it declares none or is reached
+    /// through a raw type, which erases them (JLS 4.8).
+    pub(super) type_params: Option<OwnTypeParams<'db>>,
+    /// Its formal parameter types, the declaring class's type variables
+    /// substituted with the receiver's arguments after capture of the
+    /// receiver (JLS 15.12.2.1, 5.1.10), its own left as variables. A
+    /// variable-arity method's last type is its array type, or a Kotlin
+    /// `vararg`'s element type in a Kotlin call.
+    pub(super) params: Vec<Type<'db>>,
+    /// Its result type, the declaring class's type variables substituted
+    /// with the receiver's arguments projected upward, its own left as
+    /// variables; `void` as [`TypeKind::Unit`], and the error type when the
+    /// declaration doesn't say.
+    pub(super) result: CandidateResult<'db>,
+    /// Whether it is variable-arity: `ACC_VARARGS` for a class file, `...`
+    /// for source, `vararg` for Kotlin.
+    pub(super) varargs: bool,
+    /// Java supplies the invocation descriptor at this call site (JLS 15.12.3).
+    pub(super) polymorphic_signature: bool,
+    /// The indices of its own type parameters its `throws` clause names
+    /// (JLS 18.1.3).
+    pub(super) throws: Vec<u16>,
+    /// The types its `throws` clause names, substituted as its parameter
+    /// types are.
+    pub(super) thrown: Vec<Type<'db>>,
+    /// Whether the code under inference may use it by its declared access
+    /// (JLS 6.6).
+    pub(super) accessible: bool,
+    /// Whether it is abstract: declared so, or an interface method with no
+    /// `default`, `static` or `private` body.
+    pub(super) is_abstract: bool,
+    /// The declaring class and the type arguments its type variables took,
+    /// when the site substituted them.
+    pub(super) cls_subst: Option<ClsSubst<'db>>,
+    /// How the call's explicit type arguments fit its type parameters; one
+    /// that doesn't fit makes it applicable in no phase (JLS 15.12.2.1); see
+    /// [`super::overload::with_explicit_type_args`].
+    pub(super) type_arg_fit: TypeArgFit,
+}
+
+/// How a Java call's explicit type arguments fit a candidate's own type
+/// parameters, which javac checks before the arguments and their number
+/// (`Infer.rawInstantiate`).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum TypeArgFit {
+    /// They fit, or the call writes none, or the method declares none and
+    /// ignores them.
+    Fits,
+    /// They are as many as its type parameters and fall outside their
+    /// declared bounds, javac's `explicit.param.do.not.conform.to.bounds`.
+    OutsideBounds,
+    /// They are another number than its type parameters, javac's
+    /// `wrong.number.type.args`.
+    WrongCount,
+}
+
+impl<'db> Candidate<'db> {
+    /// The candidate `name` is, reached through `site`. `None` when `name`
+    /// isn't a method, a constructor or a top-level function, or its
+    /// declaration can't be read.
+    pub(super) fn of(
+        ctx: &InferenceContext<'db>,
+        name: &ResolvedName<'db>,
+        site: Site<'db>,
+    ) -> Option<Self> {
+        Some(Self::from_declared(
+            ctx,
+            name,
+            site,
+            Declared::read(ctx, name)?,
+        ))
+    }
+
+    /// A Kotlin assignment operator is a member of the target or an
+    /// extension found in scope. For an extension, resolve its receiver as
+    /// the first parameter so both operands constrain the same generic types.
+    pub(super) fn assignment_operator(
+        ctx: &InferenceContext<'db>,
+        name: &ResolvedName<'db>,
+        receiver: Option<Receiver<'db>>,
+    ) -> Option<Self> {
+        use vlie_def::{Item, MemberItem, Modifiers, Visibility};
+
+        let site = receiver.map_or(Site::Declared, Site::Receiver);
+        let (file, index, class) = match *name {
+            ResolvedName::TopLevelFn { file, item_index } => (file, item_index, None),
+            ResolvedName::Member {
+                owner,
+                member_index,
+            }
+            | ResolvedName::Extension {
+                receiver: owner,
+                member_index,
+            } => {
+                let facade = ctx.type_decl(owner).is_kotlin_file_facade(ctx.db);
+                match owner.origin(ctx.db) {
+                    DeclOrigin::Source(file) => (file, member_index, (!facade).then_some(owner)),
+                    // Class files expose the receiver as a JVM parameter. The
+                    // operator flag isn't always available for compiled Kotlin.
+                    DeclOrigin::Bytecode if facade == receiver.is_none() => {
+                        return Self::of(ctx, name, site);
+                    }
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        let tree = ctx.declarations(ctx.db.lookup_file(file)?);
+        let function = if let Some(owner) = class {
+            let item = vlie_def::class_item_for_fqn(tree, &owner.fqn(ctx.db))?;
+            let MemberItem::Method(f) = item.members.get(index as usize)? else {
+                return None;
+            };
+            f
+        } else {
+            let Item::Function(f) = tree.items.get(index as usize)? else {
+                return None;
+            };
+            f
+        };
+        if function.receiver_type.is_some() != receiver.is_none()
+            || !function.modifiers.contains(Modifiers::OPERATOR)
+            || function.params.iter().any(|p| p.has_default)
+            || (function.visibility == Visibility::Private && file != ctx.file)
+        {
+            return None;
+        }
+        let declared = match class {
+            Some(owner) => Declared::member(ctx, owner, index, function.receiver_type.as_ref())?,
+            None => Declared::top_level(ctx, file, index, true)?,
+        };
+        Some(Self::from_declared(ctx, name, site, declared))
+    }
+
+    fn from_declared(
+        ctx: &InferenceContext<'db>,
+        name: &ResolvedName<'db>,
+        site: Site<'db>,
+        declared: Declared<'db>,
+    ) -> Self {
+        let owner = match name {
+            ResolvedName::Member { owner, .. }
+            | ResolvedName::Extension {
+                receiver: owner, ..
+            } => Some(*owner),
+            _ => None,
+        };
+        let java = super::flow::is_java(ctx);
+        let (implicit_self, receiver) = match site {
+            Site::ImplicitSelf => (true, None),
+            Site::Receiver(r) => (false, Some(r)),
+            Site::Declared => (false, None),
+        };
+        let raw = super::overload::is_erased_by_raw_type(
+            ctx,
+            name,
+            implicit_self,
+            receiver.and_then(|r| r.written),
+        );
+        let accessible = super::overload::member_accessible(ctx, name);
+        let is_abstract = super::overload::is_abstract_member(ctx, name);
+        if raw {
+            return Candidate {
+                name: name.clone(),
+                method_name: declared.method_name,
+                type_params: None,
+                params: declared
+                    .params
+                    .into_iter()
+                    .map(|p| super::overload::erasure(ctx, p))
+                    .collect(),
+                result: declared.result.map(|t| super::overload::erasure(ctx, t)),
+                varargs: declared.varargs,
+                polymorphic_signature: java && declared.polymorphic_signature,
+                throws: Vec::new(),
+                thrown: declared
+                    .thrown
+                    .into_iter()
+                    .map(|t| super::overload::erasure(ctx, t))
+                    .collect(),
+                accessible,
+                is_abstract,
+                cls_subst: None,
+                type_arg_fit: TypeArgFit::Fits,
+            };
+        }
+        // The declaring class's type variables in the formal types: through
+        // the enclosing class's own parameterization for an unqualified call
+        // (JLS 15.12.1), through the receiver's arguments, the receiver
+        // capture-converted first, for a Java call through a receiver (JLS
+        // 15.12.2.2), so `add(1)` on a `List<? extends Number>` meets a
+        // captured `E` and `add("x")` on a `List<Integer>` meets `Integer`.
+        let cls_subst: Option<ClsSubst<'db>> = owner.and_then(|owner| match site {
+            Site::ImplicitSelf => super::resolve::implicit_self_type_args_for_owner(ctx, owner)
+                .map(|solved| (owner, solved)),
+            Site::Receiver(r) if java => super::resolve::java_captured_type_args(ctx, owner, r.ty)
+                .map(|solved| (owner, solved)),
+            Site::Receiver(r) => owner_arguments(ctx, owner, r.ty).map(|args| {
+                (
+                    owner,
+                    super::resolve::type_args_as_solved(ctx, owner, &args),
+                )
+            }),
+            Site::Declared => None,
+        });
+        let substitute = |t: Type<'db>| match &cls_subst {
+            Some((owner, solved)) => super::call::substitute_type_params(ctx, *owner, t, solved),
+            None => t,
+        };
+        // A parameter typed by an enclosing class's type parameter takes its
+        // argument from the receiver's enclosing type, so `setFirst(1)` on an
+        // `Outer<String>.Inner` meets `String`, or, for a member the receiver
+        // inherits from an inner supertype, from the enclosing type that
+        // supertype has.
+        let outers = [
+            receiver.and_then(|r| match r.ty.kind(ctx.db) {
+                TypeKind::Applied { outer, .. } => *outer,
+                _ => None,
+            }),
+            owner
+                .zip(receiver)
+                .and_then(|(owner, r)| super::resolve::inherited_enclosing_type(ctx, owner, r.ty)),
+        ];
+        // A Java call meets Java parameter types, which have no nullness
+        // (JLS 4.1), whatever the reading of an enclosing class's type
+        // variable left on one: a `@Nullable E` argument fits an `E`
+        // parameter.
+        let params = declared
+            .params
+            .into_iter()
+            .map(|p| {
+                let p = outers.iter().fold(substitute(p), |p, outer| {
+                    crate::context::substitute_enclosing(ctx.db, *outer, p)
+                });
+                if java
+                    && matches!(
+                        p.kind(ctx.db),
+                        TypeKind::Applied { .. }
+                            | TypeKind::Array(_)
+                            | TypeKind::TypeParam { .. }
+                            | TypeKind::Captured { .. }
+                    )
+                {
+                    Type::new(ctx.db, p.kind(ctx.db).clone(), Nullability::Unknown)
+                } else {
+                    p
+                }
+            })
+            .collect();
+        let type_params = declared.type_params.map(|own| OwnTypeParams {
+            bounds: own
+                .bounds
+                .into_iter()
+                .map(|bounds| bounds.into_iter().map(substitute).collect())
+                .collect(),
+            ..own
+        });
+        let result = match (owner, site) {
+            (Some(owner), Site::Receiver(r)) => {
+                declared.result.map(|t| receiver_result(ctx, owner, t, r))
+            }
+            _ => declared.result.map(substitute),
+        };
+        Candidate {
+            name: name.clone(),
+            method_name: declared.method_name,
+            type_params,
+            params,
+            result,
+            varargs: declared.varargs,
+            polymorphic_signature: java && declared.polymorphic_signature,
+            throws: declared.throws,
+            thrown: declared.thrown.into_iter().map(substitute).collect(),
+            accessible,
+            is_abstract,
+            cls_subst,
+            type_arg_fit: TypeArgFit::Fits,
+        }
+    }
+
+    /// Whether the method declares type parameters of its own and isn't
+    /// reached through a raw type.
+    pub(super) fn is_generic(&self) -> bool {
+        self.type_params.is_some()
+    }
+
+    /// Whether the call's explicit type arguments fit the method, so that it
+    /// can apply in some phase.
+    pub(super) fn type_args_fit(&self) -> bool {
+        self.type_arg_fit == TypeArgFit::Fits
+    }
+
+    /// Whether the method comes from a library, with or without Kotlin metadata.
+    pub(super) fn declared_in_class_file(&self, ctx: &InferenceContext<'db>) -> bool {
+        match &self.name {
+            ResolvedName::Member { owner, .. }
+            | ResolvedName::Extension {
+                receiver: owner, ..
+            } => matches!(owner.origin(ctx.db), DeclOrigin::Bytecode),
+            _ => false,
+        }
+    }
+
+    /// The owner of its own type parameters and how many it declares.
+    pub(super) fn own_type_params(&self) -> Option<(TypeId<'db>, usize)> {
+        self.type_params
+            .as_ref()
+            .map(|own| (own.owner, own.names.len()))
+    }
+
+    /// The fixed-arity count of parameters the method requires.
+    pub(super) fn fixed_arity(&self) -> usize {
+        if self.varargs {
+            self.params.len().saturating_sub(1)
+        } else {
+            self.params.len()
+        }
+    }
+
+    /// Whether a call of `arg_count` arguments can invoke the method by its
+    /// arity (JLS 15.12.2.1): a variable-arity method takes any count from
+    /// its fixed arity up.
+    pub(super) fn takes_arity(&self, arg_count: usize) -> bool {
+        if self.varargs {
+            arg_count >= self.fixed_arity()
+        } else {
+            arg_count == self.params.len()
+        }
+    }
+}
+
+/// The type arguments `receiver` gives the class `owner`, through its
+/// supertype chain when `owner` is an ancestor; `None` when it gives none.
+fn owner_arguments<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    receiver: Type<'db>,
+) -> Option<Vec<TypeArg<'db>>> {
+    let args = match receiver.kind(ctx.db) {
+        TypeKind::Applied { base, args, .. } if *base == owner => args.to_vec(),
+        TypeKind::Applied { .. } => {
+            crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver)
+                .iter()
+                .find_map(|s| match s.kind(ctx.db) {
+                    TypeKind::Applied { base, args, .. } if *base == owner => Some(args.to_vec()),
+                    _ => None,
+                })?
+        }
+        _ => return None,
+    };
+    (!args.is_empty()).then_some(args)
+}
+
+/// The result type of a method of `owner` declared `declared`, called
+/// through `receiver`: the class's type variables take the receiver's
+/// arguments, a wildcard one projected upward, so `EnumSet<?>.iterator()` is
+/// an `Iterator<Enum<?>>`. A bare self-bounded type variable whose argument
+/// is `?` stands for the receiver itself, so AssertJ's `SELF`-returning
+/// methods keep a chain on the receiver's own class.
+fn receiver_result<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    declared: Type<'db>,
+    receiver: Receiver<'db>,
+) -> Type<'db> {
+    let Some(args) = owner_arguments(ctx, owner, receiver.ty) else {
+        return declared;
+    };
+    if let TypeKind::TypeParam {
+        owner: ret_owner,
+        index,
+    } = declared.kind(ctx.db)
+        && *ret_owner == owner
+        && matches!(args.get(usize::from(*index)), Some(TypeArg::Star))
+        && super::call::is_self_bounded_type_param(ctx, owner, *index)
+    {
+        return Type::new(
+            ctx.db,
+            receiver.whole.kind(ctx.db).clone(),
+            Nullability::NotNull,
+        );
+    }
+    let solved = super::resolve::type_args_as_solved(ctx, owner, &args);
+    let projected = super::resolve::project_wildcard_args(ctx, owner, declared, &args);
+    super::call::substitute_type_params(ctx, owner, projected, &solved)
+}
+
+/// A method's declaration, its types resolved in the scope that declares
+/// them, before any site substitutes the declaring class's type variables.
+struct Declared<'db> {
+    method_name: SmolStr,
+    type_params: Option<OwnTypeParams<'db>>,
+    params: Vec<Type<'db>>,
+    result: CandidateResult<'db>,
+    varargs: bool,
+    polymorphic_signature: bool,
+    throws: Vec<u16>,
+    thrown: Vec<Type<'db>>,
+}
+
+/// Where a declaration's type names resolve.
+enum Scope<'db> {
+    /// A source class's member, in its declaring file.
+    Source(Arc<FileImportMap<'db>>),
+    /// A class file's member, whose names are qualified.
+    ClassFile,
+    /// A local or anonymous class's member, in the class's body scope.
+    Body,
+}
+
+impl<'db> Declared<'db> {
+    fn read(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> Option<Self> {
+        match name {
+            ResolvedName::Member {
+                owner,
+                member_index,
+            }
+            | ResolvedName::Extension {
+                receiver: owner,
+                member_index,
+            } => {
+                // A member of a Kotlin file's facade is a top-level function,
+                // its extension receiver Java's first parameter.
+                if let DeclOrigin::Source(file) = owner.origin(ctx.db)
+                    && ctx.type_decl(*owner).is_kotlin_file_facade(ctx.db)
+                {
+                    return Self::top_level(ctx, file, *member_index, true);
+                }
+                Self::member(ctx, *owner, *member_index, None)
+            }
+            ResolvedName::TopLevelFn { file, item_index } => {
+                Self::top_level(ctx, *file, *item_index, super::flow::is_java(ctx))
+            }
+            _ => None,
+        }
+    }
+
+    /// The method or constructor at `member_index` of `owner`.
+    fn member(
+        ctx: &InferenceContext<'db>,
+        owner: TypeId<'db>,
+        member_index: u32,
+        extension_receiver: Option<&TypeRef>,
+    ) -> Option<Self> {
+        let scope = match owner.origin(ctx.db) {
+            DeclOrigin::Source(file) => Scope::Source(vlie_resolve::file_import_map(
+                ctx.db,
+                ctx.db.lookup_file(file)?,
+            )),
+            DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => Scope::Body,
+            DeclOrigin::Bytecode => Scope::ClassFile,
+            _ => return None,
+        };
+        let mut signature = declared_signature(ctx.db, ctx.view, owner, member_index)?;
+        if let Some(receiver) = extension_receiver {
+            signature.params.insert(0, receiver.clone());
+        }
+        let method_owner = (!signature.type_params.is_empty()).then(|| {
+            vlie_def::method_type_param_owner(
+                ctx.db,
+                ctx.file,
+                owner,
+                member_index,
+                &signature.name,
+            )
+        });
+        let class_params = vlie_hir::class_type_params(ctx.db, ctx.view, owner);
+        let class_refs: Vec<(&str, u16)> = class_params
+            .iter()
+            .enumerate()
+            .map(|(i, tp)| (tp.name.as_str(), i as u16))
+            .collect();
+        let method_names: Vec<(&str, u16)> = signature
+            .type_params
+            .iter()
+            .enumerate()
+            .map(|(i, (name, _))| (name.as_str(), i as u16))
+            .collect();
+        let resolve_declared = |r: &TypeRef| -> Type<'db> {
+            match (&scope, method_owner) {
+                // A source member's signature names each class as the
+                // consuming file sees it, a versioned overlay's included.
+                (Scope::Source(fim), Some(m_owner)) => super::resolve::consumer_visible_type(
+                    ctx,
+                    fim.file,
+                    resolve_type_ref_with_type_params(
+                        ctx.db,
+                        fim,
+                        r,
+                        &method_names,
+                        m_owner,
+                        Some((class_refs.as_slice(), owner)),
+                    ),
+                ),
+                (Scope::Source(fim), None) => super::resolve::consumer_visible_type(
+                    ctx,
+                    fim.file,
+                    resolve_type_ref_with_owner(ctx.db, fim, r, Some(owner)),
+                ),
+                // A generic method of a local or anonymous class names its
+                // own type variables first, then what the class's member
+                // signatures see: its own type variables and members, and the
+                // local classes and type variables of the body it sits in, so
+                // `<X> X first(A<X> a)` in a local class finds the sibling
+                // local class `A` (ADR-0700).
+                (Scope::Body, Some(m_owner)) => {
+                    let scope = |name: &str| {
+                        super::resolve::body_class_signature_type_name(ctx, owner, name)
+                    };
+                    crate::context::resolve_type_ref_with_type_params_scoped(
+                        ctx.db,
+                        ctx.fim(),
+                        r,
+                        &method_names,
+                        m_owner,
+                        None,
+                        Some(&scope),
+                    )
+                }
+                (Scope::Body, None) => {
+                    super::resolve::resolve_body_class_signature_type(ctx, owner, r)
+                }
+                (_, Some(m_owner)) if class_refs.is_empty() => resolve_type_ref_with_type_params(
+                    ctx.db,
+                    ctx.fim(),
+                    r,
+                    &method_names,
+                    m_owner,
+                    None,
+                ),
+                (_, Some(m_owner)) => resolve_type_ref_with_type_params(
+                    ctx.db,
+                    ctx.fim(),
+                    r,
+                    &method_names,
+                    m_owner,
+                    Some((class_refs.as_slice(), owner)),
+                ),
+                (_, None) if class_refs.is_empty() => resolve_type_ref_impl(ctx.db, ctx.fim(), r),
+                (_, None) => resolve_type_ref_with_type_params(
+                    ctx.db,
+                    ctx.fim(),
+                    r,
+                    &class_refs,
+                    owner,
+                    None,
+                ),
+            }
+        };
+        // Another compilation's source member reads, in this compilation,
+        // with the platform classes this compilation reads in place of its
+        // workspace names.
+        let resolve = |r: &TypeRef| -> Type<'db> {
+            crate::context::canonicalize_type_in_view(ctx.db, ctx.view, resolve_declared(r))
+        };
+        let result = match &signature.ret {
+            Some(r) => resolve(r),
+            None if signature.constructor => Type::new_unit(ctx.db),
+            // A class file's member always states its return type, `void`
+            // included, so one without came from Kotlin `@Metadata` alone, an
+            // `@InlineOnly` function with no method to read: unknown.
+            None if matches!(scope, Scope::ClassFile) => Type::new_error(ctx.db),
+            // A Kotlin function with an expression body has its body's type;
+            // one whose type can't be inferred, as a recursive one, is
+            // unknown and never `void`.
+            None if signature.expression_body => {
+                let result = expression_body_result(ctx, owner, member_index)
+                    .unwrap_or_else(|| CandidateResult::declared(Type::new_error(ctx.db)));
+                return Some(Self::finish(&signature, method_owner, &resolve, result));
+            }
+            None => Type::new_unit(ctx.db),
+        };
+        Some(Self::finish(
+            &signature,
+            method_owner,
+            &resolve,
+            CandidateResult::declared(result),
+        ))
+    }
+
+    /// The top-level function at `item_index` of `file`, as a static method
+    /// of its file's facade when `facade` holds: an extension's receiver
+    /// first, then the declared parameters.
+    fn top_level(
+        ctx: &InferenceContext<'db>,
+        file: vlie_common::FileId,
+        item_index: u32,
+        facade: bool,
+    ) -> Option<Self> {
+        let sf = ctx.db.lookup_file(file)?;
+        let vlie_def::Item::Function(f) = ctx.declarations(sf).items.get(item_index as usize)?
+        else {
+            return None;
+        };
+        let mut signature = source_signature(f);
+        if facade && let Some(receiver) = &f.receiver_type {
+            signature.params.insert(0, receiver.clone());
+        }
+        let fim = vlie_resolve::file_import_map(ctx.db, sf);
+        let method_owner = (!signature.type_params.is_empty()).then(|| {
+            vlie_def::source_method_type_param_owner(
+                ctx.db,
+                file,
+                &vlie_def::ItemLoc::top_level(item_index),
+                0,
+                &signature.name,
+            )
+        });
+        let method_names: Vec<(&str, u16)> = signature
+            .type_params
+            .iter()
+            .enumerate()
+            .map(|(i, (name, _))| (name.as_str(), i as u16))
+            .collect();
+        let resolve = |r: &TypeRef| -> Type<'db> {
+            let declared = match method_owner {
+                Some(m_owner) => {
+                    resolve_type_ref_with_type_params(ctx.db, &fim, r, &method_names, m_owner, None)
+                }
+                None => resolve_type_ref_impl(ctx.db, &fim, r),
+            };
+            crate::context::canonicalize_type_in_view(ctx.db, ctx.view, declared)
+        };
+        let result = match &signature.ret {
+            Some(r) => CandidateResult::declared(resolve(r)),
+            None if signature.expression_body => {
+                let callee = FunctionLoc::of_member(
+                    ctx.db,
+                    file,
+                    vlie_def::ItemLoc::top_level(item_index),
+                    0,
+                );
+                CandidateResult::inferred(ctx, sf, callee)
+            }
+            None => CandidateResult::declared(Type::new_unit(ctx.db)),
+        };
+        Some(Self::finish(&signature, method_owner, &resolve, result))
+    }
+
+    /// The declaration of `signature`, its types resolved by `resolve`.
+    fn finish(
+        signature: &DeclaredSignature,
+        method_owner: Option<TypeId<'db>>,
+        resolve: &dyn Fn(&TypeRef) -> Type<'db>,
+        result: CandidateResult<'db>,
+    ) -> Self {
+        let type_params = method_owner.map(|owner| OwnTypeParams {
+            owner,
+            names: signature
+                .type_params
+                .iter()
+                .map(|(name, _)| SmolStr::new(name))
+                .collect(),
+            bounds: signature
+                .type_params
+                .iter()
+                .map(|(_, bounds)| {
+                    bounds
+                        .iter()
+                        .flat_map(|b| match b {
+                            TypeRef::Intersection(parts) => parts.to_vec(),
+                            other => vec![other.clone()],
+                        })
+                        .map(|b| resolve(&b))
+                        .collect()
+                })
+                .collect(),
+            rigid_params: None,
+        });
+        Declared {
+            method_name: SmolStr::new(&signature.name),
+            type_params,
+            params: signature.params.iter().map(resolve).collect(),
+            result,
+            varargs: signature.varargs,
+            polymorphic_signature: signature.polymorphic_signature,
+            throws: throws_type_params(signature),
+            thrown: signature.throws.iter().map(resolve).collect(),
+        }
+    }
+}
+
+/// The inferred result of a source method, with its declaring function.
+fn expression_body_result<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Option<CandidateResult<'db>> {
+    let DeclOrigin::Source(file) = owner.origin(ctx.db) else {
+        return None;
+    };
+    let sf = ctx.db.lookup_file(file)?;
+    let loc = vlie_def::locate_class_path(ctx.declarations(sf), &owner.fqn(ctx.db).class_path)?;
+    let callee = ctx.declared_member_function(sf, &loc, member_index);
+    Some(CandidateResult::inferred(ctx, sf, callee))
+}
+
+/// The indices of the type parameters of `signature` its `throws` clause
+/// names (JLS 18.1.3), a source file writing the bare name and a class file
+/// a type variable.
+fn throws_type_params(signature: &DeclaredSignature) -> Vec<u16> {
+    let named: Vec<&str> = signature
+        .throws
+        .iter()
+        .filter_map(|t| match t {
+            TypeRef::Named {
+                qualifier,
+                name,
+                type_args,
+                ..
+            } if qualifier.is_empty() && type_args.is_empty() => Some(name.as_str()),
+            TypeRef::TypeVariable { name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    signature
+        .type_params
+        .iter()
+        .enumerate()
+        .filter(|(_, (name, _))| named.contains(&name.as_str()))
+        .map(|(i, _)| i as u16)
+        .collect()
+}

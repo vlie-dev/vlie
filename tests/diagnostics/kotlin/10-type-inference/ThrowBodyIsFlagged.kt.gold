@@ -1,0 +1,7 @@
+## Source
+fun rethrow(e: RuntimeException) = throw e
+                              // ^^^^^^^^^ K10002
+
+## Diagnostics
+  (count: 1)
+K10002    KImplicitNothingType                 Implicit 'Nothing' type inferred. Declare an explicit type to make the intent clear.  1:34..1:43    "= throw e"

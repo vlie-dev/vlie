@@ -1,0 +1,139 @@
+## Source
+@interface A {}
+
+class C {
+    Class<?> primitive = int @A [].class;
+    Class<?> reference = C @A [].class;
+    Object factory = int @A []::new;
+}
+
+## CST
+SOURCE_FILE
+  ANNOTATION_DECL
+    MODIFIER_LIST
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "A"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Class"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              WILDCARD_TYPE
+                QUESTION "?"
+            GT ">"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "primitive"
+          WHITESPACE " "
+          EQ "="
+          CLASS_LITERAL_EXPR
+            ARRAY_TYPE
+              PRIMITIVE_TYPE
+                WHITESPACE " "
+                INT_KW "int"
+              DIMENSIONS
+                ANNOTATION
+                  WHITESPACE " "
+                  AT "@"
+                  NAME_REF
+                    IDENT "A"
+                WHITESPACE " "
+                L_BRACKET "["
+                R_BRACKET "]"
+            DOT "."
+            CLASS_KW "class"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Class"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              WILDCARD_TYPE
+                QUESTION "?"
+            GT ">"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "reference"
+          WHITESPACE " "
+          EQ "="
+          CLASS_LITERAL_EXPR
+            ARRAY_TYPE
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "C"
+              DIMENSIONS
+                ANNOTATION
+                  WHITESPACE " "
+                  AT "@"
+                  NAME_REF
+                    IDENT "A"
+                WHITESPACE " "
+                L_BRACKET "["
+                R_BRACKET "]"
+            DOT "."
+            CLASS_KW "class"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "factory"
+          WHITESPACE " "
+          EQ "="
+          METHOD_REF_EXPR
+            ARRAY_TYPE
+              PRIMITIVE_TYPE
+                WHITESPACE " "
+                INT_KW "int"
+              DIMENSIONS
+                ANNOTATION
+                  WHITESPACE " "
+                  AT "@"
+                  NAME_REF
+                    IDENT "A"
+                WHITESPACE " "
+                L_BRACKET "["
+                R_BRACKET "]"
+            COLON_COLON "::"
+            NEW_KW "new"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

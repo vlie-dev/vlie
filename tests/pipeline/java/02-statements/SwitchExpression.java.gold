@@ -1,0 +1,451 @@
+## Source
+class SwitchExpression {
+    int arrow_form(int x) {
+        return switch (x) {
+            case 1, 2 -> 10;
+            case 3 -> 30;
+            default -> 0;
+        };
+    }
+
+    int block_yield(int x) {
+        return switch (x) {
+            case 1 -> 10;
+            default -> { yield x * 2; }
+        };
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       16  "SwitchExpression"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                       10  "arrow_form"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+SWITCH_KW                    6  "switch"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+CASE_KW                      4  "case"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "2"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "10"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+CASE_KW                      4  "case"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "3"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "30"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+DEFAULT_KW                   7  "default"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                       11  "block_yield"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+SWITCH_KW                    6  "switch"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+CASE_KW                      4  "case"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "10"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+DEFAULT_KW                   7  "default"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        5  "yield"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+STAR                         1  "*"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "2"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "SwitchExpression"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "arrow_form"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            SWITCH_EXPR
+              WHITESPACE " "
+              SWITCH_KW "switch"
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_EXPR
+                NAME_REF
+                  IDENT "x"
+              R_PAREN ")"
+              SWITCH_BODY
+                WHITESPACE " "
+                L_BRACE "{"
+                SWITCH_RULE
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  CASE_KW "case"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "1"
+                  COMMA ","
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "2"
+                  WHITESPACE " "
+                  ARROW "->"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "10"
+                  SEMICOLON ";"
+                SWITCH_RULE
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  CASE_KW "case"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "3"
+                  WHITESPACE " "
+                  ARROW "->"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "30"
+                  SEMICOLON ";"
+                SWITCH_RULE
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  DEFAULT_KW "default"
+                  WHITESPACE " "
+                  ARROW "->"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "0"
+                  SEMICOLON ";"
+                NEWLINE "\n"
+                WHITESPACE "        "
+                R_BRACE "}"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "block_yield"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            SWITCH_EXPR
+              WHITESPACE " "
+              SWITCH_KW "switch"
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_EXPR
+                NAME_REF
+                  IDENT "x"
+              R_PAREN ")"
+              SWITCH_BODY
+                WHITESPACE " "
+                L_BRACE "{"
+                SWITCH_RULE
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  CASE_KW "case"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "1"
+                  WHITESPACE " "
+                  ARROW "->"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "10"
+                  SEMICOLON ";"
+                SWITCH_RULE
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  DEFAULT_KW "default"
+                  WHITESPACE " "
+                  ARROW "->"
+                  BLOCK
+                    WHITESPACE " "
+                    L_BRACE "{"
+                    YIELD_STMT
+                      WHITESPACE " "
+                      IDENT "yield"
+                      BINARY_EXPR
+                        NAME_EXPR
+                          NAME_REF
+                            WHITESPACE " "
+                            IDENT "x"
+                        WHITESPACE " "
+                        STAR "*"
+                        LITERAL_EXPR
+                          WHITESPACE " "
+                          INT_LITERAL "2"
+                      SEMICOLON ";"
+                    WHITESPACE " "
+                    R_BRACE "}"
+                NEWLINE "\n"
+                WHITESPACE "        "
+                R_BRACE "}"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (SwitchExpression.arrow_form)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 44..49, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 44..49, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 97..99, kind: LITERAL_EXPR })
+    Idx::<Pat<'_>>(2) = Pat::Literal(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 100..102, kind: LITERAL_EXPR })
+    Idx::<Pat<'_>>(3) = Pat::Or([Idx::<Pat<'_>>(1), Idx::<Pat<'_>>(2)]) @None
+    Idx::<Pat<'_>>(4) = Pat::Literal(Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 126..128, kind: LITERAL_EXPR })
+    Idx::<Pat<'_>>(5) = Pat::Wild @None
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 52..172, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 76..77, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 97..99, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 100..102, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Int(10) }) @Some(CstPtr { range: 105..108, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: Int(3) }) @Some(CstPtr { range: 126..128, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: Int(30) }) @Some(CstPtr { range: 131..134, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 158..160, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(3), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(4), guard: None, body: Idx::<Expr<'_>>(5), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(5), guard: None, body: Idx::<Expr<'_>>(6), falls_through: false }]) @Some(CstPtr { range: 67..171, kind: SWITCH_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Return(value: Idx::<Expr<'_>>(7), target: None) @Some(CstPtr { range: 52..172, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 50..178, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(9))
+}
+
+## Scopes (SwitchExpression.arrow_form)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(3) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(4) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(5) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+}
+
+## HIR (SwitchExpression.block_yield)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 200..205, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 200..205, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 253..255, kind: LITERAL_EXPR })
+    Idx::<Pat<'_>>(2) = Pat::Wild @None
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 287..300, kind: YIELD_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 208..313, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 232..233, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 253..255, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(10) }) @Some(CstPtr { range: 258..261, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 293..295, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 297..299, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::BinaryOp(Idx::<Expr<'_>>(3), Mul, Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 293..299, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Yield(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 287..300, kind: YIELD_STMT })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 285..302, kind: BLOCK })
+    Idx::<Expr<'_>>(8) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(2), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(7), falls_through: false }]) @Some(CstPtr { range: 223..312, kind: SWITCH_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Return(value: Idx::<Expr<'_>>(8), target: None) @Some(CstPtr { range: 208..313, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(10) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 206..319, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(10))
+}
+
+## Scopes (SwitchExpression.block_yield)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(3) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(4) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(5) = Block (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+}
+
+## Inference: SwitchExpression.arrow_form
+  76..77      "x"                   Path                Int
+  97..99      " 1"                  Literal             Int
+  100..102    " 2"                  Literal             Int
+  105..108    " 10"                 Literal             Int
+  126..128    " 3"                  Literal             Int
+  131..134    " 30"                 Literal             Int
+  158..160    " 0"                  Literal             Int
+  67..171     " switch (x) {"       Match               Int
+  52..172     ""                    Return              Nothing
+  50..178     " {"                  Block               Unit
+
+## Inference: SwitchExpression.block_yield
+  232..233    "x"                   Path                Int
+  253..255    " 1"                  Literal             Int
+  258..261    " 10"                 Literal             Int
+  293..295    " x"                  Path                Int
+  297..299    " 2"                  Literal             Int
+  293..299    " x * 2"              BinaryOp            Int
+  287..300    " yield x * 2;"       Yield               Nothing
+  285..302    " { yield x * 2; }"   Block               Unit
+  223..312    " switch (x) {"       Match               Int
+  208..313    ""                    Return              Nothing
+  206..319    " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

@@ -1,0 +1,18 @@
+## Source
+//! tests: J03003 two-single-static-imports-of-one-method-name
+//! verdict: javac 25.0.5 accept h=63dc6d66cd952495
+// ===== file: m/Math1.java =====
+package m;
+public class Math1 { public static int abs(int x) { return x; } }
+// ===== file: n/Math2.java =====
+package n;
+public class Math2 { public static int abs(int x) { return x; } }
+// ===== file: Use.java =====
+import static m.Math1.abs; //~ J50001
+import static n.Math2.abs; //~ J50001
+class Use {}
+
+## Diagnostics
+  (count: 2)
+J50001    UnusedImport                         Import 'm.Math1.abs' is never used. Remove it.      10:1..10:27   "import static m.Math1.abs;"
+J50001    UnusedImport                         Import 'n.Math2.abs' is never used. Remove it.      11:1..11:27   "import static n.Math2.abs;"

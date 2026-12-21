@@ -1,0 +1,9 @@
+## Source
+fun f() {
+    throw "boom"
+       // ^^^^^^ K23001
+}
+
+## Diagnostics
+  (count: 1)
+K23001    KThrowableTypeMismatch               Only subtypes of 'Throwable' can be thrown; 'String' is not. Throw an exception type instead.  2:11..2:17    ""boom""

@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=6367d3efa738d42b compiler.err.cant.assign.val.to.var@2:56
+class T { int f() { final int y = 3; int z = y; z = 5; y = z; return z; } }
+                                                    // ^^^^^ J21006 assign-initialized-final
+
+## Diagnostics
+  (count: 1)
+J21006    AssignmentToFinal                    Cannot assign to final variable 'y'. Remove 'final', or assign only once at initialization.  2:56..2:61    "y = z"

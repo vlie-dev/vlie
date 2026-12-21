@@ -1,0 +1,18 @@
+## Source
+//! release: 21
+//! tests: J27014 java-base-transitive-after-failed-parse
+//! verdict: javac 25.0.5 reject h=893f31ccda019165 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.java.base.transitive,-)@8:5 compiler.err.expected@10:13 compiler.err.module.not.found@10:14
+// ===== file: module-info.java =====
+// javac checks `requires transitive java.base` while it attributes the
+// module, which it never does once the parse failed.
+module m {
+    requires transitive java.base;
+//~^ J27014
+    requires ;
+//          ^ J01006
+}
+
+## Diagnostics
+  (count: 2)
+J27014    JFeatureBelowMinVersion              'requires transitive java.base' requires Java 25 or newer. Raise the release, or rewrite the code without it.  8:5..8:35     "requires transitive java.base;"
+J01006    JExpectedIdent                       An identifier (name) is required here. Provide a valid name.  10:13..10:13  ""

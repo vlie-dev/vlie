@@ -1,0 +1,11 @@
+## Source
+// ===== file: lib.kt =====
+package com.demo
+class Widget
+// ===== file: main.kt =====
+import com.demo
+//~^ K03002
+
+## Diagnostics
+  (count: 1)
+K03002    KPackageCannotBeImported             Packages cannot be imported. Import a specific member with '.Name', or use an on-demand import with '.*'.  5:1..5:16     "import com.demo"

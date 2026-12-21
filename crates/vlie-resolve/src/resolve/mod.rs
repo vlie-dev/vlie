@@ -1,0 +1,2803 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! `resolve_name_in_body` and `resolve_path` — the primary resolution entry points.
+//!
+//! Implements the seven-step simple-name resolution tower and segment-by-segment
+//! qualified path resolution described in
+//! `project/specs/SPC-0600-name-resolution.md`. Both functions
+//! collect *all* candidates and leave overload/applicability selection to type
+//! inference (issues #135/#136) — resolution owns visibility and scope, inference
+//! owns applicability.
+//!
+//! Neither function takes an `InferenceContext`: that type belongs to the
+//! body-walk framework (#135/#136), which does not exist yet. Resolution is
+//! purely structural — it never needs an inferred type to walk the scope tower,
+//! explicit imports, or class members.
+
+use std::sync::Arc;
+
+use smallvec::{SmallVec, smallvec};
+use smol_str::SmolStr;
+use vlie_def::{Name, PackageName};
+use vlie_hir::{BodyWithSourceMap, FunctionLoc, ImplicitReceiverKind, Path, ScopeIdx};
+use vlie_salsa::{Db, DeclOrigin, FileId, Language, TypeId};
+
+use crate::import_map::FileImportMap;
+use crate::receivers;
+use crate::types::{ImportTarget, Namespace, PathResolution, ResolvedName, StarImportSource};
+
+mod lookup;
+mod shared;
+pub mod visible_names;
+
+#[cfg(test)]
+mod tests;
+
+// ── Re-exports ──────────────────────────────────────────────────────────────
+
+pub use self::visible_names::visible_names_at;
+pub use shared::is_visible;
+
+// ── resolve_name_in_body ─────────────────────────────────────────────────────
+
+/// Resolve a single (unqualified) name visible at `scope` inside `func`.
+///
+/// Walks the seven-step tower, highest priority first, returning as soon as a
+/// step yields at least one namespace-matching candidate:
+///
+/// 1. Scope tower (locals, parameters) — innermost first.
+/// 2. Kotlin implicit receivers (inner scopes before outer scopes).
+/// 3. Enclosing class members (including visibility filtering).
+/// 4. Explicit file imports.
+/// 5. Same-package types.
+/// 6. Star imports (on-demand).
+/// 7. Implicit imports (`java.lang.*` / `kotlin.*`).
+///
+/// Steps 6 and 7 are a single walk over `FileImportMap::on_demand`: implicit
+/// imports are already appended after explicit star imports when the map is
+/// built, so iterating the list in order yields the correct priority.
+///
+/// Returns an empty vec when nothing matches — never panics, never returns
+/// `ResolvedName::Error` (that sentinel is for callers that need to record a
+/// failed resolution without an `Option`, not for this function's "not found"
+/// case).
+///
+/// `body` must be the exact [`BodyWithSourceMap`] `scope` was assigned from,
+/// and the scope tower is read from it alone, never re-derived from `func`
+/// (REQ-9107). Most callers hold it already (an `InferenceContext`'s `bwsm`,
+/// or `vlie_hir::function_body(db, func)`, which lowers one body per address,
+/// a Kotlin class's initialization body included); a Java class's
+/// field-initialization body is the one body no `FunctionLoc` addresses, and
+/// its callers pass it with the address of the class's scope. The lookup in
+/// the tower reads `body`'s scope index, so it costs the same at any depth of
+/// the tree (REQ-7424); a raw index alone cannot distinguish two bodies.
+///
+/// In a method of a local or anonymous class, the class's inherited members
+/// are those of the supertypes `supertypes` gives (see
+/// [`InnerClassSupertypes`]).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameters not yet grouped; #865"
+)]
+pub fn resolve_name_in_body<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    ns: Namespace,
+    supertypes: &dyn InnerClassSupertypes<'db>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    lookup::Lookup {
+        db,
+        func,
+        body,
+        scope,
+        imports: file_import_map,
+        mode: lookup::Mode::Visible(ns),
+    }
+    .resolve(name, supertypes)
+}
+
+/// Resolve the **callee** of an invocation (`f(…)`), which JLS §6.5.7.1 looks
+/// up in the method namespace: a variable named `f` is not a candidate and,
+/// crucially, does not end the walk either.
+///
+/// byte-buddy's `AbstractElementMatcherTest` declares `protected final String
+/// startsWith` and statically imports hamcrest's `startsWith(String)`; the
+/// field is a class member, so the plain [`resolve_name_in_body`] tower
+/// returned it and never reached the import step — typing
+/// `startsWith(startsWith)` as `String` and reporting the enclosing
+/// `assertThat` call inapplicable.
+///
+/// Java only. Kotlin resolves a call by scope first, with the invoke
+/// convention making a local or property of function type an ordinary callee
+/// candidate that *does* shadow an outer function of the same name (`val f =
+/// fun () = …` beside a top-level `fun f()`), so a Kotlin file keeps the
+/// ordinary value tower. Falls back to it in Java too, when nothing callable is
+/// in scope, so an unresolved call still reports what it found.
+pub fn resolve_callee_in_body<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    supertypes: &dyn InnerClassSupertypes<'db>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    let is_java = db
+        .lookup_file(func.file(db))
+        .is_some_and(|sf| sf.language(db) == Language::Java);
+    if !is_java {
+        return resolve_name_in_body(
+            db,
+            file_import_map,
+            func,
+            body,
+            scope,
+            name,
+            Namespace::Value,
+            supertypes,
+        );
+    }
+    let callable = lookup::Lookup {
+        db,
+        func,
+        body,
+        scope,
+        imports: file_import_map,
+        mode: lookup::Mode::JavaCallee,
+    }
+    .resolve(name, supertypes);
+    if !callable.is_empty() {
+        return callable;
+    }
+    resolve_name_in_body(
+        db,
+        file_import_map,
+        func,
+        body,
+        scope,
+        name,
+        Namespace::Value,
+        supertypes,
+    )
+}
+
+/// Like [`resolve_name_in_body`], but does not filter candidates by visibility.
+///
+/// For callers that need to distinguish "no declaration by this name anywhere
+/// in scope" from "found, but access from here is denied" — the two cases
+/// [`resolve_name_in_body`] alone cannot tell apart, since an invisible
+/// candidate at one step falls through to later steps exactly like a true
+/// miss. A caller gets a poison-aware result via
+/// `resolve_name_in_body(...)` first; if that returns empty, calling this
+/// function reveals whether the emptiness was a real miss (also empty here)
+/// or a visibility filter (non-empty here) — see
+/// `project/specs/SPC-0600-name-resolution.md`'s
+/// Visibility section for the resolve-then-flag contract this implements.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameters not yet grouped; #865"
+)]
+pub fn resolve_name_in_body_any<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    ns: Namespace,
+    supertypes: &dyn InnerClassSupertypes<'db>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    lookup::Lookup {
+        db,
+        func,
+        body,
+        scope,
+        imports: file_import_map,
+        mode: lookup::Mode::Any(ns),
+    }
+    .resolve(name, supertypes)
+}
+
+/// The names Kotlin source top-level declarations resolve to from
+/// `from_file`: a function as [`ResolvedName::TopLevelFn`] and a property as
+/// a [`ResolvedName::Member`] of its file's facade (ADR-0453), each filtered
+/// by [`is_resolved_name_visible`], so a private one is visible only in its
+/// own file (REQ-2527).
+fn source_top_level_names<'db>(
+    db: &'db dyn Db,
+    members: Vec<vlie_def::SourceTopLevel<'db>>,
+    from_file: FileId,
+    from_package: &str,
+    enforce_visibility: bool,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    members
+        .into_iter()
+        .map(|m| {
+            if m.is_function {
+                ResolvedName::TopLevelFn {
+                    file: m.file,
+                    item_index: m.item_index,
+                }
+            } else {
+                ResolvedName::Member {
+                    owner: m.facade,
+                    member_index: m.item_index,
+                }
+            }
+        })
+        .filter(|r| is_resolved_name_visible(db, r, from_file, from_package, enforce_visibility))
+        .collect()
+}
+
+/// A resolution to a member of a Kotlin source facade, in the form the rest
+/// of resolution reads: a function as [`ResolvedName::TopLevelFn`], since a
+/// top-level function has no class item to read it from (ADR-0453).
+fn source_facade_member_as_name<'db>(
+    db: &'db dyn Db,
+    name: ResolvedName<'db>,
+) -> ResolvedName<'db> {
+    let ResolvedName::Member {
+        owner,
+        member_index,
+    } = name
+    else {
+        return name;
+    };
+    let vlie_salsa::DeclOrigin::Source(file) = owner.origin(db) else {
+        return name;
+    };
+    if !vlie_def::type_decl(db, owner).is_kotlin_file_facade(db) {
+        return name;
+    }
+    let is_function = db.lookup_file(file).is_some_and(|sf| {
+        matches!(
+            vlie_def::queries::item_tree(db, sf)
+                .items
+                .get(member_index as usize),
+            Some(vlie_def::Item::Function(_))
+        )
+    });
+    if is_function {
+        ResolvedName::TopLevelFn {
+            file,
+            item_index: member_index,
+        }
+    } else {
+        name
+    }
+}
+
+/// Visit the value declarations owned by this Kotlin file. A script has
+/// its own item tree but no JVM file facade.
+fn own_file_top_level_names<'db>(
+    db: &'db dyn Db,
+    file: FileId,
+    mut visit: impl FnMut(&str, ResolvedName<'db>),
+) {
+    use vlie_def::{Item, queries::item_tree};
+    let Some(sf) = db.lookup_file(file) else {
+        return;
+    };
+    let script = sf.language(db) == Language::KotlinScript;
+    for (idx, item) in item_tree(db, sf).items.iter().enumerate() {
+        let item_index = idx as u32;
+        match item {
+            Item::Function(f) => {
+                visit(
+                    f.name.as_str(),
+                    ResolvedName::TopLevelFn { file, item_index },
+                );
+            }
+            Item::Property(p) if p.receiver_type.is_none() => {
+                let target = if script {
+                    ResolvedName::ScriptProperty { file, item_index }
+                } else if let Some(owner) = vlie_def::source_facade(db, sf) {
+                    ResolvedName::Member {
+                        owner,
+                        member_index: item_index,
+                    }
+                } else {
+                    continue;
+                };
+                visit(p.name.as_str(), target);
+            }
+            _ => {}
+        }
+    }
+}
+
+// ── resolve_path ─────────────────────────────────────────────────────────────
+
+/// Resolve a multi-segment path (`foo.bar.baz`) one segment at a time.
+///
+/// The first segment is resolved as a simple name in `Namespace::Both` (a path
+/// prefix may start with a package, a type, or a local/member value). Each
+/// further segment is classified against the previous segment's resolution:
+///
+/// - `Package` → look up a type in that package, or extend the package prefix.
+/// - `Type` → look up a static member (nested-type segments are not yet
+///   supported — see book Gaps).
+/// - `Local` / `Member` / `Extension` → hand off to type inference via
+///   `NeedsInference`, since the remaining segments need the value's type.
+/// - `Error` → the whole path is `Unresolved`.
+pub fn resolve_path<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    path: &Path,
+    supertypes: &dyn InnerClassSupertypes<'db>,
+) -> PathResolution<'db> {
+    let _span = vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::Resolution);
+    crate::counters::PATHS_RESOLVED.incr();
+    let Some((first, rest)) = path.segments.split_first() else {
+        return PathResolution::Unresolved;
+    };
+
+    let candidates = resolve_name_in_body(
+        db,
+        file_import_map,
+        func,
+        body,
+        scope,
+        first,
+        Namespace::Both,
+        supertypes,
+    );
+    // Only the first candidate is followed when the first segment is ambiguous (e.g. an
+    // ambiguous star import) — multi-candidate qualified path resolution is not
+    // implemented (see book Gaps).
+    let Some(mut current) = candidates.into_iter().next() else {
+        return PathResolution::Unresolved;
+    };
+
+    let from_file = func.file(db);
+    let index = vlie_def::ScopedTypeIndex::new(db, from_file);
+    let from_package = shared::package_to_string(&file_import_map.package);
+    // `current` is re-classified against each segment in turn; `i` is only used to slice
+    // the as-yet-unconsumed remainder (`rest[i..]`, which still includes `seg`) for the
+    // `NeedsInference` handoff below.
+    for (i, seg) in rest.iter().enumerate() {
+        match current {
+            ResolvedName::Package(pkg) => {
+                let joined = shared::join_package(&pkg);
+                current = match index.lookup(&joined, seg).first() {
+                    Some(type_id) => ResolvedName::Type(*type_id),
+                    None => ResolvedName::Package(extend_package(&pkg, seg)),
+                };
+            }
+            ResolvedName::Type(type_id) => {
+                let decl = vlie_def::type_decl_from(db, func.file(db), type_id);
+                let members = decl.members_by_name(db, &Name::new(seg.as_str()));
+                let owner_fqn = type_id.fqn(db);
+                let owner_file = decl_source_file(db, type_id);
+                let visible_member = members.iter().find(|m| {
+                    owner_file
+                        .map(|of| {
+                            is_visible(
+                                db,
+                                m.visibility,
+                                of,
+                                &owner_fqn.package,
+                                from_file,
+                                &from_package,
+                            )
+                        })
+                        .unwrap_or(true)
+                });
+                match visible_member {
+                    Some(m) => {
+                        current = ResolvedName::Member {
+                            owner: type_id,
+                            member_index: m.member_index,
+                        };
+                    }
+                    // Either no member by that name, or none visible from here.
+                    // Nested-type segments (`Outer.Inner`) in a multi-segment
+                    // `Expr::Path` are still resolved by the inference walk
+                    // (`infer_field_access` via `vlie_def::resolve_nested_type`),
+                    // not here — this path only classifies value/member chains.
+                    None => return PathResolution::Unresolved,
+                }
+            }
+            ResolvedName::Local(_)
+            | ResolvedName::Captured { .. }
+            | ResolvedName::Member { .. }
+            | ResolvedName::Extension { .. }
+            | ResolvedName::ScriptProperty { .. }
+            | ResolvedName::TopLevelFn { .. } => {
+                return PathResolution::NeedsInference {
+                    resolved_prefix: current,
+                    remaining: rest[i..].to_vec().into_boxed_slice(),
+                };
+            }
+            ResolvedName::Error => return PathResolution::Unresolved,
+        }
+    }
+
+    PathResolution::Resolved(smallvec![current])
+}
+
+/// Resolve a simple name where no body is in scope, from a declaration of
+/// the Java `from_file` whose enclosing classes are `enclosing`, innermost
+/// first, as a name in an annotation's element value on a member resolves
+/// (JLS 6.5.6.1): the enclosing classes' members, own and inherited, then the
+/// file's imports, its package and the implicit `java.lang`. It is the tower
+/// of [`resolve_name_in_body`] without the steps a body adds.
+pub fn resolve_name_in_class<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    from_file: FileId,
+    enclosing: &[TypeId<'db>],
+    name: &str,
+    ns: Namespace,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    let _span = vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::Resolution);
+    crate::counters::NAMES_RESOLVED.incr();
+    let keep = |c: SmallVec<[ResolvedName<'db>; 1]>| -> SmallVec<[ResolvedName<'db>; 1]> {
+        if ns != Namespace::Type {
+            shared::filter_variables(db, from_file, c)
+        } else {
+            c
+        }
+    };
+    let members = members_of_enclosing(db, from_file, enclosing, name, true, &|c| {
+        keep(shared::filter_ns(c, ns))
+    });
+    if !members.is_empty() {
+        return members;
+    }
+    resolve_name_via_import_map(db, file_import_map, from_file, name, ns, true, &keep)
+}
+
+// ── Step helpers ─────────────────────────────────────────────────────────────
+
+/// Step 1: the binding named `name` of the nearest scope that is `scope` or
+/// encloses it and declares one. Bindings declared later in the same scope
+/// shadow earlier ones (e.g. re-declaration in a `Block`).
+///
+/// The body's scope tree answers from its index of the name's declarations
+/// ([`vlie_hir::BodyScopes::bindings_named`]), so a lookup costs the same at
+/// any depth of the tree, which a Java block deepens at every local it
+/// declares (REQ-7424).
+///
+/// A Java `Pattern` scope that follows a statement holds its bindings only
+/// when the statement introduces them into the rest of its block (JLS
+/// 6.3.2), which is decided here, and only once the name matches, because
+/// the rule reads whether statements can complete normally. The decision
+/// walks statements before the scope, so it never asks about this scope
+/// again.
+fn walk_scope_tower_locals<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    bws: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    bws.scopes
+        .bindings_named(scope, name)
+        .find(|&(declaring, _)| {
+            bws.scopes
+                .get(declaring)
+                .and_then(|data| data.introduced_by.as_ref())
+                .is_none_or(|introduction| {
+                    crate::completion::introduction_in_force(
+                        db,
+                        file_import_map,
+                        func,
+                        bws,
+                        introduction,
+                    )
+                })
+        })
+        .map(|(_, binding)| smallvec![ResolvedName::Local(binding)])
+        .unwrap_or_default()
+}
+
+/// Step 2: the members named `name` of the first Kotlin implicit receiver in
+/// force at `scope` that has any.
+///
+/// The receivers are those [`receivers::receivers_in_force`] walks:
+/// - `ScopeData::implicit_receivers` of each scope from `scope` outward —
+///   entries set during lowering, read from the scope tree's index of the
+///   scopes that hold any, so the walk skips the scopes holding none.
+/// - `receivers::compute_static_receivers` at the root Function scope — the
+///   class dispatch receiver and the extension function receiver that can be
+///   derived structurally without type inference.
+///
+/// Inner scopes shadow outer scopes. The extension function's own receiver
+/// is closer than its enclosing class's dispatch receiver. Within one scope
+/// the stored order puts dispatch before extension.
+///
+/// **DSL marker restriction:** as the tower is walked outward, DSL-marker annotation
+/// names from already-seen receivers accumulate. An outer receiver whose type has a
+/// DSL-marker annotation matching any already-seen marker is silently skipped
+/// (hidden). It remains accessible only via explicit `this@label`.
+fn walk_implicit_receivers<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    bws: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    enforce_visibility: bool,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    let from_file = func.file(db);
+    let from_package = shared::package_to_string(&file_import_map.package);
+    let static_receivers = receivers::compute_static_receivers(db, file_import_map, func);
+    for receiver in
+        receivers::receivers_in_force(db, file_import_map, bws, scope, &static_receivers)
+    {
+        let owner = receiver.type_id;
+        let decl = vlie_def::type_decl_from(db, from_file, owner);
+        let found: SmallVec<[ResolvedName<'db>; 1]> = decl
+            .members_by_name(db, &Name::new(name))
+            .iter()
+            .filter(|m| {
+                !enforce_visibility
+                    || member_is_visible(db, owner, m.member_index, from_file, &from_package)
+            })
+            .map(|m| match receiver.kind {
+                ImplicitReceiverKind::Extension => ResolvedName::Extension {
+                    receiver: owner,
+                    member_index: m.member_index,
+                },
+                ImplicitReceiverKind::Dispatch => ResolvedName::Member {
+                    owner,
+                    member_index: m.member_index,
+                },
+            })
+            .collect();
+        if !found.is_empty() {
+            return found;
+        }
+    }
+    SmallVec::new()
+}
+
+/// The direct supertypes of a local or anonymous class, whose inherited
+/// members a simple name in the class's body finds before a local of the
+/// creating method the class captures (JLS 6.5.6.1, 15.9.5).
+///
+/// Name resolution runs below inference, and a qualified creation,
+/// `outer.new Inner() {}`, names a member class of the outer instance's type,
+/// which only the creating body's inference knows (JLS 15.9.1). A caller that
+/// has that inference passes its answer; one that hasn't passes
+/// [`WrittenSupertypes`].
+pub trait InnerClassSupertypes<'db> {
+    /// The direct supertypes of `class`, an anonymous or local class that
+    /// `creator`'s body declares, leaving out a supertype that doesn't resolve.
+    fn supertypes(
+        &self,
+        db: &'db dyn Db,
+        creator: FunctionLoc<'db>,
+        class: vlie_hir::InnerClass,
+    ) -> Vec<TypeId<'db>>;
+}
+
+/// The supertypes a local or anonymous class's declaration writes, resolved
+/// where it is written: the class or interface an anonymous class creation
+/// names, or a local class's `extends` and `implements` (JLS 15.9.5, 14.3).
+/// An anonymous class of a qualified creation has none here, because the
+/// class its creation names is a member of the outer instance's type, which
+/// a name read in the creating class's scope could mistake for another.
+#[derive(Copy, Clone, Debug)]
+pub struct WrittenSupertypes;
+
+impl<'db> InnerClassSupertypes<'db> for WrittenSupertypes {
+    fn supertypes(
+        &self,
+        db: &'db dyn Db,
+        creator: FunctionLoc<'db>,
+        class: vlie_hir::InnerClass,
+    ) -> Vec<TypeId<'db>> {
+        written_supertype_ids(db, creator, class)
+    }
+}
+
+/// The direct supertypes of the anonymous or local class whose method `func`
+/// is, as `supertypes` gives them. Empty for any other function.
+pub fn inner_class_supertype_ids<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    supertypes: &dyn InnerClassSupertypes<'db>,
+) -> Vec<TypeId<'db>> {
+    let Some(class) = func.inner_class(db) else {
+        return Vec::new();
+    };
+    let creator = vlie_hir::declaring_function(db, func);
+    supertypes.supertypes(db, creator, class)
+}
+
+/// [`WrittenSupertypes`] for `class`, an anonymous or local class that
+/// `creator`'s body declares.
+fn written_supertype_ids<'db>(
+    db: &'db dyn Db,
+    creator: FunctionLoc<'db>,
+    class: vlie_hir::InnerClass,
+) -> Vec<TypeId<'db>> {
+    use vlie_hir::InnerClass;
+    let creator_body = vlie_hir::function_body(db, creator);
+    let supertypes: Vec<vlie_def::TypeRef> = match class {
+        InnerClass::Anonymous(anon_idx) => creator_body
+            .body
+            .anonymous_classes
+            .get(anon_idx as usize)
+            .filter(|info| !info.qualified)
+            .map(|info| vec![info.base_type.clone()])
+            .unwrap_or_default(),
+        InnerClass::Local(local_index) => creator_body
+            .body
+            .local_classes
+            .get(local_index as usize)
+            .map(|info| {
+                info.superclass
+                    .iter()
+                    .chain(info.interfaces.iter())
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
+    let Some(sf) = db.lookup_file(creator.file(db)) else {
+        return Vec::new();
+    };
+    let file_import_map = crate::import_map::file_import_map(db, sf);
+    // The supertype is written in the creating method's class, so a member
+    // type of that class or of a class around it is in scope (JLS 6.4.1).
+    let enclosing_class_path = enclosing_type_ids(db, creator)
+        .first()
+        .map(|class| class.fqn(db).class_path)
+        .unwrap_or_default();
+    supertypes
+        .iter()
+        .filter_map(|supertype| {
+            // A sibling or enclosing local class in the same method body is in
+            // scope for a local/anonymous class's extends/implements clause
+            // (`class Base {} class Sub extends Base {}`, JLS §6.3 / §6.5.5.1).
+            if let vlie_def::TypeRef::Named {
+                qualifier, name, ..
+            } = supertype
+                && qualifier.is_empty()
+            {
+                let self_local = match class {
+                    InnerClass::Local(idx) => Some(idx),
+                    InnerClass::Anonymous(_) => None,
+                };
+                let local_idx = self_local
+                    .and_then(|start| {
+                        std::iter::successors(Some(start), |&i| {
+                            creator_body
+                                .body
+                                .local_classes
+                                .get(i as usize)?
+                                .parent_local_index
+                        })
+                        .find_map(|i| {
+                            vlie_hir::local_member_type_index(&creator_body.body, i, name.as_str())
+                        })
+                    })
+                    .or_else(|| {
+                        creator_body
+                            .body
+                            .local_classes
+                            .iter()
+                            .enumerate()
+                            .find(|(i, info)| {
+                                Some(*i as u32) != self_local
+                                    && info.parent_local_index.is_none()
+                                    && info.parent_anonymous_index.is_none()
+                                    && info.name.as_str() == name.as_str()
+                            })
+                            .map(|(i, _)| i as u32)
+                    });
+                if let Some(idx) = local_idx
+                    && let Some(tid) =
+                        vlie_hir::local_class_type_id(db, &creator_body.body, creator, idx)
+                {
+                    return Some(tid);
+                }
+            }
+            crate::receivers::resolve_type_ref_to_id_in_class_scope(
+                db,
+                &file_import_map,
+                supertype,
+                &enclosing_class_path,
+            )
+        })
+        .collect()
+}
+
+/// The scopes between a method of an anonymous or local class and the classes
+/// around it, innermost first (JLS 6.5.6.1, 8.1.3, 15.9.5): the class's own
+/// members, then what it inherits from the types it extends or implements,
+/// then the locals of the method declaring it that are in scope where it is
+/// declared, which it captures. Empty for any other function.
+///
+/// `keep` narrows each scope's candidates to the namespace being sought, and a
+/// scope left with none hands the search to the next one out, so a member of
+/// the other namespace never hides a capture. Each class's supertypes are
+/// those `supertypes` gives.
+fn anonymous_class_scope<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    name: &str,
+    enforce_visibility: bool,
+    supertypes: &dyn InnerClassSupertypes<'db>,
+    keep: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    use vlie_hir::InnerClass;
+    let Some(class) = func.inner_class(db) else {
+        return SmallVec::new();
+    };
+    let file = func.file(db);
+    let creator = vlie_hir::declaring_function(db, func);
+    let creator_body = vlie_hir::function_body(db, creator);
+
+    // Each class from this one outward, through the member types enclosing
+    // it to the outermost local or anonymous class: its own members, then
+    // what it inherits. The outermost one's declaration sets the scope the
+    // captures come from.
+    let mut declaration = None;
+    for layer in class_layers(&creator_body.body, class) {
+        // Every own member of the name, each overload of a method among
+        // them, and whether they are methods.
+        let (own, are_methods, site): (SmallVec<[ResolvedName<'db>; 1]>, bool, _) = match layer {
+            InnerClass::Anonymous(anon_idx) => {
+                let Some(info) = creator_body.body.anonymous_classes.get(anon_idx as usize) else {
+                    return SmallVec::new();
+                };
+                let owner = vlie_hir::anonymous_class_type_id(db, creator, anon_idx);
+                let mut are_methods = false;
+                let own = vlie_hir::local_or_anon_members(db, owner)
+                    .unwrap_or_default()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, m)| member_name(m) == Some(name))
+                    .map(|(i, m)| {
+                        are_methods |= matches!(m, vlie_def::MemberItem::Method(_));
+                        ResolvedName::Member {
+                            owner,
+                            member_index: i as u32,
+                        }
+                    })
+                    .collect();
+                (own, are_methods, info.declaration_site.clone())
+            }
+            InnerClass::Local(local_index) => {
+                let Some(info) = creator_body.body.local_classes.get(local_index as usize) else {
+                    return SmallVec::new();
+                };
+                let owner =
+                    vlie_hir::local_class_type_id(db, &creator_body.body, creator, local_index);
+                let item = owner.and_then(|owner| vlie_hir::local_class_item(db, owner));
+                let mut are_methods = false;
+                let own = match (owner, item.as_ref()) {
+                    (Some(owner), Some(item)) => item
+                        .members
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, m)| member_name(m) == Some(name))
+                        .map(|(i, m)| {
+                            are_methods |= matches!(m, vlie_def::MemberItem::Method(_));
+                            ResolvedName::Member {
+                                owner,
+                                member_index: i as u32,
+                            }
+                        })
+                        .collect(),
+                    _ => SmallVec::new(),
+                };
+                (own, are_methods, Some(info.declaration_site.clone()))
+            }
+        };
+        let own = keep(own);
+        if !own.is_empty() {
+            // A class's methods of a name include those it inherits (JLS
+            // 15.12.2.1), so `equals(a, b)` declared beside an `equals(Object)`
+            // override finds both; its own fields and types shadow.
+            if !are_methods {
+                return own;
+            }
+            let mut all = own;
+            // JLS §8.4.8 / §15.12.2.1: a method declared in an anonymous or
+            // local class overrides and hides any override-equivalent
+            // inherited method of the same erased signature.
+            let empty_subst = Substitution::default();
+            let mut own_shapes: rustc_hash::FxHashSet<(usize, bool, Vec<smol_str::SmolStr>)> =
+                rustc_hash::FxHashSet::default();
+            for r in &all {
+                if let ResolvedName::Member {
+                    owner,
+                    member_index,
+                } = r
+                    && let Some(shape) = member_arity(
+                        db,
+                        file,
+                        *owner,
+                        *member_index,
+                        ParamKeys::Resolved,
+                        &empty_subst,
+                    )
+                {
+                    own_shapes.insert(shape);
+                }
+            }
+            for base in supertypes.supertypes(db, creator, layer) {
+                for inherited in keep(inherited_from(db, base, name, file, enforce_visibility)) {
+                    let overridden = match &inherited {
+                        ResolvedName::Member {
+                            owner,
+                            member_index,
+                        } => member_arity(
+                            db,
+                            file,
+                            *owner,
+                            *member_index,
+                            ParamKeys::Resolved,
+                            &empty_subst,
+                        )
+                        .is_some_and(|shape| own_shapes.contains(&shape)),
+                        _ => false,
+                    };
+                    if !overridden && !all.contains(&inherited) {
+                        all.push(inherited);
+                    }
+                }
+            }
+            return all;
+        }
+        for base in supertypes.supertypes(db, creator, layer) {
+            let inherited = keep(inherited_from(db, base, name, file, enforce_visibility));
+            if !inherited.is_empty() {
+                return inherited;
+            }
+        }
+        declaration = site;
+    }
+
+    let scope = capture_scope(&creator_body, declaration.as_ref());
+    let captured = keep(
+        walk_scope_tower_locals(db, file_import_map, creator, &creator_body, scope, name)
+            .into_iter()
+            .map(|r| match r {
+                ResolvedName::Local(binding) => ResolvedName::Captured {
+                    owner: creator,
+                    binding,
+                },
+                other => other,
+            })
+            .collect(),
+    );
+    // A creator that is itself a member of a class declared in a body sits
+    // in that class's scopes and its creator's, outward to the item tree's
+    // member (JLS 6.3).
+    if !captured.is_empty() || creator.inner_class(db).is_none() {
+        return captured;
+    }
+    anonymous_class_scope(
+        db,
+        file_import_map,
+        creator,
+        name,
+        enforce_visibility,
+        supertypes,
+        keep,
+    )
+}
+
+/// The scope of `creator_body` whose locals a class declared in it
+/// captures: the scope of the expression at `declaration`, the declaration
+/// site of the outermost local or anonymous class around the body reading
+/// them, or the body's root when the site isn't one of its expressions.
+fn capture_scope<'db>(
+    creator_body: &BodyWithSourceMap<'db>,
+    declaration: Option<&vlie_hir::CstPtr>,
+) -> ScopeIdx<'db> {
+    declaration
+        .and_then(|ptr| creator_body.source_map.expr_map.get(ptr))
+        .and_then(|e| creator_body.scopes.expr_scopes.get(e).copied())
+        .unwrap_or(creator_body.scopes.root)
+}
+
+/// The scope of the body declaring the local or anonymous class `func` is a
+/// member of whose locals the class captures, with that body's address:
+/// the scope at the declaration of the outermost such class around `func`
+/// within that body (JLS 6.3, 15.9.5). `None` for a member of a class the
+/// item tree declares.
+pub(super) fn captured_locals_scope<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+) -> Option<(FunctionLoc<'db>, Arc<BodyWithSourceMap<'db>>, ScopeIdx<'db>)> {
+    use vlie_hir::InnerClass;
+    let class = func.inner_class(db)?;
+    let creator = vlie_hir::declaring_function(db, func);
+    let creator_body = vlie_hir::function_body(db, creator);
+    let declaration = match class_layers(&creator_body.body, class).last()? {
+        InnerClass::Anonymous(index) => creator_body
+            .body
+            .anonymous_classes
+            .get(*index as usize)
+            .and_then(|info| info.declaration_site.clone()),
+        InnerClass::Local(index) => creator_body
+            .body
+            .local_classes
+            .get(*index as usize)
+            .map(|info| info.declaration_site.clone()),
+    };
+    let scope = capture_scope(&creator_body, declaration.as_ref());
+    Some((creator, creator_body, scope))
+}
+
+/// The members named `name` that a class declared in a body inherits from
+/// its direct supertype `base`: `base`'s own and inherited members, less its
+/// private ones, which no subclass inherits (JLS 8.2) even where the code
+/// could access them, so an anonymous subclass of a nested class reads the
+/// enclosing class's field of the name, not the nested class's private one.
+/// The walk that ignores access keeps them, for the access error javac gives
+/// when nothing else of the name is in scope.
+fn inherited_from<'db>(
+    db: &'db dyn Db,
+    base: TypeId<'db>,
+    name: &str,
+    from_file: FileId,
+    enforce_visibility: bool,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    let mut found = members_over_type_closure_impl(db, base, name, from_file, enforce_visibility);
+    // JLS §8.4.8 / §9.4.1: static methods of an interface are never inherited
+    // by implementing classes (including anonymous classes).
+    found.retain(|r| match r {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        } => vlie_def::type_decl_from(db, from_file, *owner)
+            .member(db, *member_index)
+            .is_none_or(|m| {
+                is_inherited(db, *owner, &m)
+                    && (!enforce_visibility || m.visibility != vlie_def::Visibility::Private)
+            }),
+        _ => true,
+    });
+    found
+}
+
+/// `class` and each class enclosing it within the method body, innermost
+/// first: a local member type's owners up to the outermost one, then the
+/// anonymous class whose body that one is declared in, if any.
+pub fn class_layers(
+    body: &vlie_hir::Body<'_>,
+    class: vlie_hir::InnerClass,
+) -> Vec<vlie_hir::InnerClass> {
+    use vlie_hir::InnerClass;
+    let mut layers = vec![class];
+    let InnerClass::Local(mut index) = class else {
+        return layers;
+    };
+    while let Some(info) = body.local_classes.get(index as usize) {
+        match (info.parent_local_index, info.parent_anonymous_index) {
+            (Some(parent), _) => {
+                layers.push(InnerClass::Local(parent));
+                index = parent;
+            }
+            (None, Some(anon)) => {
+                layers.push(InnerClass::Anonymous(anon));
+                break;
+            }
+            (None, None) => break,
+        }
+    }
+    layers
+}
+
+/// The name a class member declares, if it declares one.
+fn member_name(member: &vlie_def::MemberItem) -> Option<&str> {
+    use vlie_def::MemberItem;
+    match member {
+        MemberItem::Method(m) => Some(m.name.as_str()),
+        MemberItem::Field(f) => Some(f.name.as_str()),
+        MemberItem::Property(p) => Some(p.name.as_str()),
+        MemberItem::EnumConstant(c) => Some(c.name.as_str()),
+        MemberItem::Nested(c) => c.name.as_ref().map(|n| n.as_str()),
+        MemberItem::Constructor(_) | MemberItem::TypeAlias(_) | MemberItem::Initializer(_) => None,
+    }
+}
+
+/// Step 3: members of the function's enclosing classes, visibility-filtered.
+///
+/// A simple name means a member of the innermost enclosing class that has a
+/// member of that name, its own or inherited, and only when none has one the
+/// next class out (JLS 6.5.6.1, 15.12.1), so a member class's body reaches
+/// its enclosing classes' members. `keep` narrows each class's members to the
+/// namespace sought, as in [`anonymous_class_scope`].
+fn enclosing_class_members<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    name: &str,
+    enforce_visibility: bool,
+    keep: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    members_of_enclosing(
+        db,
+        func.file(db),
+        &enclosing_type_ids(db, func),
+        name,
+        enforce_visibility,
+        keep,
+    )
+}
+
+/// The members named `name` of the first of `enclosing`, innermost first,
+/// that has any, own or inherited.
+fn members_of_enclosing<'db>(
+    db: &'db dyn Db,
+    from_file: FileId,
+    enclosing: &[TypeId<'db>],
+    name: &str,
+    enforce_visibility: bool,
+    keep: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    for &owner in enclosing {
+        let found = keep(members_over_type_closure_impl(
+            db,
+            owner,
+            name,
+            from_file,
+            enforce_visibility,
+        ));
+        if !found.is_empty() {
+            return found;
+        }
+    }
+    SmallVec::new()
+}
+
+/// Visible `ResolvedName::Member` candidates named `name` declared on `owner` or
+/// inherited across its transitive supertype closure, filtered by access from
+/// `from_file`/`from_package`.
+///
+/// A member declared directly on `owner` shadows an *inherited member of the
+/// same signature* (JLS §8.3/§6.4.1/§8.4.8.1), so `owner`'s own members are
+/// collected first and always win. But a same-named, differently-shaped
+/// inherited member is not shadowed by an unrelated own declaration — a
+/// subclass adding a new overload while still inheriting the original from a
+/// superclass/interface is extremely common in real Java (e.g. `Map` declares
+/// `get(Object)`; a subclass adding a convenience `get(String, String)`
+/// overload does not stop `get(Object)` from being inherited) — so the
+/// supertype closure is always walked, not skipped once `owner` has any
+/// same-named member. "Same signature" is real (arity, trailing-vararg-ness)
+/// read straight from the source item tree for a source-origin member — see
+/// `member_arity` — falling back to conservative name-only shadowing
+/// (matching this function's pre-fix behavior exactly) for anything whose
+/// real arity can't be determined, e.g. a classpath/bytecode member (no
+/// per-parameter classpath signature data is modeled yet at all) or a
+/// non-method member (field/property/... — these have no overloads to
+/// discriminate between in the first place).
+///
+/// A value name inherited from two unrelated supertypes (two interfaces each
+/// declaring `x` with a distinct, both-determined signature) yields two
+/// candidates with distinct owners; a diamond (one declaration reached by
+/// several paths, or two declarations sharing the same signature) collapses
+/// to a single candidate. General-purpose: unlike `enclosing_class_members`,
+/// `owner` can be *any* resolved type, not just the type enclosing the
+/// current function — e.g. a Kotlin `by`-delegate's own type, for
+/// delegate-operator (`getValue`/`setValue`/`provideDelegate`) lookup.
+pub fn members_over_type_closure<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    name: &str,
+    from_file: FileId,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    members_over_type_closure_impl(db, owner, name, from_file, true)
+}
+
+/// Whether a subtype of `owner` inherits its member `member`: every member
+/// but a static method of an interface, which belongs to that interface
+/// alone (JLS 8.4.8, 9.4.1), so `Gauge.builder` never reaches the
+/// `Meter.builder` of an interface `Gauge` extends. Each walk that collects a
+/// type's members from its supertypes asks this. A private member is not
+/// inherited either (JLS 8.2), but a walk still finds it to report the access
+/// error javac gives when nothing else of its name is in scope, so that rule
+/// is the access check's.
+pub fn is_inherited<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    member: &vlie_def::MemberDecl,
+) -> bool {
+    !(matches!(member.kind, vlie_def::MemberDeclKind::Method { .. })
+        && member.modifiers.contains(vlie_def::Modifiers::STATIC)
+        && vlie_def::type_decl(db, owner).kind(db).is_interface_like())
+}
+
+/// Whether `subtype` inherits `member` declared on its supertype `owner`
+/// (JLS 8.4.8, 9.2, 9.4.1): excludes static methods of an interface, and when
+/// `subtype` is an interface (`Interface` or `AnnotationDecl`) excludes
+/// non-`public` members of class supertypes (`protected Object.clone()` and
+/// `Object.finalize()`), because under JLS 9.2 an interface implicitly declares
+/// only `Object`'s `public` instance methods.
+pub fn is_inherited_by<'db>(
+    db: &'db dyn Db,
+    subtype: TypeId<'db>,
+    owner: TypeId<'db>,
+    member: &vlie_def::MemberDecl,
+) -> bool {
+    if !is_inherited(db, owner, member) {
+        return false;
+    }
+    let subtype_is_interface = matches!(
+        vlie_def::type_decl(db, subtype).kind(db),
+        vlie_def::DeclKind::Interface
+            | vlie_def::DeclKind::FunInterface
+            | vlie_def::DeclKind::AnnotationDecl
+    );
+    if subtype_is_interface {
+        let owner_is_interface = matches!(
+            vlie_def::type_decl(db, owner).kind(db),
+            vlie_def::DeclKind::Interface
+                | vlie_def::DeclKind::FunInterface
+                | vlie_def::DeclKind::AnnotationDecl
+        );
+        if !owner_is_interface
+            && (member.visibility != vlie_def::Visibility::Public
+                || member.modifiers.contains(vlie_def::Modifiers::STATIC))
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// How a [`MemberShape`] keys a parameter's class.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ParamKeys {
+    /// By the class it names: a source parameter through its declaring
+    /// file's import map, a class file's by its binary name (REQ-7933).
+    Resolved,
+    /// By its simple name, for the static imports `file_import_map` itself
+    /// resolves: reading a declaring file's import map there would make the
+    /// query depend on itself whenever two files import each other's
+    /// members statically.
+    Written,
+}
+
+/// [`members_over_type_closure`], filtered by access only when
+/// `enforce_visibility` is set.
+pub(crate) fn members_over_type_closure_impl<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    name: &str,
+    from_file: FileId,
+    enforce_visibility: bool,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    members_over_type_closure_keyed(
+        db,
+        owner,
+        name,
+        from_file,
+        enforce_visibility,
+        ParamKeys::Resolved,
+    )
+}
+
+/// [`members_over_type_closure_impl`] with the parameter keys `keys` names.
+pub(crate) fn members_over_type_closure_keyed<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    name: &str,
+    from_file: FileId,
+    enforce_visibility: bool,
+    keys: ParamKeys,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    let key = MemberClosureKey::new(
+        db,
+        owner,
+        SmolStr::new(name),
+        from_file,
+        enforce_visibility,
+        keys,
+    );
+    member_closure(db, key).iter().cloned().collect()
+}
+
+/// One member closure's inputs: the type, the member name, the file the
+/// members are read from, whose package declaration gives the package
+/// access is judged from, whether access filters them, and how a
+/// parameter's class keys a member's shape.
+#[salsa::interned(debug)]
+struct MemberClosureKey<'db> {
+    #[returns(clone)]
+    owner: TypeId<'db>,
+    #[returns(ref)]
+    name: SmolStr,
+    #[returns(clone)]
+    from_file: FileId,
+    #[returns(clone)]
+    enforce_visibility: bool,
+    #[returns(clone)]
+    keys: ParamKeys,
+}
+
+/// Size [`member_closure`]'s memos for `budget`, from its declared `lru` of
+/// 1024: eight times a per-file query's, because one body asks for many
+/// members; and the visible-name lists' (see
+/// [`visible_names::set_memo_capacity`]).
+pub(crate) fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
+    if let Some(cap) = budget.capacity(1024, 64) {
+        member_closure::set_lru_capacity(db, cap);
+    }
+    lookup::set_memo_capacity(db, budget);
+    visible_names::set_memo_capacity(db, budget);
+}
+
+/// The members of a name over a type's supertype closure, memoized: every
+/// call naming one member of a type from one file reads the same closure,
+/// and walking it compares each inherited member's shape with every one
+/// claimed before it.
+///
+/// No query cycle runs through it: it reads declarations, supertypes and,
+/// for [`ParamKeys::Resolved`], the declaring files' import maps, and the
+/// import map asks it only with [`ParamKeys::Written`], which reads no
+/// import map. It evaluates no constant, so the cycle that
+/// `source_field_constant` recovers from, two fields whose initializers
+/// read each other, passes through it only as a completed call.
+// SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
+// retention check for this query's output. A `ResolvedName` holds only
+// interned handles (`TypeId`, `FunctionLoc`, `BindingId`) and owned data
+// (`PackageName`, `FileId`, indices), so nothing here borrows from storage a
+// later revision could replace. Backdating runs on its derived `PartialEq`.
+#[salsa::tracked(lru = 1024, returns(clone), unsafe(non_salsa_values))]
+fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[ResolvedName<'db>]> {
+    let owner = key.owner(db);
+    let name = key.name(db).as_str();
+    let from_file = key.from_file(db);
+    // The file's own package declaration, which its import map also takes:
+    // the item tree reads no import map, so this keeps the closure off the
+    // cycle `ParamKeys::Written` avoids.
+    let from_package = db
+        .lookup_file(from_file)
+        .map(|sf| shared::package_to_string(&vlie_def::queries::file_header(db, sf).package))
+        .unwrap_or_default();
+    let from_package = from_package.as_str();
+    let enforce_visibility = key.enforce_visibility(db);
+    let keys = key.keys(db);
+    let root_subst = Substitution::default();
+    let own = visible_members_of(
+        db,
+        owner,
+        name,
+        from_file,
+        from_package,
+        enforce_visibility,
+        keys,
+        &root_subst,
+    );
+
+    // Real (arity, trailing-vararg) shapes already claimed, seeded from
+    // `owner`'s own declarations, which always win outright (so `own`'s own
+    // entries never suppress one another). `any_seen` additionally records
+    // whether *anything* of this name has been claimed yet at all, for the
+    // conservative (undetermined-shape) fallback below.
+    //
+    // Tracked one flag per [`MemberNamespace`] — JLS §6.5.6.1 (bare-name
+    // expressions always resolve to a field, never a method) keeps fields
+    // and methods in separate namespaces, so a class declaring its own
+    // method `invocationListeners(...)` must not shadow an inherited
+    // *field* `invocationListeners` of the same name (or vice versa): they
+    // are different members, not competing overloads. One flag shared by
+    // both namespaces would let either kind blot out the
+    // other, so `for (InvocationListener l : invocationListeners)` — the
+    // inherited `protected List<InvocationListener> invocationListeners`
+    // field, hidden behind a same-named `invocationListeners(...)` method
+    // the subclass itself also declares — resolved to nothing at all
+    // (J06005 "cannot find method 'iterator'").
+    let mut out: SmallVec<[Option<ResolvedName<'db>>; 1]> = SmallVec::new();
+    // What the walk has claimed of each known shape, one entry per shape;
+    // see [`ShapeClaim`].
+    let mut claims: rustc_hash::FxHashMap<Shape, ShapeClaim<'db>> =
+        rustc_hash::FxHashMap::default();
+    let mut any_seen: [bool; 2] = [false, false];
+    let owner_decl = vlie_def::type_decl_from(db, from_file, owner);
+    let owner_is_interface = matches!(
+        owner_decl.kind(db),
+        vlie_def::DeclKind::Interface
+            | vlie_def::DeclKind::FunInterface
+            | vlie_def::DeclKind::AnnotationDecl
+    );
+    for (ns, sig, resolved) in own {
+        any_seen[ns.idx()] = true;
+        if let Some(shape) = sig {
+            let claim = claims.entry(shape).or_default();
+            if ns == MemberNamespace::Method && !owner_is_interface {
+                claim.by_class = true;
+                if let ResolvedName::Member { member_index, .. } = resolved
+                    && owner_decl.member(db, member_index).is_some_and(|m| {
+                        !m.modifiers.contains(vlie_def::Modifiers::ABSTRACT)
+                            && !m.modifiers.contains(vlie_def::Modifiers::STATIC)
+                    })
+                {
+                    claim.by_concrete_class = true;
+                }
+            }
+            claim.seen[ns.idx()] = true;
+        }
+        out.push(Some(resolved));
+    }
+
+    // Breadth-first, level by level, walking the *entire* closure — not just
+    // the first level that yields a new candidate. A member declared at a
+    // shallower level shadows a same-shape (or undetermined-shape) one at a
+    // deeper level (JLS §8.3/§6.4.1) *regardless* of whether the shallower
+    // one is a class or an interface: the overwhelmingly common case this
+    // guards is a class `implements` an interface it also concretely
+    // overrides — the class's own superclass-chain declaration (found at a
+    // shallow level) is the *same member* the interface declares further
+    // down the closure, not a second, competing overload. That shadowing is
+    // enforced per-candidate via `claims`/`any_seen` below, which is why
+    // the walk can safely continue past a level with new candidates instead
+    // of stopping there outright — stopping unconditionally instead
+    // shadowed a *differently-shaped* deeper overload by simple name alone
+    // whenever a shallower level happened to introduce any new shape at all
+    // (`List` extends both `Seq`, declaring `iterator(int)`, and — one level
+    // further, through `Traversable` — the unrelated no-arg `iterator()`;
+    // finding `iterator(int)` at the shallow level stopped the walk before
+    // it ever reached `iterator()`, leaving the 0-arg call with no matching
+    // candidate at all). Two candidates found at the *same* level are only
+    // kept as two when their shapes differ (a genuine ambiguity, e.g. two
+    // unrelated interfaces each declaring differently-shaped `name`
+    // overloads) — checked against a snapshot of shapes claimed *before*
+    // this level, so same-level siblings never suppress one another,
+    // matching how `owner`'s own batch above is seeded.
+    //
+    // A field hides every field of its name that its class's supertypes
+    // declare, whatever its access (JLS 8.3), so the fields a path through
+    // the closure can reach end at the first type on it that declares one:
+    // javac's `Resolve.findField` returns at that type, with an access error
+    // when the walk can't see the field, and otherwise recurses into the
+    // superclass and each interface, keeping a field found on another path
+    // over the access error. Each frontier entry carries whether a type on
+    // its path declared a field of the name, and an entry so marked yields
+    // no field. elasticsearch's `TransportMasterNodeAction` declares a
+    // private `logger` that hides `TransportAction`'s protected one from its
+    // subclasses, while jetty's `ResourceFactoryInternals.LifeCycle` still
+    // sees `ResourceFactory.LOG` through an interface beside
+    // `AbstractLifeCycle`, whose private `LOG` hides nothing on that path.
+    //
+    // `visited` maps each type walked to whether its fields were hidden
+    // then; a type first reached on a hiding path is walked again for its
+    // fields alone when a path that hides nothing reaches it later.
+    let mut visited: rustc_hash::FxHashMap<TypeId<'db>, bool> = rustc_hash::FxHashMap::default();
+    visited.insert(owner, false);
+    // Field hiding is Java's rule, read where Java code names the field.
+    let hiding = enforce_visibility
+        && db
+            .lookup_file(from_file)
+            .is_some_and(|sf| sf.language(db) == Language::Java);
+    let owner_hides = hiding && declares_field_named(db, from_file, owner, name);
+    let mut frontier: Vec<(TypeId<'db>, Substitution, bool)> =
+        supertype_edges_of(db, from_file, owner, keys, &root_subst)
+            .into_iter()
+            .map(|(tid, subst)| (tid, subst, owner_hides))
+            .collect();
+    let mut level = 0;
+    while !frontier.is_empty() {
+        // Each entry carries `(ns, sig, resolved, is_interface, is_concrete_class_method)`.
+        let mut level_new: Vec<(MemberNamespace, MemberShape, ResolvedName<'db>, bool, bool)> =
+            Vec::new();
+        let mut next: Vec<(TypeId<'db>, Substitution, bool)> = Vec::new();
+        for (tid, subst, fields_hidden) in frontier {
+            let fields_only = match visited.get(&tid) {
+                None => false,
+                Some(true) if !fields_hidden => true,
+                Some(_) => continue,
+            };
+            visited.insert(tid, fields_hidden);
+            let decl = vlie_def::type_decl_from(db, from_file, tid);
+            let tid_is_interface = matches!(
+                decl.kind(db),
+                vlie_def::DeclKind::Interface
+                    | vlie_def::DeclKind::FunInterface
+                    | vlie_def::DeclKind::AnnotationDecl
+            );
+            let hides_supertypes =
+                fields_hidden || (hiding && declares_field_named(db, from_file, tid, name));
+            for (ns, sig, r) in visible_members_of(
+                db,
+                tid,
+                name,
+                from_file,
+                from_package,
+                enforce_visibility,
+                keys,
+                &subst,
+            ) {
+                let walked = match ns {
+                    MemberNamespace::Value => !fields_hidden,
+                    MemberNamespace::Method => !fields_only,
+                };
+                if !walked {
+                    continue;
+                }
+                // A supertype's private member is no member of `owner` (JLS
+                // 8.2), even where the code could access it, as a nested
+                // class's from its anonymous subclass in the same top-level
+                // class: javac's access check fails it for that site, so the
+                // simple name reads on to the enclosing class's field.
+                let mut is_concrete_class_method = false;
+                if let ResolvedName::Member { member_index, .. } = r
+                    && let Some(m) = decl.member(db, member_index)
+                {
+                    if !is_inherited_by(db, owner, tid, &m)
+                        || enforce_visibility && m.visibility == vlie_def::Visibility::Private
+                    {
+                        continue;
+                    }
+                    if ns == MemberNamespace::Method && !tid_is_interface {
+                        // JLS 8.4.8.3: only a `public` concrete superclass
+                        // method can override a `public` interface method.
+                        is_concrete_class_method = m.visibility == vlie_def::Visibility::Public
+                            && !m.modifiers.contains(vlie_def::Modifiers::ABSTRACT)
+                            && !m.modifiers.contains(vlie_def::Modifiers::STATIC);
+                    }
+                }
+                let claim = sig.as_ref().and_then(|shape| claims.get(shape));
+                if ns == MemberNamespace::Method
+                    && tid_is_interface
+                    && claim.is_some_and(|c| c.by_concrete_class)
+                {
+                    continue;
+                }
+                // Only interfaces claimed the shape, and none of them is
+                // related to `tid`, so no method kept overrides `tid`'s.
+                let beside_unrelated = ns == MemberNamespace::Method
+                    && tid_is_interface
+                    && claim.is_some_and(|c| {
+                        !c.by_class
+                            && !c.interface_entries.is_empty()
+                            && c.interface_entries.iter().all(|&(_, earlier)| {
+                                earlier != tid
+                                    && !reaches_supertype(db, from_file, keys, earlier, tid)
+                                    && !reaches_supertype(db, from_file, keys, tid, earlier)
+                            })
+                    });
+                let shadowed = match &sig {
+                    // Field hiding follows each inheritance path independently (JLS 8.3).
+                    // The path flag already removed declarations hidden on this path.
+                    _ if hiding && ns == MemberNamespace::Value => {
+                        out.iter().flatten().any(|seen| seen == &r)
+                    }
+                    Some(_) => claim.is_some_and(|c| c.seen[ns.idx()]) && !beside_unrelated,
+                    None => any_seen[ns.idx()],
+                };
+                if !shadowed {
+                    level_new.push((ns, sig, r, tid_is_interface, is_concrete_class_method));
+                } else if ns == MemberNamespace::Method
+                    && !owner_is_interface
+                    && is_concrete_class_method
+                    && sig.is_some()
+                    && !claim.is_some_and(|c| c.by_class)
+                {
+                    // A concrete superclass method overrides any shallower
+                    // interface method of the same shape (JLS 8.4.8), even
+                    // when the superclass does not implement the interface.
+                    level_new.push((ns, sig, r, false, true));
+                } else if ns == MemberNamespace::Method
+                    && let Some(shape) = &sig
+                    && let Some(claim) = claims.get_mut(shape)
+                    && let Some((position, earlier)) = claim.claimed_by
+                    && earlier != tid
+                    && out[position].is_some()
+                    && reaches_supertype(db, from_file, keys, tid, earlier)
+                {
+                    out[position] = Some(r);
+                    claim.claimed_by = Some((position, tid));
+                    for (_, claimer) in &mut claim.interface_entries {
+                        if *claimer == earlier {
+                            *claimer = tid;
+                        }
+                    }
+                }
+            }
+            next.extend(
+                supertype_edges_of(db, from_file, tid, keys, &subst)
+                    .into_iter()
+                    .map(|(next_tid, next_subst)| (next_tid, next_subst, hides_supertypes)),
+            );
+        }
+        level += 1;
+        // A class method of this level claims its shape for classes, and a
+        // concrete one evicts the interface methods of its shape claimed on
+        // an earlier level and keeps out those of this one.
+        for (ns, sig, _, tid_is_interface, is_concrete_class_method) in &level_new {
+            if *ns == MemberNamespace::Method
+                && !*tid_is_interface
+                && let Some(shape) = sig
+            {
+                let mark = |claim: &mut ShapeClaim<'db>, out: &mut SmallVec<_>| {
+                    claim.by_class = true;
+                    if *is_concrete_class_method {
+                        claim.by_concrete_class = true;
+                        claim.concrete_class_level = Some(level);
+                        for (pos, _) in std::mem::take(&mut claim.interface_entries) {
+                            out[pos] = None;
+                        }
+                    }
+                };
+                match claims.get_mut(shape) {
+                    Some(claim) => mark(claim, &mut out),
+                    None => mark(claims.entry(shape.clone()).or_default(), &mut out),
+                }
+            }
+        }
+        for (ns, sig, r, tid_is_interface, _) in level_new {
+            if ns == MemberNamespace::Method
+                && tid_is_interface
+                && let Some(shape) = &sig
+                && claims
+                    .get(shape)
+                    .is_some_and(|c| c.concrete_class_level == Some(level))
+            {
+                continue;
+            }
+            any_seen[ns.idx()] = true;
+            let pos = out.len();
+            if let Some(shape) = sig {
+                let claim = claims.entry(shape).or_default();
+                if ns == MemberNamespace::Method
+                    && let ResolvedName::Member { owner, .. } = &r
+                {
+                    claim.claimed_by = Some((pos, *owner));
+                    if tid_is_interface {
+                        claim.interface_entries.push((pos, *owner));
+                    }
+                }
+                claim.seen[ns.idx()] = true;
+            }
+            out.push(Some(r));
+        }
+        frontier = next;
+    }
+    out.into_iter().flatten().collect()
+}
+
+/// A member's key in a closure walk: its real (arity, trailing-vararg,
+/// parameter classes) shape.
+type Shape = (usize, bool, Vec<smol_str::SmolStr>);
+
+/// What a closure walk has claimed of one [`Shape`], in
+/// [`members_over_type_closure_keyed`].
+#[derive(Default)]
+struct ShapeClaim<'db> {
+    /// Whether a member of the shape was claimed, per [`MemberNamespace`].
+    seen: [bool; 2],
+    /// The inherited method the shape was first claimed by, as its position
+    /// in the walk's output and its declaring type. A method a shallower
+    /// path reaches first is still overridden by one a subtype of its
+    /// declaring type declares further down (JLS 8.4.8, 9.4.1):
+    /// `GenericNode`'s `ancestors()` overrides `Node`'s even where another
+    /// interface reaches `Node` in fewer steps, and the overriding one
+    /// replaces it.
+    claimed_by: Option<(usize, TypeId<'db>)>,
+    /// Whether a class method, concrete or abstract, claimed the shape, so a
+    /// closer abstract class method still hides a deeper concrete one.
+    by_class: bool,
+    /// Whether a concrete class method claimed the shape: a concrete
+    /// instance method inherited from a superclass overrides any method of
+    /// the same erased signature from a superinterface, even when the
+    /// superclass doesn't implement that interface (JLS 8.4.8, BUG-1002).
+    by_concrete_class: bool,
+    /// The level of the walk on which a concrete class method claimed the
+    /// shape, whose interface methods of the shape it keeps out.
+    concrete_class_level: Option<usize>,
+    /// The inherited interface methods kept for the shape, each as its
+    /// position in the walk's output and its declaring type. A deeper or
+    /// same-level concrete superclass method evicts them all. An interface
+    /// method of the shape that none of their types extends, and that
+    /// extends none of them, is overridden by none of them and inherited
+    /// beside them (JLS 9.4.1), so the call's selection reads every one and
+    /// picks among them by return type (JLS 15.12.2.5).
+    interface_entries: Vec<(usize, TypeId<'db>)>,
+}
+
+/// Whether `sup` is a proper supertype of `sub`, through the supertype
+/// clauses as `from` reads them.
+fn reaches_supertype<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    keys: ParamKeys,
+    sub: TypeId<'db>,
+    sup: TypeId<'db>,
+) -> bool {
+    let root = Substitution::default();
+    let mut seen = rustc_hash::FxHashSet::default();
+    let mut stack = vec![sub];
+    while let Some(t) = stack.pop() {
+        for (s, _) in supertype_edges_of(db, from, t, keys, &root) {
+            if s == sup {
+                return true;
+            }
+            if seen.insert(s) && seen.len() < MAX_SUPERTYPE_WALK {
+                stack.push(s);
+            }
+        }
+    }
+    false
+}
+
+/// A bound on the types [`reaches_supertype`] walks, far beyond any real
+/// hierarchy.
+const MAX_SUPERTYPE_WALK: usize = 4096;
+
+/// Whether `tid` declares a field named `name`, whatever its access.
+fn declares_field_named<'db>(
+    db: &'db dyn Db,
+    from_file: FileId,
+    tid: TypeId<'db>,
+    name: &str,
+) -> bool {
+    vlie_def::source_facade_parts(db, tid)
+        .into_iter()
+        .any(|part| {
+            vlie_def::type_decl_from(db, from_file, part)
+                .members_by_name(db, &Name::new(name))
+                .iter()
+                .any(|m| matches!(m.kind, vlie_def::MemberDeclKind::Field { .. }))
+        })
+}
+
+/// The two member namespaces a bare name can occupy (JLS §6.5.6.1): a value
+/// expression using a simple name always resolves to a *field*, never a
+/// method of the same name, so the two never shadow each other during the
+/// supertype-closure walk above — only same-namespace shadowing (an
+/// overload of the same method, or a re-declared field) is real shadowing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MemberNamespace {
+    Method,
+    Value,
+}
+
+impl MemberNamespace {
+    fn idx(self) -> usize {
+        match self {
+            MemberNamespace::Method => 0,
+            MemberNamespace::Value => 1,
+        }
+    }
+}
+
+/// Direct super-types (superclass + interfaces) of `tid`, as the
+/// compilation of `from` reads it (ADR-0571).
+fn supertypes_of<'db>(db: &'db dyn Db, from: FileId, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
+    match tid.origin(db) {
+        vlie_salsa::DeclOrigin::Local { .. } => {
+            if let Some((creator, idx)) = vlie_hir::declaring_body(db, tid) {
+                return written_supertype_ids(db, creator, vlie_hir::InnerClass::Local(idx));
+            }
+        }
+        vlie_salsa::DeclOrigin::Anonymous { .. } => {
+            if let Some((creator, idx)) = vlie_hir::declaring_body(db, tid) {
+                return written_supertype_ids(db, creator, vlie_hir::InnerClass::Anonymous(idx));
+            }
+        }
+        _ => {}
+    }
+    let decl = vlie_def::type_decl_from(db, from, tid);
+    let mut v: Vec<TypeId<'db>> = decl.interfaces(db).to_vec();
+    if let Some(sc) = decl.superclass(db) {
+        v.push(sc);
+    }
+    v
+}
+
+/// `tid`'s own class type parameters, substituted through the inheritance
+/// chain so far, keyed by the substituted type parameter's position in its
+/// *declaring* class — see [`member_arity`]'s `erase` closure, the only
+/// consumer.
+type Substitution = rustc_hash::FxHashMap<u16, smol_str::SmolStr>;
+
+/// Direct super-types of `tid`, each paired with the [`Substitution`] valid
+/// for erasing a member declared directly on it (JLS §8.4.2: an override is
+/// matched against the erasure of the inherited signature *after*
+/// substituting the type arguments the subtype's `extends`/`implements`
+/// clause actually supplies — not the declaring class's own, unrelated
+/// bound). `subst` is the substitution already valid at `tid`, used to
+/// resolve a supertype argument that is itself `tid`'s own type parameter
+/// rather than a concrete type, so the composition threads all the way from
+/// the original query root down to whatever level is being visited.
+fn supertype_edges_of<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    tid: TypeId<'db>,
+    keys: ParamKeys,
+    subst: &Substitution,
+) -> Vec<(TypeId<'db>, Substitution)> {
+    let decl = vlie_def::type_decl_from(db, from, tid);
+    supertypes_of(db, from, tid)
+        .into_iter()
+        .map(|next| {
+            let mut next_subst = Substitution::default();
+            for (i, arg) in decl.supertype_type_args(db, next).iter().enumerate() {
+                if let Some(key) = erase_supertype_arg(db, arg, keys, subst) {
+                    next_subst.insert(i as u16, key);
+                }
+            }
+            (next, next_subst)
+        })
+        .collect()
+}
+
+/// Erases one type argument `tid` supplies to a supertype's own type
+/// parameter (see [`vlie_def::SupertypeTypeArg`]) to the same
+/// [`type_ref_shape_key`]-style name key `member_arity` uses, or `None` when
+/// it can't be determined (an unresolved/wildcard argument, or a reference
+/// back to a type parameter the caller's own `subst` has no entry for —
+/// e.g. the walk's root class used raw, with a genuinely free parameter of
+/// its own). The caller falls back to the declaring class's bound in that
+/// case, exactly as if no substitution info existed at all.
+fn erase_supertype_arg<'db>(
+    db: &'db dyn Db,
+    arg: &vlie_def::SupertypeTypeArg<'db>,
+    keys: ParamKeys,
+    subst: &Substitution,
+) -> Option<smol_str::SmolStr> {
+    match arg {
+        vlie_def::SupertypeTypeArg::OwnTypeParam(idx) => subst.get(idx).cloned(),
+        vlie_def::SupertypeTypeArg::Concrete(tid, ..) => match keys {
+            ParamKeys::Resolved => Some(class_key(&tid.fqn(db))),
+            ParamKeys::Written => tid.fqn(db).class_path.last().cloned(),
+        },
+        // The same keys `type_ref_shape_key` gives an array and a primitive.
+        vlie_def::SupertypeTypeArg::Array(element) => erase_supertype_arg(db, element, keys, subst)
+            .map(|key| smol_str::SmolStr::new(format!("[{key}"))),
+        vlie_def::SupertypeTypeArg::Primitive(p) => Some(smol_str::SmolStr::new(format!("{p:?}"))),
+        vlie_def::SupertypeTypeArg::EnclosingTypeParam { .. }
+        | vlie_def::SupertypeTypeArg::Extends(_)
+        | vlie_def::SupertypeTypeArg::Super(_)
+        | vlie_def::SupertypeTypeArg::Wildcard
+        | vlie_def::SupertypeTypeArg::Unresolved => None,
+    }
+}
+
+/// A method's real (arity, trailing-vararg) shape, or `None` when it can't be
+/// determined — see [`member_signature`].
+type MemberShape = Option<Shape>;
+
+/// How [`type_ref_shape_key`] names a class type: its canonical name where
+/// the declaring context resolves it, `None` to fall back to the written
+/// simple name.
+type NamedKey<'a> = &'a dyn Fn(&vlie_def::TypeRef) -> Option<smol_str::SmolStr>;
+
+/// A class's key in a [`MemberShape`]: its package and its nesting joined by
+/// `.`, as a class file names it (`com.fasterxml.jackson.core.JsonParser.Feature`).
+fn class_key(fqn: &vlie_salsa::FqName) -> smol_str::SmolStr {
+    let mut key = fqn.package.to_string();
+    for segment in fqn.class_path.iter() {
+        if !key.is_empty() {
+            key.push('.');
+        }
+        key.push_str(segment);
+    }
+    smol_str::SmolStr::new(key)
+}
+
+/// The key of a class type a class file names: its qualifier, which is its
+/// package and its enclosing classes, then its own name. `None` for a class
+/// of the unnamed package, which keys by its simple name.
+fn bytecode_named_key(tr: &vlie_def::TypeRef) -> Option<smol_str::SmolStr> {
+    let vlie_def::TypeRef::Named {
+        qualifier, name, ..
+    } = tr
+    else {
+        return None;
+    };
+    if qualifier.is_empty() {
+        return None;
+    }
+    let mut key = qualifier
+        .iter()
+        .map(|segment| segment.as_str())
+        .collect::<Vec<_>>()
+        .join(".");
+    key.push('.');
+    key.push_str(name.as_str());
+    Some(smol_str::SmolStr::new(key))
+}
+
+/// A generics-erasure-agnostic fingerprint of a parameter's declared type,
+/// for shadowing's same-signature comparison: the class it names, ignoring
+/// type arguments and nullability. A class keys by its canonical name where
+/// `named` resolves it, because a simple name alone is shared by unrelated
+/// classes: jackson's `CBORFactory.configure(CBORParser.Feature, boolean)`
+/// keyed the same as its superclass's `configure(JsonParser.Feature,
+/// boolean)`, so it hid it, and javac hides only an override (JLS 8.4.8).
+/// Two overloads that differ only in *arity* look identical under this key
+/// when their fixed prefix matches, which is fine: full arity is still
+/// compared alongside this separately.
+fn type_ref_shape_key(tr: &vlie_def::TypeRef, named: NamedKey<'_>) -> smol_str::SmolStr {
+    use vlie_def::TypeRef;
+    match tr {
+        TypeRef::Named { name, .. } => {
+            named(tr).unwrap_or_else(|| smol_str::SmolStr::new(name.as_str()))
+        }
+        TypeRef::TypeVariable { name, .. } => smol_str::SmolStr::new(name.as_str()),
+        // A primitive keys by its keyword, which no class can be named, so
+        // `put(long, long)` and `put(Long, Long)` are two shapes.
+        TypeRef::Primitive(p) => smol_str::SmolStr::new(format!("{p:?}").to_lowercase()),
+        TypeRef::Array { element } => {
+            smol_str::SmolStr::new(format!("[{}", type_ref_shape_key(element, named)))
+        }
+        TypeRef::Function { .. } => smol_str::SmolStr::new("<fn>"),
+        TypeRef::Wildcard { .. } => smol_str::SmolStr::new("?"),
+        TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => {
+            type_ref_shape_key(inner, named)
+        }
+        TypeRef::Intersection(parts) => smol_str::SmolStr::new(
+            parts
+                .iter()
+                .map(|part| type_ref_shape_key(part, named))
+                .collect::<Vec<_>>()
+                .join("&"),
+        ),
+        TypeRef::Error => smol_str::SmolStr::new("<error>"),
+    }
+}
+
+/// Visible `ResolvedName::Member` candidates, each paired with its
+/// [`MemberShape`], named `name` declared directly in `owner` (not
+/// inherited), filtered by access from `from_file`/`from_package`. A Kotlin
+/// multi-file facade class declares the members of every part, each a member
+/// of its own part (see [`vlie_def::source_facade_parts`]).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameters not yet grouped; #865"
+)]
+fn visible_members_of<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    name: &str,
+    from_file: vlie_common::FileId,
+    from_package: &str,
+    enforce_visibility: bool,
+    keys: ParamKeys,
+    subst: &Substitution,
+) -> SmallVec<[(MemberNamespace, MemberShape, ResolvedName<'db>); 1]> {
+    let mut found = SmallVec::new();
+    if matches!(
+        owner.origin(db),
+        vlie_salsa::DeclOrigin::Local { .. } | vlie_salsa::DeclOrigin::Anonymous { .. }
+    ) {
+        if let Some(members) = vlie_hir::local_or_anon_members(db, owner) {
+            for (i, m) in members.iter().enumerate() {
+                if member_name(m) != Some(name) {
+                    continue;
+                }
+                let ns = if matches!(m, vlie_def::MemberItem::Method(_)) {
+                    MemberNamespace::Method
+                } else {
+                    MemberNamespace::Value
+                };
+                let shape = if ns == MemberNamespace::Method {
+                    member_arity(db, from_file, owner, i as u32, keys, subst)
+                } else {
+                    None
+                };
+                found.push((
+                    ns,
+                    shape,
+                    ResolvedName::Member {
+                        owner,
+                        member_index: i as u32,
+                    },
+                ));
+            }
+        }
+        return found;
+    }
+    for part in vlie_def::source_facade_parts(db, owner) {
+        let decl = vlie_def::type_decl_from(db, from_file, part);
+        let part_fqn = part.fqn(db);
+        let part_file = decl_source_file(db, part);
+        found.extend(
+            decl.members_by_name(db, &Name::new(name))
+                .iter()
+                .filter(|m| {
+                    // A class file's member follows the access its class
+                    // file states, so a package-private method of a library
+                    // superclass in another package is no member here and
+                    // doesn't shadow a static import of its name, as javac's
+                    // `Resolve.selectBest` skips a symbol that isn't
+                    // `isInheritedIn` the site.
+                    !enforce_visibility
+                        || match part_file {
+                            Some(of) => is_visible(
+                                db,
+                                m.visibility,
+                                of,
+                                &part_fqn.package,
+                                from_file,
+                                from_package,
+                            ),
+                            None => {
+                                visible_by_origin(db, part, m.visibility, from_file, from_package)
+                            }
+                        }
+                })
+                .map(|m| {
+                    let ns = if matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }) {
+                        MemberNamespace::Method
+                    } else {
+                        MemberNamespace::Value
+                    };
+                    (
+                        ns,
+                        member_signature(db, from_file, part, m, keys, subst),
+                        ResolvedName::Member {
+                            owner: part,
+                            member_index: m.member_index,
+                        },
+                    )
+                }),
+        );
+    }
+    found
+}
+
+/// `m`'s real (arity, trailing-vararg) shape for the shadowing decision in
+/// [`members_over_type_closure_impl`] — `None` when it can't be determined
+/// (see [`member_arity`] and the non-method-kind case below), in which case
+/// the caller falls back to conservative name-only shadowing.
+fn member_signature<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    owner: TypeId<'db>,
+    m: &vlie_def::MemberDecl,
+    keys: ParamKeys,
+    subst: &Substitution,
+) -> MemberShape {
+    if !matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }) {
+        return None;
+    }
+    member_arity(db, from, owner, m.member_index, keys, subst)
+}
+
+/// One parameter's shadowing key under JLS §8.4.2 erasure.
+///
+/// A parameter written as a type *variable* keys as that variable's erasure,
+/// never as the letter: a method's own type parameter erases to its first
+/// declared bound (or `Object`), and a class type parameter to whatever the
+/// subtype's `extends`/`implements` clause substituted for it along the walk
+/// (`subst`), falling back to its own first bound the same way. Anything else
+/// keys structurally ([`type_ref_shape_key`]).
+///
+/// Shared by [`member_arity`] and [`bytecode_member_arity`] so a source
+/// override and the bytecode method it overrides key identically. They did
+/// not: the bytecode side keyed a method type variable by its written name,
+/// so `ESTestCase.assertThat(T, Matcher<? super T>)` and Lucene's inherited
+/// `assertThat(T, Matcher<? extends T>)` were two shapes, neither shadowed
+/// the other, and every one of elasticsearch's 109,150 call sites reported a
+/// spurious J11006 ambiguity.
+fn erased_param_key(
+    tr: &vlie_def::TypeRef,
+    method_type_params: &[(&str, &[vlie_def::TypeRef])],
+    cls_type_params: &[(&str, &[vlie_def::TypeRef])],
+    subst: &Substitution,
+    named: NamedKey<'_>,
+) -> SmolStr {
+    // An unbounded type variable erases to `java.lang.Object`, keyed as the
+    // declaring context keys that name, so it matches a parameter written
+    // `Object` there.
+    let bound_key = |bounds: &[vlie_def::TypeRef]| match bounds.first() {
+        Some(bound) => type_ref_shape_key(bound, named),
+        None => type_ref_shape_key(
+            &vlie_def::TypeRef::Named {
+                qualifier: Box::new([vlie_def::Name::new("java"), vlie_def::Name::new("lang")]),
+                name: vlie_def::Name::new("Object"),
+                type_args: Box::new([]),
+                qualifier_args: Box::default(),
+                nullable: vlie_types::Nullability::Unknown,
+            },
+            named,
+        ),
+    };
+    let (vlie_def::TypeRef::Named { name, .. } | vlie_def::TypeRef::TypeVariable { name, .. }) = tr
+    else {
+        return type_ref_shape_key(tr, named);
+    };
+    if let Some((_, bounds)) = method_type_params.iter().find(|(n, _)| *n == name.as_str()) {
+        return bound_key(bounds);
+    }
+    match cls_type_params
+        .iter()
+        .enumerate()
+        .find(|(_, (n, _))| *n == name.as_str())
+    {
+        Some((idx, (_, bounds))) => subst
+            .get(&(idx as u16))
+            .cloned()
+            .unwrap_or_else(|| bound_key(bounds)),
+        None => type_ref_shape_key(tr, named),
+    }
+}
+
+/// Real `(arity, trailing-vararg, per-param type-name keys)` shape of the
+/// method or constructor at `owner`'s `member_index`, read directly from the
+/// source item tree.
+///
+/// The type-name keys ([`type_ref_shape_key`]) matter as much as arity for
+/// shadowing: two overloads sharing the same *arity* are still genuinely
+/// different members when their parameter *types* differ (`assertThat(T)`
+/// vs. `assertThat(Boolean)` are both arity 1) — treating arity alone as
+/// "the shape" made a subclass's single-overload override of a multi-
+/// overload inherited method (`assertThat`'s 8 arity-1 siblings) shadow
+/// *every* same-arity sibling, not just the one it actually overrides,
+/// silently dropping the other 7 from the candidate set entirely.
+///
+/// `MemberDeclKind::Method`/`Constructor`'s own `params` field names a
+/// source member's parameters but not their types, and is empty for a
+/// bytecode member (see `BytecodeTypeDecl`'s stub mapping), so `MemberDecl`
+/// alone cannot answer this; the parameter types live in the raw item tree
+/// for a source-origin type.
+///
+/// `None` if `member_index` doesn't land on a `Method`/`Constructor` item.
+/// Delegates to [`bytecode_member_arity`] for a non-source `owner`.
+fn member_arity<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    owner: TypeId<'db>,
+    member_index: u32,
+    param_keys: ParamKeys,
+    subst: &Substitution,
+) -> Option<(usize, bool, Vec<smol_str::SmolStr>)> {
+    let file = match owner.origin(db) {
+        DeclOrigin::Source(f) => f,
+        DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } => {
+            // A local class may declare type parameters of its own, which
+            // key as their erasure as a member class's do; an anonymous
+            // class declares none (JLS 15.9.5).
+            let local_class = match owner.origin(db) {
+                DeclOrigin::Local { .. } => Some(vlie_hir::local_class_item(db, owner)?),
+                _ => None,
+            };
+            let members = match &local_class {
+                Some(class) => class.members.clone(),
+                None => vlie_hir::local_or_anon_members(db, owner)?,
+            };
+            let member = members.get(member_index as usize)?;
+            let params: &[vlie_def::ParamItem] = match member {
+                vlie_def::MemberItem::Method(f) => &f.params,
+                vlie_def::MemberItem::Constructor(c) => &c.params,
+                _ => return None,
+            };
+            let is_vararg = params
+                .last()
+                .is_some_and(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG));
+            let method_tps: Vec<(&str, &[vlie_def::TypeRef])> = match member {
+                vlie_def::MemberItem::Method(f) => f
+                    .type_params
+                    .iter()
+                    .map(|tp| (tp.name.as_str(), &*tp.bounds))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let cls_tps: Vec<(&str, &[vlie_def::TypeRef])> = local_class
+                .iter()
+                .flat_map(|class| class.type_params.iter())
+                .map(|tp| (tp.name.as_str(), &*tp.bounds))
+                .collect();
+            let source_file = db.lookup_file(file)?;
+            let owner_fqn = owner.fqn(db);
+            let map = (param_keys == ParamKeys::Resolved)
+                .then(|| crate::file_import_map(db, source_file));
+            let named = |tr: &vlie_def::TypeRef| {
+                let map = map.as_ref()?;
+                crate::receivers::resolve_type_ref_to_id_in_class_scope(
+                    db,
+                    map,
+                    tr,
+                    &owner_fqn.class_path,
+                )
+                .map(|tid| class_key(&tid.fqn(db)))
+            };
+            let keys = params
+                .iter()
+                .map(|p| erased_param_key(&p.type_ref, &method_tps, &cls_tps, subst, &named))
+                .collect();
+            return Some((params.len(), is_vararg, keys));
+        }
+        _ => return bytecode_member_arity(db, from, owner, member_index, param_keys, subst),
+    };
+    let source_file = db.lookup_file(file)?;
+    let tree =
+        vlie_def::declarations_in(db, vlie_def::ClassViewKey::of_file(db, from), source_file);
+    let owner_fqn = owner.fqn(db);
+
+    // `owner_fqn`'s `class_path` names `owner`'s full nesting chain
+    // (`DynamicType.Builder.AbstractBase.UsingTypeWriter`, not just
+    // `UsingTypeWriter`) — a single-segment top-level scan here missed every
+    // nested class's own members entirely (`Option::None`, the same gap
+    // `enclosing_class_members` once had), and the caller's shadowing
+    // fallback for an undeterminable shape (`None => any_seen`) then treated
+    // *every* same-named member on a nested owner as shadowed by whatever
+    // was already found shallower — even when the two have unrelated arity
+    // (Byte Buddy's `AbstractBase.UsingTypeWriter.toTypeWriter(TypePool)`
+    // silently dropped from the candidate set of a bare call whose own class
+    // declared only the unrelated 0-arg `toTypeWriter()` overload, J11001).
+    let cls = vlie_def::class_item_for_fqn(tree, &owner_fqn)?;
+
+    // `member_index` is the member's raw position in `cls.members` — a
+    // `Nested`/`TypeAlias` entry still occupies a slot even though
+    // `SourceTypeDecl::build_members` emits no `MemberDecl` for it (see that
+    // function's own indexing comment). This must therefore index
+    // `cls.members` directly, not re-derive a "callable/data members
+    // only" ordinal that skips those slots — doing so drifts the index
+    // by one past every `Nested`/`TypeAlias` sibling declared before
+    // `member_index`, silently returning the arity of a *different*,
+    // later member (e.g. a class declaring a nested `TestTemplateProvider`
+    // helper type before an overridden `assertThat(Iterable<T>)`
+    // resolved that override's own shape as some unrelated later
+    // method's, so it never matched the inherited overload's shape and
+    // both stayed in the candidate set as a spurious ambiguity).
+    let member = cls.members.get(member_index as usize)?;
+    let params: &[vlie_def::ParamItem] = match member {
+        vlie_def::MemberItem::Method(f) => &f.params,
+        vlie_def::MemberItem::Constructor(c) => &c.params,
+        _ => return None,
+    };
+    let is_vararg = params
+        .last()
+        .is_some_and(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG));
+    // JLS §8.4.2: an override's signature is compared against the
+    // *erasure* of the inherited one, so a parameter written as a type
+    // variable must key as its erasure — not as the letter `T`. For a
+    // *class* type parameter, that erasure is whatever concrete type the
+    // subtype's `extends`/`implements` clause actually substitutes for
+    // it along the path from the walk's root down to `owner` (`subst`,
+    // built by `supertype_edges_of`); a method's own type parameter is
+    // never substituted that way (it is fresh at every call), and a
+    // class type parameter `subst` has no entry for (the walk's root
+    // used raw, with a genuinely free parameter of its own) falls back
+    // to its first declared bound, or `Object` when unbounded. Without
+    // some erasure here, an override written `ser(Object v, …)` of an
+    // inherited `ser(T v, …)` keyed differently, stayed unshadowed, and
+    // the two showed up as a spurious J11006 ambiguity on every call —
+    // and keying every class type parameter by its *declared* bound
+    // alone (ignoring `subst`) still keyed a `deserialize(EnumMap)`
+    // override differently than the inherited `deserialize(T)` whose `T`
+    // the subtype had concretely substituted to `EnumMap<?,?>`, for the
+    // same spurious-ambiguity reason.
+    let method_tps: Vec<(&str, &[vlie_def::TypeRef])> = match member {
+        vlie_def::MemberItem::Method(f) => f
+            .type_params
+            .iter()
+            .map(|tp| (tp.name.as_str(), &*tp.bounds))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let cls_tps: Vec<(&str, &[vlie_def::TypeRef])> = cls
+        .type_params
+        .iter()
+        .map(|tp| (tp.name.as_str(), &*tp.bounds))
+        .collect();
+    // A class a parameter names keys by the class it resolves to in the
+    // declaring class's scope, as a class file names it.
+    let map = (param_keys == ParamKeys::Resolved).then(|| crate::file_import_map(db, source_file));
+    let named = |tr: &vlie_def::TypeRef| {
+        let map = map.as_ref()?;
+        crate::receivers::resolve_type_ref_to_id_in_class_scope(db, map, tr, &owner_fqn.class_path)
+            .map(|tid| class_key(&tid.fqn(db)))
+    };
+    let keys = params
+        .iter()
+        .map(|p| erased_param_key(&p.type_ref, &method_tps, &cls_tps, subst, &named))
+        .collect();
+    Some((params.len(), is_vararg, keys))
+}
+
+/// Real `(arity, trailing-vararg, per-param type-name keys)` shape of a
+/// bytecode-declared method/constructor — the bytecode counterpart of
+/// [`member_arity`]'s source-declaration walk above, read from the decoded
+/// stub signature via `member_param_type_refs` instead of the item tree.
+///
+/// Without this, every bytecode candidate's shape was `None`, and the
+/// shadowing fallback for an undeterminable shape (`None => any_seen`) then
+/// treated any bytecode overload as shadowed the moment *anything* of that
+/// name had already been found at a shallower supertype level — regardless
+/// of real arity. Byte Buddy's `InjectionClassLoader` (source) declares its
+/// own 2-arg `defineClass(String, byte[])`, one level above the *unrelated*
+/// 3/4/5-arg `defineClass` overloads `java.lang.ClassLoader` (bytecode)
+/// declares; a `MultipleParentClassLoader` bare call to the real 4-arg
+/// overload saw only the shallow 2-arg one, reporting a spurious "expects 2
+/// arguments but 4 were provided" (J11001).
+///
+/// Vararg detection takes a trailing array-typed parameter as variable
+/// arity rather than reading the `ACC_VARARGS` flag.
+///
+/// A parameter naming one of the *method's own* type parameters erases to
+/// that parameter's first declared bound, or `Object` — the same rule
+/// [`member_arity`] applies on the source side, and the one JLS §8.4.2
+/// compares signatures under. Keying it by the written letter instead made a
+/// source override and the bytecode method it overrides key differently
+/// whenever the `Signature` attribute preserved the variable's name, so
+/// neither shadowed the other and every call reported a spurious J11006
+/// ambiguity: elasticsearch's `ESTestCase.assertThat(T, Matcher<? super T>)`
+/// against Lucene's inherited `assertThat(T, Matcher<? extends T>)`, on
+/// 109,150 call sites.
+fn bytecode_member_arity<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    owner: TypeId<'db>,
+    member_index: u32,
+    param_keys: ParamKeys,
+    subst: &Substitution,
+) -> Option<(usize, bool, Vec<smol_str::SmolStr>)> {
+    let decl = vlie_def::type_decl_from(db, from, owner);
+    let member = decl.members(db).get(member_index as usize)?.clone();
+    if !matches!(
+        member.kind,
+        vlie_def::MemberDeclKind::Method { .. } | vlie_def::MemberDeclKind::Constructor { .. }
+    ) {
+        return None;
+    }
+    let param_refs = decl.member_param_type_refs(db, member_index);
+    let is_vararg = member.modifiers.contains(vlie_def::Modifiers::VARARG);
+    let cls_decls = decl.type_params(db);
+    let method_decls = decl
+        .member_generic_signature(db, member_index)
+        .map(|(tps, _)| tps)
+        .unwrap_or_default();
+    let method_tps: Vec<(&str, &[vlie_def::TypeRef])> = method_decls
+        .iter()
+        .map(|tp| (tp.name.as_str(), &*tp.bounds))
+        .collect();
+    let cls_tps: Vec<(&str, &[vlie_def::TypeRef])> = cls_decls
+        .iter()
+        .map(|tp| (tp.name.as_str(), &*tp.bounds))
+        .collect();
+    let keys = param_refs
+        .iter()
+        .map(|tr| match param_keys {
+            ParamKeys::Resolved => {
+                erased_param_key(tr, &method_tps, &cls_tps, subst, &bytecode_named_key)
+            }
+            ParamKeys::Written => erased_param_key(tr, &method_tps, &cls_tps, subst, &|_| None),
+        })
+        .collect();
+    Some((param_refs.len(), is_vararg, keys))
+}
+
+/// Steps 4-7: explicit imports, a Kotlin file's own top-level declarations,
+/// same-package types and the package's other Kotlin top-level
+/// declarations, then the `on_demand` list (star imports followed by
+/// implicit imports, in stored order).
+///
+/// Each sub-step's candidates are namespace-filtered, and filtered by
+/// `keep`, the caller's per-step filter, before the emptiness check, not
+/// after the whole cascade: a sub-step that finds something which doesn't
+/// match `ns` (e.g. a `Value`-only static-import alias when the caller wants
+/// `Namespace::Type`), or only a property where a call wants a function,
+/// must fall through to the next sub-step rather than incorrectly stopping
+/// the cascade there.
+fn resolve_name_via_import_map<'db>(
+    db: &'db dyn Db,
+    map: &FileImportMap<'db>,
+    from_file: FileId,
+    name: &str,
+    ns: Namespace,
+    enforce_visibility: bool,
+    keep: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    let from_package = shared::package_to_string(&map.package);
+    if let Some(targets) = map.explicit.get(name) {
+        let results: SmallVec<[ResolvedName<'db>; 1]> = targets
+            .iter()
+            .filter_map(import_target_to_resolved)
+            .map(|r| source_facade_member_as_name(db, r))
+            .filter(|r| {
+                is_resolved_name_visible(db, r, from_file, &from_package, enforce_visibility)
+            })
+            .collect();
+        let results = keep(shared::filter_ns(results, ns));
+        if !results.is_empty() {
+            return results;
+        }
+    }
+
+    // A Kotlin file's own top-level functions and properties, which rank
+    // with the rest of its package, below an explicit import (ADR-0453).
+    if matches!(map.language, Language::Kotlin | Language::KotlinScript) && ns != Namespace::Type {
+        let mut own = SmallVec::new();
+        own_file_top_level_names(db, from_file, |declared, target| {
+            if declared == name {
+                own.push(target);
+            }
+        });
+        let results = keep(own);
+        if !results.is_empty() {
+            return results;
+        }
+    }
+
+    let index = vlie_def::ScopedTypeIndex::new(db, from_file);
+
+    let hits = index.lookup(&from_package, name);
+    let results = keep(shared::filter_ns(
+        hits.iter()
+            .map(|t| ResolvedName::Type(*t))
+            .filter(|r| {
+                is_resolved_name_visible(db, r, from_file, &from_package, enforce_visibility)
+            })
+            .collect(),
+        ns,
+    ));
+    if !results.is_empty() {
+        return results;
+    }
+
+    // A Kotlin top-level declaration of another file of the package
+    // (ADR-0453).
+    if matches!(map.language, Language::Kotlin | Language::KotlinScript) {
+        let results = keep(shared::filter_ns(
+            source_top_level_names(
+                db,
+                vlie_def::source_package_member(db, &from_package, name)
+                    .into_iter()
+                    .filter(|m| m.file != from_file)
+                    .collect(),
+                from_file,
+                &from_package,
+                enforce_visibility,
+            ),
+            ns,
+        ));
+        if !results.is_empty() {
+            return results;
+        }
+    }
+
+    keep(resolve_name_on_demand(
+        db,
+        map,
+        from_file,
+        &from_package,
+        name,
+        ns,
+        enforce_visibility,
+        &index,
+    ))
+}
+
+/// The `on_demand` tiers of [`resolve_name_via_import_map`]: star imports,
+/// the implicit imports and module imports.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameters not yet grouped; #865"
+)]
+fn resolve_name_on_demand<'db>(
+    db: &'db dyn Db,
+    map: &FileImportMap<'db>,
+    from_file: FileId,
+    from_package: &str,
+    name: &str,
+    ns: Namespace,
+    enforce_visibility: bool,
+    index: &vlie_def::ScopedTypeIndex<'db>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    // JLS §7.5.4 imports every accessible static member of the named type, and
+    // §15.12.1 collects *every* method with the invoked name that is in scope
+    // into one candidate set — so two static-import-on-demand declarations that
+    // each contribute an overload of the same name contribute both. Stopping at
+    // the first star import that has the name hid the real overload behind
+    // whichever one was listed first (lombok's `HandleGetter` star-imports both
+    // `HandlerUtil.*` and `JavacHandlerUtil.*`, which declare 4- and 2-argument
+    // `toGetterName`). *Method* results therefore accumulate across the whole
+    // list.
+    //
+    // Fields keep first-wins order. A Java type that two on-demand imports
+    // make visible under the name is ambiguous (JLS 6.4.1, 7.5.2): no tier
+    // answers it, and the use reports J06003 where it is resolved.
+    let ambiguous_java_type = map.language == Language::Java
+        && ns != Namespace::Value
+        && crate::on_demand_types(db, map, name).len() > 1;
+    let mut static_methods: SmallVec<[ResolvedName<'db>; 1]> = SmallVec::new();
+    for star in &map.on_demand {
+        match &star.source {
+            StarImportSource::Package(_) if ambiguous_java_type => {}
+            StarImportSource::Package(pkg) => {
+                let pkg_str = shared::join_package(pkg);
+                let hits = index.lookup(&pkg_str, name);
+                let results = shared::filter_ns(
+                    hits.iter()
+                        .map(|t| ResolvedName::Type(*t))
+                        .filter(|r| {
+                            is_resolved_name_visible(
+                                db,
+                                r,
+                                from_file,
+                                from_package,
+                                enforce_visibility,
+                            )
+                        })
+                        .collect(),
+                    ns,
+                );
+                if !results.is_empty() {
+                    return results;
+                }
+                // A Kotlin top-level declaration on the *classpath* is not in
+                // the workspace type index and is not a type, so the lookup
+                // above can never see it: `apply`, `let` and `run` live as
+                // members of `kotlin.StandardKt`'s parts, reached only through
+                // the implicit `kotlin.*` on-demand import. Restricted to file
+                // facades by `classpath_package_member`, so an ordinary Java
+                // class's `public static` method in a star-imported package
+                // does not start answering bare calls.
+                // The same for a Kotlin source package (ADR-0453).
+                if matches!(map.language, Language::Kotlin | Language::KotlinScript) {
+                    let results = shared::filter_ns(
+                        source_top_level_names(
+                            db,
+                            vlie_def::source_package_member(db, &pkg_str, name),
+                            from_file,
+                            from_package,
+                            enforce_visibility,
+                        ),
+                        ns,
+                    );
+                    if !results.is_empty() {
+                        return results;
+                    }
+                }
+                if matches!(map.language, Language::Kotlin | Language::KotlinScript) {
+                    let members = vlie_def::classpath_package_members(
+                        db,
+                        vlie_def::ClassViewKey::of_file(db, from_file),
+                        &pkg_str,
+                        name,
+                    )
+                    .map(|(owner, member_index)| ResolvedName::Member {
+                        owner,
+                        member_index,
+                    });
+                    static_methods.extend(shared::filter_ns(members.collect(), ns));
+                }
+            }
+            StarImportSource::Type(type_id) if map.language == Language::Java => {
+                // JLS 7.5.2: a Java non-static type-import-on-demand
+                // (`import pkg.Cls.*;`) imports accessible member types only,
+                // never static methods or fields (which require `import static`,
+                // JLS 7.5.4; BUG-1007).
+                if !ambiguous_java_type && ns != Namespace::Value {
+                    let mut results = shared::filter_ns(
+                        members_over_type_closure_impl(
+                            db,
+                            *type_id,
+                            name,
+                            from_file,
+                            enforce_visibility,
+                        ),
+                        Namespace::Type,
+                    );
+                    results.retain(|r| matches!(r, ResolvedName::Type(_)));
+                    if !results.is_empty() {
+                        return results;
+                    }
+                }
+            }
+            StarImportSource::Type(type_id) | StarImportSource::Static(type_id) => {
+                // JLS §7.5.4: a static-import-on-demand imports *all*
+                // accessible static members of the named type, inherited ones
+                // included. Looking only at the type's own declarations left
+                // an inherited helper (jackson's `DatabindTestUtil.*` star
+                // import, where `q`/`a2q` live on the `JacksonTestUtilBase`
+                // superclass) unresolved at every use site.
+                let is_static_import = matches!(&star.source, StarImportSource::Static(_));
+                let mut results = shared::filter_ns(
+                    members_over_type_closure_impl(
+                        db,
+                        *type_id,
+                        name,
+                        from_file,
+                        enforce_visibility,
+                    ),
+                    ns,
+                );
+                if is_static_import {
+                    // JLS §7.5.4: `import static T.*;` imports only `static`
+                    // members (fields, methods, and static member types), never
+                    // instance fields or instance methods of `T`.
+                    results.retain(|r| is_static_imported_member(db, from_file, r));
+                }
+                if ambiguous_java_type {
+                    results.retain(|r| !matches!(r, ResolvedName::Type(_)));
+                }
+                if !results.is_empty() && results.iter().all(|r| is_method_member(db, from_file, r))
+                {
+                    static_methods.extend(results);
+                } else if !results.is_empty() {
+                    return results;
+                }
+            }
+        }
+    }
+
+    // JLS 7.5.5: a type a module import brings in, searched last because
+    // every other import shadows it.
+    if static_methods.is_empty() && !ambiguous_java_type && ns != Namespace::Value {
+        for star in &map.module_on_demand {
+            let StarImportSource::Package(pkg) = &star.source else {
+                continue;
+            };
+            let pkg_str = shared::join_package(pkg);
+            if let Some(tid) = vlie_def::resolve_type_id_from(db, from_file, &pkg_str, name)
+                && (!enforce_visibility || type_is_visible(db, tid, from_file, from_package))
+            {
+                let results =
+                    shared::filter_ns(SmallVec::from_elem(ResolvedName::Type(tid), 1), ns);
+                if !results.is_empty() {
+                    return results;
+                }
+            }
+        }
+    }
+
+    static_methods
+}
+
+/// Whether `candidate` names a method declaration — the only member kind whose
+/// Whether `candidate` may be brought into scope by a Java static-import-on-demand
+/// (`import static T.*;`, JLS §7.5.4): a `static` field/method/enum constant, or
+/// a static member type (interfaces, enums, records, and annotation types are
+/// implicitly static per JLS §8.5.1 / §9.1.1.3).
+fn is_static_imported_member<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    candidate: &ResolvedName<'db>,
+) -> bool {
+    match *candidate {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        } => {
+            let decl = vlie_def::type_decl_from(db, from, owner);
+            let owner_is_interface = matches!(
+                decl.kind(db),
+                vlie_def::DeclKind::Interface
+                    | vlie_def::DeclKind::FunInterface
+                    | vlie_def::DeclKind::AnnotationDecl
+            );
+            decl.member(db, member_index).is_some_and(|m| match m.kind {
+                vlie_def::MemberDeclKind::EnumConstant { .. } => true,
+                // Interface fields are implicitly `public static final` (JLS §9.3).
+                vlie_def::MemberDeclKind::Field { .. } if owner_is_interface => true,
+                _ => m.modifiers.contains(vlie_def::Modifiers::STATIC),
+            })
+        }
+        ResolvedName::Type(tid) => {
+            let decl = vlie_def::type_decl_from(db, from, tid);
+            !decl.kind(db).is_class_like()
+                || decl.modifiers(db).contains(vlie_def::Modifiers::STATIC)
+        }
+        _ => true,
+    }
+}
+
+/// Whether `candidate` is a method member, so Java's single-static and
+/// star-imported occurrences join into one overload set (JLS §15.12.1).
+fn is_method_member<'db>(db: &'db dyn Db, from: FileId, candidate: &ResolvedName<'db>) -> bool {
+    let (ResolvedName::Member {
+        owner,
+        member_index,
+    }
+    | ResolvedName::Extension {
+        receiver: owner,
+        member_index,
+    }) = *candidate
+    else {
+        return false;
+    };
+    // The member index is the reading file's view's (ADR-0679).
+    vlie_def::type_decl_from(db, from, owner)
+        .member(db, member_index)
+        .is_some_and(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }))
+}
+
+/// Whether `candidate` is visible from `from_file`/`from_package`, applying the
+/// same [`is_visible`] rule already used for enclosing-class members (step 3)
+/// and `resolve_path`'s `Type.member` segment. A Kotlin top-level function
+/// follows the same rule by its own visibility, so a private one is visible
+/// only in its own file (REQ-2527). Candidates that carry no declaration to
+/// check (locals, packages, the `Error` sentinel) are always visible.
+/// `enforce_visibility = false` makes every candidate visible, for
+/// [`resolve_name_in_body_any`]'s use.
+fn is_resolved_name_visible<'db>(
+    db: &'db dyn Db,
+    candidate: &ResolvedName<'db>,
+    from_file: FileId,
+    from_package: &str,
+    enforce_visibility: bool,
+) -> bool {
+    if !enforce_visibility {
+        return true;
+    }
+    match *candidate {
+        ResolvedName::Type(type_id) => type_is_visible(db, type_id, from_file, from_package),
+        ResolvedName::Member {
+            owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => member_is_visible(db, owner, member_index, from_file, from_package),
+        ResolvedName::ScriptProperty { file, .. } => file == from_file,
+        // Kotlin has no package-private access, and `internal` waits for
+        // module identity (#764), so only a private function is hidden.
+        ResolvedName::TopLevelFn { file, item_index } => {
+            file == from_file
+                || top_level_fn_visibility(db, file, item_index)
+                    != Some(vlie_def::Visibility::Private)
+        }
+        ResolvedName::Local(_)
+        | ResolvedName::Captured { .. }
+        | ResolvedName::Package(_)
+        | ResolvedName::Error => true,
+    }
+}
+
+/// The declared visibility of the Kotlin top-level function at `item_index`
+/// of `file`, or `None` when no function sits there.
+fn top_level_fn_visibility(
+    db: &dyn Db,
+    file: FileId,
+    item_index: u32,
+) -> Option<vlie_def::Visibility> {
+    let source = db.lookup_file(file)?;
+    match vlie_def::queries::item_tree(db, source)
+        .items
+        .get(item_index as usize)?
+    {
+        vlie_def::Item::Function(f) => Some(f.visibility),
+        _ => None,
+    }
+}
+
+/// Whether a declaration with `visibility`, in `owner`'s package, is visible
+/// from `from_file`/`from_package`, by where `owner` was declared. A source
+/// declaration follows [`is_visible`]. A classpath declaration follows the
+/// same rule as javac reads it from its class file (REQ-9771): private is
+/// never visible to source, and package-private only to the same package
+/// name. Anything else, an anonymous or an error type, has no access to
+/// enforce.
+pub fn visible_by_origin<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    visibility: vlie_def::Visibility,
+    from_file: FileId,
+    from_package: &str,
+) -> bool {
+    let package = owner.fqn(db).package;
+    match owner.origin(db) {
+        DeclOrigin::Source(owner_file) => is_visible(
+            db,
+            visibility,
+            owner_file,
+            &package,
+            from_file,
+            from_package,
+        ),
+        DeclOrigin::Bytecode => match visibility {
+            vlie_def::Visibility::Private => false,
+            vlie_def::Visibility::PackagePrivate => package.as_str() == from_package,
+            vlie_def::Visibility::Internal => vlie_def::is_friend_archive(
+                db,
+                vlie_def::ClassViewKey::of_file(db, from_file),
+                owner,
+            ),
+            vlie_def::Visibility::Public | vlie_def::Visibility::Protected => true,
+        },
+        _ => true,
+    }
+}
+
+/// Whether the type declaration itself (not a member of it) is visible from
+/// `from_file`/`from_package`.
+fn type_is_visible<'db>(
+    db: &'db dyn Db,
+    type_id: TypeId<'db>,
+    from_file: FileId,
+    from_package: &str,
+) -> bool {
+    let visibility = vlie_def::type_decl_from(db, from_file, type_id).visibility(db);
+    visible_by_origin(db, type_id, visibility, from_file, from_package)
+}
+
+/// Whether the member with `member_index` on `owner` is visible from
+/// `from_file`/`from_package`. A member the owner doesn't declare has nothing
+/// to enforce.
+fn member_is_visible<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    member_index: u32,
+    from_file: FileId,
+    from_package: &str,
+) -> bool {
+    let Some(member) = vlie_def::type_decl_from(db, from_file, owner).member(db, member_index)
+    else {
+        return true;
+    };
+    visible_by_origin(db, owner, member.visibility, from_file, from_package)
+}
+
+fn import_target_to_resolved<'db>(target: &ImportTarget<'db>) -> Option<ResolvedName<'db>> {
+    match target {
+        ImportTarget::Type(t) => Some(ResolvedName::Type(*t)),
+        ImportTarget::Member {
+            owner,
+            member_index,
+        } => Some(ResolvedName::Member {
+            owner: *owner,
+            member_index: *member_index,
+        }),
+        ImportTarget::Unresolved => None,
+    }
+}
+
+// ── Utilities ────────────────────────────────────────────────────────────────
+
+/// The `TypeId` of `func`'s top-level enclosing class, or `None` if `func` is
+/// nested deeper (see `enclosing_class_members` doc) or has no class owner.
+pub(super) fn enclosing_type_id<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+) -> Option<TypeId<'db>> {
+    enclosing_type_ids(db, func).into_iter().next()
+}
+
+/// The classes enclosing `func`, innermost first: the class it is a member
+/// of, then each class around that one, out to the top-level class.
+pub fn enclosing_type_ids<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Vec<TypeId<'db>> {
+    let Some(loc) = func.item_loc(db) else {
+        return Vec::new();
+    };
+    let file = func.file(db);
+    let Some(source_file) = db.lookup_file(file) else {
+        return Vec::new();
+    };
+    let tree = vlie_def::queries::item_tree(db, source_file);
+    if !matches!(
+        tree.items.get(loc.top_level as usize),
+        Some(vlie_def::Item::Class(_))
+    ) {
+        return Vec::new();
+    }
+    (0..=loc.nesting.len())
+        .rev()
+        .filter_map(|depth| {
+            let prefix = vlie_def::ItemLoc {
+                top_level: loc.top_level,
+                nesting: loc.nesting[..depth].into(),
+            };
+            let fqn = vlie_def::compute_fqn(file, tree, &prefix);
+            (!fqn.class_path.is_empty()).then(|| TypeId::new(db, DeclOrigin::Source(file), fqn))
+        })
+        .collect()
+}
+
+pub(super) fn decl_source_file<'db>(db: &'db dyn Db, type_id: TypeId<'db>) -> Option<FileId> {
+    match type_id.origin(db) {
+        DeclOrigin::Source(file) => Some(file),
+        _ => None,
+    }
+}
+
+fn extend_package(pkg: &PackageName, seg: &SmolStr) -> PackageName {
+    let mut segs = pkg.segments().to_vec();
+    segs.push(Name::new(seg.as_str()));
+    PackageName(segs.into_boxed_slice())
+}

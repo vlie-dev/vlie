@@ -1,0 +1,711 @@
+## Source
+class Continue {
+    int count_positive(int[] xs) {
+        int count = 0;
+        for (int x : xs) {
+            if (x <= 0) continue;
+            count++;
+        }
+        return count;
+    }
+
+    int labeled_continue(int[][] matrix) {
+        int sum = 0;
+        outer:
+        for (int[] row : matrix) {
+            for (int v : row) {
+                if (v < 0) continue outer;
+                sum += v;
+            }
+        }
+        return sum;
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        8  "Continue"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                       14  "count_positive"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+WHITESPACE                   1  " "
+IDENT                        2  "xs"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        5  "count"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+FOR_KW                       3  "for"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        2  "xs"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+IF_KW                        2  "if"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+LT_EQ                        2  "<="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+CONTINUE_KW                  8  "continue"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+IDENT                        5  "count"
+PLUS_PLUS                    2  "++"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+IDENT                        5  "count"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                       16  "labeled_continue"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+WHITESPACE                   1  " "
+IDENT                        6  "matrix"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        3  "sum"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        5  "outer"
+COLON                        1  ":"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+FOR_KW                       3  "for"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+WHITESPACE                   1  " "
+IDENT                        3  "row"
+WHITESPACE                   1  " "
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "matrix"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+FOR_KW                       3  "for"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "v"
+WHITESPACE                   1  " "
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "row"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+IF_KW                        2  "if"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "v"
+WHITESPACE                   1  " "
+LT                           1  "<"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+CONTINUE_KW                  8  "continue"
+WHITESPACE                   1  " "
+IDENT                        5  "outer"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+IDENT                        3  "sum"
+WHITESPACE                   1  " "
+PLUS_EQ                      2  "+="
+WHITESPACE                   1  " "
+IDENT                        1  "v"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+IDENT                        3  "sum"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Continue"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "count_positive"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            ARRAY_TYPE
+              PRIMITIVE_TYPE
+                INT_KW "int"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+            NAME
+              WHITESPACE " "
+              IDENT "xs"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "count"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "0"
+            SEMICOLON ";"
+          FOR_EACH_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            FOR_KW "for"
+            WHITESPACE " "
+            L_PAREN "("
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+            WHITESPACE " "
+            COLON ":"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "xs"
+            R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              IF_STMT
+                NEWLINE "\n"
+                WHITESPACE "            "
+                IF_KW "if"
+                WHITESPACE " "
+                L_PAREN "("
+                BINARY_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      IDENT "x"
+                  WHITESPACE " "
+                  LT_EQ "<="
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "0"
+                R_PAREN ")"
+                CONTINUE_STMT
+                  WHITESPACE " "
+                  CONTINUE_KW "continue"
+                  SEMICOLON ";"
+              EXPR_STMT
+                POSTFIX_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      NEWLINE "\n"
+                      WHITESPACE "            "
+                      IDENT "count"
+                  PLUS_PLUS "++"
+                SEMICOLON ";"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "count"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "labeled_continue"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            ARRAY_TYPE
+              PRIMITIVE_TYPE
+                INT_KW "int"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+                L_BRACKET "["
+                R_BRACKET "]"
+            NAME
+              WHITESPACE " "
+              IDENT "matrix"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "sum"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "0"
+            SEMICOLON ";"
+          LABELED_STMT
+            NAME
+              NEWLINE "\n"
+              WHITESPACE "        "
+              IDENT "outer"
+            COLON ":"
+            FOR_EACH_STMT
+              NEWLINE "\n"
+              WHITESPACE "        "
+              FOR_KW "for"
+              WHITESPACE " "
+              L_PAREN "("
+              ARRAY_TYPE
+                PRIMITIVE_TYPE
+                  INT_KW "int"
+                DIMENSIONS
+                  L_BRACKET "["
+                  R_BRACKET "]"
+              NAME
+                WHITESPACE " "
+                IDENT "row"
+              WHITESPACE " "
+              COLON ":"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "matrix"
+              R_PAREN ")"
+              BLOCK
+                WHITESPACE " "
+                L_BRACE "{"
+                FOR_EACH_STMT
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  FOR_KW "for"
+                  WHITESPACE " "
+                  L_PAREN "("
+                  PRIMITIVE_TYPE
+                    INT_KW "int"
+                  NAME
+                    WHITESPACE " "
+                    IDENT "v"
+                  WHITESPACE " "
+                  COLON ":"
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "row"
+                  R_PAREN ")"
+                  BLOCK
+                    WHITESPACE " "
+                    L_BRACE "{"
+                    IF_STMT
+                      NEWLINE "\n"
+                      WHITESPACE "                "
+                      IF_KW "if"
+                      WHITESPACE " "
+                      L_PAREN "("
+                      BINARY_EXPR
+                        NAME_EXPR
+                          NAME_REF
+                            IDENT "v"
+                        WHITESPACE " "
+                        LT "<"
+                        LITERAL_EXPR
+                          WHITESPACE " "
+                          INT_LITERAL "0"
+                      R_PAREN ")"
+                      CONTINUE_STMT
+                        WHITESPACE " "
+                        CONTINUE_KW "continue"
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "outer"
+                        SEMICOLON ";"
+                    EXPR_STMT
+                      ASSIGN_EXPR
+                        NAME_EXPR
+                          NAME_REF
+                            NEWLINE "\n"
+                            WHITESPACE "                "
+                            IDENT "sum"
+                        WHITESPACE " "
+                        PLUS_EQ "+="
+                        NAME_EXPR
+                          NAME_REF
+                            WHITESPACE " "
+                            IDENT "v"
+                      SEMICOLON ";"
+                    NEWLINE "\n"
+                    WHITESPACE "            "
+                    R_BRACE "}"
+                NEWLINE "\n"
+                WHITESPACE "        "
+                R_BRACE "}"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "sum"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (Continue.count_positive)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "xs" @Some(CstPtr { range: 40..48, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "count" @Some(CstPtr { range: 63..73, kind: DECLARATOR })
+    Idx::<Binding<'_>>(2) = "x" @None
+    Idx::<Binding<'_>>(3) = "$iter" @None
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 40..48, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 63..73, kind: DECLARATOR })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @None
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @None
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 63..73, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 101..135, kind: IF_STMT })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 135..156, kind: EXPR_STMT })
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(15)) @None
+    Idx::<Stmt<'_>>(4) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(16)), mut: false) @None
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(9)) @None
+    Idx::<Stmt<'_>>(6) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(10)), mut: false) @None
+    Idx::<Stmt<'_>>(7) = Stmt::Expr(Idx::<Expr<'_>>(18)) @None
+    Idx::<Stmt<'_>>(8) = Stmt::Expr(Idx::<Expr<'_>>(19)) @Some(CstPtr { range: 74..166, kind: FOR_EACH_STMT })
+    Idx::<Stmt<'_>>(9) = Stmt::Expr(Idx::<Expr<'_>>(21)) @Some(CstPtr { range: 166..188, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 71..73, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["xs"] }) @Some(CstPtr { range: 95..98, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 118..119, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 122..124, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::BinaryOp(Idx::<Expr<'_>>(2), Le, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 118..124, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Continue() @Some(CstPtr { range: 125..135, kind: CONTINUE_STMT })
+    Idx::<Expr<'_>>(6) = Expr::If(Idx::<Expr<'_>>(4), Idx::<Expr<'_>>(5), None) @Some(CstPtr { range: 101..135, kind: IF_STMT })
+    Idx::<Expr<'_>>(7) = Expr::Path(Path { segments: ["count"] }) @Some(CstPtr { range: 135..153, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::PostIncrement(Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 135..155, kind: POSTFIX_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 99..166, kind: BLOCK })
+    Idx::<Expr<'_>>(10) = Expr::Call(recv: Idx::<Expr<'_>>(1), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(11) = Expr::LocalRef(Idx::<Binding<'_>>(3)) @None
+    Idx::<Expr<'_>>(12) = Expr::Call(recv: Idx::<Expr<'_>>(11), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(13) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(14) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(12)) @None
+    Idx::<Expr<'_>>(15) = Expr::If(Idx::<Expr<'_>>(14), Idx::<Expr<'_>>(13), None) @None
+    Idx::<Expr<'_>>(16) = Expr::Call(recv: Idx::<Expr<'_>>(11), method: "next", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(17) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4), Idx::<Stmt<'_>>(5)], tail: None, ) @None
+    Idx::<Expr<'_>>(18) = Expr::Loop(body: Idx::<Expr<'_>>(17), ) @None
+    Idx::<Expr<'_>>(19) = Expr::Block(stmts: [Idx::<Stmt<'_>>(6), Idx::<Stmt<'_>>(7)], tail: None, ) @Some(CstPtr { range: 74..166, kind: FOR_EACH_STMT })
+    Idx::<Expr<'_>>(20) = Expr::Path(Path { segments: ["count"] }) @Some(CstPtr { range: 181..187, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(21) = Expr::Return(value: Idx::<Expr<'_>>(20), target: None) @Some(CstPtr { range: 166..188, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(22) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(8), Idx::<Stmt<'_>>(9)], tail: None, ) @Some(CstPtr { range: 49..194, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(22))
+}
+
+## Scopes (Continue.count_positive)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(3) = For (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(4) = Block (parent: Idx::<ScopeData<'_>>(3), bindings: [])
+}
+
+## HIR (Continue.labeled_continue)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "matrix" @Some(CstPtr { range: 221..235, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "sum" @Some(CstPtr { range: 250..258, kind: DECLARATOR })
+    Idx::<Binding<'_>>(2) = "row" @None
+    Idx::<Binding<'_>>(3) = "v" @None
+    Idx::<Binding<'_>>(4) = "$iter" @None
+    Idx::<Binding<'_>>(5) = "$iter" @None
+  ]
+  labels: [
+    Idx::<Label>(0) = "outer"
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 221..235, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 250..258, kind: DECLARATOR })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @None
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @None
+    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(4)) @None
+    Idx::<Pat<'_>>(5) = Pat::Bind(Idx::<Binding<'_>>(5)) @None
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 250..258, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 341..384, kind: IF_STMT })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(10)) @Some(CstPtr { range: 384..410, kind: EXPR_STMT })
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(17)) @None
+    Idx::<Stmt<'_>>(4) = Stmt::Let(pat: Idx::<Pat<'_>>(3), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(18)), mut: false) @None
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
+    Idx::<Stmt<'_>>(6) = Stmt::Let(pat: Idx::<Pat<'_>>(4), init: Some(Idx::<Expr<'_>>(12)), mut: false) @None
+    Idx::<Stmt<'_>>(7) = Stmt::Expr(Idx::<Expr<'_>>(20)) @None
+    Idx::<Stmt<'_>>(8) = Stmt::Expr(Idx::<Expr<'_>>(21)) @Some(CstPtr { range: 309..424, kind: FOR_EACH_STMT })
+    Idx::<Stmt<'_>>(9) = Stmt::Expr(Idx::<Expr<'_>>(28)) @None
+    Idx::<Stmt<'_>>(10) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Array { element: Primitive(Int) }, init: Some(Idx::<Expr<'_>>(29)), mut: false) @None
+    Idx::<Stmt<'_>>(11) = Stmt::Expr(Idx::<Expr<'_>>(22)) @None
+    Idx::<Stmt<'_>>(12) = Stmt::Let(pat: Idx::<Pat<'_>>(5), init: Some(Idx::<Expr<'_>>(23)), mut: false) @None
+    Idx::<Stmt<'_>>(13) = Stmt::Expr(Idx::<Expr<'_>>(31)) @None
+    Idx::<Stmt<'_>>(14) = Stmt::Expr(Idx::<Expr<'_>>(32)) @None
+    Idx::<Stmt<'_>>(15) = Stmt::Expr(Idx::<Expr<'_>>(33)) @Some(CstPtr { range: 259..434, kind: LABELED_STMT })
+    Idx::<Stmt<'_>>(16) = Stmt::Expr(Idx::<Expr<'_>>(35)) @Some(CstPtr { range: 434..454, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 256..258, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["matrix"] }) @Some(CstPtr { range: 299..306, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["row"] }) @Some(CstPtr { range: 334..338, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["v"] }) @Some(CstPtr { range: 362..363, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 365..367, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::BinaryOp(Idx::<Expr<'_>>(3), Lt, Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 362..367, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Continue(Idx::<Label>(0)) @Some(CstPtr { range: 368..384, kind: CONTINUE_STMT })
+    Idx::<Expr<'_>>(7) = Expr::If(Idx::<Expr<'_>>(5), Idx::<Expr<'_>>(6), None) @Some(CstPtr { range: 341..384, kind: IF_STMT })
+    Idx::<Expr<'_>>(8) = Expr::Path(Path { segments: ["sum"] }) @Some(CstPtr { range: 384..404, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Path(Path { segments: ["v"] }) @Some(CstPtr { range: 407..409, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::CompoundAssign(Idx::<Expr<'_>>(8), Add, Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 384..409, kind: ASSIGN_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 339..424, kind: BLOCK })
+    Idx::<Expr<'_>>(12) = Expr::Call(recv: Idx::<Expr<'_>>(2), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(13) = Expr::LocalRef(Idx::<Binding<'_>>(4)) @None
+    Idx::<Expr<'_>>(14) = Expr::Call(recv: Idx::<Expr<'_>>(13), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(15) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(16) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(14)) @None
+    Idx::<Expr<'_>>(17) = Expr::If(Idx::<Expr<'_>>(16), Idx::<Expr<'_>>(15), None) @None
+    Idx::<Expr<'_>>(18) = Expr::Call(recv: Idx::<Expr<'_>>(13), method: "next", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(19) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4), Idx::<Stmt<'_>>(5)], tail: None, ) @None
+    Idx::<Expr<'_>>(20) = Expr::Loop(body: Idx::<Expr<'_>>(19), ) @None
+    Idx::<Expr<'_>>(21) = Expr::Block(stmts: [Idx::<Stmt<'_>>(6), Idx::<Stmt<'_>>(7)], tail: None, ) @Some(CstPtr { range: 309..424, kind: FOR_EACH_STMT })
+    Idx::<Expr<'_>>(22) = Expr::Block(stmts: [Idx::<Stmt<'_>>(8)], tail: None, ) @Some(CstPtr { range: 307..434, kind: BLOCK })
+    Idx::<Expr<'_>>(23) = Expr::Call(recv: Idx::<Expr<'_>>(1), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(24) = Expr::LocalRef(Idx::<Binding<'_>>(5)) @None
+    Idx::<Expr<'_>>(25) = Expr::Call(recv: Idx::<Expr<'_>>(24), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(26) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(27) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(25)) @None
+    Idx::<Expr<'_>>(28) = Expr::If(Idx::<Expr<'_>>(27), Idx::<Expr<'_>>(26), None) @None
+    Idx::<Expr<'_>>(29) = Expr::Call(recv: Idx::<Expr<'_>>(24), method: "next", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(30) = Expr::Block(stmts: [Idx::<Stmt<'_>>(9), Idx::<Stmt<'_>>(10), Idx::<Stmt<'_>>(11)], tail: None, ) @None
+    Idx::<Expr<'_>>(31) = Expr::Loop(body: Idx::<Expr<'_>>(30), label: Idx::<Label>(0)) @None
+    Idx::<Expr<'_>>(32) = Expr::Block(stmts: [Idx::<Stmt<'_>>(12), Idx::<Stmt<'_>>(13)], tail: None, ) @Some(CstPtr { range: 274..434, kind: FOR_EACH_STMT })
+    Idx::<Expr<'_>>(33) = Expr::Block(stmts: [Idx::<Stmt<'_>>(14)], tail: None, label: Idx::<Label>(0)) @Some(CstPtr { range: 259..434, kind: LABELED_STMT })
+    Idx::<Expr<'_>>(34) = Expr::Path(Path { segments: ["sum"] }) @Some(CstPtr { range: 449..453, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(35) = Expr::Return(value: Idx::<Expr<'_>>(34), target: None) @Some(CstPtr { range: 434..454, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(36) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(15), Idx::<Stmt<'_>>(16)], tail: None, ) @Some(CstPtr { range: 236..460, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(36))
+}
+
+## Scopes (Continue.labeled_continue)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(3) = For (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(4) = Block (parent: Idx::<ScopeData<'_>>(3), bindings: [])
+  Idx::<ScopeData<'_>>(5) = For (parent: Idx::<ScopeData<'_>>(4), bindings: [Idx::<Binding<'_>>(3)])
+  Idx::<ScopeData<'_>>(6) = Block (parent: Idx::<ScopeData<'_>>(5), bindings: [])
+}
+
+## Inference: Continue.count_positive
+  71..73      " 0"                  Literal             Int
+  95..98      " xs"                 Path                Array<Int>!
+  118..119    "x"                   Path                Int
+  122..124    " 0"                  Literal             Int
+  118..124    "x <= 0"              BinaryOp            Boolean
+  125..135    " continue;"          Continue            Nothing
+  101..135    ""                    If                  Unit
+  135..153    ""                    Path                Int
+  135..155    ""                    PostIncrement       Int
+  99..166     " {"                  Block               Unit
+  <no range>  <?>                   Call                Array<Int>!
+  <no range>  <?>                   LocalRef            Array<Int>!
+  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  74..166     ""                    Block               Unit
+  181..187    " count"              Path                Int
+  166..188    ""                    Return              Nothing
+  49..194     " {"                  Block               Unit
+
+## Inference: Continue.labeled_continue
+  256..258    " 0"                  Literal             Int
+  299..306    " matrix"             Path                Array<Array<Int>!>!
+  334..338    " row"                Path                Array<Int>!
+  362..363    "v"                   Path                Int
+  365..367    " 0"                  Literal             Int
+  362..367    "v < 0"               BinaryOp            Boolean
+  368..384    " continue outer;"    Continue            Nothing
+  341..384    ""                    If                  Unit
+  384..404    ""                    Path                Int
+  407..409    " v"                  Path                Int
+  384..409    ""                    CompoundAssign      Int
+  339..424    " {"                  Block               Unit
+  <no range>  <?>                   Call                Array<Int>!
+  <no range>  <?>                   LocalRef            Array<Int>!
+  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  309..424    ""                    Block               Unit
+  307..434    " {"                  Block               Unit
+  <no range>  <?>                   Call                Array<Array<Int>!>!
+  <no range>  <?>                   LocalRef            Array<Array<Int>!>!
+  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Call                Array<Int>!
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  274..434    ""                    Block               Unit
+  259..434    ""                    Block               Unit
+  449..453    " sum"                Path                Int
+  434..454    ""                    Return              Nothing
+  236..460    " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=4d08a2f4ba1e8591 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.method)@4:23
+class A {
+  static String join(String sep, int... nums) { return sep; }
+  String m() { return join(",", 1, "bad"); }
+                   // ^^^^^^^^^^^^^^^^^^^^ J11004 after-fixed-parameter
+}
+
+## Diagnostics
+  (count: 1)
+J11004    VarargsArgumentMismatch              Varargs element 3 of 'join' requires 'int' but 'String' was passed. Adjust the argument, or its type.  4:23..4:42    "join(",", 1, "bad")"

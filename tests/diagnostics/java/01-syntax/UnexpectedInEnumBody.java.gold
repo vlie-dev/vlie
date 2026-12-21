@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=347a74fca09abc30 compiler.err.enum.constant.expected@2:12
+enum Foo { 123 }
+        // ^^^ J01038 number-as-first-constant
+
+## Diagnostics
+  (count: 1)
+J01038    JUnexpectedInEnumBody                This token cannot appear directly in an enum body. Remove it or wrap it in a valid enum member.  2:12..2:15    "123"

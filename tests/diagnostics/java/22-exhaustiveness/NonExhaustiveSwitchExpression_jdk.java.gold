@@ -1,0 +1,18 @@
+## Source
+//! verdict: javac 25.0.5 reject h=2bfd4d4b574c2acb compiler.err.not.exhaustive@7:16
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDesc;
+
+class U {
+    int f(ConstantDesc d) {
+        return switch (d) {
+//             ^^^^^^ J22001 jdk-sealed-subtype-missing
+            case ClassDesc c -> 1;
+            case String x -> 2;
+        };
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J22001    NonExhaustiveSwitchExpression        This switch expression does not cover all possible values. Add the missing cases, or a 'default'.  7:16..11:10   "switch (d) {\n//             ^^^^^^ J22001 jdk-sealed-subtype-missing\n            case ClassDesc c -> 1;\n            case String x -> 2;\n        }"

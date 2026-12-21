@@ -1,0 +1,22 @@
+## Source
+//! tests: J27011 force-preview
+//! options: -XDforcePreview
+//! verdict: javac 25.0.5 reject h=61f63f69422cc5a4 compiler.err.preview.feature.disabled(compiler.misc.feature.case.null,-)@8:18 compiler.err.preview.feature.disabled.plural(compiler.misc.feature.var.syntax.in.implicit.lambda,-)@12:43
+import java.util.function.Function;
+class PreviewFeatureDisabled {
+    void m(String s) {
+        switch (s) {
+            case null:
+//~^ J27011 force-preview
+            default:
+        }
+        Function<String, String> f = (var t) -> t;
+//~^ J27011 force-preview
+        Function<String, String> g = (var t) -> t;
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J27011    JPreviewFeatureDisabled              This feature is a preview in this Java release and preview features are not enabled. Enable preview, or target the release that finalized it.  8:18..8:22    "null"
+J27011    JPreviewFeatureDisabled              This feature is a preview in this Java release and preview features are not enabled. Enable preview, or target the release that finalized it.  12:39..12:44  "var t"

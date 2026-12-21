@@ -1,0 +1,10 @@
+## Source
+//! expect: none
+object Registry
+
+fun f() {
+    val r = Registry
+}
+
+## Diagnostics
+  (count: 0)

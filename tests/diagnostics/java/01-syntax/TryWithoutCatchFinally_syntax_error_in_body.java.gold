@@ -1,0 +1,16 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7e76c4b17d0c8687 compiler.err.try.without.catch.finally.or.resource.decls@6:9 compiler.err.illegal.start.of.expr@6:27
+// javac reports a `try` with no catch, finally or resource after its body,
+// as an ordinary error, so the syntax error in the body hides nothing.
+class Tries {
+    void m() {
+        try { int x = 1 + ; }
+//      ^^^ J01068 syntax-error-in-body
+//                        ^ J01008
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J01068    JTryWithoutCatchFinally              A 'try' block must have at least one 'catch' clause, a 'finally' clause, or a resource declaration. Add one.  6:9..6:30     "try { int x = 1 + ; }"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  6:27..6:28    ";"

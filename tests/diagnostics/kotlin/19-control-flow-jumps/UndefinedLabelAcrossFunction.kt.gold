@@ -1,0 +1,10 @@
+## Source
+fun h() {
+    fun inner() { target@ while (true) {} }
+    while (true) { break@target }
+                     // ^^^^^^^ K19004
+}
+
+## Diagnostics
+  (count: 1)
+K19004    KUndefinedLabel                      The label is not defined in any enclosing scope. Add a matching 'label@' before the enclosing loop, or remove the label from the jump.  3:25..3:32    "@target"

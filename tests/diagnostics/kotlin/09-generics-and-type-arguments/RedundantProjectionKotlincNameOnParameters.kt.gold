@@ -1,0 +1,23 @@
+## Source
+class Consumer<in T>
+
+class Primary(
+    @param:Suppress("REDUNDANT_PROJECTION") val suppressed: Consumer<in String>?,
+    val visible: Consumer<in String>?,
+    //~^ K09018 sibling-constructor-parameter
+)
+
+@setparam:Suppress("REDUNDANT_PROJECTION")
+var property: Consumer<in String>? = null
+//~^ K09018 property-outside-setter-parameter-scope
+    set(value: Consumer<in String>?) {
+        val visible: Consumer<in String>? = value
+        //~^ K09018 setter-body-outside-setter-parameter-scope
+        field = visible
+    }
+
+## Diagnostics
+  (count: 3)
+K09018    KRedundantProjection                 Projection 'in' is redundant: type parameter 'T' is already declared 'in'. Remove the projection.  5:27..5:36    "in String"
+K09018    KRedundantProjection                 Projection 'in' is redundant: type parameter 'T' is already declared 'in'. Remove the projection.  10:24..10:33  "in String"
+K09018    KRedundantProjection                 Projection 'in' is redundant: type parameter 'T' is already declared 'in'. Remove the projection.  13:31..13:40  "in String"

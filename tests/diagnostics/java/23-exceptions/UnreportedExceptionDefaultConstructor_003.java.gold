@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b4033c7706292ea6 compiler.err.unreported.exception.default.constructor@4:1
+class Chk extends java.lang.Exception {}
+class Parent { Parent() throws Chk {} }
+class Child extends Parent {}
+//~^ J23002 superclass-ctor-throws-checked
+
+## Diagnostics
+  (count: 1)
+J23002    UnreportedExceptionDefaultConstructor  The default constructor of 'Child' cannot throw 'Chk' inherited from the superclass constructor. Declare an explicit constructor that handles or declares it.  4:1..4:6      "class"

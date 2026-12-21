@@ -1,0 +1,7 @@
+## Source
+val s = "bad \u12 escape"
+          // ^^^^ K00027
+
+## Diagnostics
+  (count: 1)
+K00027    KLexerInvalidHexDigits               invalid hexadecimal digits in escape                1:14..1:18    "\u12"

@@ -1,0 +1,19 @@
+## Source
+// ===== file: a/Owner.kt =====
+package a
+
+private object Owner
+
+// ===== file: b/User.kt =====
+package b
+
+import a.*
+
+fun f(): Any {
+    return Owner
+        // ^^^^^ K04004
+}
+
+## Diagnostics
+  (count: 1)
+K04004    KInaccessibleType                    'Owner' has private access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  12:12..12:17  "Owner"

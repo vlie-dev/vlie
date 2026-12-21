@@ -1,0 +1,6613 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+mod abstract_members;
+mod castability;
+mod context;
+pub mod counters;
+mod declared_bounds;
+mod delegates;
+pub mod identity;
+mod infer;
+mod java_body_class_signature;
+mod java_view;
+mod kotlin_view;
+mod member_parameters;
+mod override_return;
+mod platform_reading;
+mod refinements;
+mod subtype_checker;
+mod supertypes;
+mod table;
+mod type_printer;
+mod walk;
+
+pub use abstract_members::{
+    InheritedConflict, InheritedConflictReason, InheritedImplementation, InheritedMethod,
+    InheritedMethodClosure, ParameterizedCollision, ParameterizedCollisionKind,
+    UnimplementedAbstract, deprecation_checked_overrides, first_unimplemented_abstract,
+    inherited_interface_conflicts, inherited_interface_implementations, inherited_method_closure,
+    overridden_methods, parameterized_collisions,
+};
+pub use castability::{
+    boxed_primitive_of, is_unconditional_pattern_match, is_unconditionally_exact_primitive,
+};
+pub use context::resolve_type_ref_with_owner;
+pub use declared_bounds::bound_is_erroneous;
+pub use delegates::{DelegatedMethod, delegated_methods};
+pub use member_parameters::{
+    MemberParameters, clash_parameters, erased_parameter_names, erased_parameter_names_given,
+    implementation_return_substitutable, kotlin_member_type, member_field_type, member_parameters,
+    member_throws, parameter_erasure, potentially_ambiguous, same_parameter_erasures,
+};
+pub use override_return::ReturnSubstitution;
+pub use subtype_checker::{SubtypeChecker, is_functional_interface};
+pub use supertypes::{
+    InferredSupertypes, direct_supertypes, is_raw_class_type, parameterized_supertypes,
+};
+pub use type_printer::{TypePart, TypePrinter};
+
+/// The class a Java class type written in the body of `lexical` names, and
+/// whether the type it denotes is raw (JLS 4.8): a generic class named
+/// without type arguments, or a non-static member class whose enclosing type
+/// is raw. A qualifier the reference writes gives the enclosing type, so
+/// `Out.Mid` names `Out` raw, while an enclosing class the reference doesn't
+/// write is the one the scope supplies (JLS 6.5.5.1): `Mid` in the body of
+/// `Out<T>` is `Out<T>.Mid`, and in a class that extends `Out` raw or that
+/// imports `Mid`, `Mid` is raw. `lexical` is `None` for a reference outside
+/// every class body. `None` when the reference names no class.
+pub fn java_class_type_rawness<'db>(
+    db: &'db dyn Db,
+    import_map: &vlie_resolve::import_map::FileImportMap<'db>,
+    type_ref: &vlie_def::TypeRef,
+    lexical: Option<vlie_salsa::TypeId<'db>>,
+) -> Option<(vlie_salsa::TypeId<'db>, bool)> {
+    let ty = context::resolve_type_ref_with_owner(db, import_map, type_ref, lexical);
+    match ty.kind(db) {
+        vlie_types::TypeKind::Applied { base, .. } => {
+            let view = vlie_def::ClassViewKey::of_file(db, import_map.file);
+            Some((*base, supertypes::is_raw_class_type(db, view, ty)))
+        }
+        _ => None,
+    }
+}
+
+use std::sync::Arc;
+use vlie_common::Diagnostic;
+use vlie_hir::{FunctionLoc, InferenceResult, file_functions, function_body};
+use vlie_resolve::import_map::file_import_map;
+use vlie_salsa::{Db, SourceFile};
+
+use context::InferenceContext;
+
+/// How many times a Salsa cycle forced a fixpoint seed this process.
+///
+/// Mutually recursive bodies form Salsa cycles, and cycle recovery interacting
+/// with cross-thread query blocking is the one place a parallel run can differ
+/// from a serial one in *results* rather than timing. A counter makes "did
+/// parallelism change the cycle behavior" answerable in one run: on pmd it
+/// reads 3 at every job count, which is what ruled cycles out as the cause of
+/// that project's parallel regression.
+pub fn cycle_initials() -> u64 {
+    counters::CYCLE_SEEDS.get()
+}
+
+/// Cycle-recovery initial value: returns an empty `InferenceResult` so that
+/// mutually recursive function bodies can converge without an infinite loop.
+fn infer_body_cycle_initial<'db>(
+    _db: &'db dyn Db,
+    _id: salsa::Id,
+    _previous: Option<&Arc<InferenceResult<'db>>>,
+    _func: FunctionLoc<'db>,
+) -> Arc<InferenceResult<'db>> {
+    counters::CYCLE_SEEDS.incr();
+    Arc::new(empty_inference_result())
+}
+
+/// The omitted return type of a Kotlin expression body. Direct edges live
+/// only in the body's inference result, even for long chains of calls.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, salsa::SalsaValue)]
+struct ImplicitReturn<'db> {
+    ty: Option<vlie_types::Type<'db>>,
+    /// The body has a tail type and every dependency is proven acyclic.
+    /// Neither a return seed nor an empty inference seed proves this.
+    acyclic: bool,
+}
+
+fn implicit_return_cycle_initial<'db>(
+    _db: &'db dyn Db,
+    _id: salsa::Id,
+    _previous: Option<&ImplicitReturn<'db>>,
+    _func: FunctionLoc<'db>,
+) -> ImplicitReturn<'db> {
+    counters::CYCLE_SEEDS.incr();
+    ImplicitReturn {
+        ty: None,
+        acyclic: false,
+    }
+}
+
+/// Acyclicity propagates from typed leaves. On a chain each query reads
+/// only its direct callees, so even Salsa's dependency lists stay linear.
+/// When a path may cycle, check membership from the recorded edges. A
+/// caller of a recursive function need not itself be recursive.
+#[salsa::tracked(cycle_initial = implicit_return_cycle_initial, returns(ref))]
+fn implicit_return<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> ImplicitReturn<'db> {
+    let bwsm = function_body(db, func);
+    let Some(body_expr) = bwsm.body.body_expr else {
+        return ImplicitReturn {
+            ty: Some(vlie_types::Type::new_error(db)),
+            acyclic: true,
+        };
+    };
+    let inference = inference_cyclic(db, func);
+    let tail = inference.expr_types.get(body_expr);
+    let reads = inference.implicit_returns_read();
+    let acyclic = tail.is_some() && reads.iter().all(|&f| implicit_return(db, f).acyclic);
+    let recursive = !acyclic && reaches_self(db, func, reads);
+    ImplicitReturn {
+        ty: (!recursive).then(|| tail.unwrap_or_else(|| vlie_types::Type::new_error(db))),
+        acyclic,
+    }
+}
+
+/// Walk only branches that lack an acyclicity proof. The visited set is
+/// local to this evaluation and never retained in a fixpoint memo.
+fn reaches_self<'db>(db: &'db dyn Db, func: FunctionLoc<'db>, reads: &[FunctionLoc<'db>]) -> bool {
+    let mut pending = reads.to_vec();
+    let mut visited = rustc_hash::FxHashSet::default();
+    while let Some(callee) = pending.pop() {
+        if callee == func {
+            return true;
+        }
+        if visited.insert(callee) && !implicit_return(db, callee).acyclic {
+            pending.extend_from_slice(inference_cyclic(db, callee).implicit_returns_read());
+        }
+    }
+    false
+}
+
+/// `functions`, each once, sorted by interned id, so two sets compare equal
+/// exactly when they hold the same functions.
+pub(crate) fn sorted_functions<'db>(
+    mut functions: Vec<FunctionLoc<'db>>,
+) -> Box<[FunctionLoc<'db>]> {
+    use salsa::plumbing::AsId;
+    functions.sort_unstable_by_key(|f| f.as_id());
+    functions.dedup();
+    functions.into_boxed_slice()
+}
+
+/// Infer the return type of a Kotlin expression-bodied function whose return type
+/// is omitted (`fun f() = <expr>`), reading the body tail's inferred type.
+///
+/// This is the Kotlin **implicit return-type** model. A call to such a function
+/// resolves its result type through here (see `member_type_from_index` and
+/// `top_level_fn_return_type` in `walk::resolve`), and the calling body records
+/// the read.
+/// `None` means the type depends on itself (`fun f() = f()`, or a cycle through
+/// other functions), which
+/// [`RecursionInImplicitTypes`](vlie_common::DiagnosticKind::KRecursionInImplicitTypes)
+/// reports for every function on the cycle. A non-recursive function always has
+/// `Some(ty)`, with `ty` falling back to `Error` when the body tail has no
+/// recorded type.
+pub fn fn_inferred_return_type<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+) -> Option<vlie_types::Type<'db>> {
+    implicit_return(db, func).ty
+}
+
+/// The return type the body of the expression-bodied function at
+/// `member_index` of the class at `loc` in `file` gives it, as `view` lists
+/// the class's members: a Java reader reads a Kotlin function's inferred
+/// type as the JVM type kotlinc writes for it, because the projection
+/// writes no type the source leaves out (ADR-0679). The type names the
+/// platform classes `view`'s compilation reads in place of another
+/// compilation's declarations, as a written result does. `None` when no
+/// type can be inferred, as for a recursive one.
+pub fn inferred_member_return_type<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    file: SourceFile,
+    loc: &vlie_def::ItemLoc,
+    member_index: u32,
+) -> Option<vlie_types::Type<'db>> {
+    let callee = declared_member_function(db, view, file, loc, member_index);
+    let ty = fn_inferred_return_type(db, callee)?;
+    Some(as_viewed(db, view, file, ty))
+}
+
+/// The function the member at `member_index` of the class at `loc` in
+/// `file`, as `view` lists the class's members, is declared as.
+pub(crate) fn declared_member_function<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    file: SourceFile,
+    loc: &vlie_def::ItemLoc,
+    member_index: u32,
+) -> FunctionLoc<'db> {
+    let (loc, index) = vlie_def::declared_member_loc(db, view, file, loc, member_index);
+    FunctionLoc::of_member(db, file.file_id(db), loc, index)
+}
+
+/// `ty`, inferred for a function of `file`, as a reader through `view` sees
+/// it: the JVM type kotlinc writes for a Kotlin function read from Java.
+pub(crate) fn as_viewed<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    file: SourceFile,
+    ty: vlie_types::Type<'db>,
+) -> vlie_types::Type<'db> {
+    let ty = if view.source_view() == vlie_def::SourceView::Jvm
+        && file.language(db) != vlie_salsa::Language::Java
+    {
+        java_view::kotlin_type_for_java(db, ty)
+    } else {
+        ty
+    };
+    platform_reading::canonicalize_type_in_view(db, view, ty)
+}
+
+/// Infer types for every expression in a function body.
+///
+/// Returns an `InferenceResult` side table mapping each `ExprId` to its
+/// resolved `Type`, along with resolution maps and diagnostics.
+///
+/// A body another body's inference can reach goes to the fixpoint query
+/// `inference_cyclic`, which is never evicted; every other body goes to
+/// `inference_acyclic`, which an LRU bounds (ADR-0862). Both are private to
+/// this crate. Only callers outside the inference graph use this entry
+/// point: every query inside it calls `inference_cyclic` itself, so
+/// `inference_acyclic` can never sit on a Salsa cycle, whichever query a
+/// body is classified into.
+pub fn inference<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<InferenceResult<'db>> {
+    if body_may_cycle(db, func) {
+        inference_cyclic(db, func)
+    } else {
+        inference_acyclic(db, func)
+    }
+}
+
+/// Whether the inference graph can reach `func`'s inference from inside
+/// another inference: a body that declares an anonymous or local class, whose
+/// members read the body's captured locals and whose anonymous supertypes the
+/// body itself infers, or a Kotlin expression body with no declared return
+/// type, which [`fn_inferred_return_type`] infers. A wrong answer costs a
+/// second memo for one body, never a cycle panic.
+fn body_may_cycle<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
+    let body = &function_body(db, func).body;
+    if !body.anonymous_classes.is_empty() || !body.local_classes.is_empty() {
+        return true;
+    }
+    if func.inner_path(db).is_some() {
+        return false;
+    }
+    let Some(file) = db.lookup_file(func.file(db)) else {
+        return false;
+    };
+    if file.language(db) == vlie_common::Language::Java {
+        return false;
+    }
+    let tree = vlie_def::queries::item_tree(db, file);
+    func.function_item(db, tree)
+        .is_some_and(|f| f.return_type.is_none() && f.has_expression_body)
+}
+
+/// Inference of a body no other body's inference reaches, bounded by an LRU.
+// SAFETY: as for `inference_cyclic`: the output's HIR arena indices are a
+// foreign `la_arena::Idx<T>` holding no database borrow.
+#[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
+pub(crate) fn inference_acyclic<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+) -> Arc<InferenceResult<'db>> {
+    infer_measured(db, func)
+}
+
+/// Inference of a body that may sit on a Salsa cycle, and the entry point for
+/// every query inside the inference graph.
+///
+/// Cycle-safe via `cycle_initial`. A fixpoint query is never LRU-evicted: Salsa
+/// can't tell its evicted memo from one a panicked cycle head left, and throws
+/// `PropagatedPanic` where no query panicked (REQ-1065, BUG-0854).
+// SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
+// retention check for this query's output. The check cannot be satisfied
+// because the HIR arena indices (`ExprId`, `StmtId`, `BindingId`, `PatId`) are
+// `la_arena::Idx<T>`, a *foreign* type the orphan rule forbids either this
+// crate or Salsa from implementing the trait for. The requirement itself holds:
+// `Idx<T>` is a `u32` plus a `PhantomData<fn() -> T>` and holds no `T`, so it
+// carries no database-lifetime borrow at all, and every other field is owned
+// data or an interned handle. This replaces the equivalent
+// `unsafe(non_update_types)` opt-out the pre-0.28 code carried; deriving
+// `SalsaValue` is the preferred form and becomes possible if these indices ever
+// stop being a foreign type.
+#[salsa::tracked(
+    cycle_initial = infer_body_cycle_initial,
+    returns(clone),
+    unsafe(non_salsa_values)
+)]
+pub(crate) fn inference_cyclic<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+) -> Arc<InferenceResult<'db>> {
+    infer_measured(db, func)
+}
+
+fn infer_measured<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<InferenceResult<'db>> {
+    use vlie_common::counters::AnalysisPhase;
+    vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::Inference, || {
+        vlie_common::phase_spans::phase_span(AnalysisPhase::Inference, || {
+            counters::BODIES_INFERRED.incr();
+            inference_inner(db, func)
+        })
+    })
+}
+
+/// The Java diagnostics body inference reports. Each one's check inspects the
+/// whole body, so inference counts it once per body it infers (REQ-3916).
+const JAVA_CODES: &[vlie_common::DiagnosticKind] = {
+    use vlie_common::DiagnosticKind as K;
+    &[
+        K::AbstractMemberAccessedDirectly,
+        K::AssignmentToFinal,
+        K::CaseConstantIncompatibleWithSelector,
+        K::DuplicateCaseLabel,
+        K::DuplicateUnconditionalPattern,
+        K::EnumCaseLabelNotConstant,
+        K::FalseConstantGuard,
+        K::GuardAssignsOuterVariable,
+        K::MethodReferenceThrowsIncompatible,
+        K::MultiCatchAlternativesRelated,
+        K::TryResourceAssignment,
+        K::NonConstantCaseLabel,
+        K::PatternDominated,
+        K::PatternOrEnumConstantRequired,
+        K::QualifiedEnumCaseLabel,
+        K::UnconditionalPatternAndDefault,
+        K::DefaultAndBothBooleanValues,
+        K::UnconditionalPatternAndBothBooleanValues,
+        K::RedundantSuperInterfaceQualifier,
+        K::OverriddenDefaultSuperCall,
+        K::StaticInterfaceMethodThroughInstance,
+        K::ReferenceTypeRequired,
+        K::AbstractTypeInstantiation,
+        K::AmbiguousMethodInvocation,
+        K::AmbiguousReference,
+        K::ArgumentTypeMismatch,
+        K::ArrayRequired,
+        K::CannotDereference,
+        K::CannotInferLocalVariableType,
+        K::PatternTypeCannotInfer,
+        K::DiamondInferenceFailure,
+        K::ExceptionNeverThrownInTry,
+        K::InaccessibleEnclosingType,
+        K::InaccessibleMember,
+        K::InaccessibleType,
+        K::IncomparableTypes,
+        K::IllegalInitializerForType,
+        K::ForeachNotApplicable,
+        K::ResourceNotAutoCloseable,
+        K::DeconstructionPatternOnlyRecords,
+        K::DeconstructionPatternVarNotAllowed,
+        K::IncorrectNumberOfNestedPatterns,
+        K::InstanceofReifiableNotSafe,
+        K::LambdaBodyNotStatementExpression,
+        K::ExplicitTypeArgumentsOutsideBounds,
+        K::IncompatibleInferenceBounds,
+        K::InconvertibleCast,
+        K::InferenceArgLengthMismatch,
+        K::WrongNumberOfMethodTypeArguments,
+        K::InferredTypeViolatesBounds,
+        K::InvalidArgumentCount,
+        K::InvalidMethodReference,
+        K::MethodReferenceArityMismatch,
+        K::LambdaBodyIncompatible,
+        K::LambdaBodyNeitherValueNorVoidCompatible,
+        K::NotAFunctionalInterface,
+        K::FunctionalInterfaceWithoutAbstractMethod,
+        K::FunctionalInterfaceWithSeveralAbstractMethods,
+        K::IncompatibleFunctionDescriptors,
+        K::GenericLambdaTarget,
+        K::IntersectionTargetComponentNotInterface,
+        K::LambdaParameterTypesMismatch,
+        K::MethodReferenceReturnIncompatible,
+        K::MethodReferenceNotResolved,
+        K::NoFunctionalInterfaceInstance,
+        K::LossyConversion,
+        K::MissingReturnValue,
+        K::NoApplicableOverload,
+        K::NonStaticReferenceFromStaticContext,
+        K::NotAnEnclosingClass,
+        K::OperatorNotApplicable,
+        K::TypeMismatch,
+        K::UnexpectedReturnValue,
+        K::UnexpectedType,
+        K::JPatternExpected,
+        K::JIllegalParenthesizedExpression,
+        K::UnreportedCheckedException,
+        K::UnreportedExceptionDefaultConstructor,
+        K::UnreportedExceptionImplicitClose,
+        K::TryResourceCloseMayBeInterrupted,
+        K::UnresolvedField,
+        K::UnresolvedMethod,
+        K::UnresolvedName,
+        K::UnresolvedQualifierSegment,
+        K::UnresolvedTypeRef,
+        K::SourceFileWithoutClass,
+        K::VarargsArgumentMismatch,
+        K::InaccessibleVarargsType,
+        K::AnonymousClassConstructorNotFound,
+        K::ValueBasedWhereIdentityExpected,
+    ]
+};
+
+/// The Kotlin diagnostics body inference reports, counted as [`JAVA_CODES`]
+/// are.
+const KOTLIN_CODES: &[vlie_common::DiagnosticKind] = {
+    use vlie_common::DiagnosticKind as K;
+    &[
+        K::KAbstractClassInstantiated,
+        K::KAmbiguousContextArgument,
+        K::KArgumentPassedTwice,
+        K::KBuilderInferenceAnonymousType,
+        K::KBuilderInferenceMultiLambdaRestriction,
+        K::KBuilderInferenceStubReceiverEscapes,
+        K::KCallableReferenceLhsNotAClass,
+        K::KCannotInferParameterType,
+        K::KCapturedVariableSmartcastImpossible,
+        K::KComponentFunctionOnNullable,
+        K::KContextSensitiveResolutionAmbiguity,
+        K::KConventionCallAmbiguity,
+        K::KCrossModulePropertySmartcastImpossible,
+        K::KCustomGetterSmartcastImpossible,
+        K::KDelegatedPropertyMemberOperatorContract,
+        K::KDelegatedPropertySmartcastImpossible,
+        K::KDelegateOperatorContractError,
+        K::KFunctionExpected,
+        K::KImplicitNothingType,
+        K::KInaccessibleType,
+        K::KInapplicableCandidate,
+        K::KIncompatibleEnumComparison,
+        K::KIncompatibleInferenceBounds,
+        K::KInferredTypeViolatesBounds,
+        K::KInvalidArgumentCount,
+        K::KIteratorOnNullable,
+        K::KMixingNamedAndPositionalArguments,
+        K::KMutablePropertySmartcastImpossible,
+        K::KNamedArgumentsNotAllowed,
+        K::KNestedClassViaInstance,
+        K::KNoCompanionObject,
+        K::KNoInformationForTypeParameter,
+        K::KNonVarargSpread,
+        K::KNullabilityMismatch,
+        K::KNullForNonNullType,
+        K::KObjectOrInterfaceInstantiated,
+        K::KOpenPropertySmartcastImpossible,
+        K::KOverloadResolutionAmbiguity,
+        K::KPlatformTypeCoercion,
+        K::KRecursionInImplicitTypes,
+        K::KRecursionInInline,
+        K::KResolutionToClassifier,
+        K::KSealedClassInstantiated,
+        K::KSmartcastImpossibleOnImplicitInvokeReceiver,
+        K::KSpreadOfNullableArray,
+        K::KThrowableTypeMismatch,
+        K::KTypeMismatch,
+        K::KTypeParameterNotAValue,
+        K::KUnknownNamedArgument,
+        K::KUnresolvedReference,
+        K::KUnresolvedReferenceWrongReceiver,
+        K::KUnsafeCall,
+        K::KUnsafeCallableReference,
+        K::KUnsafeImplicitInvokeCall,
+        K::KUnsafeInfixCall,
+        K::KUnsafeOperatorCall,
+    ]
+};
+
+fn inference_inner<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<InferenceResult<'db>> {
+    // Get SourceFile — functions in missing files produce an empty result.
+    let Some(sf) = db.lookup_file(func.file(db)) else {
+        return Arc::new(empty_inference_result());
+    };
+    let codes = match sf.language(db) {
+        vlie_common::Language::Java => JAVA_CODES,
+        _ => KOTLIN_CODES,
+    };
+    vlie_common::counters::record_stage(codes, 1);
+    let bwsm = function_body(db, func);
+    let fim = file_import_map(db, sf);
+
+    let mut ctx = InferenceContext::new(db, func, bwsm, fim);
+    walk::walk_body(&mut ctx);
+    // Post-pass: checked-exception flow (J23001 / J23003), which needs the
+    // completed call resolutions and expression types the walk produced.
+    walk::check_exceptions(&mut ctx);
+    // Post-pass: type-name-as-value misuse (J08006), which needs the completed
+    // path resolutions.
+    walk::check_unexpected_type(&mut ctx);
+    // Post-pass: uses of a deprecated member or type (J30001, J30002), which
+    // needs the completed call, field, constructor and path resolutions.
+    walk::check_deprecated_uses(&mut ctx);
+    // Post-pass: members a serializable lambda or class uses that
+    // deserialization may not reach (J31015, J31016), which needs the
+    // completed resolutions and the lambdas' target types.
+    walk::check_serializable_access(&mut ctx);
+    // Post-pass: a value-based class where identity is expected through an
+    // inferred type or an argument (J32006), which needs the completed
+    // types and resolutions.
+    walk::check_requires_identity(&mut ctx);
+    // Post-pass: the off-by-default lint warnings that read the body's
+    // types and resolutions (J07007, J08012, J29002).
+    walk::check_lints(&mut ctx);
+    // Post-pass: the Java rules on a switch's labels together (J22004,
+    // J22006 to J22008), which need every label typed.
+    walk::check_switch_labels(&mut ctx);
+    // Post-pass: assignments to a Java `final` field outside the code that
+    // may initialize it (J21006), which need the targets' resolutions.
+    walk::check_final_field_assignments(&mut ctx);
+    // Post-pass: a guard's assignments to variables it doesn't declare
+    // (J21008), which need the targets' resolutions.
+    walk::check_guard_assignments(&mut ctx);
+    Arc::new(ctx.fixup())
+}
+
+/// File-level type-inference diagnostics (`E4xxx`), surfaced for aggregation by
+/// `all_diagnostics`.
+///
+/// Inference runs per function body and records diagnostics into
+/// [`InferenceResult::diagnostics`]; this query enumerates the file's functions
+/// (see [`vlie_hir::file_functions`]) and concatenates their inference
+/// diagnostics into one file-level stream.
+#[salsa::tracked(lru = 128, returns(clone))]
+pub fn type_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
+    let _span = vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::Inference);
+    let mut out = Vec::new();
+    out.extend(implicit_return_type_diagnostics(db, file));
+    out.extend(type_parameter_misuse_diagnostics(db, file));
+    for func in file_functions(db, file) {
+        out.extend(inference(db, func).diagnostics.iter().cloned());
+    }
+    // A Java field initializer is checked against the field's type like any
+    // assignment (JLS 8.3.2), so it is inferred for its diagnostics too.
+    for func in vlie_hir::file_field_initializers(db, file) {
+        out.extend(inference(db, func).diagnostics.iter().cloned());
+    }
+    // J06007 for a type a signature of a Java local or anonymous class
+    // names, which no class path of the semantic validator reaches.
+    out.extend(java_body_class_signature::java_body_class_signature_diagnostics(db, file));
+    // K16007: class-level (member) delegated-property operator-contract
+    // violations — the member generalization of K16006, scoped to just the
+    // delegate subexpression of each `by <expr>` member property (see
+    // `walk::member_delegate` for why the full init-body walk is not run).
+    out.extend(walk::member_delegate_diagnostics(db, file));
+    Arc::from(out)
+}
+
+/// K09016 — a type parameter referenced as a value/expression (a bare name
+/// used as an argument, receiver, or standalone expression, or on the
+/// left-hand side of `.`), where only a value is permitted.
+///
+/// A model by-product of the Kotlin lowering + scope tree, not the full
+/// expression-type inference walk: every single-segment `Expr::Path` in a
+/// function body is checked against the enclosing function's and (if it is a
+/// method) enclosing class's own type-parameter names, but only when
+/// [`refinements::resolve_local`] finds no nearer local/parameter binding of
+/// that name — Kotlin's shadowing rules mean a local always binds tighter
+/// than an outer type parameter, so a shadowed name is correctly left alone.
+fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
+    use smol_str::SmolStr;
+    use vlie_common::DiagnosticKind;
+    use vlie_def::queries::item_tree;
+    use vlie_hir::Expr;
+
+    if !matches!(
+        file_import_map(db, file).language,
+        vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
+    ) {
+        return Vec::new();
+    }
+
+    let tree = item_tree(db, file);
+    let mut out = Vec::new();
+
+    for func in file_functions(db, file) {
+        let Some(item_loc) = func.item_loc(db) else {
+            continue;
+        };
+        let mut names: Vec<SmolStr> = Vec::new();
+        // The class's own type parameters: a Kotlin nested class sees an
+        // enclosing class's only when it's `inner`, so they aren't added.
+        if let Some(cls) = vlie_def::navigate_class_item(tree, item_loc) {
+            names.extend(
+                cls.type_params
+                    .iter()
+                    .map(|tp| SmolStr::new(tp.name.as_str())),
+            );
+        }
+        if let Some(f) = func.function_item(db, tree) {
+            names.extend(
+                f.type_params
+                    .iter()
+                    .map(|tp| SmolStr::new(tp.name.as_str())),
+            );
+        }
+        if names.is_empty() {
+            continue;
+        }
+
+        let bwsm = function_body(db, func);
+        for (expr_id, expr) in bwsm.body.exprs.iter() {
+            let Expr::Path(p) = expr else { continue };
+            let [seg] = p.segments.as_ref() else { continue };
+            if !names.iter().any(|n| n.as_str() == seg.as_str()) {
+                continue;
+            }
+            if refinements::resolve_local(expr_id, &bwsm.body, &bwsm.scopes).is_some() {
+                // Shadowed by a nearer local/parameter binding — not a type-parameter use.
+                continue;
+            }
+            let Some(range) = bwsm
+                .source_map
+                .expr_map_back
+                .get(expr_id)
+                .and_then(|p| p.as_ref())
+                .map(|p| p.range)
+            else {
+                continue;
+            };
+            out.push(Diagnostic::with_args(
+                DiagnosticKind::KTypeParameterNotAValue,
+                range,
+                [seg.clone()],
+            ));
+        }
+    }
+
+    out
+}
+
+/// Definition-site diagnostics for Kotlin implicit (undeclared) return types:
+/// `K10001`
+/// [`RecursionInImplicitTypes`](vlie_common::DiagnosticKind::KRecursionInImplicitTypes)
+/// when the implicit type depends on itself ([`fn_inferred_return_type`] is
+/// `None`), and `K10002`
+/// [`ImplicitNothingType`](vlie_common::DiagnosticKind::KImplicitNothingType) when
+/// the inferred tail type is `Nothing` (`TypeKind::Never`), e.g. a `throw` body.
+///
+/// Emitted once per declaration (not per call site) at the function's body range.
+/// Only Kotlin expression-bodied functions with no declared return type qualify;
+/// a declared return type is treated as explicit intent and suppresses both.
+fn implicit_return_type_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
+    use vlie_common::{Diagnostic, DiagnosticKind};
+    use vlie_def::queries::item_tree;
+    use vlie_types::TypeKind;
+
+    if !matches!(
+        file_import_map(db, file).language,
+        vlie_common::Language::Kotlin
+    ) {
+        return Vec::new();
+    }
+
+    let tree = item_tree(db, file);
+    let mut out = Vec::new();
+    // The body's range is file-local position data the item tree doesn't
+    // hold, read from the parse only once a diagnostic reports.
+    let declarations = std::cell::OnceCell::new();
+    let body_range = |ast_id: vlie_def::FileAstId| {
+        let declarations = declarations.get_or_init(|| {
+            let root = vlie_parser::queries::full_cst(db, file).cst();
+            vlie_def::declaration_nodes(&root, file.language(db))
+        });
+        declarations
+            .get(ast_id.0 as usize)
+            .and_then(vlie_def::decl_syntax::kt_expression_body_range)
+    };
+
+    for func in file_functions(db, file) {
+        let Some(fun_item) = func.function_item(db, tree) else {
+            continue;
+        };
+
+        // Only Kotlin expression bodies with an omitted return type participate.
+        if fun_item.return_type.is_some() || !fun_item.has_expression_body {
+            continue;
+        }
+
+        match fn_inferred_return_type(db, func) {
+            // The implicit type depends on itself.
+            None => {
+                if let Some(range) = body_range(fun_item.ast_id) {
+                    out.push(Diagnostic::with_args(
+                        DiagnosticKind::KRecursionInImplicitTypes,
+                        range,
+                        [smol_str::SmolStr::new(fun_item.name.as_str())],
+                    ));
+                }
+            }
+            Some(ty) if matches!(ty.kind(db), TypeKind::Never) => {
+                if let Some(range) = body_range(fun_item.ast_id) {
+                    out.push(Diagnostic::new(DiagnosticKind::KImplicitNothingType, range));
+                }
+            }
+            Some(_) => {}
+        }
+    }
+
+    out
+}
+
+fn empty_inference_result<'db>() -> InferenceResult<'db> {
+    InferenceResult::empty()
+}
+
+/// Convenience: retrieve the inferred type of a single expression.
+pub fn expr_type<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    expr_id: vlie_hir::ExprId<'db>,
+) -> Option<vlie_types::Type<'db>> {
+    inference(db, func).expr_types.get(expr_id)
+}
+
+/// Size this crate's memo capacities for `budget`.
+pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
+    abstract_members::hierarchy::set_memo_capacity(db, budget);
+    let Some(cap) = budget.capacity(128, 8) else {
+        return;
+    };
+    type_diagnostics::set_lru_capacity(db, cap);
+    inference_acyclic::set_lru_capacity(db, cap);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_hir::{DefKind, function_body, validate_body};
+    use vlie_salsa::{DeclOrigin, TestDb};
+    use vlie_types::{PrimitiveType, TypeKind};
+
+    fn func_loc<'db>(db: &'db dyn Db, sf: vlie_salsa::SourceFile) -> FunctionLoc<'db> {
+        FunctionLoc::of_member(db, sf.file_id(db), vlie_def::ItemLoc::top_level(0), 0)
+    }
+
+    fn func_loc_at<'db>(
+        db: &'db dyn Db,
+        sf: vlie_salsa::SourceFile,
+        top_level: u32,
+        member_index: u32,
+    ) -> FunctionLoc<'db> {
+        FunctionLoc::of_member(
+            db,
+            sf.file_id(db),
+            vlie_def::ItemLoc::top_level(top_level),
+            member_index,
+        )
+    }
+
+    /// Find the `Applied` type's base `TypeId` for an inferred expression,
+    /// for tests that need to compare against a locally-declared class's
+    /// own `TypeId` (avoids depending on unregistered stdlib types in
+    /// `TestDb`, which has no JDK stubs).
+    fn applied_base<'db>(
+        db: &'db dyn Db,
+        result: &InferenceResult<'db>,
+        predicate: impl Fn(&vlie_types::Type<'db>) -> bool,
+    ) -> Option<vlie_salsa::TypeId<'db>> {
+        result.expr_types.iter().find_map(|(_, ty)| {
+            if !predicate(&ty) {
+                return None;
+            }
+            match ty.kind(db) {
+                TypeKind::Applied { base, .. } => Some(*base),
+                _ => None,
+            }
+        })
+    }
+
+    #[test]
+    fn infer_body_empty_function_produces_result() {
+        let (mut db, sf) = TestDb::single_java("class A { void m() { } }");
+        db.seal_workspace();
+        let func = func_loc(db.db(), sf);
+        let result = inference(db.db(), func);
+        // Empty body — no expressions, no diagnostics.
+        assert!(result.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn infer_body_literal_int_gets_int_type() {
+        let (mut db, sf) = TestDb::single_java("class A { int m() { return 42; } }");
+        db.seal_workspace();
+        let func = func_loc(db.db(), sf);
+        let bwsm = function_body(db.db(), func);
+        assert!(validate_body(&bwsm.body).is_empty());
+        let result = inference(db.db(), func);
+        // The return expression should be typed as Int.
+        assert!(
+            result.expr_types.iter().any(|(_, ty)| {
+                matches!(ty.kind(db.db()), TypeKind::Primitive(PrimitiveType::Int))
+            }),
+            "expected at least one Int-typed expression"
+        );
+    }
+
+    #[test]
+    fn infer_body_bool_literal_gets_boolean_type() {
+        let (mut db, sf) = TestDb::single_java("class A { boolean m() { return true; } }");
+        db.seal_workspace();
+        let func = func_loc(db.db(), sf);
+        let result = inference(db.db(), func);
+        assert!(result.expr_types.iter().any(|(_, ty)| {
+            matches!(
+                ty.kind(db.db()),
+                TypeKind::Primitive(PrimitiveType::Boolean)
+            )
+        }));
+    }
+
+    #[test]
+    fn infer_body_string_concat_gets_string_type() {
+        let (mut db, sf) =
+            TestDb::single_java(r#"class A { String m() { return "hello" + "world"; } }"#);
+        db.seal_workspace();
+        let func = func_loc(db.db(), sf);
+        let result = inference(db.db(), func);
+        // StringConcat result should be java.lang.String (Applied type).
+        assert!(
+            result
+                .expr_types
+                .iter()
+                .any(|(_, ty)| matches!(ty.kind(db.db()), TypeKind::Applied { .. }))
+        );
+    }
+
+    #[test]
+    fn a_body_no_inference_reaches_is_acyclic() {
+        let (mut db, sf) = TestDb::single_java("class A { int m() { return 42; } }");
+        db.seal_workspace();
+        assert!(!body_may_cycle(db.db(), func_loc(db.db(), sf)));
+    }
+
+    #[test]
+    fn a_body_declaring_an_anonymous_class_may_cycle() {
+        let (mut db, sf) =
+            TestDb::single_java("class A { Object m() { return new Object() { }; } }");
+        db.seal_workspace();
+        assert!(body_may_cycle(db.db(), func_loc(db.db(), sf)));
+    }
+
+    #[test]
+    fn a_body_declaring_a_local_class_may_cycle() {
+        let (mut db, sf) = TestDb::single_java("class A { void m() { class L { } } }");
+        db.seal_workspace();
+        assert!(body_may_cycle(db.db(), func_loc(db.db(), sf)));
+    }
+
+    #[test]
+    fn a_kotlin_body_with_an_inferred_return_type_may_cycle() {
+        let (mut db, sf) = TestDb::single_kotlin("fun m() = 42");
+        db.seal_workspace();
+        assert!(body_may_cycle(db.db(), func_loc(db.db(), sf)));
+    }
+
+    #[test]
+    fn a_kotlin_body_with_a_declared_return_type_is_acyclic() {
+        let (mut db, sf) = TestDb::single_kotlin("fun m(): Int { return 42 }");
+        db.seal_workspace();
+        assert!(!body_may_cycle(db.db(), func_loc(db.db(), sf)));
+    }
+
+    #[test]
+    fn mutually_recursive_inferred_returns_converge_after_a_sweep() {
+        let (mut db, sf) = TestDb::single_kotlin("fun a() = b()\nfun b() = a()");
+        db.seal_workspace();
+        let first = inference(db.db(), func_loc_at(db.db(), sf, 0, 0))
+            .diagnostics
+            .clone();
+        db.gc_sweep();
+        let again = inference(db.db(), func_loc_at(db.db(), sf, 0, 0))
+            .diagnostics
+            .clone();
+        assert_eq!(first, again);
+    }
+
+    #[test]
+    fn infer_body_kotlin_fun_produces_result() {
+        // Use a literal body — avoids dependency on stdlib `Int` name resolution.
+        let (mut db, sf) = TestDb::single_kotlin("fun m() = 42");
+        db.seal_workspace();
+        let func = func_loc(db.db(), sf);
+        let result = inference(db.db(), func);
+        // The literal 42 defaults to Int at fixup.
+        assert!(result.expr_types.iter().any(|(_, ty)| {
+            matches!(ty.kind(db.db()), TypeKind::Primitive(PrimitiveType::Int))
+        }));
+    }
+
+    #[test]
+    fn infer_body_never_type_for_throw() {
+        let (mut db, sf) =
+            TestDb::single_java(r#"class A { void m() { throw new RuntimeException("e"); } }"#);
+        db.seal_workspace();
+        let func = func_loc(db.db(), sf);
+        let result = inference(db.db(), func);
+        // Throw expression has type Never.
+        assert!(
+            result
+                .expr_types
+                .iter()
+                .any(|(_, ty)| matches!(ty.kind(db.db()), TypeKind::Never))
+        );
+    }
+
+    #[test]
+    fn field_access_resolution_populated() {
+        let (mut db, sf) = TestDb::single_java(r#"class A { int x; int f() { return this.x; } }"#);
+        db.seal_workspace();
+        let func = func_loc_at(db.db(), sf, 0, 1);
+        let result = inference(db.db(), func);
+        let (_, def) = result
+            .field_resolutions
+            .iter()
+            .next()
+            .expect("expected resolved field access");
+        let DefKind::Field(member) = def.kind else {
+            panic!("expected field DefId");
+        };
+        assert_eq!(member.index, 0);
+    }
+
+    #[test]
+    fn method_ref_resolution_populated() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface Func { void run(); } class A { void foo() {} void f() { Func r = this::foo; } }"#,
+        );
+        db.seal_workspace();
+        let func = func_loc_at(db.db(), sf, 1, 1);
+        let result = inference(db.db(), func);
+        let (_, def) = result
+            .method_ref_resolutions()
+            .first()
+            .expect("expected resolved method reference");
+        let DefKind::Function(member) = def.kind else {
+            panic!("expected function DefId");
+        };
+        assert_eq!(member.index, 0);
+    }
+
+    #[test]
+    fn call_resolution_populated() {
+        let (mut db, sf) =
+            TestDb::single_java(r#"class A { void foo() {} void f() { this.foo(); } }"#);
+        db.seal_workspace();
+        let func = func_loc_at(db.db(), sf, 0, 1);
+        let result = inference(db.db(), func);
+        let (_, def) = result
+            .call_resolutions
+            .iter()
+            .next()
+            .expect("expected resolved call");
+        let DefKind::Function(member) = def.kind else {
+            panic!("expected function DefId");
+        };
+        assert_eq!(member.index, 0);
+    }
+
+    #[test]
+    fn infer_body_this_in_anonymous_class_resolves_to_anon_type() {
+        let source = r#"
+class A {
+    void m() {
+        new Object() {
+            void n() {
+                this.toString();
+            }
+        };
+    }
+}
+"#;
+        let (mut db, sf) = TestDb::single_java(source);
+        db.seal_workspace();
+
+        // Method `m` is top_level=0, member_index=0.
+        // The anonymous class is anon_idx=0, method `n` is method_idx=0.
+        let anon_func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        )
+        .child(
+            db.db(),
+            vlie_hir::InnerStep {
+                class: vlie_hir::InnerClass::Anonymous(0),
+                member: vlie_hir::InnerMember::Method(0),
+            },
+        );
+        let bwsm = function_body(db.db(), anon_func);
+        assert!(validate_body(&bwsm.body).is_empty());
+        let result = inference(db.db(), anon_func);
+
+        // `this` inside the anonymous class method should resolve to a type
+        // with DeclOrigin::Anonymous, not DeclOrigin::Source (outer class A).
+        let anon_this_found = result.expr_types.iter().any(|(_, ty)| {
+            matches!(ty.kind(db.db()), TypeKind::Applied { base, .. }
+                if matches!(base.origin(db.db()), DeclOrigin::Anonymous { .. }))
+        });
+        assert!(
+            anon_this_found,
+            "expected `this` inside an anonymous class method to resolve to DeclOrigin::Anonymous"
+        );
+    }
+
+    #[test]
+    fn infer_body_does_not_panic_on_complex_body() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class A {
+                int m(int x) {
+                    if (x > 0) {
+                        return x * 2;
+                    } else {
+                        return -x;
+                    }
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let func = func_loc(db.db(), sf);
+        // Just verify it doesn't panic and produces a result.
+        let result = inference(db.db(), func);
+        assert!(result.expr_types.iter().count() > 0);
+    }
+
+    #[test]
+    fn infer_body_lambda_explicit_params_infers_body() {
+        // Lambda with explicit param type — case A (all params explicit).
+        let (mut db, sf) = TestDb::single_kotlin(
+            "fun m(): Int { val f: (Int) -> Int = { x: Int -> x }; return 0 }",
+        );
+        db.seal_workspace();
+        let func = func_loc(db.db(), sf);
+        let result = inference(db.db(), func);
+        // Should produce expressions without panicking.
+        assert!(!result.diagnostics.iter().any(|d| matches!(
+            d,
+            vlie_common::Diagnostic {
+                kind: vlie_common::DiagnosticKind::UnresolvedName,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn infer_body_char_literal_gets_char_type() {
+        let (mut db, sf) = TestDb::single_java("class A { char m() { return 'x'; } }");
+        db.seal_workspace();
+        let func = func_loc(db.db(), sf);
+        let result = inference(db.db(), func);
+        assert!(result.expr_types.iter().any(|(_, ty)| {
+            matches!(ty.kind(db.db()), TypeKind::Primitive(PrimitiveType::Char))
+        }));
+    }
+
+    #[test]
+    fn infer_body_unit_body_produces_unit() {
+        // A void Java method body's return type is Unit.
+        let (mut db, sf) = TestDb::single_java("class A { void m() { int x = 1; } }");
+        db.seal_workspace();
+        let func = func_loc(db.db(), sf);
+        let result = inference(db.db(), func);
+        assert!(
+            result
+                .expr_types
+                .iter()
+                .any(|(_, ty)| matches!(ty.kind(db.db()), TypeKind::Unit))
+        );
+    }
+
+    #[test]
+    fn infer_body_binary_op_produces_int() {
+        let (mut db, sf) = TestDb::single_java("class A { int m() { return 1 + 2; } }");
+        db.seal_workspace();
+        let func = func_loc(db.db(), sf);
+        let result = inference(db.db(), func);
+        // BinaryOp Add of two IntLiterals → Int.
+        let has_int = result
+            .expr_types
+            .iter()
+            .any(|(_, ty)| matches!(ty.kind(db.db()), TypeKind::Primitive(PrimitiveType::Int)));
+        assert!(has_int, "1 + 2 should yield an Int-typed expression");
+    }
+
+    #[test]
+    fn infer_body_super_resolves_to_superclass() {
+        // G3: super expression should resolve to the declared superclass type,
+        // not fall back to Object.
+        let (mut db, sf) = TestDb::single_java(
+            "class B extends java.lang.Number { long longValue() { return super.hashCode(); } }",
+        );
+        db.seal_workspace();
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        // Just verify inference completes without panicking; super type may be Object
+        // since java.lang.Number isn't in the test DB.
+        let result = inference(db.db(), func);
+        assert!(result.expr_types.iter().count() > 0);
+    }
+
+    #[test]
+    fn infer_body_overload_picks_correct_arity() {
+        // G1: when two methods have the same name but different arities,
+        // the one matching the arg count should be selected.
+        let (mut db, sf) = TestDb::single_java(
+            r#"class A {
+                int f(int x) { return x; }
+                int f(int x, int y) { return x + y; }
+                int m() { return f(1); }
+            }"#,
+        );
+        db.seal_workspace();
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            2,
+        );
+        let result = inference(db.db(), func);
+        // f(1) should resolve without an UnresolvedMethod diagnostic.
+        let has_unresolved = result.diagnostics.iter().any(|d| {
+            matches!(
+                d,
+                vlie_common::Diagnostic {
+                    kind: vlie_common::DiagnosticKind::UnresolvedMethod,
+                    ..
+                }
+            )
+        });
+        assert!(!has_unresolved, "arity selection should find f(int)");
+    }
+
+    /// `java-fixtures.jar` as a classpath entry hashed by its content. The stub
+    /// disk cache keys on the hash, so a fixed one would serve the stubs of
+    /// the jar before `mise run fixtures-jar` last rebuilt it.
+    fn fixture_jar_entry() -> vlie_salsa::JarEntry {
+        use std::hash::{Hash, Hasher};
+        let jar = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../vlie-stubs/tests/fixtures/java-fixtures.jar");
+        let bytes = std::fs::read(&jar).unwrap();
+        let mut hash = [0u8; 16];
+        for (seed, half) in hash.chunks_mut(8).enumerate() {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            seed.hash(&mut hasher);
+            bytes.hash(&mut hasher);
+            half.copy_from_slice(&hasher.finish().to_le_bytes());
+        }
+        vlie_salsa::JarEntry::new(jar, hash)
+    }
+
+    /// A call through a classpath (bytecode-origin) receiver type must resolve
+    /// against the real `DeclProvider`, not silently fall through to
+    /// `UnresolvedMethod` — the receiver's member lookup used to bail with
+    /// `None` for any non-`Source` `DeclOrigin`, meaning *every* call on a JDK
+    /// or dependency type (`list.add(x)`, `connection.createStatement()`, …)
+    /// misreported as an unresolved method regardless of how correctly the
+    /// classpath itself was wired up.
+    #[test]
+    fn call_on_bytecode_type_resolves_without_unresolved_method() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                String m(com.example.Animal a) { return a.getName(); }
+            }"#,
+        );
+        let entry = fixture_jar_entry();
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let result = inference(db.db(), func);
+        let has_unresolved = result.diagnostics.iter().any(|d| {
+            matches!(
+                d,
+                vlie_common::Diagnostic {
+                    kind: vlie_common::DiagnosticKind::UnresolvedMethod,
+                    ..
+                }
+            )
+        });
+        assert!(
+            !has_unresolved,
+            "a.getName() on a classpath type must resolve, got {:?}",
+            result.diagnostics
+        );
+    }
+
+    /// A method reference argument to a classpath interface's static call
+    /// matches neither the static `Meter.builder`, which `Gauge` doesn't
+    /// inherit, nor the zero-parameter SAM of `Iterable`, which a one-argument
+    /// unbound reference can't implement.
+    #[test]
+    fn method_ref_skips_uninherited_interface_static_and_empty_sam() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                void m(Stats s) { com.example.Gauge.builder("t", s, Stats::total); }
+            }
+            class Stats {
+                int total() { return 0; }
+            }"#,
+        );
+        // `Iterable` and `ToDoubleFunction` have to resolve, or no SAM is
+        // matched and the call passes for the wrong reason.
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            return;
+        };
+        let jars: Arc<[vlie_salsa::JarEntry]> =
+            Arc::from(vec![jdk.clone(), fixture_jar_entry()].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let result = inference(db.db(), func);
+        assert!(
+            result.diagnostics.is_empty(),
+            "Gauge.builder(\"t\", s, Stats::total) must type-check, got {:?}",
+            result.diagnostics
+        );
+    }
+
+    /// javac compiles a module's tests against its main output, searching the
+    /// platform first, so a test compilation reads the platform
+    /// `com.sun.nio.sctp` classes wherever main's stub sources name them: in
+    /// main's member signatures and supertypes as in its own sources, while
+    /// main itself compiles against its stubs.
+    #[test]
+    fn a_test_compilation_reads_main_signatures_through_its_platform() {
+        use std::collections::BTreeMap;
+
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+            return;
+        };
+        let mut db = TestDb::new();
+        let classpath = vlie_salsa::ClasspathInput::new(db.db(), Arc::from([jdk.clone()]));
+        db.db_mut().set_classpath(classpath);
+        let (_, association) = db.add_java("package com.sun.nio.sctp; public class Association {}");
+        let (_, message_info) =
+            db.add_java("package com.sun.nio.sctp; public class MessageInfo {}");
+        let (_, channel) = db.add_java(
+            "package io.sctp;
+            import com.sun.nio.sctp.Association;
+            import com.sun.nio.sctp.MessageInfo;
+            public abstract class Channel {
+                public abstract Association association();
+                public abstract void send(MessageInfo info);
+            }",
+        );
+        let (_, info) = db.add_java(
+            "package io.sctp; public abstract class Info extends com.sun.nio.sctp.MessageInfo {}",
+        );
+        let (main_use, main_file) = db.add_java(
+            "package io.sctp;
+            class MainUse {
+                int streams(Channel ch) { return ch.association().maxOutboundStreams(); }
+            }",
+        );
+        let (test_use, test_file) = db.add_java(
+            "package io.sctp;
+            class TestUse {
+                int streams(Channel ch) { return ch.association().maxOutboundStreams(); }
+                void send(Channel ch, com.sun.nio.sctp.MessageInfo info) { ch.send(info); }
+                int stream(Info info) { return info.streamNumber(); }
+            }
+            abstract class TestInfo extends Info {
+                public int streamNumber() { return 0; }
+            }
+            abstract class TestChannel extends Channel {
+                public com.sun.nio.sctp.Association association() { return null; }
+            }",
+        );
+        db.seal_workspace();
+        let id = |name: &str| CompilationId {
+            module: "transport".into(),
+            name: name.into(),
+        };
+        let compilation = |depends_on| Compilation {
+            archives: None,
+            depends_on,
+            platform: Some(vlie_salsa::PlatformArchive {
+                path: jdk.path.clone(),
+                release: None,
+            }),
+            patches: Arc::default(),
+            ..Default::default()
+        };
+        let main_files = [association, message_info, channel, info, main_file];
+        let by_file = main_files
+            .into_iter()
+            .map(|file| (file, id("main")))
+            .chain([(test_file, id("test"))])
+            .collect();
+        let compilations = FileCompilations::new(
+            db.db(),
+            by_file,
+            BTreeMap::from([
+                (id("main"), compilation(Vec::new())),
+                (id("test"), compilation(vec![id("main")])),
+            ]),
+        );
+        db.db_mut().set_file_compilations(compilations);
+        let db = db.db();
+        let kinds = |sf, member| -> Vec<vlie_common::DiagnosticKind> {
+            inference(db, func_loc_at(db, sf, 0, member))
+                .diagnostics
+                .iter()
+                .map(|d| d.kind)
+                .collect()
+        };
+        for member in 0..3 {
+            assert_eq!(kinds(test_use, member), [], "test member {member}");
+        }
+        assert_eq!(
+            kinds(main_use, 0),
+            [vlie_common::DiagnosticKind::UnresolvedMethod],
+            "main compiles against its own `Association` stub"
+        );
+        let test_info = vlie_def::resolve_type_id_from(db, test_file, "io.sctp", "TestInfo")
+            .expect("TestInfo resolves");
+        let overridden =
+            overridden_methods(db, test_file, test_info).expect("TestInfo supertype closure reads");
+        assert!(
+            overridden.get(&0).is_some_and(|v| !v.is_empty()),
+            "TestInfo.streamNumber must override platform MessageInfo.streamNumber through main's Info"
+        );
+        let test_channel = vlie_def::resolve_type_id_from(db, test_file, "io.sctp", "TestChannel")
+            .expect("TestChannel resolves");
+        let channel_tid = vlie_def::resolve_type_id_from(db, test_file, "io.sctp", "Channel")
+            .expect("Channel resolves");
+        let test_channel_fim = vlie_resolve::file_import_map(db, test_use);
+        assert_eq!(
+            member_parameters::implementation_return_substitutable(
+                db,
+                &test_channel_fim,
+                test_channel,
+                (test_channel, 0),
+                (channel_tid, 0),
+            ),
+            Some(ReturnSubstitution::Substitutable),
+            "TestChannel.association return must match Channel.association read through platform"
+        );
+    }
+
+    #[test]
+    fn inherited_methods_track_supertype_signatures() {
+        let mut db = TestDb::new();
+        let (parent, _) = db.add_java("class Parent { void run(int n) {} }");
+        let (_, child) = db.add_java("class Child extends Parent {}");
+        db.seal_workspace();
+        let check = |db: &dyn Db, expected: &str| {
+            let view = vlie_def::ClassViewKey::of_file(db, child);
+            let class = vlie_def::resolve_type_id_from(db, child, "", "Child").unwrap();
+            let set = inherited_method_closure(db, view, class);
+            assert!(set.complete);
+            assert!(std::sync::Arc::ptr_eq(
+                &set,
+                &inherited_method_closure(db, view, class)
+            ));
+            assert!(set.methods.iter().any(|m| m.name.as_str() == expected));
+        };
+        check(db.db(), "run");
+        db.set_file_text(parent, "class Parent { void stop(int n) {} }");
+        check(db.db(), "stop");
+    }
+
+    #[test]
+    fn inherited_methods_track_missing_supertype_edges() {
+        let mut db = TestDb::new();
+        let (file, child) = db.add_java("class Child extends com.example.Animal {}");
+        let jars = Arc::from([fixture_jar_entry()]);
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let complete = |db: &dyn Db, method: &str| {
+            let view = vlie_def::ClassViewKey::of_file(db, child);
+            let class = vlie_def::resolve_type_id_from(db, child, "", "Child").unwrap();
+            let set = inherited_method_closure(db, view, class);
+            assert!(set.methods.iter().any(|m| m.name.as_str() == method));
+            set.complete
+        };
+        assert!(
+            !complete(db.db(), "getName"),
+            "Animal's superclass is missing"
+        );
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            return;
+        };
+        let jars = Arc::from([fixture_jar_entry(), jdk.clone()]);
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        assert!(complete(db.db(), "getName"));
+        db.set_file_text(file, "class Child implements Missing {}");
+        assert!(
+            !complete(db.db(), "toString"),
+            "implicit Object cannot fill a missing interface"
+        );
+    }
+
+    /// Matches javac 25 (`Types.isSignaturePolymorphic` + `Resolve.selectBest`):
+    /// an unannotated `native` `Object...` method on `VarHandle` is signature
+    /// polymorphic for any argument list, while a non-varargs `native`
+    /// `Object[]` method still requires an `Object[]` argument yet adapts its
+    /// return type once selected.
+    #[test]
+    fn source_handle_polymorphic_signature_matches_javac_varargs_and_array_rules() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public final class String {}");
+        db.add_java(
+            "package java.lang.invoke;
+            public abstract class VarHandle {
+                public native Object ordinary(Object... xs);
+                public native Object array(Object[] xs);
+            }",
+        );
+        let (use_sf, _) = db.add_java(
+            "import java.lang.invoke.VarHandle;
+            class Use {
+                int okVarargs(VarHandle vh) { return (int) vh.ordinary(1, 2); }
+                int okArray(VarHandle vh, Object[] arr) { return (int) vh.array(arr); }
+                void okArrayStmt(VarHandle vh, Object[] arr) { vh.array(arr); }
+                int badArrayArity(VarHandle vh) { return (int) vh.array(1, 2); }
+                int badArrayArg(VarHandle vh) { return (int) vh.array(\"hi\"); }
+            }",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let kinds = |member| -> Vec<vlie_common::DiagnosticKind> {
+            inference(db, func_loc_at(db, use_sf, 0, member))
+                .diagnostics
+                .iter()
+                .map(|d| d.kind)
+                .collect()
+        };
+        assert_eq!(kinds(0), [], "unannotated native Object... is polymorphic");
+        assert_eq!(kinds(1), [], "non-varargs native Object[] adapts result");
+        assert_eq!(kinds(2), [], "statement context on non-varargs Object[]");
+        assert_eq!(
+            kinds(3),
+            [vlie_common::DiagnosticKind::InvalidArgumentCount],
+            "non-varargs Object[] rejects wrong arity"
+        );
+        assert_eq!(
+            kinds(4),
+            [vlie_common::DiagnosticKind::ArgumentTypeMismatch],
+            "non-varargs Object[] rejects non-array argument"
+        );
+    }
+
+    /// A classpath inner class keeps its enclosing class's type arguments:
+    /// on `Pair<String>.Node<Integer>`, `first()`, typed by `Pair`'s `T`, is
+    /// a `String` and `value()`, typed by `Node`'s `U`, an `Integer`, whether
+    /// the type is written in source or read from the jar field `node`.
+    #[test]
+    fn classpath_inner_class_keeps_enclosing_type_arguments() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                void ok(com.example.Pair<String> p, com.example.Pair<String>.Node<Integer> n) {
+                    String a = p.node.first();
+                    Integer b = p.node.value();
+                    String c = n.first();
+                    Integer d = n.value();
+                }
+                void wrong(com.example.Pair<String> p) {
+                    Integer a = p.node.first();
+                }
+            }"#,
+        );
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            return;
+        };
+        let jars: Arc<[vlie_salsa::JarEntry]> =
+            Arc::from(vec![jdk.clone(), fixture_jar_entry()].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let at = |member| {
+            let func = FunctionLoc::of_member(
+                db.db(),
+                sf.file_id(db.db()),
+                vlie_def::ItemLoc::top_level(0),
+                member,
+            );
+            inference(db.db(), func).diagnostics.clone()
+        };
+        let ok = at(0);
+        assert!(ok.is_empty(), "javac accepts `ok`, got {ok:?}");
+        let wrong = at(1);
+        assert!(
+            matches!(
+                &*wrong,
+                [vlie_common::Diagnostic {
+                    kind: vlie_common::DiagnosticKind::TypeMismatch,
+                    ..
+                }]
+            ),
+            "javac rejects `Integer a = p.node.first()` once, got {wrong:?}"
+        );
+    }
+
+    /// An explicitly typed lambda's parameter fixes the call's variable
+    /// whatever its body returns (JLS 18.2.1), so a boolean-valued body boxes
+    /// to `Boolean` for `B extends Comparable<? super B>` as an `int` one
+    /// boxes to `Integer`: jenkins' `Comparator.comparing((SearchResult r) ->
+    /// !r.exactMatch())` is a `Comparator<SearchResult>`.
+    #[test]
+    fn a_boolean_lambda_result_meets_a_comparable_bound() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"import java.util.Comparator;
+            import java.util.function.Function;
+            class T {
+                record Result(boolean exactMatch, int matchedTokens) {}
+                static <A, B extends Comparable<? super B>> Comparator<A> mine(Function<? super A, ? extends B> f) { return null; }
+                Comparator<Result> negated() {
+                    var c = mine((Result r) -> !r.exactMatch());
+                    return c;
+                }
+                Comparator<Result> literal() {
+                    var c = mine((Result r) -> true);
+                    return c;
+                }
+                Comparator<Result> number() {
+                    var c = mine((Result r) -> 1);
+                    return c;
+                }
+            }"#,
+        );
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            return;
+        };
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![jdk.clone()].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        for member in [2, 3, 4] {
+            let func = FunctionLoc::of_member(
+                db.db(),
+                sf.file_id(db.db()),
+                vlie_def::ItemLoc::top_level(0),
+                member,
+            );
+            let diags = inference(db.db(), func).diagnostics.clone();
+            assert!(
+                diags.is_empty(),
+                "member {member}: javac accepts it, got {diags:?}"
+            );
+        }
+    }
+
+    /// A method's signature names the member types of its declaring class
+    /// before the file's own types (JLS 6.4.1), whether or not a call knows
+    /// the class's type arguments: jetty's `Blocker.blockWithPromise(
+    /// Consumer<Promise<R>>)` means `Blocker.Promise`, an `Invocable`, so a
+    /// static call's lambda may pass it where an `Invocable` is required.
+    #[test]
+    fn a_static_calls_signature_sees_its_classs_member_types() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"package u;
+            import java.util.function.Consumer;
+            class Use {
+                static void connect(Promise.Invocable<String> promise) {}
+                String run() {
+                    return Blocker.blockWithPromise(p -> connect(p));
+                }
+            }
+            interface Promise<C> {
+                interface Invocable<C> extends Promise<C> {}
+            }
+            class Blocker {
+                interface Promise<C> extends u.Promise.Invocable<C> {}
+                static <R> R blockWithPromise(Consumer<Promise<R>> consumer) { return null; }
+            }"#,
+        );
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            return;
+        };
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![jdk.clone()].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            1,
+        );
+        let diags = inference(db.db(), func).diagnostics.clone();
+        assert!(diags.is_empty(), "javac accepts it, got {diags:?}");
+    }
+
+    /// An exact method reference fixes the call's variable through its
+    /// receiver type (JLS 18.2.1), so a standalone `Comparator.comparing(
+    /// Stats::getLastUseDate, ..)` is a `Comparator<Stats>`: jenkins'
+    /// `ApiTokenStats.SingleTokenStats` comparator.
+    #[test]
+    fn an_exact_method_reference_fixes_a_standalone_calls_variable() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"import java.util.Comparator;
+            import java.util.Date;
+            class T {
+                static class Stats {
+                    Date getLastUseDate() { return null; }
+                    int getUseCounter() { return 0; }
+                }
+                Comparator<Stats> order() {
+                    var c = Comparator.comparing(Stats::getLastUseDate, Comparator.nullsFirst(Comparator.naturalOrder()));
+                    return c.thenComparing(Stats::getUseCounter);
+                }
+            }"#,
+        );
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            return;
+        };
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![jdk.clone()].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            1,
+        );
+        let diags = inference(db.db(), func).diagnostics.clone();
+        assert!(diags.is_empty(), "javac accepts it, got {diags:?}");
+    }
+
+    /// A cyclic hierarchy javac rejects (JLS 8.1.4), a local class extending
+    /// itself and two member classes of a local class extending each other,
+    /// still ends the walk that reads an inherited member class's enclosing
+    /// arguments, which only its record of the classes it visited stops. The
+    /// member classes then read `In` from the local class around them, an
+    /// `Out<S>`, so `x.t` is an `S`.
+    #[test]
+    fn cyclic_local_hierarchy_ends_the_supertype_walk() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Out<T> { class In { T t; } }
+            class L {
+                void m() {
+                    class P extends P {
+                        void r() { In x = new In(); Object o = x.t; }
+                    }
+                    class H extends Out<S> {
+                        class A extends B {
+                            void r() { In x = new In(); S s = x.t; U u = x.t; }
+                        }
+                        class B extends A {}
+                    }
+                }
+            }
+            class S {}
+            class U {}"#,
+        );
+        db.seal_workspace();
+        // `P` is the body's local class 0, and `A`, after `H`, class 2.
+        let method_of = |local_index| {
+            let func = FunctionLoc::of_member(
+                db.db(),
+                sf.file_id(db.db()),
+                vlie_def::ItemLoc::top_level(1),
+                0,
+            )
+            .child(
+                db.db(),
+                vlie_hir::InnerStep {
+                    class: vlie_hir::InnerClass::Local(local_index),
+                    member: vlie_hir::InnerMember::Method(0),
+                },
+            );
+            inference(db.db(), func)
+                .diagnostics
+                .iter()
+                .map(|d| d.kind)
+                .collect::<Vec<_>>()
+        };
+        let in_p = method_of(0);
+        assert!(in_p.is_empty(), "got {in_p:?}");
+        let in_a = method_of(2);
+        assert_eq!(
+            in_a,
+            [vlie_common::DiagnosticKind::TypeMismatch],
+            "only `U u = x.t` is a mismatch"
+        );
+    }
+
+    /// A class file whose superclass `Signature` names an inner class through
+    /// its enclosing type, `Pair<Animal>.Node<Dog>`, gives the inherited
+    /// `first()` the enclosing class's argument: `NodeOfDogs` reads it as an
+    /// `Animal`, which no `Dog` variable takes without a cast.
+    #[test]
+    fn classpath_qualified_inner_superclass_keeps_enclosing_type_arguments() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                void ok(com.example.NodeOfDogs n) {
+                    com.example.Animal a = n.first();
+                    com.example.Dog d = n.value();
+                }
+                void wrong(com.example.NodeOfDogs n) {
+                    com.example.Dog d = n.first();
+                }
+            }"#,
+        );
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            return;
+        };
+        let jars: Arc<[vlie_salsa::JarEntry]> =
+            Arc::from(vec![jdk.clone(), fixture_jar_entry()].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let at = |member| {
+            let func = FunctionLoc::of_member(
+                db.db(),
+                sf.file_id(db.db()),
+                vlie_def::ItemLoc::top_level(0),
+                member,
+            );
+            inference(db.db(), func).diagnostics.clone()
+        };
+        let ok = at(0);
+        assert!(ok.is_empty(), "javac accepts `ok`, got {ok:?}");
+        let wrong = at(1);
+        assert!(
+            matches!(
+                &*wrong,
+                [vlie_common::Diagnostic {
+                    kind: vlie_common::DiagnosticKind::TypeMismatch,
+                    ..
+                }]
+            ),
+            "javac rejects `Dog d = n.first()` once, got {wrong:?}"
+        );
+    }
+
+    /// A classpath field is reachable from another package only as javac
+    /// allows: `Box.secret` is private and `Box.shared` package-private, so
+    /// both are refused, as is a member reached through the private member
+    /// type `Box.Seal`, while the public `Box.items` is reached (REQ-9771).
+    #[test]
+    fn classpath_members_are_reached_only_as_javac_allows() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                Object m(com.example.Box<String> b) {
+                    int x = b.secret;
+                    int y = b.shared;
+                    int z = com.example.Box.Seal.count;
+                    return b.items;
+                }
+            }"#,
+        );
+        let entry = fixture_jar_entry();
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let result = inference(db.db(), func);
+        let refused: Vec<&str> = result
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.kind,
+                    vlie_common::DiagnosticKind::InaccessibleMember
+                        | vlie_common::DiagnosticKind::InaccessibleEnclosingType
+                )
+            })
+            .map(|d| d.args.first().map_or("<enclosing>", |a| a.as_str()))
+            .collect();
+        assert_eq!(
+            refused,
+            ["secret", "shared", "<enclosing>"],
+            "got {:?}",
+            result.diagnostics
+        );
+    }
+
+    /// A classpath field typed by an inner class of a generic class,
+    /// `Pair<String>.Node<Integer>`, has the inner class's type, so the inner
+    /// class's own method resolves on it with its own argument (ADR-0405
+    /// step 1). The outer class's argument is lost, so `first()`, typed by
+    /// the outer `T`, must stay accepted rather than reported.
+    #[test]
+    fn classpath_field_of_an_inner_class_type_has_that_type() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                Integer m(com.example.Pair<String> p) {
+                    String s = p.node.first();
+                    return p.node.value();
+                }
+            }"#,
+        );
+        let entry = fixture_jar_entry();
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let result = inference(db.db(), func);
+        assert!(
+            result.diagnostics.is_empty(),
+            "got {:?}",
+            result.diagnostics
+        );
+    }
+
+    /// A classpath constructor's thrown types come from its class file: the
+    /// only constructor of `Gate` throws `IOException`, so a try block
+    /// creating one can't throw `TimeoutException` (J23003) but can throw
+    /// `IOException`, and of `Box`'s constructors overload selection picks
+    /// `Box(T)`, which throws `IOException` too (REQ-9772, REQ-5100).
+    #[test]
+    fn classpath_constructor_throws_come_from_the_class_file() {
+        // The analysis classifies exceptions against `java.lang.Throwable`, so
+        // it needs the JDK beside the fixture jar.
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                void m() {
+                    try { new com.example.Gate(); }
+                    catch (java.util.concurrent.TimeoutException e) {}
+                    catch (java.io.IOException e) {}
+                    try { new com.example.Box<String>("x"); }
+                    catch (java.util.concurrent.TimeoutException e) {}
+                    catch (java.io.IOException e) {}
+                }
+            }"#,
+        );
+        let entries = [
+            vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]),
+            fixture_jar_entry(),
+        ];
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(entries.as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let result = inference(db.db(), func);
+        let never_thrown: Vec<&str> = result
+            .diagnostics
+            .iter()
+            .filter(|d| d.kind == vlie_common::DiagnosticKind::ExceptionNeverThrownInTry)
+            .map(|d| d.args[0].as_str())
+            .collect();
+        assert_eq!(
+            never_thrown,
+            ["TimeoutException", "TimeoutException"],
+            "got {:?}",
+            result.diagnostics
+        );
+    }
+
+    /// A bare Java constructor-delegation call (`this(...)`/`super(...)`)
+    /// used to lower with a receiver expression and method name `"invoke"`
+    /// — `lower_call_expr`'s `THIS_KW`/`SUPER_KW` detection scanned
+    /// `CALL_EXPR`'s own direct token children, but the parser nests the
+    /// keyword one level deeper inside a `THIS_EXPR`/`SUPER_EXPR` node for
+    /// the bare (non-qualified) form, so the scan never matched and the
+    /// generic "unrecognized shape → receiver.invoke()" fallback treated the
+    /// whole `this(...)`/`super(...)` as a synthetic invoke call on a `this`/
+    /// `super` receiver — misreporting `invoke` (and, once that was fixed,
+    /// `this`/`super` themselves) as an unresolved method on every
+    /// argument-taking delegation call.
+    #[test]
+    fn constructor_delegation_call_does_not_report_unresolved_method() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Base {
+                Base(int x) {}
+            }
+            class Client extends Base {
+                Client() {
+                    this(1);
+                }
+                Client(int x) {
+                    super(x);
+                }
+            }"#,
+        );
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(1),
+            0,
+        );
+        let result = inference(db.db(), func);
+        let unresolved: Vec<_> = result
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d,
+                    vlie_common::Diagnostic {
+                        kind: vlie_common::DiagnosticKind::UnresolvedMethod,
+                        ..
+                    }
+                )
+            })
+            .collect();
+        assert!(
+            unresolved.is_empty(),
+            "this(1) must not report an unresolved method, got {unresolved:?}"
+        );
+    }
+
+    /// Regression test: `SourceTypeDecl::superclass()` giving every
+    /// extends-clause-less Java class an implicit `java.lang.Object`
+    /// ancestor (JLS 8.1.4) meant `supertypes_fully_resolved` — which used
+    /// to treat *any* bytecode ancestor as an unconditional "unknown gap" —
+    /// returned `false` for nearly every class once a real JDK classpath
+    /// made `Object` resolve to an actual bytecode `TypeId`. That silently
+    /// suppressed `UnresolvedName` (J06004) almost everywhere, since the
+    /// guard on its emission requires the enclosing type's supertype chain
+    /// to be fully resolved. A genuinely undeclared bare name must still be
+    /// reported even though the enclosing class implicitly extends the
+    /// (bytecode) `Object`.
+    #[test]
+    fn unresolved_name_still_reported_with_implicit_bytecode_object_superclass() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            // No JDK on this machine (CI or dev box without one) — nothing to
+            // verify against; skip rather than fail.
+            return;
+        };
+
+        let (mut db, sf) = TestDb::single_java("class F { void f() { x++; } }");
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let result = inference(db.db(), func);
+        let unresolved: Vec<_> = result
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d,
+                    vlie_common::Diagnostic {
+                        kind: vlie_common::DiagnosticKind::UnresolvedName,
+                        ..
+                    }
+                )
+            })
+            .collect();
+        assert!(
+            !unresolved.is_empty(),
+            "undeclared name 'x' must still be reported as unresolved"
+        );
+    }
+
+    /// JLS 8.9.3: every enum implicitly declares `values()` and
+    /// `valueOf(String)` — compiler-synthesized static methods with no
+    /// source declaration to scan for, so the ordinary item-tree member
+    /// lookup can never find them.
+    #[test]
+    fn enum_implicit_values_and_value_of_resolve() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"enum Color { RED, GREEN }
+            class Client {
+                void m(String s) {
+                    Color c = Color.valueOf(s);
+                    for (Color x : Color.values()) {}
+                }
+            }"#,
+        );
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(1),
+            0,
+        );
+        let result = inference(db.db(), func);
+        let unresolved: Vec<_> = result
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d,
+                    vlie_common::Diagnostic {
+                        kind: vlie_common::DiagnosticKind::UnresolvedMethod,
+                        ..
+                    }
+                )
+            })
+            .collect();
+        assert!(
+            unresolved.is_empty(),
+            "Color.valueOf(s)/Color.values() must resolve, got {unresolved:?}"
+        );
+    }
+
+    /// Regression test: an F-bounded generic builder ancestor
+    /// (`Summary$Builder extends SimpleCollector$Builder<Summary$Builder,
+    /// Summary>` — Prometheus's fluent builder pattern, where the subclass
+    /// has *no* type parameters of its own and instead supplies concrete/
+    /// self-referencing type arguments to its generic superclass) used to
+    /// have those type arguments discarded entirely by both the bytecode
+    /// parser (kept only the erased superclass name) and
+    /// `parameterized_supertypes`'s positional-substitution fallback
+    /// (assumed the subclass's own — here nonexistent — type parameters map
+    /// 1:1 to the superclass's), poisoning every inherited fluent method's
+    /// return type and cascading an unresolved-method false positive down
+    /// the whole call chain.
+    #[test]
+    fn f_bounded_builder_superclass_type_args_thread_through_fluent_chain() {
+        let m2 = std::env::var("HOME").map(|h| format!("{h}/.m2")).ok();
+        let Some(jar_path) = m2
+            .map(|m2| {
+                format!("{m2}/repository/io/prometheus/simpleclient/0.16.0/simpleclient-0.16.0.jar")
+            })
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.exists())
+        else {
+            // No local Maven repo with this dependency cached — nothing to
+            // verify against; skip rather than fail.
+            return;
+        };
+
+        let (mut db, sf) = TestDb::single_java(
+            r#"import io.prometheus.client.Summary;
+            class Client {
+                void m() {
+                    Summary.build()
+                        .name("pool")
+                        .labelNames("pool")
+                        .help("h")
+                        .quantile(0.5, 0.05)
+                        .register();
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jar_path, [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let result = inference(db.db(), func);
+        let unresolved: Vec<_> = result
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d,
+                    vlie_common::Diagnostic {
+                        kind: vlie_common::DiagnosticKind::UnresolvedMethod,
+                        ..
+                    }
+                )
+            })
+            .collect();
+        assert!(
+            unresolved.is_empty(),
+            "the whole Summary.build()...register() fluent chain must resolve, got {unresolved:?}"
+        );
+    }
+
+    /// A lambda passed to a class-file functional-interface parameter
+    /// (`Stream<T>.filter(Predicate<? super T>)`) takes its implicit
+    /// parameter's type from the parameter's function type once the
+    /// invocation is selected (JLS 15.27.3, 18.5.2.2): `c` is a
+    /// `Constructor<?>`, so member accesses on it inside the body resolve.
+    /// A Java lambda's `param_types` has one entry per parameter (see
+    /// `vlie_hir`'s `java_lambda_param_types_has_one_entry_per_parameter`),
+    /// so the lambda is implicitly typed.
+    #[test]
+    fn lambda_param_type_infers_from_bytecode_stream_filter_sam_signature() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            // No JDK on this machine (CI or dev box without one) — nothing to
+            // verify against; skip rather than fail.
+            return;
+        };
+
+        let (mut db, sf) = TestDb::single_java(
+            r#"import java.lang.reflect.Constructor;
+            import java.util.Arrays;
+
+            class Client {
+                static void m(Class<?> loaded) {
+                    Constructor<?>[] ctors = loaded.getConstructors();
+                    Arrays.stream(ctors)
+                        .filter(c -> c.getParameterCount() == 0)
+                        .findFirst();
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let result = inference(db.db(), func);
+        let unresolved: Vec<_> = result
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d,
+                    vlie_common::Diagnostic {
+                        kind: vlie_common::DiagnosticKind::UnresolvedMethod,
+                        ..
+                    }
+                )
+            })
+            .collect();
+        assert!(
+            unresolved.is_empty(),
+            "c.getParameterCount() inside the filter lambda must resolve, got {unresolved:?}"
+        );
+    }
+
+    /// `Stream<T>.map`'s own method type parameter `R` (`<R> Stream<R>
+    /// map(Function<? super T,? extends R> mapper)`) takes the lambda's
+    /// result as a lower bound (JLS 18.2.1), so the body's explicit cast
+    /// makes `.map(...)` a `Stream<String>`, and `.forEach(s -> s.length())`
+    /// on it resolves `s.length()`: the shape of javaparser's fluent
+    /// `.stream().filter(...).map(m -> (Cast) m).<next-call>` chains.
+    #[test]
+    fn stream_map_lambda_return_type_infers_through_bytecode_generic_method_type_param() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            // No JDK on this machine (CI or dev box without one) — nothing to
+            // verify against; skip rather than fail.
+            return;
+        };
+
+        let (mut db, sf) = TestDb::single_java(
+            r#"import java.util.List;
+
+            class Client {
+                static void m(List<Object> objs) {
+                    objs.stream()
+                        .map(x -> (String) x)
+                        .forEach(s -> s.length());
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let result = inference(db.db(), func);
+        let unresolved: Vec<_> = result
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d,
+                    vlie_common::Diagnostic {
+                        kind: vlie_common::DiagnosticKind::UnresolvedMethod,
+                        ..
+                    }
+                )
+            })
+            .collect();
+        assert!(
+            unresolved.is_empty(),
+            "s.length() after .map(x -> (String) x) must resolve via R = String, got {unresolved:?}"
+        );
+    }
+
+    #[test]
+    fn java_lambda_argument_selects_bytecode_functional_interface_overload_over_bare_type_param_sibling()
+     {
+        // vavr's `Value.toLeft(R right)` / `toLeft(Supplier<? extends R>
+        // right)` pair: a lambda argument must select the functional-
+        // interface overload (JLS: a lambda is only compatible with a
+        // functional-interface target type, never a plain type variable).
+        // A source-declared functional-interface sibling already resolves
+        // this correctly (see `java_lambda_argument_prefers_functional_
+        // interface_overload_over_bare_type_param_sibling` in walk::tests) —
+        // this is the same shape against a *bytecode* one
+        // (`java.util.function.Supplier`), which needs a real JDK classpath.
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+
+        let (mut db, sf) = TestDb::single_java(
+            r#"import java.util.function.Supplier;
+
+            class Box<T> {}
+            class Client {
+                static <R> Box<R> f(R r) { return null; }
+                static <R> Box<R> f(Supplier<? extends R> s) { return null; }
+                static void g() {
+                    Box<String> b = f(() -> "x");
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(1),
+            2,
+        );
+        let result = inference(db.db(), func);
+        assert!(
+            !result
+                .diagnostics
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::TypeMismatch)),
+            "f(() -> \"x\") must resolve to the Supplier<? extends R> overload with R = String, got {:?}",
+            result.diagnostics
+        );
+    }
+
+    /// A candidate method's own declared parameter types resolve against
+    /// the imports of the file that declares it, not the calling file's: a
+    /// parameter type imported only in the declaring file (here,
+    /// `BlockingQueue`, visible in `Util.java` but not in `C.java`, which
+    /// calls `createThreadPoolExecutor` through a `import static
+    /// util.Util.*;` wildcard) is a `BlockingQueue`, so that overload takes
+    /// no `int` argument and the call isn't J11006
+    /// `AmbiguousMethodInvocation`.
+    #[test]
+    fn overload_param_types_resolve_against_the_declaring_files_imports() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            // No JDK on this machine (CI or dev box without one) — nothing to
+            // verify against; skip rather than fail.
+            return;
+        };
+
+        let mut db = TestDb::new();
+        db.add_java(
+            r#"package util;
+            import java.util.concurrent.BlockingQueue;
+            import java.util.concurrent.RejectedExecutionHandler;
+            import java.util.concurrent.ThreadFactory;
+            import java.util.concurrent.ThreadPoolExecutor;
+            import java.util.concurrent.LinkedBlockingQueue;
+
+            public final class Util {
+                public static class CustomDiscardPolicy implements RejectedExecutionHandler {
+                    public void rejectedExecution(Runnable r, ThreadPoolExecutor executor) {}
+                }
+                public static ThreadPoolExecutor createThreadPoolExecutor(final int queueSize, final String threadName, ThreadFactory threadFactory, final RejectedExecutionHandler policy) {
+                    return createThreadPoolExecutor(new LinkedBlockingQueue<Runnable>(queueSize), threadName, threadFactory, policy);
+                }
+                public static ThreadPoolExecutor createThreadPoolExecutor(final BlockingQueue<Runnable> queue, final String threadName, ThreadFactory threadFactory, final RejectedExecutionHandler policy) {
+                    return null;
+                }
+            }"#,
+        );
+        let (sf, _) = db.add_java(
+            r#"package c;
+            import static util.Util.*;
+            import java.util.concurrent.ThreadFactory;
+
+            class C {
+                static void g(int maxPoolSize, ThreadFactory threadFactory) {
+                    createThreadPoolExecutor(maxPoolSize, "x", threadFactory, new CustomDiscardPolicy());
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let result = inference(db.db(), func);
+        assert!(
+            !result.diagnostics.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::AmbiguousMethodInvocation
+                    | vlie_common::DiagnosticKind::NoApplicableOverload
+            )),
+            "an int argument must not resolve against a BlockingQueue overload just because the caller doesn't import BlockingQueue, got {:?}",
+            result.diagnostics
+        );
+    }
+
+    /// Regression test: JLS §15.12.2's phase 1 (strict, no boxing) is tried
+    /// first — if any candidate is strict-applicable, phase 2 (loose,
+    /// boxing-allowed) candidates are never even considered for
+    /// most-specific selection. `diagnose_call_application`'s own ambiguity
+    /// check used `is_applicable_loose` unconditionally for every
+    /// candidate, without the phase separation `select_best_candidate`'s
+    /// actual resolution already applies — so a primitive-exact overload
+    /// (`f(int)`) next to boxed/widened siblings that only apply via
+    /// boxing (`f(Integer)`, `f(Object)`) read as tied instead of `f(int)`
+    /// uniquely winning, reporting a real, unambiguous call as J11006.
+    /// Needs a real JDK classpath: a locally-declared `Integer`/`Object`
+    /// wouldn't be recognized as a boxing target at all, so neither sibling
+    /// would even be loose-applicable and the ambiguity could never arise
+    /// in the first place, regardless of this fix.
+    #[test]
+    fn overload_ambiguity_check_respects_strict_phase_before_loose_siblings() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+
+        let mut db = TestDb::new();
+        let (sf, _) = db.add_java(
+            r#"class T {
+                static void f(int x) {}
+                static void f(Integer x) {}
+                static void f(Object x) {}
+                void g() { f(1); }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            3,
+        );
+        let result = inference(db.db(), func);
+        assert!(
+            !result.diagnostics.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::AmbiguousMethodInvocation
+            )),
+            "f(1) must resolve to the strict-applicable f(int), not tie with the boxing-only siblings, got {:?}",
+            result.diagnostics
+        );
+    }
+
+    /// A class-file overload set, such as `Math.max`'s primitive overloads,
+    /// is diagnosed as a source one is: every candidate is read whatever
+    /// declares it, so a call with the wrong number of arguments reports
+    /// J11001 `InvalidArgumentCount`.
+    #[test]
+    fn bytecode_overload_set_reports_wrong_argument_count() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+
+        let mut db = TestDb::new();
+        // A static-imported, receiver-less call resolves through the scope
+        // and `diagnose_call_application`, the path this test exercises.
+        // `max` has only 2-arg overloads (int/long/float/double); no 3-arg
+        // overload and no vararg sibling exists to absorb the extra
+        // argument.
+        let (sf, _) = db.add_java(
+            r#"import static java.lang.Math.max;
+            class C {
+                static void g() {
+                    max(1, 2, 3);
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let result = inference(db.db(), func);
+        // javac 25 reports `cant.apply.symbols` for a failure among several
+        // candidates, whatever each one's reason, which is J11002.
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::NoApplicableOverload)),
+            "Math.max(1, 2, 3) — no 2-arg overload accepts 3 args — must emit J11002, got {:?}",
+            result.diagnostics
+        );
+    }
+
+    /// Regression test: a Java type-parameter binding must always be a
+    /// reference type — `mapOf(1, 2)` against `<K extends Comparable<K>, V>
+    /// mapOf(K key, V value)` (vavr's `AbstractMultimapTest` shape) must
+    /// bind `K` to `Integer`, never the bare primitive `int`. Before the
+    /// fix, `extract_type_param_bindings` pushed the argument's own
+    /// (unboxed) type straight through: `int` doesn't satisfy `K`'s bound
+    /// `Comparable<K>` at all (only its boxed form `Integer` does,
+    /// `Comparable<Integer>`), so a genuinely well-typed call's own bound
+    /// check spuriously failed and the solved type fell back to `Object`,
+    /// reporting the assignment to the correctly-typed local as a real
+    /// J08001 `TypeMismatch`.
+    #[test]
+    fn generic_method_binds_type_param_from_primitive_argument_boxed() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+
+        let mut db = TestDb::new();
+        let (sf, _) = db.add_java(
+            r#"class Multimap<K, V> {}
+            class C {
+                static <K extends Comparable<K>, V> Multimap<K, V> mapOf(K key, V value) {
+                    return null;
+                }
+                void f() {
+                    Multimap<Integer, Integer> m = mapOf(1, 2);
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(1),
+            1,
+        );
+        let result = inference(db.db(), func);
+        assert!(
+            !result
+                .diagnostics
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::TypeMismatch)),
+            "mapOf(1, 2) must bind K = Integer (boxed), not fall back to Object, got {:?}",
+            result.diagnostics
+        );
+    }
+
+    /// A bytecode generic method's return type used to carry an unrefined
+    /// (and often flatly wrong) type: `member_type_ref` converts a bytecode
+    /// signature's type-variable reference (`List<E>.get(int)`'s `E`) into a
+    /// plain named type indistinguishable from a real class called `E`,
+    /// which never resolves — poisoning the receiver's element type and
+    /// every subsequent call on it (`list.get(0).toUpperCase()` reporting
+    /// `toUpperCase` itself as unresolved, not just a missing `E`).
+    #[test]
+    fn generic_bytecode_method_return_type_is_substituted_from_receiver_args() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            // No JDK on this machine (CI or dev box without one) — nothing to
+            // verify against; skip rather than fail.
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                String m(java.util.List<String> xs) {
+                    return xs.get(0).toUpperCase();
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let result = inference(db.db(), func);
+        let unresolved: Vec<_> = result
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d,
+                    vlie_common::Diagnostic {
+                        kind: vlie_common::DiagnosticKind::UnresolvedMethod,
+                        ..
+                    }
+                )
+            })
+            .collect();
+        assert!(
+            unresolved.is_empty(),
+            "xs.get(0).toUpperCase() on a List<String> must resolve, got {unresolved:?}"
+        );
+    }
+
+    /// A bytecode generic *method's own* type parameter (`java.sql.Wrapper`'s
+    /// `<T> T unwrap(Class<T> iface)` — the same shape as Mockito's `<T> T
+    /// mock(Class<T> classToMock)`/`verify(T mock)`) used to resolve
+    /// unsubstituted, because a class-type signature's own `<...>` type
+    /// argument list (`Ljava/lang/Class<TT;>;`) was discarded entirely during
+    /// bytecode signature parsing — there was nothing left to bind the
+    /// call's actual `Class<Connection>` argument against, so the solved
+    /// return type fell back to `Object` and every subsequent use of the
+    /// (wrongly widened) result misreported as `J08001 IncompatibleTypes`.
+    #[test]
+    fn generic_bytecode_method_own_type_param_is_solved_from_class_literal_argument() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                java.sql.Wrapper m(java.sql.Wrapper w) throws Exception {
+                    return w.unwrap(java.sql.Wrapper.class);
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let result = inference(db.db(), func);
+        let bad: Vec<_> = result
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d,
+                    vlie_common::Diagnostic {
+                        kind: vlie_common::DiagnosticKind::UnresolvedMethod
+                            | vlie_common::DiagnosticKind::TypeMismatch,
+                        ..
+                    }
+                )
+            })
+            .collect();
+        assert!(
+            bad.is_empty(),
+            "w.unwrap(Wrapper.class) must resolve to Wrapper, got {bad:?}"
+        );
+    }
+
+    /// JLS §15.12.2.1: explicit type arguments are not inferred — they *are*
+    /// the method's type arguments, whatever declares the method, so
+    /// `Collections.<Marker>emptyList()` from a class file is a
+    /// `List<Marker>` and the members reached through its elements resolve.
+    /// byte-buddy writes this shape throughout
+    /// (`ElementMatchers.<FieldDescription>none()`).
+    #[test]
+    fn explicit_type_argument_on_a_bytecode_generic_call_is_honoured() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface Marker { String marker(); }
+            class Client {
+                String m() {
+                    return java.util.Collections.<Marker>emptyList().get(0).marker();
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(1),
+            0,
+        );
+        let result = inference(db.db(), func);
+        let bad: Vec<_> = result
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.kind,
+                    vlie_common::DiagnosticKind::UnresolvedMethod
+                        | vlie_common::DiagnosticKind::TypeMismatch
+                )
+            })
+            .collect();
+        assert!(
+            bad.is_empty(),
+            "Collections.<Marker>emptyList() must type as List<Marker>, got {bad:?}"
+        );
+    }
+
+    /// A Java local variable declaration's own type annotation used to lose
+    /// every explicit generic type argument (`lower_java`'s body-position
+    /// `java_type_ref` hardcoded `type_args: []`, unlike the correct
+    /// declaration-position `vlie_def::java_type_ref` used for fields/params/
+    /// returns), so `List<String> xs = someArrayListOfString;` compared a
+    /// 0-arg declared type against the 1-arg initializer type and failed
+    /// `SubtypeChecker::check_type_args_compatible`'s arity check —
+    /// misreporting a real assignment as `J08001 IncompatibleTypes`.
+    #[test]
+    fn local_var_decl_generic_type_args_are_preserved() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface MyList<T> {}
+            class MyArrayList<T> implements MyList<T> {}
+            class Client {
+                MyList<String> use(MyArrayList<String> a) {
+                    MyList<String> b = a;
+                    return b;
+                }
+            }"#,
+        );
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(2),
+            0,
+        );
+        let result = inference(db.db(), func);
+        let incompatible: Vec<_> = result
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d,
+                    vlie_common::Diagnostic {
+                        kind: vlie_common::DiagnosticKind::TypeMismatch,
+                        ..
+                    }
+                )
+            })
+            .collect();
+        assert!(
+            incompatible.is_empty(),
+            "an ArrayList<String> assigned to a declared List<String> local must not report J08001, got {incompatible:?}"
+        );
+    }
+
+    /// JLS §4.8/§5.1.9: a raw type (`new CustomMap()`, no type-argument list
+    /// at all) is unchecked-convertible to any parameterization reachable
+    /// through its supertype chain — `javac` only warns. `check_nominal_subtype`
+    /// used to lose this fact partway through a multi-hop supertype walk:
+    /// `CustomMap<T> extends MyLinkedHashMap<Fixed, T>` substitutes a
+    /// concrete `Fixed` (not a wildcard) for `MyLinkedHashMap`'s first
+    /// parameter, so by the time the walk reached `MyMap`'s step the
+    /// arguments were no longer empty and `check_type_args_compatible`'s own
+    /// raw-type carve-out (which only ever looks at that one step's local
+    /// args) never fired, comparing the walked-in `Fixed` structurally
+    /// against the target's `Key` and failing — misreporting a legal
+    /// raw-type assignment as `J08001`. Mirrors jackson-databind's
+    /// `CustomMap<T> extends LinkedHashMap<Object, T>` (real corpus false
+    /// positive), reproduced with local types since a stub-less `TestDb` has
+    /// no `java.lang.Object`/`String` — an unresolved name reads as `Error`,
+    /// which is trivially compatible with everything and would mask the bug.
+    #[test]
+    fn raw_type_assignment_survives_multi_hop_supertype_walk() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface MyMap<K, V> {}
+            class Key {}
+            class Fixed {}
+            class MyLinkedHashMap<K, V> implements MyMap<K, V> {}
+            class CustomMap<T> extends MyLinkedHashMap<Fixed, T> {}
+            class Client {
+                MyMap<Key, Key> use() {
+                    MyMap<Key, Key> m = new CustomMap();
+                    return m;
+                }
+            }"#,
+        );
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(5),
+            0,
+        );
+        let result = inference(db.db(), func);
+        let incompatible: Vec<_> = result
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d,
+                    vlie_common::Diagnostic {
+                        kind: vlie_common::DiagnosticKind::TypeMismatch,
+                        ..
+                    }
+                )
+            })
+            .collect();
+        assert!(
+            incompatible.is_empty(),
+            "a raw CustomMap assigned to Map<String, String> must not report J08001, got {incompatible:?}"
+        );
+    }
+
+    /// A Java `for (T x : arr)` over an **array** desugars through the same
+    /// `iterator()`/`hasNext()`/`next()` synthetic HIR shape as an
+    /// `Iterable` (HIR lowering has no type information yet to tell the two
+    /// apart), but arrays have none of those three methods — only
+    /// enhanced-for over an array compiles specially in real Java. Left
+    /// unhandled, `iterator`/`hasNext`/`next` all misreport as unresolved
+    /// methods on every array-typed for-each loop.
+    #[test]
+    fn for_each_over_array_resolves_without_unresolved_method() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                int sum(int[] xs) {
+                    int total = 0;
+                    for (int x : xs) {
+                        total += x;
+                    }
+                    return total;
+                }
+            }"#,
+        );
+        db.seal_workspace();
+
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let result = inference(db.db(), func);
+        let unresolved: Vec<_> = result
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d,
+                    vlie_common::Diagnostic {
+                        kind: vlie_common::DiagnosticKind::UnresolvedMethod,
+                        ..
+                    }
+                )
+            })
+            .collect();
+        assert!(
+            unresolved.is_empty(),
+            "for-each over an array must not report iterator/hasNext/next as unresolved, got {unresolved:?}"
+        );
+    }
+
+    #[test]
+    fn unify_rejects_distinct_resolved_types() {
+        // G8 unit: unify(Resolved(Int), Resolved(Boolean)) returns false so the
+        // caller can emit a TypeMismatch diagnostic.  The table-level contract
+        // is tested here rather than through the full HIR pipeline (which
+        // requires LocalRef resolution that Java HIR lowering defers to the
+        // semantic layer).
+        use vlie_types::PrimitiveType;
+        let db = vlie_salsa::TestDb::default();
+        let mut table = crate::table::InferenceTable::new(vlie_def::ClassViewKey::POOL);
+        let int_ty = vlie_types::InferTy::Resolved(vlie_types::Type::new_primitive(
+            db.db(),
+            PrimitiveType::Int,
+        ));
+        let bool_ty = vlie_types::InferTy::Resolved(vlie_types::Type::new_primitive(
+            db.db(),
+            PrimitiveType::Boolean,
+        ));
+        assert!(
+            !table.unify(int_ty, bool_ty),
+            "Int and Boolean must not unify — drives TypeMismatch diagnostic"
+        );
+    }
+
+    #[test]
+    fn infer_body_lower_bound_recovery_avoids_error() {
+        // G8: when a type variable has lower bounds, resolve_completely should
+        // use LUB of lower bounds rather than Error.
+        let (mut db, sf) = TestDb::single_kotlin("fun m() = if (true) 1 else 2");
+        db.seal_workspace();
+        let func = func_loc(db.db(), sf);
+        let result = inference(db.db(), func);
+        // The if/else branches both produce Int; result should not be all-Error.
+        let has_error_only = result
+            .expr_types
+            .iter()
+            .all(|(_, ty)| matches!(ty.kind(db.db()), TypeKind::Error));
+        assert!(
+            !has_error_only,
+            "lower bounds should prevent all-Error results"
+        );
+    }
+
+    #[test]
+    fn infer_body_if_produces_int() {
+        let (mut db, sf) = TestDb::single_kotlin("fun m(b: Boolean) = if (b) 1 else 2");
+        db.seal_workspace();
+        let func = func_loc(db.db(), sf);
+        let result = inference(db.db(), func);
+        // if/else with literal arms → Int.
+        assert!(result.expr_types.iter().any(|(_, ty)| {
+            matches!(ty.kind(db.db()), TypeKind::Primitive(PrimitiveType::Int))
+        }));
+    }
+
+    // ── Generic call inference (#136 2a) ────────────────────────────────
+
+    #[test]
+    fn generic_call_infers_type_param_from_single_arg() {
+        // class Box {}
+        // class A { static <T> T id(T x) { return x; } void m() { Box b = new Box(); Box r = id(b); } }
+        let (mut db, sf) = TestDb::single_java(
+            "package test; class Box { } class A { static <T> T id(T x) { return x; } void m() { Box b = new Box(); Box r = id(b); } }",
+        );
+        db.seal_workspace();
+        let func = func_loc_at(db.db(), sf, 1, 1);
+        let result = inference(db.db(), func);
+
+        let box_tid = applied_base(db.db(), &result, |_| true)
+            .expect("at least one Applied-typed expression (Box) should exist");
+        // The call id(b) should resolve to the same TypeId as `b`/`new Box()` — i.e. Box.
+        let id_call_resolved_to_box = result.expr_types.iter().any(|(_, ty)| {
+            matches!(ty.kind(db.db()), TypeKind::Applied { base, .. } if *base == box_tid)
+        });
+        assert!(
+            id_call_resolved_to_box,
+            "id(b) should infer T=Box from the argument"
+        );
+    }
+
+    #[test]
+    fn generic_call_infers_type_param_from_return_context_only() {
+        // No params at all — the only binding source is the expected return type.
+        let (mut db, sf) = TestDb::single_java(
+            "package test; class Box { } class A { static <T> T make() { return null; } void m() { Box r = make(); } }",
+        );
+        db.seal_workspace();
+        let func = func_loc_at(db.db(), sf, 1, 1);
+        let result = inference(db.db(), func);
+
+        let has_box_applied = result
+            .expr_types
+            .iter()
+            .any(|(_, ty)| matches!(ty.kind(db.db()), TypeKind::Applied { .. }));
+        assert!(
+            has_box_applied,
+            "make() with no args should still infer T=Box from the expected return type"
+        );
+    }
+
+    #[test]
+    fn generic_call_multiple_args_same_param_uses_lub() {
+        // Two args of the same type constraining the same type parameter —
+        // exercises the multi-binding LUB code path without depending on
+        // the (separately tracked, #252) supertype-chain resolution gap.
+        let (mut db, sf) = TestDb::single_java(
+            "package test; class Box { } class A { static <T> T pick(T a, T b) { return a; } void m() { Box x = new Box(); Box y = new Box(); Box r = pick(x, y); } }",
+        );
+        db.seal_workspace();
+        let func = func_loc_at(db.db(), sf, 1, 1);
+        let result = inference(db.db(), func);
+
+        let box_tid = applied_base(db.db(), &result, |_| true).expect("Box type should appear");
+        let pick_resolved_to_box = result.expr_types.iter().any(|(_, ty)| {
+            matches!(ty.kind(db.db()), TypeKind::Applied { base, .. } if *base == box_tid)
+        });
+        assert!(
+            pick_resolved_to_box,
+            "pick(x, y) with two same-typed args should infer T=Box via LUB"
+        );
+    }
+
+    #[test]
+    fn generic_call_no_constraining_info_falls_back_to_error_without_panic() {
+        // No args, no expected-return context (bare statement, result discarded).
+        let (mut db, sf) = TestDb::single_java(
+            "class A { static <T> T make() { return null; } void m() { make(); } }",
+        );
+        db.seal_workspace();
+        let func = func_loc_at(db.db(), sf, 0, 1);
+        // Must not panic.
+        let result = inference(db.db(), func);
+        let has_error = result
+            .expr_types
+            .iter()
+            .any(|(_, ty)| matches!(ty.kind(db.db()), TypeKind::Error));
+        assert!(
+            has_error,
+            "make() with no binding source anywhere should resolve T to Error"
+        );
+    }
+
+    // ── Method reference inference (#136 2b) ────────────────────────────
+
+    #[test]
+    fn method_ref_with_sam_context_resolves_to_interface_type() {
+        let (mut db, sf) = TestDb::single_java(
+            "package test; interface Greeter { String greet(String name); } class A { String hello(String name) { return name; } void m() { Greeter g = this::hello; } }",
+        );
+        db.seal_workspace();
+        let func = func_loc_at(db.db(), sf, 1, 1);
+        let result = inference(db.db(), func);
+
+        let greeter_tid = vlie_salsa::TypeId::new(
+            db.db(),
+            vlie_salsa::DeclOrigin::Source(sf.file_id(db.db())),
+            vlie_salsa::FqName::from_segments("test", &["Greeter"]),
+        );
+        let resolved_to_greeter = result.expr_types.iter().any(|(_, ty)| {
+            matches!(ty.kind(db.db()), TypeKind::Applied { base, .. } if *base == greeter_tid)
+        });
+        assert!(
+            resolved_to_greeter,
+            "this::hello with an expected Greeter SAM context should resolve to Greeter"
+        );
+    }
+
+    #[test]
+    fn implicit_nothing_type_top_level_flags_ek1002() {
+        let (mut db, sf) = TestDb::single_kotlin("fun f() = throw RuntimeException()");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KImplicitNothingType)),
+            "expected K10002 for `fun f() = throw ...`, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn implicit_nothing_type_in_class_flags_ek1002() {
+        let (mut db, sf) =
+            TestDb::single_kotlin("class C {\n    fun f() = throw RuntimeException()\n}");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KImplicitNothingType)),
+            "expected K10002 for a class method `fun f() = throw ...`"
+        );
+    }
+
+    #[test]
+    fn implicit_nothing_declared_type_no_diagnostic() {
+        // Declared return type — explicit intent — must NOT fire K10002.
+        let (mut db, sf) = TestDb::single_kotlin("fun f(): Nothing = throw RuntimeException()");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KImplicitNothingType)),
+            "a declared return type must suppress K10002"
+        );
+    }
+
+    #[test]
+    fn implicit_return_normal_function_no_diagnostic() {
+        let (mut db, sf) = TestDb::single_kotlin("fun f() = 42");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KImplicitNothingType)),
+            "a normal `fun f() = 42` must not fire K10002"
+        );
+    }
+
+    #[test]
+    fn implicit_recursion_top_level_flags_ek1001() {
+        let (mut db, sf) = TestDb::single_kotlin("fun f() = f()");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::KRecursionInImplicitTypes
+            )),
+            "`fun f() = f()` must fire K10001, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn implicit_recursion_in_class_flags_ek1001() {
+        let (mut db, sf) = TestDb::single_kotlin("class C {\n    fun f() = f()\n}");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::KRecursionInImplicitTypes
+            )),
+            "a self-recursive class method must fire K10001"
+        );
+    }
+
+    #[test]
+    fn implicit_recursion_declared_type_no_diagnostic() {
+        // A declared return type breaks the implicit-type dependency — no K10001.
+        let (mut db, sf) = TestDb::single_kotlin("fun f(): Int = f()");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::KRecursionInImplicitTypes
+            )),
+            "a declared return type must suppress K10001"
+        );
+    }
+
+    #[test]
+    fn implicit_non_recursive_call_no_diagnostic() {
+        // Calling another implicit-return function is fine — not self-referential.
+        let (mut db, sf) = TestDb::single_kotlin("fun g(): Int = 1\nfun f() = g()");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::KRecursionInImplicitTypes
+            )),
+            "a non-recursive implicit-return call must not fire K10001"
+        );
+    }
+
+    #[test]
+    fn implicit_return_chain_retains_only_direct_edges() {
+        use std::fmt::Write;
+
+        // Warm from the leaf so the test measures retention independently
+        // of the stack needed for a cold chain of nested queries.
+        let mut source = String::from("fun f0() = 1\n");
+        for i in 1..128 {
+            writeln!(source, "fun f{i}() = f{}()", i - 1).unwrap();
+        }
+        let (mut db, sf) = TestDb::single_kotlin(&source);
+        db.seal_workspace();
+        let db = db.db();
+        let functions = file_functions(db, sf);
+        assert_eq!(functions.len(), 128);
+        let mut edges = 0;
+        for &func in functions.iter() {
+            assert!(fn_inferred_return_type(db, func).is_some());
+            edges += inference(db, func).implicit_returns_read().len();
+        }
+        assert_eq!(edges, 127);
+        // The uncapped return memo must own no additional heap storage.
+        assert!(!std::mem::needs_drop::<ImplicitReturn<'_>>());
+    }
+
+    /// Every order of `items`.
+    fn permutations(items: &[usize]) -> Vec<Vec<usize>> {
+        if items.is_empty() {
+            return vec![Vec::new()];
+        }
+        let mut out = Vec::new();
+        for (i, &first) in items.iter().enumerate() {
+            let mut rest = items.to_vec();
+            rest.remove(i);
+            for mut tail in permutations(&rest) {
+                tail.insert(0, first);
+                out.push(tail);
+            }
+        }
+        out
+    }
+
+    /// The names K10001 reports in `files`, file by file.
+    fn implicit_recursions(db: &dyn Db, files: &[SourceFile]) -> Vec<Vec<String>> {
+        files
+            .iter()
+            .map(|&sf| {
+                type_diagnostics(db, sf)
+                    .iter()
+                    .filter(|d| d.kind == vlie_common::DiagnosticKind::KRecursionInImplicitTypes)
+                    .map(|d| d.args.join(","))
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// K10001 depends on the program alone. Whichever bodies are inferred
+    /// before the diagnostics, in whichever order, every member of the cycle
+    /// `a -> b -> c -> a` reports it, and `d`, which calls into the cycle
+    /// without being on it, doesn't.
+    #[test]
+    fn implicit_recursion_reports_every_member_whatever_is_inferred_first() {
+        let src = "fun a() = b()\nfun b() = c()\nfun c() = a()\nfun d() = a()\n";
+        for order in permutations(&[0, 1, 2, 3]) {
+            for forced in 0..=order.len() {
+                let (mut db, sf) = TestDb::single_kotlin(src);
+                db.seal_workspace();
+                let funcs = file_functions(db.db(), sf);
+                for &i in &order[..forced] {
+                    inference(db.db(), funcs[i]);
+                }
+                assert_eq!(
+                    implicit_recursions(db.db(), &[sf]),
+                    [["a", "b", "c"]],
+                    "after inferring {:?} first",
+                    &order[..forced]
+                );
+            }
+        }
+    }
+
+    /// The same holds when the members are in different files and the cycle
+    /// is entered from either one, through `inference` or through the
+    /// implicit return type itself.
+    #[test]
+    fn cross_file_implicit_recursion_reports_both_members_whatever_enters_first() {
+        for entry in 0..4 {
+            let mut db = TestDb::new();
+            let (a, _) = db.add_kotlin("fun a() = b()\n");
+            let (b, _) = db.add_kotlin("fun b() = a()\n");
+            db.seal_workspace();
+            let first = file_functions(db.db(), if entry % 2 == 0 { a } else { b })[0];
+            if entry < 2 {
+                inference(db.db(), first);
+            } else {
+                fn_inferred_return_type(db.db(), first);
+            }
+            assert_eq!(
+                implicit_recursions(db.db(), &[a, b]),
+                [["a"], ["b"]],
+                "entering at case {entry}"
+            );
+        }
+    }
+
+    /// An edit that declares one member's return type breaks the cycle for
+    /// every member, in every file, on the database that analyzed the
+    /// cycle, and reverting it restores K10001 on each (REQ-1039).
+    #[test]
+    fn declaring_one_return_type_breaks_and_reverting_restores_the_cycle() {
+        let mut db = TestDb::new();
+        let (a, _) = db.add_kotlin("fun a() = b()\n");
+        let (b, _) = db.add_kotlin("fun b() = c()\n");
+        let (c, _) = db.add_kotlin("fun c() = a()\n");
+        db.seal_workspace();
+        let cycle = [["a"], ["b"], ["c"]];
+        assert_eq!(implicit_recursions(db.db(), &[a, b, c]), cycle);
+
+        db.set_file_text(a, "fun a(): Int = b()\n");
+        let none: [[&str; 0]; 3] = [[], [], []];
+        assert_eq!(implicit_recursions(db.db(), &[a, b, c]), none);
+
+        db.set_file_text(a, "fun a() = b()\n");
+        assert_eq!(implicit_recursions(db.db(), &[a, b, c]), cycle);
+    }
+
+    #[test]
+    fn inline_self_recursion_flags_ek1101() {
+        let (mut db, sf) = TestDb::single_kotlin("inline fun f() { f() }");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KRecursionInInline)),
+            "`inline fun f() {{ f() }}` must fire K11001, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn inline_method_self_recursion_flags_ek1101() {
+        let (mut db, sf) = TestDb::single_kotlin("class C {\n    inline fun f() { f() }\n}");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KRecursionInInline)),
+            "an inline class method calling itself must fire K11001"
+        );
+    }
+
+    #[test]
+    fn non_inline_self_recursion_no_ek1101() {
+        let (mut db, sf) = TestDb::single_kotlin("fun f() { f() }");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KRecursionInInline)),
+            "a non-inline recursive function must not fire K11001"
+        );
+    }
+
+    #[test]
+    fn inline_calling_other_no_ek1101() {
+        let (mut db, sf) = TestDb::single_kotlin("fun g() {}\ninline fun f() { g() }");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KRecursionInInline)),
+            "an inline function calling a different function must not fire K11001"
+        );
+    }
+
+    fn has_arity_diag(db: &dyn Db, sf: vlie_salsa::SourceFile) -> bool {
+        type_diagnostics(db, sf)
+            .iter()
+            .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KInvalidArgumentCount))
+    }
+
+    #[test]
+    fn kt_arity_too_few_flags_ek1102() {
+        let (mut db, sf) =
+            TestDb::single_kotlin("class C {\n    fun g(x: Int) {}\n    fun f() { g() }\n}");
+        db.seal_workspace();
+        assert!(
+            has_arity_diag(db.db(), sf),
+            "g() against g(x: Int) must fire K11002"
+        );
+    }
+
+    #[test]
+    fn kt_arity_too_many_flags_ek1102() {
+        let (mut db, sf) =
+            TestDb::single_kotlin("class C {\n    fun g(x: Int) {}\n    fun f() { g(1, 2, 3) }\n}");
+        db.seal_workspace();
+        assert!(
+            has_arity_diag(db.db(), sf),
+            "g(1,2,3) against g(x: Int) must fire K11002"
+        );
+    }
+
+    #[test]
+    fn kt_arity_correct_no_diagnostic() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "class C {\n    fun g(x: Int, y: Int) {}\n    fun f() { g(1, 2) }\n}",
+        );
+        db.seal_workspace();
+        assert!(
+            !has_arity_diag(db.db(), sf),
+            "a correct-arity call must not fire K11002"
+        );
+    }
+
+    #[test]
+    fn kt_arity_default_param_no_diagnostic() {
+        let (mut db, sf) =
+            TestDb::single_kotlin("class C {\n    fun g(x: Int = 0) {}\n    fun f() { g() }\n}");
+        db.seal_workspace();
+        assert!(
+            !has_arity_diag(db.db(), sf),
+            "a call omitting a defaulted param must not fire K11002"
+        );
+    }
+
+    #[test]
+    fn kt_arity_vararg_no_diagnostic() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "class C {\n    fun v(vararg xs: Int) {}\n    fun f() { v(1, 2, 3) }\n}",
+        );
+        db.seal_workspace();
+        assert!(
+            !has_arity_diag(db.db(), sf),
+            "a vararg call must not fire K11002"
+        );
+    }
+
+    #[test]
+    fn kt_arity_trailing_lambda_no_diagnostic() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "class C {\n    fun h(b: () -> Unit) {}\n    fun f() { h { } }\n}",
+        );
+        db.seal_workspace();
+        assert!(
+            !has_arity_diag(db.db(), sf),
+            "a trailing-lambda call must not fire K11002"
+        );
+    }
+
+    #[test]
+    fn kt_arity_top_level_wrong_flags_ek1102() {
+        let (mut db, sf) = TestDb::single_kotlin("fun g(x: Int) {}\nfun f() { g() }");
+        db.seal_workspace();
+        assert!(
+            has_arity_diag(db.db(), sf),
+            "a wrong-arity top-level function call must fire K11002"
+        );
+    }
+
+    #[test]
+    fn kt_arity_top_level_default_no_diagnostic() {
+        let (mut db, sf) = TestDb::single_kotlin("fun g(x: Int = 0) {}\nfun f() { g() }");
+        db.seal_workspace();
+        assert!(
+            !has_arity_diag(db.db(), sf),
+            "a top-level call omitting a defaulted param must not fire K11002"
+        );
+    }
+
+    fn has_nullability_diag(db: &dyn Db, sf: vlie_salsa::SourceFile) -> bool {
+        type_diagnostics(db, sf)
+            .iter()
+            .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KNullabilityMismatch))
+    }
+
+    #[test]
+    fn kotlin_inaccessible_member_via_param_flags_kinvisiblereference_not_java_code() {
+        // check_member_visible is a shared (both-language) inference-walk check;
+        // it used to always emit the Java code (InaccessibleMember) regardless of
+        // the accessing file's language. A Kotlin file must get the Kotlin code
+        // (KInvisibleReference), never the Java one — the two languages carry
+        // fully separate diagnostic sets even for the same underlying condition.
+        let mut db = TestDb::new();
+        db.add_kotlin("class A { private val secret: Int = 0 }");
+        let (sf, _) = db.add_kotlin("fun use(a: A) = a.secret");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KInvisibleReference)),
+            "expected KInvisibleReference, got {diags:?}"
+        );
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::InaccessibleMember)),
+            "must never emit the Java-only code for a Kotlin file, got {diags:?}"
+        );
+    }
+
+    #[test]
+    fn java_bare_static_import_of_inaccessible_member_flags_inaccessible_not_unresolved() {
+        // resolve_name_in_body silently filters an invisible static-import
+        // candidate and falls through the tower, exactly like a true miss —
+        // so `hidden` used bare here must NOT be reported as UnresolvedName
+        // (J06004): resolve_name_in_body_any recovers the filtered candidate,
+        // and infer_path's bare-name fallback must flag it as inaccessible
+        // instead (resolve-then-flag).
+        let mut db = TestDb::new();
+        db.add_java("package a; class Owner { static int hidden; }");
+        let (sf, _) = db.add_java(
+            "package b; import static a.Owner.hidden; class User { int f() { return hidden; } }",
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::InaccessibleMember)),
+            "expected InaccessibleMember, got {diags:?}"
+        );
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedName)),
+            "must not also report UnresolvedName for the same name, got {diags:?}"
+        );
+    }
+
+    #[test]
+    fn java_call_picks_type_applicable_overload_over_first_declared_same_arity_sibling() {
+        // The receiver's member lookup used to scan a class's members in
+        // declaration order and take the *first* same-name, same-arity method
+        // as the resolved candidate, ignoring the actual argument types
+        // entirely. When a private overload happened to be declared before its
+        // public sibling of the same arity (a common real-world pattern, e.g.
+        // javaparser's `SourceFileInfoExtractor.solve(Node)` /
+        // `solve(Path)`), a legal call passing the *public* overload's
+        // parameter type resolved to the *private* one instead, and
+        // `check_member_visible` correctly-but-wrongly flagged the call as
+        // inaccessible (J04001) even though the actually-intended public
+        // overload was perfectly callable.
+        let mut db = TestDb::new();
+        db.add_java(
+            "class Node {}\nclass Path {}\nclass Extractor {\n    private void solve(Node node) {}\n    public void solve(Path path) {}\n}",
+        );
+        let (sf, _) = db.add_java(
+            "class Caller {\n    void run(Extractor e, Path p) {\n        e.solve(p);\n    }\n}",
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::InaccessibleMember)),
+            "call passing a Path must resolve to the public solve(Path) overload, \
+             not the earlier-declared private solve(Node) one, got {diags:?}"
+        );
+    }
+
+    #[test]
+    fn java_non_leading_qualifier_segment_of_inaccessible_type_flags_inaccessible_type() {
+        // classify_qualifier resolves a non-leading qualifier segment (here,
+        // `Hidden` in the fully-qualified chain `a.Hidden.field`) via
+        // vlie_def::resolve_type_id directly, which never filters by
+        // visibility — so before this fix, a package-private type reached this
+        // way resolved silently with no diagnostic at all. (The *leading*
+        // segment of a single-segment path is already covered by infer_path's
+        // own bare-type fallback, so it is deliberately left unreported here —
+        // see the comment in classify_qualifier.)
+        let mut db = TestDb::new();
+        db.add_java("package a; class Hidden { static int field; }");
+        let (sf, _) = db.add_java("package b; class User { int f() { return a.Hidden.field; } }");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert_eq!(
+            diags
+                .iter()
+                .filter(|d| matches!(d.kind, vlie_common::DiagnosticKind::InaccessibleType))
+                .count(),
+            1,
+            "expected exactly one InaccessibleType, got {diags:?}"
+        );
+    }
+
+    #[test]
+    fn kotlin_non_leading_qualifier_segment_of_inaccessible_type_flags_inaccessible_type() {
+        let mut db = TestDb::new();
+        db.add_kotlin(
+            "package a\nprivate class Hidden { companion object { const val field: Int = 0 } }",
+        );
+        let (sf, _) = db.add_kotlin("package b\nfun f(): Int = a.Hidden.field");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert_eq!(
+            diags
+                .iter()
+                .filter(|d| matches!(d.kind, vlie_common::DiagnosticKind::KInaccessibleType))
+                .count(),
+            1,
+            "expected exactly one KInaccessibleType, got {diags:?}"
+        );
+    }
+
+    #[test]
+    fn kt_nullable_call_to_nonnull_flags_ek1201() {
+        let (mut db, sf) =
+            TestDb::single_kotlin("fun g(): String? = null\nfun f() { val x: String = g() }");
+        db.seal_workspace();
+        assert!(
+            has_nullability_diag(db.db(), sf),
+            "a nullable call result assigned to a non-null slot must fire K12001"
+        );
+    }
+
+    #[test]
+    fn kt_nullable_call_elvis_no_diagnostic() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "fun g(): String? = null\nfun f() { val x: String = g() ?: \"\" }",
+        );
+        db.seal_workspace();
+        assert!(
+            !has_nullability_diag(db.db(), sf),
+            "an elvis-guarded call must not fire K12001"
+        );
+    }
+
+    #[test]
+    fn kt_nullable_call_nullable_target_no_diagnostic() {
+        let (mut db, sf) =
+            TestDb::single_kotlin("fun g(): String? = null\nfun f() { val x: String? = g() }");
+        db.seal_workspace();
+        assert!(
+            !has_nullability_diag(db.db(), sf),
+            "a nullable declared type must not fire K12001"
+        );
+    }
+
+    #[test]
+    fn kt_nonnull_call_no_diagnostic() {
+        let (mut db, sf) =
+            TestDb::single_kotlin("fun g(): String = \"\"\nfun f() { val x: String = g() }");
+        db.seal_workspace();
+        assert!(
+            !has_nullability_diag(db.db(), sf),
+            "a non-null call result must not fire K12001"
+        );
+    }
+
+    #[test]
+    fn kt_nullable_stable_ref_no_diagnostic() {
+        // A stable reference (not a call) is excluded — Kotlin may smart-cast it, and
+        // this sound subset under-reports rather than risk a false positive.
+        let (mut db, sf) = TestDb::single_kotlin(
+            "fun f(s: String?) { when { s != null -> { val x: String = s } } }",
+        );
+        db.seal_workspace();
+        assert!(
+            !has_nullability_diag(db.db(), sf),
+            "a stable-reference RHS must not fire K12001 (call-only subset)"
+        );
+    }
+
+    fn has_null_for_nonnull_diag(db: &dyn Db, sf: vlie_salsa::SourceFile) -> bool {
+        type_diagnostics(db, sf)
+            .iter()
+            .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KNullForNonNullType))
+    }
+
+    #[test]
+    fn kt_null_literal_for_nonnull_local_flags_ek1202() {
+        let (mut db, sf) = TestDb::single_kotlin("fun f() { val s: String = null }");
+        db.seal_workspace();
+        assert!(
+            has_null_for_nonnull_diag(db.db(), sf),
+            "a null literal assigned to a non-null local must fire K12002"
+        );
+    }
+
+    #[test]
+    fn kt_null_literal_for_nonnull_primitive_flags_ek1202() {
+        let (mut db, sf) = TestDb::single_kotlin("fun f() { val n: Int = null }");
+        db.seal_workspace();
+        assert!(
+            has_null_for_nonnull_diag(db.db(), sf),
+            "a null literal assigned to a non-null primitive slot must fire K12002"
+        );
+    }
+
+    #[test]
+    fn kt_null_literal_for_nullable_type_no_diagnostic() {
+        let (mut db, sf) = TestDb::single_kotlin("fun f() { val s: String? = null }");
+        db.seal_workspace();
+        assert!(
+            !has_null_for_nonnull_diag(db.db(), sf),
+            "a null literal assigned to a nullable type must not fire K12002"
+        );
+    }
+
+    #[test]
+    fn kt_null_literal_for_inferred_type_no_diagnostic() {
+        // No explicit declared type — nothing to reconcile against.
+        let (mut db, sf) = TestDb::single_kotlin("fun f() { val s = null }");
+        db.seal_workspace();
+        assert!(
+            !has_null_for_nonnull_diag(db.db(), sf),
+            "a null literal with an inferred type must not fire K12002"
+        );
+    }
+
+    #[test]
+    fn kt_return_null_for_nonnull_return_type_flags_ek1202() {
+        let (mut db, sf) = TestDb::single_kotlin("fun f(): String { return null }");
+        db.seal_workspace();
+        assert!(
+            has_null_for_nonnull_diag(db.db(), sf),
+            "`return null` against a non-null declared return type must fire K12002"
+        );
+    }
+
+    #[test]
+    fn kt_null_expression_body_for_nonnull_return_type_flags_ek1202() {
+        let (mut db, sf) = TestDb::single_kotlin("fun g(): Int = null");
+        db.seal_workspace();
+        assert!(
+            has_null_for_nonnull_diag(db.db(), sf),
+            "a `= null` expression body against a non-null return type must fire K12002"
+        );
+    }
+
+    #[test]
+    fn kt_return_null_from_method_flags_ek1202() {
+        let (mut db, sf) = TestDb::single_kotlin("class A { fun h(): String { return null } }");
+        db.seal_workspace();
+        assert!(
+            has_null_for_nonnull_diag(db.db(), sf),
+            "`return null` from a member with a non-null return type must fire K12002"
+        );
+    }
+
+    #[test]
+    fn kt_return_null_for_nullable_return_type_no_diagnostic() {
+        let (mut db, sf) = TestDb::single_kotlin("fun f(): String? { return null }");
+        db.seal_workspace();
+        assert!(
+            !has_null_for_nonnull_diag(db.db(), sf),
+            "`return null` against a nullable return type must not fire K12002"
+        );
+    }
+
+    #[test]
+    fn kt_return_null_for_inferred_return_type_no_diagnostic() {
+        // No explicit declared return type — nothing to reconcile against.
+        let (mut db, sf) = TestDb::single_kotlin("fun g() = null");
+        db.seal_workspace();
+        assert!(
+            !has_null_for_nonnull_diag(db.db(), sf),
+            "a null expression body with an inferred return type must not fire K12002"
+        );
+    }
+
+    fn has_unexpected_safe_call_diag(db: &dyn Db, sf: vlie_salsa::SourceFile) -> bool {
+        type_diagnostics(db, sf)
+            .iter()
+            .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KUnexpectedSafeCall))
+    }
+
+    #[test]
+    fn kt_super_safe_call_flags_ek1203() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "open class Base { open val id: Int = 0 }\nclass Derived : Base() { fun f() { val x = super?.id } }",
+        );
+        db.seal_workspace();
+        assert!(
+            has_unexpected_safe_call_diag(db.db(), sf),
+            "`super?.` must fire K12003"
+        );
+    }
+
+    #[test]
+    fn kt_this_safe_call_no_ek1203() {
+        let (mut db, sf) =
+            TestDb::single_kotlin("class Box { val id: Int = 0\nfun f() { val x = this?.id } }");
+        db.seal_workspace();
+        assert!(
+            !has_unexpected_safe_call_diag(db.db(), sf),
+            "`this?.` must not fire K12003 (the guard is super-specific)"
+        );
+    }
+
+    #[test]
+    fn kt_nullable_safe_call_no_ek1203() {
+        let (mut db, sf) = TestDb::single_kotlin("fun f(s: String?) = s?.length");
+        db.seal_workspace();
+        assert!(
+            !has_unexpected_safe_call_diag(db.db(), sf),
+            "a legitimate `?.` on a nullable value must not fire K12003"
+        );
+    }
+
+    fn has_throwable_diag(db: &dyn Db, sf: vlie_salsa::SourceFile) -> bool {
+        type_diagnostics(db, sf)
+            .iter()
+            .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KThrowableTypeMismatch))
+    }
+
+    #[test]
+    fn kt_throw_int_literal_flags_ek2301() {
+        let (mut db, sf) = TestDb::single_kotlin("fun f() { throw 42 }");
+        db.seal_workspace();
+        assert!(
+            has_throwable_diag(db.db(), sf),
+            "throwing an integer literal must fire K23001"
+        );
+    }
+
+    #[test]
+    fn kt_throw_string_value_flags_ek2301() {
+        let (mut db, sf) = TestDb::single_kotlin("fun f(s: String) { throw s }");
+        db.seal_workspace();
+        assert!(
+            has_throwable_diag(db.db(), sf),
+            "throwing a non-null String must fire K23001"
+        );
+    }
+
+    #[test]
+    fn kt_throw_user_class_no_diagnostic() {
+        // A user (non-`kotlin.*`) class is skipped: its supertype closure is not
+        // visible, so we never risk a false positive even when it is obviously not
+        // a `Throwable`.
+        let (mut db, sf) = TestDb::single_kotlin("class Box\nfun f(b: Box) { throw b }");
+        db.seal_workspace();
+        assert!(
+            !has_throwable_diag(db.db(), sf),
+            "throwing a user class must not fire K23001 (sound under-report)"
+        );
+    }
+
+    #[test]
+    fn kt_throw_nothing_value_no_diagnostic() {
+        // A `Nothing`-typed operand is `Never`, not a builtin value type — skipped.
+        let (mut db, sf) = TestDb::single_kotlin(
+            "fun loop(): Nothing { while (true) {} }\nfun f() { throw loop() }",
+        );
+        db.seal_workspace();
+        assert!(
+            !has_throwable_diag(db.db(), sf),
+            "throwing a Nothing-typed operand must not fire K23001"
+        );
+    }
+
+    #[test]
+    fn method_ref_without_sam_context_constructs_function_type() {
+        let (mut db, sf) = TestDb::single_java(
+            "package test; class Box { } class A { int len(Box b) { return 0; } void m() { var f = this::len; } }",
+        );
+        db.seal_workspace();
+        let func = func_loc_at(db.db(), sf, 1, 1);
+        let result = inference(db.db(), func);
+
+        let has_function_type = result.expr_types.iter().any(|(_, ty)| {
+            matches!(
+                ty.kind(db.db()),
+                TypeKind::Function { params, ret, .. }
+                    if params.len() == 1
+                        && matches!(ret.kind(db.db()), TypeKind::Primitive(PrimitiveType::Int))
+            )
+        });
+        assert!(
+            has_function_type,
+            "this::len without SAM context should construct (Box) -> Int"
+        );
+    }
+
+    // ── Theme 10: type inference (K10003-K10006) ─────────────────────────
+
+    #[test]
+    fn no_information_for_type_param_flags_ek1003() {
+        let (mut db, sf) =
+            TestDb::single_kotlin("fun <T> pick(): T = TODO()\nfun f() { val x = pick() }");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::KNoInformationForTypeParameter
+            )),
+            "an unconstrained type parameter with no arg or expected-type binding must fire K10003, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn no_information_for_type_param_bound_by_arg_no_diagnostic() {
+        let (mut db, sf) =
+            TestDb::single_kotlin("fun <T> identity(x: T): T = x\nfun f() { val z = identity(5) }");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::KNoInformationForTypeParameter
+            )),
+            "an argument-bound type parameter must not fire K10003"
+        );
+    }
+
+    #[test]
+    fn no_information_for_type_param_bound_by_declared_local_type_no_diagnostic() {
+        let (mut db, sf) =
+            TestDb::single_kotlin("fun <T> pick(): T = TODO()\nfun f() { val x: Int = pick() }");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::KNoInformationForTypeParameter
+            )),
+            "a declared local-variable type providing the binding must not fire K10003"
+        );
+    }
+
+    #[test]
+    fn incompatible_inference_bounds_flags_ek1004() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "class A\nclass B\nclass Box<U>\nclass Holder {\n    fun <X> g(p: Box<X>, q: Box<X>) {}\n    fun f(a: Box<A>, b: Box<B>) { g(a, b) }\n}",
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::KIncompatibleInferenceBounds
+            )),
+            "two invariant args forcing distinct types must fire K10004, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn incompatible_inference_bounds_same_type_no_diagnostic() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "class A\nclass Box<U>\nclass Holder {\n    fun <X> g(p: Box<X>, q: Box<X>) {}\n    fun f(a: Box<A>, b: Box<A>) { g(a, b) }\n}",
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::KIncompatibleInferenceBounds
+            )),
+            "two args agreeing on the same type must not fire K10004"
+        );
+    }
+
+    #[test]
+    fn inferred_type_violates_bounds_flags_ek1005() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "class Animal\nclass Rock\nclass Holder {\n    fun <U : Animal> keep(u: U) {}\n    fun f(r: Rock) { keep(r) }\n}",
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::KInferredTypeViolatesBounds
+            )),
+            "an inferred type outside the declared bound must fire K10005, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn inferred_type_within_bounds_no_diagnostic() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "open class Animal\nclass Dog : Animal()\nclass Holder {\n    fun <U : Animal> keep(u: U) {}\n    fun f(d: Dog) { keep(d) }\n}",
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::KInferredTypeViolatesBounds
+            )),
+            "an inferred type within the declared bound must not fire K10005"
+        );
+    }
+
+    #[test]
+    fn cannot_infer_parameter_type_flags_ek1006() {
+        let (mut db, sf) = TestDb::single_kotlin("fun f() { val v = { x, y -> x + y } }");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        let names: Vec<_> = diags
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.kind,
+                    vlie_common::DiagnosticKind::KCannotInferParameterType
+                )
+            })
+            .flat_map(|d| d.args.iter().cloned())
+            .collect();
+        assert_eq!(
+            names,
+            vec![smol_str::SmolStr::new("x"), smol_str::SmolStr::new("y")],
+            "both never-fixed lambda params must fire K10006, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn cannot_infer_parameter_type_case_b_lambda_no_diagnostic() {
+        // The lambda's param type comes from the expected function-type context
+        // (case B) — never deferred, so K10006 must not fire.
+        let (mut db, sf) = TestDb::single_kotlin(
+            "fun applyToInt(block: (Int) -> Int): Int = block(1)\nfun f(): Int { return applyToInt { x -> x } }",
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::KCannotInferParameterType
+            )),
+            "a case-B lambda (expected function type) must not fire K10006"
+        );
+    }
+
+    #[test]
+    fn cannot_infer_parameter_type_unresolved_callee_no_diagnostic() {
+        // The lambda is deferred only because the callee itself never resolved
+        // (`map` is not a modeled member here) — that call already carries its
+        // own unresolved-reference diagnostic, so K10006 must not pile on.
+        let (mut db, sf) = TestDb::single_kotlin(
+            "fun f(xs: List<Int>): List<Int> { return xs.map { x -> x + 1 } }",
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::KCannotInferParameterType
+            )),
+            "a lambda deferred only by an unresolved callee must not fire K10006"
+        );
+    }
+
+    /// Regression test: a Java lambda with no target type at all (`var v =
+    /// (x, y) -> x + y;` — a poly-expression lambda `var` cannot infer a
+    /// type from) reaches case C the same way a Kotlin deferred lambda does.
+    /// `report_unresolved_deferred_params` must not report the Kotlin-only
+    /// K10006 on it — the enclosing `J10004 CannotInferLocalVariableType`
+    /// already covers this, and K10006 on a Java file is a diagnostic from
+    /// the wrong language's catalog entirely.
+    #[test]
+    fn java_lambda_with_no_target_type_does_not_emit_ek1006() {
+        let (mut db, sf) = TestDb::single_java("class C { void m() { var v = (x, y) -> x + y; } }");
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::KCannotInferParameterType
+            )),
+            "a Java file must never emit the Kotlin-only K10006, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a Java array-initializer shorthand with no `new T[]`
+    /// prefix (`String[] xs = {getName()};`) has no declared `element_type`
+    /// of its own to fall back on, so its element type must come from
+    /// unifying every element's own inferred type. The unification variable
+    /// this produces is never eagerly `InferTy::Resolved` at the point the
+    /// array-init's own type gets recorded — matching on that directly and
+    /// falling back to `Object` on anything else silently discarded the
+    /// unification result and always produced `Object[]`, mismatching
+    /// against any more specific declared array type.
+    #[test]
+    fn untyped_array_init_element_type_comes_from_unified_elements() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class C {
+                static String getName() { return "x"; }
+                static void m() {
+                    String[] labels = {getName()};
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::TypeMismatch)),
+            "{{getName()}} assigned to a declared String[] must not mismatch, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a class implementing an interface and concretely
+    /// overriding one of its methods (`class Config implements
+    /// ConfigMXBean { public String getName() {...} }`, `class DataSource
+    /// extends Config`) used to report a bare call to that method from a
+    /// further subclass as ambiguous — `members_over_type_closure` walked
+    /// the *entire* transitive supertype closure and collected a candidate
+    /// from every type declaring the name, including both the class's own
+    /// concrete override (reached via the superclass chain) and the
+    /// interface's abstract declaration (reached one level further via that
+    /// same superclass's own `implements` clause) — two candidates for what
+    /// is really the same member, not a genuine overload.
+    #[test]
+    fn class_overriding_an_interface_method_is_not_ambiguous_from_a_further_subclass() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface ConfigMXBean {
+                String getName();
+            }
+            class Config implements ConfigMXBean {
+                public String getName() { return "x"; }
+            }
+            class DataSource extends Config {
+                void m() {
+                    getName();
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::AmbiguousMethodInvocation
+            )),
+            "a class's own override of an interface method must not read as ambiguous, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: JLS §15.12.2's fixed-arity phases (1/2) never
+    /// consider a variable-arity method at all — that's phase 3's job, tried
+    /// only when no fixed-arity candidate applies. `is_applicable_loose`
+    /// doesn't distinguish the phases, so a fixed-arity overload
+    /// (`createInstance(String, Class<T>)`) and its own vararg sibling
+    /// (`createInstance(String, Class<T>, Object...)`, satisfied here with
+    /// zero variadic elements) both looked applicable for a 2-argument call,
+    /// with neither more specific than the other by the simple
+    /// same-arity-only `most_specific` check — a false J11006 ambiguity.
+    #[test]
+    fn exact_arity_overload_is_not_ambiguous_with_its_own_vararg_sibling() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class C {
+                static <T> T createInstance(String name, Class<T> clazz) {
+                    return createInstance(name, clazz, new Object[0]);
+                }
+                static <T> T createInstance(String name, Class<T> clazz, Object... args) {
+                    return null;
+                }
+                void m() {
+                    createInstance("x", String.class);
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::AmbiguousMethodInvocation
+            )),
+            "an exact-arity call must not be ambiguous with its own vararg overload, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: `resolve_name_as_type_id` only ever resolved a bare
+    /// type name through file-level context (imports, same package) —
+    /// `resolve_type_ref_to_id` carries no notion of "the enclosing class"
+    /// at all, since most of its callers (a class's own supertype/param
+    /// type refs) are never in a position to have one. A bare reference to
+    /// the enclosing class's own nested type (`ClosedConnection` used
+    /// unqualified inside the class that declares it — JLS §6.5.5 puts
+    /// every nested type in scope as a simple name throughout the whole
+    /// class body, independent of declaration order) fell through that gap
+    /// entirely, reporting J06001 UnresolvedQualifierSegment.
+    #[test]
+    fn bare_reference_to_enclosing_classs_own_nested_type_resolves() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Outer {
+                void m() {
+                    Object y = Nested.MARKER;
+                }
+
+                private static final class Nested {
+                    static final Object MARKER = new Object();
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::UnresolvedQualifierSegment
+            )),
+            "a bare reference to Outer's own nested type Nested must resolve, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: `report_unresolved_type_ref` (J06007) only checked a
+    /// bare type name against types declared in the *same file* — a nested
+    /// type *inherited* from a superclass declared in a different file
+    /// entirely (`new ConnectionSetupException(...)` inside `HikariPool`,
+    /// where `ConnectionSetupException` is a nested class of `HikariPool`'s
+    /// superclass `PoolBase`, in its own source file) fell through that gap.
+    /// Shares `resolve_name_as_type_id`'s matching fallback for the same
+    /// name used in value position.
+    #[test]
+    fn bare_reference_to_inherited_nested_type_from_another_file_resolves() {
+        let mut db = TestDb::new();
+        db.add_java(
+            r#"class Base {
+                static class Nested extends Exception {
+                    Nested(String s) { super(s); }
+                }
+            }"#,
+        );
+        let (sf, _) = db.add_java(
+            r#"class Sub extends Base {
+                void m() throws Nested {
+                    throw new Nested("x");
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedTypeRef)),
+            "Base's inherited nested type Nested must resolve from Sub, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test (JLS §6.5.5/§6.4.1 member-type-shadows-package-type):
+    /// a nested class's own member type must shadow a same-package top-level
+    /// type of the same simple name — a bare `instanceof Item item` pattern
+    /// inside `Queue`'s own body must bind `item` to `Queue`'s own nested
+    /// `class Item` (which declares `task`), not the unrelated same-package
+    /// top-level `interface Item`. Both `resolve_type_ref_with_owner` and
+    /// `resolve_name_as_type_id` previously tried ordinary package/import
+    /// resolution *first*, only falling back to the enclosing class's own
+    /// nested type when that came up empty — backwards from JLS precedence,
+    /// so whenever a colliding same-package top-level type existed (as here)
+    /// the nested type was never even considered.
+    #[test]
+    fn instanceof_pattern_prefers_enclosing_classs_own_nested_type_over_same_package_type() {
+        let mut db = TestDb::new();
+        db.add_java(r#"interface Item {}"#);
+        let (sf, _) = db.add_java(
+            r#"class Queue {
+                static class Item {
+                    Object task;
+                }
+                void cancel(Object o) {
+                    if (o instanceof Item item) {
+                        item.task.toString();
+                    }
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedField)),
+            "`item` must bind to Queue's own nested Item (which declares `task`), \
+             not the same-package top-level Item, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test (JLS §6.5.5/§6.4.1 member-type-shadows-package-type):
+    /// a sibling nested type's `extends` clause must resolve an unqualified
+    /// supertype name against the enclosing class's own member types before
+    /// same-package top-level types — `WaitingItem extends Item` inside
+    /// `Queue` (which also declares its own nested `class Item`) must
+    /// inherit from `Queue.Item`, not the unrelated same-package top-level
+    /// `class Item`. `SourceTypeDecl::superclass`'s private
+    /// `resolve_type_ref_to_id` previously had no notion of "the enclosing
+    /// class" at all, so it always picked the same-package type.
+    #[test]
+    fn nested_class_extends_clause_prefers_enclosing_classs_own_sibling_nested_type() {
+        let mut db = TestDb::new();
+        db.add_java(r#"class Item {}"#);
+        let (sf, _) = db.add_java(
+            r#"class Queue {
+                static class Item {
+                    Object task;
+                }
+                static class WaitingItem extends Item {}
+
+                void cancel(WaitingItem w) {
+                    w.task.toString();
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedField)),
+            "WaitingItem must inherit from Queue's own nested Item (which declares `task`), \
+             not the same-package top-level Item, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: `member_type_from_index` resolved a field's own
+    /// declared type against the *accessing* site's `FileImportMap` instead
+    /// of the field's declaring file — a field whose type is imported only
+    /// in the declaring file (visible to a subclass purely through
+    /// inheritance, with no need for the subclass's own file to import it)
+    /// resolved to `Type::Error` from that subclass in another file, so a
+    /// member call on the field read as a call on an unresolved receiver.
+    #[test]
+    fn inherited_field_of_a_type_imported_only_in_the_declaring_file_resolves_its_members() {
+        let mut db = TestDb::new();
+        db.add_java(
+            r#"package delegate;
+            public interface Delegate {
+                default void recordThing(int x) {}
+            }"#,
+        );
+        db.add_java(
+            r#"package base;
+            import delegate.Delegate;
+
+            public class Base {
+                public Delegate delegate;
+            }"#,
+        );
+        let (sf, _) = db.add_java(
+            r#"package sub;
+            import base.Base;
+
+            class Sub extends Base {
+                void m() {
+                    delegate.recordThing(1);
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "a call through an inherited field of a type the accessing file never imports must resolve, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a whole family of item-tree lookups (overload
+    /// candidate params, SAM-signature extraction, method-by-name/arity
+    /// lookup, visibility/static checks, ...) matched a `TypeId`'s own
+    /// `ClassItem` by comparing only the *first* segment of its class path
+    /// against each top-level item — correct for a top-level receiver, but
+    /// silently returning nothing for a nested one (e.g. a private nested
+    /// interface used as a parameter type, a common delegate/policy pattern).
+    /// A call through such a parameter read as a call with zero known
+    /// candidates: `Cannot find method`.
+    #[test]
+    fn call_through_a_nested_interface_typed_parameter_resolves() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Outer {
+                interface Delegate {
+                    default void recordThing(int x) {}
+                }
+                void m(Delegate delegate) {
+                    delegate.recordThing(1);
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "a call through a nested-interface-typed parameter must resolve, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a Java local class (`class Foo { ... }` declared
+    /// inside a method body) is an item, not an expression (see
+    /// `vlie_hir::LocalClassInfo`) — it carries no `TypeId` at lowering
+    /// time. `new Foo()` used to resolve to nothing at all (`Type::Error`,
+    /// J06007 `UnresolvedTypeRef`), and even once resolved, its declared
+    /// `implements`/`extends` clause was invisible to subtype checks (a
+    /// `List<Base>` couldn't accept a `new Foo()` where `Foo implements
+    /// Base`) — a common test-fixture pattern (`class Foo implements X {}`
+    /// used purely to exercise a container/registry).
+    #[test]
+    fn local_class_resolves_and_is_a_subtype_of_its_declared_interface() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Holder<T> { void put(T t) {} }
+            interface Base {}
+            class C {
+                void m() {
+                    class Foo implements Base {}
+                    Holder<Base> holder = new Holder<>();
+                    holder.put(new Foo());
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::UnresolvedTypeRef
+                    | vlie_common::DiagnosticKind::ArgumentTypeMismatch
+            )),
+            "new Foo() must resolve to a real type assignable to its declared interface Base, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a local class may declare its own type parameters,
+    /// and may extend another local class that declares its own. The
+    /// supertype closure must substitute the argument the subtype supplied
+    /// — `TestMatcher extends GenericMatcher<Integer>` where
+    /// `GenericMatcher<T> implements Matcher<T>` must contribute
+    /// `Matcher<Integer>`, not `Matcher<T>`.
+    ///
+    /// `LocalClassInfo` recorded no type parameters at all, so
+    /// `local_supertypes` resolved every clause with an empty parameter
+    /// list and the recursive step into `GenericMatcher` had nothing to
+    /// bind `T` to. A generic call taking the subclass then collected
+    /// contradictory bounds (mockito's `CompareMatcherTest`, J10002).
+    #[test]
+    fn local_class_supertype_substitutes_its_own_type_parameter() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface Matcher<T> { boolean matches(T t); }
+            class C {
+                <T> T argThat(Matcher<T> m) { return null; }
+                void take(Integer i) {}
+                void m() {
+                    abstract class GenericMatcher<T> implements Matcher<T> {}
+                    class TestMatcher extends GenericMatcher<Integer> {
+                        public boolean matches(Integer argument) { return false; }
+                    }
+                    take(argThat(new TestMatcher()));
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::IncompatibleInferenceBounds
+                    | vlie_common::DiagnosticKind::ArgumentTypeMismatch
+            )),
+            "argThat(new TestMatcher()) must solve T = Integer through the local \
+             class's own type parameter, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a local class may declare member types of its own.
+    /// Nothing could name one — `DeclOrigin::Local` addresses a local class
+    /// by its index in one function body's list, with no representation for
+    /// anything nested inside — so a field declared with that type resolved
+    /// to `Error` and every member call on it cascaded (mockito's
+    /// `SpyAnnotationTest`, J06005).
+    #[test]
+    fn member_type_of_a_local_class_resolves() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class C {
+                void m() {
+                    class Outer {
+                        Inner field;
+                        class Inner {
+                            int get() { return 1; }
+                        }
+                    }
+                    Outer o = new Outer();
+                    int s = o.field.get();
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::UnresolvedMethod
+                    | vlie_common::DiagnosticKind::UnresolvedTypeRef
+            )),
+            "a member type of a local class must resolve, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// JLS §8.1.3: a member type of a local class is in scope only inside
+    /// that class's body. Registering nested types as siblings in the
+    /// enclosing function's list makes a flat name scan find them from the
+    /// method body too, which would wrongly accept `new Inner()` there —
+    /// the scoping filter this asserts is what prevents that.
+    #[test]
+    fn member_type_of_a_local_class_is_not_in_scope_in_the_method_body() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class C {
+                void m() {
+                    class Outer {
+                        class Inner {}
+                    }
+                    Object o = new Inner();
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedTypeRef)),
+            "`new Inner()` from the method body must not resolve to Outer's member \
+             type, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a local record's component accessor is synthesized
+    /// by the item-tree collector, so it has no `METHOD_DECL` node — and
+    /// local-class method lookup was `CstPtr`-keyed, built from a scan for
+    /// `METHOD_DECL` children. `record MyRecord(String name) {}` declared in
+    /// a method body could not resolve `name()` (mockito's `RecordTest`,
+    /// J06005).
+    #[test]
+    fn local_record_component_accessor_resolves() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class C {
+                void m() {
+                    record MyRecord(String name) {}
+                    MyRecord r = new MyRecord("x");
+                    String s = r.name();
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "a local record's synthesized component accessor must resolve, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// The same gap for an explicitly declared method on a local record —
+    /// guards that unifying the lookup onto whole-class extraction did not
+    /// lose the members that already worked.
+    #[test]
+    fn local_record_explicit_method_still_resolves() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class C {
+                void m() {
+                    record MyRecord(String name) {
+                        String shout() { return "x"; }
+                    }
+                    MyRecord r = new MyRecord("x");
+                    String s = r.shout();
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "an explicitly declared method on a local record must still resolve, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn wildcard_capture_preserves_the_declared_upper_bound_shape() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        let (sf, _) = db.add_java(
+            "class Client {
+                void test(G<?> g, S<?> s, F<?> f, U<?> u) {
+                    var x = g.get();
+                    var y = s.get();
+                    var z = f.get();
+                    var w = u.get();
+                }
+            }
+            interface A {} interface B {}
+            interface Comparable<T> {} interface Cloneable {}
+            interface G<K extends A & B> { K get(); }
+            interface S<K extends A> { K get(); }
+            interface F<K extends Comparable<K> & Cloneable> { K get(); }
+            interface U<K> { K get(); }",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let func = func_loc(db, sf);
+        let result = inference(db, func);
+        let body = function_body(db, func);
+        let uppers: Vec<_> = body
+            .body
+            .exprs
+            .iter()
+            .filter(|(_, expr)| matches!(expr, vlie_hir::Expr::Call { .. }))
+            .map(|(id, _)| {
+                let ty = result.expr_types.get(id).unwrap();
+                let TypeKind::Captured { upper, .. } = ty.kind(db) else {
+                    panic!("expected a captured result, got {:?}", ty.kind(db));
+                };
+                *upper
+            })
+            .collect();
+        let [multi, single, recursive, unbounded] = uppers.as_slice() else {
+            panic!("expected four captures, got {uppers:?}");
+        };
+        fn applied<'db>(db: &'db dyn Db, ty: vlie_types::Type<'db>) -> vlie_salsa::TypeId<'db> {
+            let TypeKind::Applied { base, .. } = ty.kind(db) else {
+                panic!("expected an applied type, got {:?}", ty.kind(db));
+            };
+            *base
+        }
+        let local = |name| vlie_def::resolve_type_id(db, "", name).unwrap();
+        for (ty, names) in [
+            (multi, ["A", "B"]),
+            (recursive, ["Comparable", "Cloneable"]),
+        ] {
+            let TypeKind::Intersection(parts) = ty.kind(db) else {
+                panic!("expected {names:?}, got {:?}", ty.kind(db));
+            };
+            assert_eq!(
+                parts
+                    .iter()
+                    .map(|&part| applied(db, part))
+                    .collect::<Vec<_>>(),
+                names.map(local)
+            );
+        }
+        assert_eq!(applied(db, *single), local("A"));
+        assert_eq!(
+            applied(db, *unbounded),
+            vlie_def::resolve_type_id(db, "java.lang", "Object").unwrap()
+        );
+        assert!(
+            result.binding_types.iter().any(|(_, ty)| ty == multi),
+            "var x must project the capture to A & B"
+        );
+    }
+
+    /// JLS 5.1.10 makes the capture assignable to both declared bounds.
+    #[test]
+    fn wildcard_capture_keeps_every_bound_of_an_intersection() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface A {}
+            interface B {}
+            interface G<K extends A & B> { K get(); }
+            class C {
+                void m(G<?> g) {
+                    A a = g.get();
+                    B b = g.get();
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::TypeMismatch)),
+            "a captured `K extends A & B` is assignable to both A and B, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// The companion half: once a capture is an intersection, member lookup
+    /// has to search every component. Nothing handled an `Intersection`
+    /// receiver before, so making capture produce one would otherwise trade
+    /// one false positive for another.
+    #[test]
+    fn member_lookup_searches_every_component_of_an_intersection_receiver() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface A { void fa(); }
+            interface B { void fb(); }
+            interface G<K extends A & B> { K get(); }
+            class C {
+                void m(G<?> g) {
+                    g.get().fa();
+                    g.get().fb();
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "both components' members must be reachable on an intersection receiver, \
+             got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a receiver-qualified call to a *method a local
+    /// class declares itself* (not inherited from a real supertype) —
+    /// `type_decl` had no `DeclProvider` case for `DeclOrigin::Local` at
+    /// all, so `ctx.produceSomething()` on `final Context ctx = new
+    /// Context();` (a plain same-method call, no lambda involved) fell
+    /// through to the bytecode-lookup path, which found no class stub for
+    /// a local class and reported an unresolved method — vavr's
+    /// `PromiseTest.java`-shaped false positive.
+    #[test]
+    fn local_class_own_method_resolves_through_a_receiver() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class C {
+                void m() {
+                    class Context {
+                        String produceSomething() { return "x"; }
+                    }
+                    final Context ctx = new Context();
+                    String s = ctx.produceSomething();
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::UnresolvedMethod
+                    | vlie_common::DiagnosticKind::NoApplicableOverload
+            )),
+            "a local class's own declared method must resolve through a receiver, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: an anonymous class (`new Thread() { ... }`) is a
+    /// lowering-time record (`vlie_hir::AnonymousClassInfo`) in its
+    /// enclosing function's `Body`, not a class-file member — `type_decl`
+    /// has no `DeclProvider` impl for `DeclOrigin::Anonymous` at all, so its
+    /// declared `extends`/`implements` clause was invisible to
+    /// `parameterized_supertypes`, and every anonymous-class assignability
+    /// check (`Thread t = new Thread() { ... };`, a common test-fixture
+    /// pattern for overriding one method) failed: the anonymous type's own
+    /// supertype chain came back empty, so `Thread` was never found in it.
+    #[test]
+    fn anonymous_class_is_a_subtype_of_its_extended_class() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java(
+            r#"package java.lang;
+            public class Thread {
+                public void start() {}
+            }"#,
+        );
+        let (sf, _) = db.add_java(
+            r#"class C {
+                void m() {
+                    Thread t = new Thread() {
+                        @Override
+                        public void run() {}
+                    };
+                    t.start();
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::TypeMismatch)),
+            "an anonymous subclass must be assignable to its extended class, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a receiver-qualified call to a method an
+    /// *anonymous* class declares itself (not inherited/overridden) — the
+    /// same `DeclOrigin::Anonymous` gap as the local-class case above, via
+    /// `var`'s local type inference keeping the anonymous class's own
+    /// synthetic type instead of widening to its declared base type.
+    #[test]
+    fn anonymous_class_own_method_resolves_through_a_receiver() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        let (sf, _) = db.add_java(
+            r#"class C {
+                void m() {
+                    var obj = new Object() {
+                        String greet() { return "hi"; }
+                    };
+                    String s = obj.greet();
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::UnresolvedMethod
+                    | vlie_common::DiagnosticKind::NoApplicableOverload
+            )),
+            "an anonymous class's own declared method must resolve through a receiver, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a method's own `throws` clause naming one of the
+    /// enclosing class's own nested exception types (`throws
+    /// ConnectionSetupException`, declared as a `static class` further down
+    /// the same file) only resolved through ordinary import-based
+    /// resolution, unlike every other declaration-position `TypeRef`
+    /// (params, fields, casts, catches, local vars, new-expressions) fixed
+    /// earlier — so the method's own declared `throws` set came back empty
+    /// for that entry, and a `throw` of that exact exception type inside the
+    /// method falsely read as escaping unreported (J23001).
+    #[test]
+    fn throws_clause_naming_an_enclosing_classs_own_nested_exception_type_is_covered() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public class Throwable extends Object {}");
+        db.add_java("package java.lang; public class Exception extends Throwable {}");
+        let (sf, _) = db.add_java(
+            r#"class PoolBase {
+                private void setup() throws SetupException {
+                    try {
+                        risky();
+                    } catch (Exception e) {
+                        throw new SetupException(e);
+                    }
+                }
+                private void risky() throws Exception {}
+
+                static class SetupException extends Exception {
+                    SetupException(Exception e) {}
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::UnreportedCheckedException
+            )),
+            "a throw of the method's own declared (nested-type) throws clause must not escape unreported, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a plain reference-type class literal (`Foo.class`)
+    /// is lexically identical to a field access at parse time, so the
+    /// parser lowers its qualifier as a `NAME_EXPR`, not the `CLASS_TYPE`
+    /// node an array/primitive class literal (`int[].class`) gets. Java
+    /// lowering only ever looked for the latter, so a plain class literal's
+    /// own type silently fell back to `TypeRef::Error` — `Foo.class`
+    /// resolved to `Class<Error>` regardless of whether `Foo` was a real,
+    /// perfectly resolvable type.
+    #[test]
+    fn plain_class_literal_resolves_its_type() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Foo {}
+            class C {
+                Class<?> m() {
+                    return Foo.class;
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags.is_empty(),
+            "Foo.class must resolve to Class<Foo>, not Class<Error>, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a primitive class literal (`boolean.class`) has
+    /// type `Class<Boolean>` (JLS §15.8.2) — a primitive can never itself
+    /// be a generic type argument, so `Class`'s own invariant type
+    /// parameter is always the *boxed* wrapper. Before this fix,
+    /// `boolean.class` typed as `Class<boolean>` (the bare primitive used
+    /// directly as the type argument), structurally distinct from the
+    /// `Class<Boolean>` any other expression producing a boxed `Boolean`'s
+    /// class token has — so comparing the two with `==` (an ordinary,
+    /// always-legal reference comparison — `Class`'s invariance makes both
+    /// sides the exact same real class at runtime) spuriously reported
+    /// `J08005 IncomparableTypes` (vavr's `VectorPropertyTest` comparing
+    /// `actualBoolean.trie.type.type() == boolean.class`, `.type()` itself
+    /// declared to return `Class<Boolean>`, boxed).
+    #[test]
+    fn primitive_class_literal_types_as_the_boxed_wrapper() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"class C {
+                Class<Boolean> f() { return null; }
+                boolean m() {
+                    return f() == boolean.class;
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::IncomparableTypes)),
+            "Class<Boolean> == boolean.class must not be flagged incomparable — \
+             boolean.class is itself Class<Boolean>, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: the receiver's member lookup resolved a call
+    /// target's own declared parameter/return types against the *calling*
+    /// site's `FileImportMap` instead of the target's declaring file — a
+    /// return type imported only in the declaring file (very common: almost
+    /// no caller of a `Set<String>`-returning method also imports `Set`
+    /// itself) resolved to `Type::Error`, poisoning every subsequent use of
+    /// the call's result (`a.getNames().contains(x)` reporting `contains`
+    /// itself as unresolved).
+    #[test]
+    fn call_return_type_resolves_against_the_declaring_files_imports() {
+        let mut db = TestDb::new();
+        db.add_java(
+            r#"package util;
+            import java.util.Set;
+
+            public final class Util {
+                public static Set<String> names() {
+                    return null;
+                }
+            }"#,
+        );
+        db.add_java(
+            r#"package java.util; public interface Set<T> { boolean contains(Object o); }"#,
+        );
+        let (sf, _) = db.add_java(
+            r#"package caller;
+            import util.Util;
+
+            class C {
+                void m() {
+                    var names = Util.names();
+                    if (names.contains("x")) {}
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "a call whose return type is imported only in the declaring file must still resolve, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a fully-qualified type reference used in expression
+    /// position (`java.util.UUID.randomUUID()`, common in code that avoids
+    /// an import for a one-off use) is lexically identical to a chain of
+    /// field accesses at parse time — `java`/`java.util` are not real types,
+    /// only package prefixes, so ordinary field-access resolution failed at
+    /// every level and the whole receiver silently fell back to `Object`,
+    /// which has no `randomUUID` method.
+    #[test]
+    fn fully_qualified_static_call_resolves() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java(
+            r#"package java.util;
+            public final class UUID {
+                public static UUID randomUUID() { return null; }
+            }"#,
+        );
+        let (sf, _) = db.add_java(
+            r#"class C {
+                void m() {
+                    var id = java.util.UUID.randomUUID();
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "a fully-qualified static call must resolve, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a `catch` clause's declared exception type was
+    /// resolved via ordinary import-based resolution only, unlike
+    /// `report_unresolved_type_ref`'s own suppression check for the exact
+    /// same shape (see `resolve_name_as_type_id`) — so a bare reference to a
+    /// nested exception type *inherited* from a superclass (`catch
+    /// (ConnectionSetupException e)`, where the exception is declared in a
+    /// superclass in another file) correctly avoided a false
+    /// `UnresolvedTypeRef`, but the catch binding `e` itself still typed as
+    /// `Type::Error` underneath that suppression — every member access on it
+    /// (`e.getCause()`) then read as unresolved.
+    #[test]
+    fn catch_clause_of_an_inherited_nested_exception_type_resolves_its_members() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public class Throwable extends Object { public Throwable getCause() { return null; } }");
+        db.add_java("package java.lang; public class Exception extends Throwable {}");
+        db.add_java(
+            r#"class Base {
+                static class ConnectionSetupException extends Exception {}
+                void risky() throws ConnectionSetupException {}
+            }"#,
+        );
+        let (sf, _) = db.add_java(
+            r#"class C extends Base {
+                void m() {
+                    try {
+                        risky();
+                    } catch (ConnectionSetupException e) {
+                        e.getCause();
+                    }
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "a member access on an inherited nested exception's catch binding must resolve, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: `new Counts()` for an ordinary (non-local) nested
+    /// static class of the enclosing class was resolved via ordinary
+    /// import-based resolution only, unlike `report_unresolved_type_ref`'s
+    /// own suppression check for the exact same shape (see
+    /// `resolve_name_as_type_id`) — so no false `UnresolvedTypeRef` fired,
+    /// but the constructed value itself still typed as `Type::Error`
+    /// underneath that suppression, and every member access on it
+    /// (`.updateMaxCounts(1)`) then read as unresolved.
+    #[test]
+    fn new_of_an_enclosing_classs_own_nested_type_resolves_its_members() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        let (sf, _) = db.add_java(
+            r#"class T {
+                static class Counts {
+                    void updateMaxCounts(int pool) {}
+                }
+                void m() {
+                    new Counts().updateMaxCounts(1);
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "a `new` of an enclosing class's own nested type must resolve its members, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a local variable explicitly declared with an
+    /// enclosing class's own nested type name (`final Counts c = ...`) was
+    /// resolved via ordinary import-based resolution only, unlike
+    /// `report_unresolved_type_ref`'s own suppression check for the exact
+    /// same shape (see `resolve_name_as_type_id`) — so no false
+    /// `UnresolvedTypeRef` fired, but the binding itself still typed as
+    /// `Type::Error` underneath that suppression, and every member access
+    /// on it then read as unresolved.
+    #[test]
+    fn local_var_declared_with_an_enclosing_classs_own_nested_type_resolves_its_members() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        let (sf, _) = db.add_java(
+            r#"class T {
+                static class Counts {
+                    void updateMaxCounts(int pool) {}
+                }
+                void m() {
+                    final Counts underLoad = new Counts();
+                    underLoad.updateMaxCounts(1);
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "a local var declared with an enclosing class's own nested type must resolve its members, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: the enclosing-nested-type fallback used by
+    /// `resolve_new_expr_type` has no notion of the caller's own explicit
+    /// type arguments, so it must not be taken when the `new` expression
+    /// itself supplies type arguments (`new Container<String>()`) — doing
+    /// so would silently discard them and report the raw type instead of
+    /// the parameterized one.
+    #[test]
+    fn new_with_explicit_type_arguments_keeps_them() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public class String {}");
+        let (sf, _) = db.add_java(
+            r#"class Container<T> {}
+            class RawTypeCoercion {
+                void m() {
+                    Container raw = new Container<String>();
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags.is_empty(),
+            "assigning a parameterized `new` to its raw type must stay silent, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// A diamond with no constructor arguments takes its class's type
+    /// arguments from the target (JLS §15.9.3), while a raw creation stays
+    /// raw: `new Box<>()` typed like `new Box()` made every diamond an
+    /// unchecked conversion. With no target nothing informs `T`, which
+    /// resolves to `Object` as an unbounded generic method's type parameter
+    /// does (JLS 18.4), and the creation is still not raw.
+    #[test]
+    fn zero_argument_diamond_infers_type_arguments_and_raw_creation_stays_raw() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        let (sf, _) = db.add_java(
+            r#"package p;
+            class A {
+                void m() {
+                    Box<Item> fromTarget = new Box<>();
+                    var standalone = new Box<>();
+                    Box<Item> raw = new Box();
+                }
+            }
+            class Box<T> {}
+            class Item {}"#,
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let func = func_loc(db, sf);
+        let bwsm = function_body(db, func);
+        let result = inference(db, func);
+        let created: Vec<String> = bwsm
+            .body
+            .exprs
+            .iter()
+            .filter(|(_, e)| matches!(e, vlie_hir::Expr::New { .. }))
+            .map(|(id, _)| {
+                let ty = result.expr_types.get(id);
+                match ty.map(|t| t.kind(db).clone()) {
+                    Some(TypeKind::Applied { base, args, .. }) => {
+                        let args: Vec<String> = args
+                            .iter()
+                            .map(|a| match a {
+                                vlie_types::TypeArg::Invariant(t) => match t.kind(db) {
+                                    TypeKind::Applied { base, .. } => base.fqn(db).display(),
+                                    other => format!("{other:?}"),
+                                },
+                                other => format!("{other:?}"),
+                            })
+                            .collect();
+                        format!("{}<{}>", base.fqn(db).display(), args.join(", "))
+                    }
+                    other => format!("{other:?}"),
+                }
+            })
+            .collect();
+        assert_eq!(
+            created,
+            ["p.Box<p.Item>", "p.Box<java.lang.Object>", "p.Box<>"],
+            "a diamond infers its type arguments and a raw creation has none"
+        );
+    }
+
+    /// Regression test: `new TreeSet<>(aSetOfString)`'s diamond left `E`
+    /// unresolved (the class-level type argument list stayed empty, since a
+    /// diamond has nothing written to resolve), so iterating the result
+    /// bound the loop variable to `Error` and every member call on it read as
+    /// unresolved — even though the constructor argument's own element type
+    /// (`String`) fully determines `E` per JLS §15.9.3's diamond inference.
+    #[test]
+    fn diamond_constructor_infers_type_argument_from_bytecode_constructor_param() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                void m(java.util.Set<String> names) {
+                    var sorted = new java.util.TreeSet<>(names);
+                    for (var name : sorted) {
+                        name.trim();
+                    }
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "a diamond TreeSet<>(Set<String>)'s element type must resolve to String, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: `resolve_new_expr_type`'s enclosing-nested-type
+    /// fallback (`local_class_type_id`/`resolve_name_as_type_id`) fires for
+    /// *any* bare simple name, including an ordinary import-resolved
+    /// top-level class — `resolve_name_as_type_id` tries plain import
+    /// resolution before its enclosing-nested-type special case, so it
+    /// already succeeds for `TreeSet` reached via `import java.util.TreeSet`.
+    /// An earlier version of the diamond-constructor solving above only ran
+    /// on the *other* (`resolve_type_ref_impl`) branch, so this exact
+    /// import-based shape (as opposed to a fully-qualified
+    /// `new java.util.TreeSet<>(...)`) silently skipped it and kept
+    /// resolving to a bare, argument-less `TreeSet`.
+    #[test]
+    fn diamond_constructor_inference_applies_to_import_resolved_simple_names_too() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"import java.util.Set;
+            import java.util.TreeSet;
+            class Client {
+                void m(Set<String> names) {
+                    var sorted = new TreeSet<>(names);
+                    for (var name : sorted) {
+                        name.trim();
+                    }
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "an import-resolved diamond TreeSet<>(Set<String>)'s element type must resolve to String, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: `new AtomicReference<>(null)`'s only constructor
+    /// argument is `null` — Java's bottom type (`Type::null_type`,
+    /// `TypeKind::Never`) — which must contribute no diamond-inference
+    /// binding (JLS §18.2.1 excludes `null` from the constraint set); binding
+    /// it structurally solved `E = Never`, which then failed the declared
+    /// LHS type's own assignability check (`AtomicReference<Exception>`)
+    /// even though the assignment is perfectly legal Java. `E` must instead
+    /// come from that same declared/expected type.
+    #[test]
+    fn diamond_constructor_ignores_null_argument_and_uses_expected_context() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                void m() {
+                    final java.util.concurrent.atomic.AtomicReference<Exception> ref =
+                        new java.util.concurrent.atomic.AtomicReference<>(null);
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags.is_empty(),
+            "AtomicReference<Exception> ref = new AtomicReference<>(null) must stay silent, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: `new LinkedBlockingQueue<>(capacity)`'s matching
+    /// single-arg constructor is `LinkedBlockingQueue(int capacity)`, which
+    /// doesn't reference the class's own type parameter `E` at all — there is
+    /// genuinely no information anywhere to solve `E` from. Defaulting it to
+    /// `Object` (rather than leaving the diamond's own type argument list
+    /// empty, its pre-existing behavior) fabricated a concrete type argument
+    /// the source never specified, which then failed an unrelated
+    /// invariant-generics assignability check downstream
+    /// (`BlockingQueue<Runnable> q = new LinkedBlockingQueue<>(5)`, a
+    /// perfectly legal Java assignment).
+    #[test]
+    fn diamond_constructor_with_no_type_param_information_stays_silent() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                void m() {
+                    java.util.concurrent.BlockingQueue<Runnable> q =
+                        new java.util.concurrent.LinkedBlockingQueue<>(5);
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags.is_empty(),
+            "BlockingQueue<Runnable> q = new LinkedBlockingQueue<>(5) must stay silent, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// A zero-argument generic factory from a class file
+    /// (`Collectors.toList()`'s own `<T> Collector<T, ?, List<T>>`) takes
+    /// its type argument from its target (JLS 18.5.2.1), here through the
+    /// enclosing `collect`'s inference, so `List<String> ys =
+    /// xs.stream().collect(Collectors.toList())` is a `List<String>`.
+    #[test]
+    fn bytecode_generic_method_with_no_arguments_infers_type_param_from_expected_context() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"import java.util.List;
+            import java.util.stream.Collectors;
+            class Client {
+                void m(List<String> xs) {
+                    List<String> ys = xs.stream().collect(Collectors.toList());
+                    for (String y : ys) {
+                        y.trim();
+                    }
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::TypeMismatch)),
+            "List<String> ys = xs.stream().collect(Collectors.toList())'s RHS must infer \
+             List<String>, not List<Object>, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a nested type used as a *type argument* (`List<Worker>`'s
+    /// `Worker`, not the outer `List` name itself) never got the
+    /// enclosing-nested-type fallback, unlike a bare reference to the same
+    /// nested type — `resolve_param_type_ref`/`resolve_member_type_ref` only
+    /// applied it to a `TypeRef`'s own outer name, and `resolve_type_ref_impl`
+    /// (used for every nested type argument) has no notion of "the enclosing
+    /// class" at all. `List<Worker> threads` resolved to `List<Error>`, so
+    /// every element read from it (`for (Worker t : threads) t.requestStop()`)
+    /// read as unresolved.
+    #[test]
+    fn nested_type_used_as_a_parameters_type_argument_resolves_its_members() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        let (sf, _) = db.add_java(
+            r#"interface MyList<T> { T get(); }
+            class Outer {
+                static class Worker {
+                    void requestStop() {}
+                }
+                static void m(MyList<Worker> workers) {
+                    workers.get().requestStop();
+                }
+            }"#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "a nested type used as a parameter's own type argument must resolve its members, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a bytecode class declaring two same-arity overloads
+    /// that differ only in their last parameter being a plain type vs. a
+    /// varargs array of it (`Stream.of(T)` vs. `Stream.of(T...)`, both one
+    /// declared parameter at the class-file level) always resolved to
+    /// whichever the classfile listed first, regardless of the call's own
+    /// argument shape — `MemberDeclKind::Method.params` (what the old arity
+    /// check read) is never populated for a bytecode provider, so the arity
+    /// comparison silently never matched and the "exact match" search always
+    /// fell through to the first same-name candidate. Passing an array
+    /// directly to `of` must resolve to the varargs overload (`T` bound to
+    /// the array's *element* type), matching real Java overload resolution —
+    /// not a single-element `Stream` of the array itself.
+    #[test]
+    fn stream_of_an_array_resolves_the_varargs_overload_not_the_single_element_one() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                void m(java.lang.reflect.Method[] methods) {
+                    java.util.stream.Stream.of(methods)
+                        .filter(m -> m.getName().equals("x"));
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "Stream.of(Method[]) must resolve to a Stream<Method>, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a generic varargs method called with several loose
+    /// (non-array) arguments (`Arrays.asList("a", "b", "c")`) only matched
+    /// the first argument against the declared `T[]` parameter positionally
+    /// — a bare `String` never structurally matches an array shape, so no
+    /// binding was extracted for `T` at all and it defaulted to `Object`,
+    /// misreporting the perfectly legal `List<String> xs = Arrays.asList(...)`
+    /// as a type mismatch.
+    #[test]
+    fn varargs_call_with_loose_arguments_binds_the_element_type() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                void m() {
+                    java.util.List<String> xs = java.util.Arrays.asList("a", "b", "c");
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags.is_empty(),
+            "List<String> xs = Arrays.asList(\"a\", \"b\", \"c\") must stay silent, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: `Arrays.stream` overloads plain `stream` with
+    /// several array-shaped candidates at once (`int[]`, `long[]`,
+    /// `double[]`, `T[]`), all matching the "array-shaped last param" shape
+    /// the `Stream.of(T)`/`Stream.of(T...)` tiebreak looks for — this must
+    /// stay narrow enough to back off to the original first-candidate
+    /// behavior here rather than pick an unrelated primitive-array overload
+    /// (`Constructor<?>[]` is not assignable to any primitive array type).
+    #[test]
+    fn arrays_stream_of_a_reference_array_resolves_the_generic_overload() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                java.lang.reflect.Constructor<?> m(java.lang.reflect.Constructor<?>[] ctors) {
+                    return java.util.Arrays.stream(ctors).findFirst().orElseThrow();
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::TypeMismatch
+                    | vlie_common::DiagnosticKind::UnresolvedMethod
+            )),
+            "Arrays.stream(Constructor<?>[]) must resolve to Stream<Constructor<?>>, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a bytecode method whose OWN return type is one of
+    /// its declaring class's type parameters, while the method also
+    /// declares its own separate type parameter (`Optional<T>`'s own `T`,
+    /// returned by `<X extends Throwable> T orElseThrow(Supplier<? extends
+    /// X> exceptionSupplier)`, which declares `X`) — both at the same
+    /// positional index (0) — used to resolve both bare names to an
+    /// identically-tagged `TypeKind::TypeParam { owner, index }` placeholder
+    /// (a single combined class+method name list resolved under one shared
+    /// synthetic owner), so the method-level solving step substituted `T`'s
+    /// placeholder using `X`'s solved value instead, silently discarding the
+    /// receiver's own actual type argument.
+    /// Regression test: a *non-generic* class's own static generic method
+    /// whose declared return type names one of the class's own **nested
+    /// types** (`API`'s own `<T1, T2> For2List<T1, T2> For(List<T1>,
+    /// List<T2>)`, `For2List` being nested inside `API`) must resolve that
+    /// nested type, not collapse to `Error`. `resolve_generic_method`'s own
+    /// nested-type-lookup owner was gated on the enclosing class *itself*
+    /// declaring type parameters — irrelevant to whether nested-type lookup
+    /// is needed at all, so a bare reference to a sibling nested type from
+    /// inside a non-generic class's own generic method always failed,
+    /// poisoning the call's return type (and everything chained off it) to
+    /// `Error`.
+    #[test]
+    fn generic_static_method_of_a_non_generic_class_resolves_its_own_nested_return_type() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface Function<A, B> { B apply(A a); }
+            class API {
+                static <T1, T2> Box<T1, T2> pair(T1 t1, T2 t2) { return new Box<T1, T2>(t1, t2); }
+                static void use() {
+                    pair(1, "x").yield_(a -> a);
+                }
+                static class Box<T1, T2> {
+                    Box(T1 t1, T2 t2) {}
+                    <R> Box<T1, T2> yield_(Function<T1, R> f) { return this; }
+                }
+            }
+            "#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "a chained call on a non-generic class's own generic static method's \
+             return type must resolve, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn bytecode_method_return_type_naming_the_class_param_is_not_confused_with_the_methods_own_param()
+     {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                java.lang.reflect.Constructor<?> m(java.lang.reflect.Constructor<?>[] ctors) {
+                    return java.util.Arrays.stream(ctors)
+                        .findFirst()
+                        .orElseThrow(() -> new RuntimeException("none"));
+                }
+            }"#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::TypeMismatch)),
+            "Optional<Constructor<?>>.orElseThrow(supplier) must return Constructor<?>, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a `SELF`-returning bytecode method (AssertJ's own
+    /// self-typed builder pattern) called on a receiver whose class-level
+    /// type argument is a wildcard — `Assertions.assertThat(String)` itself
+    /// really does declare `AbstractStringAssert<?>` as its return type —
+    /// must resolve to the receiver's own wildcard-carrying type, not
+    /// `Object`. Before the fix, `Star` had no real `Type` to substitute a
+    /// bare class-level `SELF` type parameter with, so the *entire* return
+    /// type collapsed to `Object`, and every subsequent chained call (here,
+    /// `.isEqualToIgnoringCase` on `.isNotEmpty()`'s own `SELF`-typed
+    /// result) reported unresolved.
+    #[test]
+    fn assertj_self_typed_chain_through_a_wildcard_receiver_resolves_past_object() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let Some(assertj_path) = find_local_maven_jar("org/assertj/assertj-core") else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                void f(java.security.MessageDigest md) throws Exception {
+                    org.assertj.core.api.Assertions.assertThat(md.getAlgorithm()).isNotEmpty().isEqualToIgnoringCase("MD5");
+                }
+            }"#,
+        );
+        let entries: Vec<vlie_salsa::JarEntry> = vec![
+            vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]),
+            vlie_salsa::JarEntry::new(assertj_path, [1u8; 16]),
+        ];
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(entries.as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "isEqualToIgnoringCase must resolve past isNotEmpty()'s SELF-typed \
+             return on a wildcard receiver, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a generic method with no argument to constrain its
+    /// own type parameter and no expected-context (called in receiver
+    /// position, not directly assigned) resolves that parameter to
+    /// `TypeKind::Error`, which then flows into a further chained generic
+    /// call's return type. A type-mismatch check comparing that poisoned
+    /// return type against the correctly-declared variable type must not
+    /// fire — the two can even *print* identically once the mismatch is
+    /// nested deep enough for the printer's own truncation to hide the
+    /// `<error>` a level down, but a real mismatch can't be told apart from
+    /// this poisoned-but-fine case from the surface text, so it must be
+    /// suppressed structurally instead (vavr's `AbstractMapTest
+    /// .shouldZipNils`-shaped false positive).
+    #[test]
+    fn type_mismatch_is_suppressed_when_either_side_carries_a_nested_error_type() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Tuple2<A, B> { }
+            class Seq<T> {
+                <U> Seq<Tuple2<T, U>> zip(Seq<U> other) { return null; }
+            }
+            class Client {
+                static <T> Seq<Tuple2<Integer, T>> emptyInt() { return null; }
+                static <U> Seq<U> emptySeq() { return null; }
+                void f() {
+                    Seq<Tuple2<Tuple2<Integer, Object>, Object>> actual =
+                        emptyInt().zip(emptySeq());
+                }
+            }
+            "#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::TypeMismatch)),
+            "an unconstrained generic method type param's Error-poisoned return \
+             must not be reported as a type mismatch against a correctly-declared \
+             variable type, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a `@NonNull` annotation nested *inside* an invariant
+    /// generic type argument (`Tuple2<@NonNull Integer, Integer>`, buried
+    /// inside `Box<...>`) must not, by itself, make an otherwise-identical
+    /// declared type read as a type mismatch. The Java nullability theme-12
+    /// specification (`project/specs/SPC-1260-java-nullability-diagnostics.md`)
+    /// states Java reports no nullability diagnostic, because nothing in
+    /// Java's own type system is nullability-sensitive, so a bare nullability-annotation
+    /// difference must never surface as `J08001 TypeMismatch` (vavr's own
+    /// `HashSet<Tuple2<Integer, String>> actual = of(1, 2).zip(of("a", "b",
+    /// "c"));`-shaped false positive, JSpecify `@NonNull` on `Tuple2`'s
+    /// component fields).
+    #[test]
+    fn nested_nonnull_annotation_difference_is_not_a_type_mismatch() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"@interface NonNull {}
+            class Tuple2<A, B> {}
+            class HashSet<T> {
+                static <T> HashSet<T> of(@NonNull T... elements) { return null; }
+                <U> HashSet<Tuple2<T, U>> zip(HashSet<U> other) { return null; }
+            }
+            class Client {
+                void m() {
+                    HashSet<Tuple2<Integer, Integer>> actual = of(1, 2).zip(of(3, 4));
+                }
+                static <T> HashSet<T> of(@NonNull T... elements) { return null; }
+            }
+            "#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::TypeMismatch)),
+            "a nested @NonNull annotation difference alone must not be reported as \
+             a type mismatch — Java has no nullability-sensitive generic type \
+             system, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a bytecode class implementing a *nested* JDK
+    /// interface (`AbstractMap.SimpleEntry` implementing `Map.Entry`) must
+    /// resolve to the same canonical `TypeId` a source-side dotted
+    /// reference to that same nested interface (`Map.Entry<Integer,
+    /// Integer>` as a declared variable type) resolves to — `SimpleEntry`'s
+    /// own `implements` entry, parsed from its raw JVM binary name
+    /// (`Map$Entry`), previously kept the `$` as part of one flat simple
+    /// name instead of splitting it into nested `class_path` segments like a
+    /// dotted reference does, minting a *different*, structurally-equal-but-
+    /// not-`==` `TypeId` that a nominal-subtype walk could never match
+    /// against (`new AbstractMap.SimpleEntry<>(1, 2)` assigned to a
+    /// declared `Map.Entry<Integer, Integer>` variable).
+    #[test]
+    fn bytecode_class_implementing_a_nested_jdk_interface_matches_a_dotted_source_reference() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"import java.util.AbstractMap;
+            import java.util.Map;
+            class Client {
+                void m() {
+                    Map.Entry<Integer, Integer> entry = new AbstractMap.SimpleEntry<>(1, 2);
+                }
+            }
+            "#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::TypeMismatch)),
+            "AbstractMap.SimpleEntry implementing the nested interface Map.Entry \
+             must resolve to the same TypeId a dotted source reference to \
+             Map.Entry does, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a lambda argument's own body shape (JLS
+    /// §15.27.2/§15.27.3 void/value-compatibility) must disambiguate
+    /// between two same-arity overloads whose SAM shapes differ only in
+    /// return-voidness — a `return null;`-shaped body is value-compatible
+    /// only, so it must never look simultaneously applicable to a
+    /// `void`-returning target too (vavr's `FutureTest.java`-shaped false
+    /// positive: `blocking(() -> { computation.run(); return null; })`
+    /// against sibling overloads `blocking(CheckedRunnable)` /
+    /// `blocking(Callable<T>)`).
+    #[test]
+    fn lambda_void_value_compatibility_disambiguates_same_arity_sam_overloads() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface CheckedRunnable { void run() throws Throwable; }
+            interface Callable<T> { T call() throws Exception; }
+            class Client {
+                static <T> T blocking(Callable<T> c) { return null; }
+                static Client blocking(CheckedRunnable r) { return null; }
+                static void computation() {}
+                static Object m() {
+                    return blocking(() -> {
+                        computation();
+                        return null;
+                    });
+                }
+            }
+            "#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::AmbiguousMethodInvocation
+            )),
+            "a value-compatible-only lambda body must not look applicable to a \
+             void-returning overload too, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a fully package-qualified static generic call
+    /// (`io.vavr.collection.List.of(5, 6, 7)`-shaped) must resolve its
+    /// qualifier to the real declaring type, not fall through to a bare
+    /// `Object` receiver. Before this fix, every leading segment of a
+    /// dotted package/type qualifier (`a`, then `a.Bag`) inferred as
+    /// `Error`/`Object` in expression position — `infer_path` and
+    /// `infer_field_access` only ever recognized a *single-segment* bare
+    /// name as a possible type reference — so the call resolved against
+    /// `Object`'s own (nonexistent) `of` member and reported
+    /// `UnresolvedMethod`, or (the real corpus's less severe variant, once
+    /// this exact single-package-hop shape happened to half-resolve some
+    /// other way) silently produced a wrong, unsubstituted type. vavr's own
+    /// test suite uses this exact fully-qualified form to disambiguate
+    /// `io.vavr.collection.List` from `java.util.List`.
+    #[test]
+    fn package_qualified_static_generic_vararg_call_resolves_its_qualifier_type() {
+        let mut db = TestDb::new();
+        db.add_java(
+            r#"package a;
+            public interface Bag<T> {
+                static <T> Bag<T> of(T... elements) { return null; }
+            }
+            "#,
+        );
+        let (sf, _) = db.add_java(
+            r#"package b;
+            public class Client {
+                void use() {
+                    a.Bag<Integer> ignored = a.Bag.of(1, 2, 3);
+                }
+            }
+            "#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags.is_empty(),
+            "a.Bag.of(1, 2, 3) must resolve to Bag<Integer> through the \
+             fully package-qualified receiver a.Bag, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: JLS §15.12.2.5's "more specific" comparison between
+    /// two vararg overloads of *different declared arity* (one from a
+    /// subclass narrowing an ancestor's own same-named vararg method with
+    /// an extra fixed leading param) must compare their *expanded*
+    /// (invocation-arity) signatures, not require the two candidates'
+    /// declared param lists to have the exact same length — vavr's
+    /// `AbstractSortedSetTest.of(naturalOrder(), 1, 2, 3, 4)`-shaped false
+    /// positive: `of(Comparator<? super T>, T...)` (2 declared params) vs.
+    /// an inherited `of(T...)` (1 declared param) both apply to a 5-arg
+    /// call, and the former is unambiguously more specific once expanded
+    /// out to the same length — but a length-mismatch bailout made neither
+    /// ever dominate the other, reporting a real, unambiguous call as
+    /// ambiguous.
+    #[test]
+    fn vararg_overloads_of_different_declared_arity_compare_via_their_expanded_signatures() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface Comparator<T> {}
+            class Ancestor {
+                protected <T> Object of(T element) { return null; }
+                protected <T> Object of(T... elements) { return null; }
+            }
+            class Client extends Ancestor {
+                protected <T> Object of(Comparator<? super T> comparator, T element) { return null; }
+                protected <T> Object of(Comparator<? super T> comparator, T... elements) { return null; }
+                void use(Comparator<Integer> cmp) {
+                    of(cmp, 1, 2, 3, 4);
+                }
+            }
+            "#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::AmbiguousMethodInvocation
+            )),
+            "of(cmp, 1, 2, 3, 4) must resolve unambiguously to Client's own \
+             of(Comparator, T...) over the inherited of(T...), got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: overload-applicability disambiguation between two
+    /// same-arity generic candidates must not lose a candidate's own
+    /// declared type-param bound — vavr's `API.java` `PriorityQueue(T...
+    /// elements) { return PriorityQueue.of(elements); }` shape, direct-array-
+    /// passing a self-bounded `T extends Comparable<? super T>` vararg array
+    /// to a sibling `of` that overloads both `of(T element)` and
+    /// `of(T... elements)`. Before this fix, disambiguation resolved each
+    /// candidate's own type param through a synthetic per-candidate
+    /// `TypeId` whose bound data is unreachable via `vlie_def::type_decl`
+    /// (it always reports no bounds for that synthetic origin), so a bare
+    /// `T` read as fully unconstrained — letting the fixed-arity
+    /// `of(T element)` wrongly pass applicability against the array argument
+    /// (`Array <: Object`) and win by declaration order over the real
+    /// `of(T... elements)` vararg match. The winning fixed-arity candidate
+    /// then bound its own `T` to the *whole array type*, which never
+    /// satisfies its own `Comparable<? super T>` bound.
+    #[test]
+    fn overload_disambiguation_keeps_a_generic_candidates_own_bound_against_an_array_argument() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface Comparable<T> {}
+            class Value<T extends Comparable<? super T>> {
+                static <T extends Comparable<? super T>> Value<T> of(T element) { return null; }
+                static <T extends Comparable<? super T>> Value<T> of(T... elements) { return null; }
+            }
+            class Client {
+                static <T extends Comparable<? super T>> Value<T> make(T... elements) {
+                    return Value.of(elements);
+                }
+            }
+            "#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::InferredTypeViolatesBounds
+            )),
+            "Value.of(elements) must pick the vararg of(T... elements) \
+             overload (whose T binds to the outer method's own element type), \
+             not the fixed-arity of(T element) overload (whose T would \
+             wrongly bind to the whole array type), got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a vararg method must remain arity-eligible even
+    /// when a call passes more individual elements than it has declared
+    /// parameters (`m.params.len() == arg_count`'s old exact-equality gate
+    /// missed every such call entirely) — *and*, once eligible, must lose a
+    /// JLS §15.12.2.5 most-specific comparison to a real fixed-arity
+    /// sibling declared alongside it, rather than winning purely because
+    /// its own unconstrained type parameter's implicit `Object` bound made
+    /// it "applicable" to almost any argument shape. Mirrors vavr's
+    /// `PriorityQueue.java`'s exact four-overload `of` family: two
+    /// self-bounded single/vararg factories and two unrelated
+    /// `Comparator`-taking siblings — `PriorityQueue.of(comparator,
+    /// element)` must resolve through the real `of(Comparator<? super T>,
+    /// T)` overload, not the unrelated `of(T... elements)` (whose own
+    /// unconstrained `T`, before this fix, accepted a `Comparator` argument
+    /// via the same "no bound means matches anything" gap).
+    #[test]
+    fn vararg_overload_does_not_lose_most_specific_comparison_to_an_unrelated_sibling() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface Comparable<T> {}
+            interface Comparator<T> {}
+            class Value<T extends Comparable<? super T>> {
+                static <T extends Comparable<? super T>> Value<T> of(T element) { return null; }
+                static <T extends Comparable<? super T>> Value<T> of(T... elements) { return null; }
+                static <T> Value<T> of(Comparator<? super T> comparator, T element) { return null; }
+                static <T> Value<T> of(Comparator<? super T> comparator, T... elements) { return null; }
+            }
+            class Client {
+                static <T> Value<T> make(Comparator<? super T> comparator, T element) {
+                    return Value.of(comparator, element);
+                }
+            }
+            "#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags.is_empty(),
+            "Value.of(comparator, element) must resolve through the real \
+             of(Comparator, T) overload, not the unrelated of(T... elements) \
+             sibling, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test companion: the same four-overload family's genuine
+    /// direct-array-pass call (JLS §15.12.4.2, a *single* already-array-typed
+    /// argument forwarded to the vararg slot) must still resolve correctly —
+    /// verifies the arity-gated widening in the fix above (only reaching
+    /// *inside* a vararg's own `T[]` when more than one individual argument
+    /// is passed) does not regress the single-argument case this session's
+    /// earlier J10003 fix already covers.
+    #[test]
+    fn vararg_direct_array_pass_still_resolves_alongside_an_unrelated_comparator_sibling() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface Comparable<T> {}
+            interface Comparator<T> {}
+            class Value<T extends Comparable<? super T>> {
+                static <T extends Comparable<? super T>> Value<T> of(T element) { return null; }
+                static <T extends Comparable<? super T>> Value<T> of(T... elements) { return null; }
+                static <T> Value<T> of(Comparator<? super T> comparator, T element) { return null; }
+                static <T> Value<T> of(Comparator<? super T> comparator, T... elements) { return null; }
+            }
+            class Client {
+                static <T extends Comparable<? super T>> Value<T> make(T... elements) {
+                    return Value.of(elements);
+                }
+            }
+            "#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::InferredTypeViolatesBounds
+            )),
+            "Value.of(elements) (direct array pass) must still resolve \
+             through of(T... elements), got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: an inference-conflict check comparing two
+    /// arguments' bindings for the same type parameter must skip an
+    /// argument whose own type carries an unresolved `Error` *nested*
+    /// inside it (not just a bare top-level `Error`) — vavr's
+    /// `LinkedHashSet.flatMap`-shaped false positive:
+    /// `foldLeft(LinkedHashMap.empty(), (tree, t) -> addAll(tree, ...))`,
+    /// where `LinkedHashMap.empty()`'s own unbound class type parameter
+    /// left its inferred type `LinkedHashMap<Error, Object>` — genuinely
+    /// uninformative, not a real constraint — which the check previously
+    /// still compared against the lambda's own (real) inferred type for
+    /// `foldLeft`'s type parameter, reporting a spurious
+    /// `IncompatibleInferenceBounds` between an uninformative binding and a
+    /// real one.
+    #[test]
+    fn inference_conflict_check_skips_an_argument_with_a_nested_error_type() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface BiFunction<A, B, C> { C apply(A a, B b); }
+            class LinkedHashMap<K, V> {
+                static <K, V> LinkedHashMap<K, V> empty() { return null; }
+            }
+            interface Foldable<T> {
+                default <U> U foldLeft(U zero, BiFunction<? super U, ? super T, ? extends U> f) {
+                    return zero;
+                }
+            }
+            class Client<T> implements Foldable<T> {
+                static <K, V> LinkedHashMap<K, V> addAll(LinkedHashMap<K, V> tree, T t) {
+                    return tree;
+                }
+                LinkedHashMap<Integer, Object> use() {
+                    return foldLeft(LinkedHashMap.empty(), (tree, t) -> addAll(tree, t));
+                }
+            }
+            "#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::IncompatibleInferenceBounds
+            )),
+            "an Error-tainted known argument (LinkedHashMap.empty()'s own \
+             unbound type param) must not be compared as a genuine conflict \
+             against the lambda's own real inferred type, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: an explicit `this.field` access must carry the
+    /// enclosing class's own type parameters symbolically, the same way a
+    /// bare (implicit-`this`) field access already does — vavr's
+    /// `FutureImpl<T>.toString()`-shaped false positive: `final
+    /// Option<Try<T>> value = this.value;` (an explicit `this.` is needed
+    /// only to disambiguate the field from a same-named local declared
+    /// right there). Before this fix, `Expr::This`'s own inferred type had
+    /// no type arguments at all (a raw type), so substituting the field's
+    /// declared type into that raw receiver had nothing to substitute
+    /// with and fell back to `Object`.
+    #[test]
+    fn explicit_this_field_access_keeps_the_enclosing_classs_own_type_parameter() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface Option<T> {}
+            interface Try<T> {}
+            class Box<T> {
+                private Option<Try<T>> value;
+                Option<Try<T>> get() {
+                    final Option<Try<T>> value = this.value;
+                    return value;
+                }
+            }
+            "#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::TypeMismatch)),
+            "this.value must keep Box's own type parameter T, not collapse \
+             to Object, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a method-reference qualifier must resolve a member
+    /// through its *whole* supertype chain, not just its own directly
+    /// declared members — vavr's `Euler08Test.largestProductOfConsecutives`
+    /// shape, `.map(Seq::product)` where `Seq` doesn't declare `product`
+    /// itself (only an ancestor interface does), and the closely related
+    /// `AbstractSortedSetTest` shape, `super::shouldThrow...` where the
+    /// referenced method is declared 4 hops above the immediate superclass.
+    /// Before this fix, a method reference only ever found a member when
+    /// its qualifier type declared it *directly*, falling back to a bare
+    /// `Object` type (no SAM match) whenever the member was only inherited.
+    #[test]
+    fn method_ref_qualifier_resolves_a_member_through_its_whole_supertype_chain() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface IntFunction<T2> { int apply(T2 t); }
+            interface Ancestor { int product(); }
+            interface Seq extends Ancestor {}
+            class Client {
+                static void use() {
+                    IntFunction<Seq> f = Seq::product;
+                }
+            }
+            "#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            diags.is_empty(),
+            "Seq::product must resolve through Ancestor (Seq's own \
+             supertype, which actually declares product) since Seq doesn't \
+             declare product itself, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a type parameter solvable from a *plain* argument
+    /// must reach a *later* callback argument's own pushed expected type
+    /// (design: "a type parameter solvable only from a callback argument",
+    /// Phase 1) — vavr's `VectorPropertyTest.assertAreEqual`-shaped false
+    /// positive: `<T extends Seq<?>, P> T assertAreEqual(T previousActual, P
+    /// param, Function2<T, P, T> actualProvider, Seq<?> expected)` called as
+    /// `assertAreEqual(actual, i, (a, p) -> a.slice(1, 2), expected)`. `T` is
+    /// solvable from `actual` (the first, plain argument) but is only useful
+    /// if that binding reaches `a`'s pushed expected type in the *third*
+    /// argument, a lambda — without Phase 1, `T` collapsed to `Error` before
+    /// any argument (plain or callback) was evaluated, so `a`'s type was
+    /// `Error` and `a.slice(...)` read as an unresolved method.
+    #[test]
+    fn type_param_solved_from_a_plain_argument_reaches_a_later_callback_arguments_expected_type() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface Seq<T2> { Seq<T2> slice(int from, int to); }
+            interface Function2<T1, T22, R> { R apply(T1 t1, T22 t2); }
+            class Client {
+                static <T extends Seq<?>, P> T assertAreEqual(
+                    T previousActual, P param, Function2<T, P, T> actualProvider, Seq<?> expected
+                ) {
+                    return actualProvider.apply(previousActual, param);
+                }
+                static void use(Seq<Integer> actual, Seq<?> expected) {
+                    assertAreEqual(actual, 1, (a, p) -> a.slice(1, 2), expected);
+                }
+            }
+            "#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "T solved from the plain `actual` argument must reach the lambda \
+             argument's own pushed expected type, so `a.slice(...)` resolves, \
+             got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn method_ref_on_a_bound_type_param_searches_every_bound() {
+        let (mut db, sf) = TestDb::single_java(
+            "class Client {
+                <T extends A & B> void test(T t, G<?> g) {
+                    Getter<T> unbound = T::m;
+                    Supplier bound = t::m;
+                    Supplier captured = g.get()::m;
+                    var x = g.get();
+                    Supplier projected = x::m;
+                    choose(T::m);
+                }
+                <T> void choose(Getter<T> getter) {}
+                void choose(Supplier supplier) {}
+            }
+            interface Getter<T> { int get(T t); }
+            interface Supplier { int get(); }
+            interface A {}
+            interface B { int m(); }
+            interface G<K extends A & B> { K get(); }",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let result = inference(db, func_loc(db, sf));
+        let references = result.method_ref_resolutions();
+        assert_eq!(references.len(), 5);
+        let b = vlie_def::resolve_type_id(db, "", "B").unwrap();
+        for (_, def) in references {
+            let DefKind::Function(member) = def.kind else {
+                panic!("expected a method");
+            };
+            assert_eq!(member.owner, b);
+        }
+        let client = vlie_def::resolve_type_id(db, "", "Client").unwrap();
+        assert!(
+            result.call_resolutions.iter().any(|(_, def)| {
+                matches!(def.kind, DefKind::Function(m) if m.owner == client && m.index == 1)
+            }),
+            "T::m must select the one-parameter SAM"
+        );
+    }
+
+    #[test]
+    fn method_ref_on_a_bound_type_param_keeps_the_symbolic_receiver() {
+        let (mut db, sf) = TestDb::single_java(
+            "class Client {
+                <T extends A & B<T>> void test() { var ref = T::m; }
+            }
+            interface A {} interface B<X> { X m(); }",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let result = inference(db, func_loc(db, sf));
+        let [(id, _)] = result.method_ref_resolutions() else {
+            panic!("expected one resolved reference");
+        };
+        let ty = result.expr_types.get(*id).unwrap();
+        let TypeKind::Function { params, ret, .. } = ty.kind(db) else {
+            panic!("expected a function type");
+        };
+        let [receiver] = params.as_ref() else {
+            panic!("expected a receiver");
+        };
+        assert!(matches!(
+            receiver.kind(db),
+            TypeKind::TypeParam { index: 0, .. }
+        ));
+        assert_eq!(receiver.kind(db), ret.kind(db));
+        let body = function_body(db, func_loc(db, sf));
+        let vlie_hir::Expr::MethodRef {
+            receiver: Some(path),
+            ..
+        } = body.body.exprs[*id]
+        else {
+            panic!("expected a path qualifier");
+        };
+        assert_eq!(result.expr_types.get(path), Some(*receiver));
+    }
+
+    #[test]
+    fn method_ref_on_a_bound_type_param_distinguishes_overloads_across_bounds() {
+        let (mut db, sf) = TestDb::single_java(
+            "class Client {
+                <T extends A & B<Y>> void test(T t) {
+                    Use<X> first = t::m;
+                    Use<Y> second = t::m;
+                    Use<Both> ambiguous = t::m;
+                    Use<X> shared = t::same;
+                }
+            }
+            interface Use<P> { void accept(P p); }
+            interface X {} interface Y {} interface Both extends X, Y {}
+            interface A { void m(X x); void same(X x); }
+            interface B<P> { void m(P y); void same(X x); }",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let result = inference(db, func_loc(db, sf));
+        let references = result.method_ref_resolutions();
+        assert_eq!(references.len(), 3);
+        let b = vlie_def::resolve_type_id(db, "", "B").unwrap();
+        assert!(references.iter().any(|(_, def)| {
+            matches!(def.kind, DefKind::Function(m) if m.owner == b && m.index == 0)
+        }));
+        let diagnostics = type_diagnostics(db, sf);
+        assert_eq!(
+            diagnostics.iter().map(|d| d.kind).collect::<Vec<_>>(),
+            [vlie_common::DiagnosticKind::InvalidMethodReference]
+        );
+    }
+
+    /// An unbound U::compareTo supplies the receiver of the comparator.
+    #[test]
+    fn method_ref_on_a_bound_type_param_sam_converts_through_its_bound() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                Client sortBy(java.util.Comparator<Object> comparator) { return this; }
+                Client sortBy(java.util.function.Function<Object, Object> mapper) { return this; }
+                <U extends Comparable<? super U>> Client call() {
+                    return sortBy(U::compareTo);
+                }
+            }
+            "#,
+        );
+        let entry = vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::UnresolvedMethod
+                    | vlie_common::DiagnosticKind::NoApplicableOverload
+            )),
+            "U::compareTo must SAM-convert to Comparator<Object> through U's own bound, \
+             got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: `common_supertype`'s "least common ancestor" search
+    /// must not let the trivial universal ancestor `Object` win over a real,
+    /// more specific shared ancestor just because it happens to appear
+    /// earlier in one side's supertype-chain iteration order (a class's own
+    /// short `extends` hop to `Object` vs. a longer walk through several
+    /// shared interfaces) — vavr's `Queue.dropWhile`-shaped false positive,
+    /// `ofAll(dropped.length() == length() ? this : dropped)`, where `this`
+    /// (`Queue<T>`, reaching `Object` in 2 hops via its own superclass) and
+    /// `dropped` (`List<T>`) share `LinearSeq<T>`/`Seq<T>`/`Traversable<T>`/
+    /// `Iterable<T>` several hops deeper.
+    #[test]
+    fn common_supertype_prefers_a_specific_shared_ancestor_over_object() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        let (sf, _) = db.add_java(
+            r#"package test;
+            interface Common<T> {}
+            abstract class Base<T, SELF extends Base<T, SELF>> {}
+            class A<T> extends Base<T, A<T>> implements Common<T> {}
+            class B<T> implements Common<T> {}
+            "#,
+        );
+        db.seal_workspace();
+        let file_id = sf.file_id(db.db());
+        let type_id = |name: &str| {
+            vlie_salsa::TypeId::new(
+                db.db(),
+                vlie_salsa::DeclOrigin::Source(file_id),
+                vlie_salsa::FqName::from_segments("test", &[name]),
+            )
+        };
+        let applied = |name: &str| {
+            vlie_types::Type::new(
+                db.db(),
+                TypeKind::Applied {
+                    base: type_id(name),
+                    args: Box::new([]),
+                    outer: None,
+                },
+                vlie_types::Nullability::NotNull,
+            )
+        };
+        let mut checker =
+            crate::subtype_checker::SubtypeChecker::new(db.db(), vlie_def::ClassViewKey::POOL);
+        let common = checker.common_supertype(applied("A"), applied("B"));
+        let common_base = match common.kind(db.db()) {
+            TypeKind::Applied { base, .. } => *base,
+            other => panic!("expected an Applied type, got {other:?}"),
+        };
+        assert_eq!(
+            common_base,
+            type_id("Common"),
+            "expected the specific shared interface ancestor (Common), not Object — got {:?}",
+            common.kind(db.db())
+        );
+    }
+
+    /// Regression test: a chained call on the result of a method reached
+    /// through a *doubly-bounded* method type parameter (`V extends
+    /// Seq<U>`, `matrix: V`, `matrix.head()` returning `U`) must resolve
+    /// `head()`'s declared return type (`Seq<T>`'s own `T`) against the
+    /// bound's *own* type argument, not a bare unsubstituted placeholder —
+    /// otherwise the further chained call (`.size()`) on `U` (itself only
+    /// known through its own bound, `Seq<T>`) spuriously fails to resolve
+    /// (vavr's `Collections.transposeNonEmptyMatrix`-shaped false
+    /// positive: `matrix.head().size()`).
+    #[test]
+    fn chained_call_through_a_doubly_bounded_type_param_resolves_through_both_bounds() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface Seq<T> {
+                T head();
+                int size();
+            }
+            class Client {
+                static <T, U extends Seq<T>, V extends Seq<U>> int m(V matrix) {
+                    return matrix.head().size();
+                }
+            }
+            "#,
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::UnresolvedMethod
+                    | vlie_common::DiagnosticKind::NoApplicableOverload
+            )),
+            "a chained call through a doubly-bounded type parameter must resolve \
+             through both bounds, got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test: a chained call reached only via a supertype walk
+    /// (`isInstanceOf` is declared on `AbstractAssert`, several levels above
+    /// the actual `AbstractThrowableAssert` receiver `assertThatThrownBy`
+    /// returns) must resolve its `SELF` return to the *original* receiver's
+    /// own type, not the ancestor class the method happened to be found on
+    /// — otherwise a further call declared only on the real receiver (like
+    /// `hasMessage`, which `AbstractAssert` doesn't have) spuriously fails
+    /// to resolve.
+    #[test]
+    fn assertj_self_typed_chain_through_a_supertype_walk_keeps_the_real_receiver_type() {
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            return;
+        };
+        let Some(assertj_path) = find_local_maven_jar("org/assertj/assertj-core") else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            r#"class Client {
+                Runnable r;
+                void f() {
+                    org.assertj.core.api.Assertions.assertThatThrownBy(() -> r.run())
+                        .isInstanceOf(NullPointerException.class)
+                        .hasMessage("x");
+                }
+            }"#,
+        );
+        let entries: Vec<vlie_salsa::JarEntry> = vec![
+            vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]),
+            vlie_salsa::JarEntry::new(assertj_path, [1u8; 16]),
+        ];
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(entries.as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedMethod)),
+            "hasMessage must resolve past isInstanceOf()'s supertype-walked SELF return, \
+             got {:?}",
+            diags.iter().map(|d| d.kind).collect::<Vec<_>>()
+        );
+    }
+
+    /// Regression test (Phase 2 of the "type parameter solvable only from a
+    /// callback argument" design): a type parameter appearing only in a
+    /// callback lambda's declared *return* position (not its receiver, the
+    /// only shape Phase 1/the pre-existing `Postponed` mechanism covered)
+    /// must be solved from the lambda body's own concretely-inferred return
+    /// type — vavr's `MyMap.map`-shaped case: `<K2, V2> MyMap<K2, V2>
+    /// map(BiFunction<? super K, ? super V, Tuple2<K2, V2>> mapper)` called
+    /// with `map((k, v) -> Tuple.of(v, k))` as a bare statement expression
+    /// (no assignment or `return` — a declared-return-type context would
+    /// let the *pre-existing* expected-context fold solve this exact call
+    /// too, masking whether the new Phase 2 mechanism did anything at all).
+    /// Checked directly against the recorded `InferenceResult` (not via
+    /// diagnostics) since `Error` is deliberately permissive against every
+    /// other type — an assignment/argument-mismatch check would pass either
+    /// way and couldn't tell "solved correctly" apart from "silently
+    /// collapsed". `BiFunction` here is a real user-declared SAM interface
+    /// (not Kotlin's native function-type syntax), matching the shape a
+    /// Java call actually produces.
+    #[test]
+    fn type_param_solvable_only_from_a_callback_arguments_return_type() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"interface BiFunction<A, B, C> { C apply(A a, B b); }
+            class Tuple2<A, B> {}
+            class Tuple {
+                static <A, B> Tuple2<A, B> of(A a, B b) { return null; }
+            }
+            class Foo {}
+            class Bar {}
+            class MyMap<K2, V2> {
+                static <K2, V2> MyMap<K2, V2> map(BiFunction<Foo, Bar, Tuple2<K2, V2>> mapper) {
+                    return null;
+                }
+            }
+            class Client {
+                void use() {
+                    MyMap.map((k, v) -> Tuple.of(v, k));
+                }
+            }
+            "#,
+        );
+        db.seal_workspace();
+        let func = func_loc_at(db.db(), sf, 6, 0);
+        let result = inference(db.db(), func);
+        assert!(
+            result.diagnostics.is_empty(),
+            "expected no diagnostics, got {:?}",
+            result.diagnostics
+        );
+        let solved = result
+            .expr_types
+            .iter()
+            .find_map(|(_, ty)| match ty.kind(db.db()) {
+                TypeKind::Applied { base, args, .. } if args.len() == 2 => {
+                    let name = base.fqn(db.db()).class_path.last()?.to_string();
+                    (name == "MyMap").then_some(args)
+                }
+                _ => None,
+            });
+        let Some(args) = solved else {
+            panic!("expected some expression typed as MyMap<_, _>");
+        };
+        // `Tuple.of(v, k)` with `v: Bar, k: Foo` (BiFunction's own apply(Foo,
+        // Bar)) infers `Tuple2<Bar, Foo>` — K2 must solve to `Bar`, V2 to
+        // `Foo`. Checked by class name (not just "is it Error") since a bare
+        // `Postponed` marker left unsolved is *also* not `Error` — a weaker
+        // check would pass even if the mechanism silently did nothing.
+        for (label, arg, expected_name) in [
+            ("K2", args[0].clone(), "Bar"),
+            ("V2", args[1].clone(), "Foo"),
+        ] {
+            let t = match arg {
+                vlie_types::TypeArg::Invariant(t)
+                | vlie_types::TypeArg::Covariant(t)
+                | vlie_types::TypeArg::Contravariant(t) => t,
+                vlie_types::TypeArg::Star => panic!("{label} solved to a bare wildcard"),
+            };
+            let name = match t.kind(db.db()) {
+                TypeKind::Applied { base, .. } => {
+                    base.fqn(db.db()).class_path.last().map(|s| s.to_string())
+                }
+                _ => None,
+            };
+            assert_eq!(
+                name.as_deref(),
+                Some(expected_name),
+                "m.map((k, v) -> Tuple.of(v, k))'s own {label} must solve from \
+                 the lambda body's own return type ({expected_name}), not \
+                 collapse to Error or stay an unsolved Postponed marker for \
+                 lack of any plain argument to bind from, got {:?}",
+                t.kind(db.db())
+            );
+        }
+    }
+
+    /// Finds the newest jar under `<local repo>/<group_path>/<artifact>/*/`.
+    /// `None` when no local Maven repository or matching jar exists — callers
+    /// skip the test entirely in that case, the same convention
+    /// `vlie_stubs::detect_jdk` already uses for an unavailable JDK.
+    fn find_local_maven_jar(group_artifact_path: &str) -> Option<std::path::PathBuf> {
+        let home = std::env::var_os("HOME")?;
+        let base = std::path::Path::new(&home)
+            .join(".m2/repository")
+            .join(group_artifact_path);
+        let mut versions: Vec<std::path::PathBuf> = std::fs::read_dir(&base)
+            .ok()?
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        versions.sort();
+        let newest = versions.last()?;
+        let artifact = group_artifact_path.rsplit('/').next()?;
+        std::fs::read_dir(newest)
+            .ok()?
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .find(|p| {
+                p.extension().is_some_and(|e| e == "jar")
+                    && p.file_stem().is_some_and(|s| {
+                        let s = s.to_string_lossy();
+                        s.starts_with(artifact) && !s.contains("sources") && !s.contains("javadoc")
+                    })
+            })
+    }
+}

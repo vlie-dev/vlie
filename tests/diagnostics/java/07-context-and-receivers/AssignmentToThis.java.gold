@@ -1,0 +1,18 @@
+## Source
+//! verdict: javac 25.0.5 reject h=629805457c909b47 compiler.err.cant.assign.val.to.this@4:9 compiler.err.cant.assign.val.to.this@6:15 compiler.err.cant.assign.val.to.this@8:10
+class Holder {
+    void reset() {
+        this = null;
+//~^ J07009 this-assigned
+        Holder.this = null;
+//~^ J07009 qualified-this-assigned
+        (this) = null;
+//~^ J07009 parenthesized-this-assigned
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J07009    AssignmentToThis                     'this' is a value, not a variable, so nothing can be assigned to it. Assign to a field or a local variable instead.  4:9..4:13     "this"
+J07009    AssignmentToThis                     'this' is a value, not a variable, so nothing can be assigned to it. Assign to a field or a local variable instead.  6:9..6:20     "Holder.this"
+J07009    AssignmentToThis                     'this' is a value, not a variable, so nothing can be assigned to it. Assign to a field or a local variable instead.  8:10..8:14    "this"

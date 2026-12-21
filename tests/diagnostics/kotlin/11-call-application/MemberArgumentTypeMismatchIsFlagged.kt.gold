@@ -1,0 +1,12 @@
+## Source
+class C {
+    fun f(n: Int) {}
+    fun g() {
+        f("text")
+     // ^^^^^^^^^ K11003
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K11003    KInapplicableCandidate               None of the candidates for 'f' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  4:9..4:18     "f("text")"

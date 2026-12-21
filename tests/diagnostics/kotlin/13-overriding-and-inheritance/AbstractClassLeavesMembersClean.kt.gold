@@ -1,0 +1,10 @@
+## Source
+//! expect: none
+interface Service {
+    fun start()
+}
+
+abstract class Middle : Service
+
+## Diagnostics
+  (count: 0)

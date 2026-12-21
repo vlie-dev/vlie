@@ -1,0 +1,10 @@
+## Source
+//! language-version: 2.1
+fun guarded(x: Any) = when (x) {
+    is String if x.length > 0 -> 1 //~ K27005 when-guard-without-opt-in
+    else -> 0
+}
+
+## Diagnostics
+  (count: 1)
+K27005    KWhenGuardBelowMinVersion            When guards require Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or restructure the branches using nested if-expressions.  3:15..3:30    "if x.length > 0"

@@ -1,0 +1,28 @@
+## Source
+//! xlint: serial
+//! verdict: javac 25.0.5 accept h=f4bd235d1b9c165f compiler.warn.ineffectual.extern.method.enum@7:17 compiler.warn.ineffectual.extern.method.enum@10:17 compiler.warn.ineffectual.externalizable.method.record@15:17 compiler.warn.ineffectual.externalizable.method.record@18:17
+import java.io.*;
+enum E implements Externalizable {
+    INSTANCE;
+    @Override
+    public void writeExternal(ObjectOutput oo) { }
+//              ^^^^^^^^^^^^^ J31008 externalizable-enum-methods
+    @Override
+    public void readExternal(ObjectInput oi) { }
+//              ^^^^^^^^^^^^ J31008 externalizable-enum-methods
+}
+record R(int foo) implements Externalizable {
+    @Override
+    public void writeExternal(ObjectOutput oo) { }
+//              ^^^^^^^^^^^^^ J31008 externalizable-record-methods
+    @Override
+    public void readExternal(ObjectInput oi) { }
+//              ^^^^^^^^^^^^ J31008 externalizable-record-methods
+}
+
+## Diagnostics
+  (count: 4)
+J31008    IneffectiveSerialMember              Serialization ignores 'writeExternal' in an enum class. Remove it.  7:17..7:30    "writeExternal"
+J31008    IneffectiveSerialMember              Serialization ignores 'readExternal' in an enum class. Remove it.  10:17..10:29  "readExternal"
+J31008    IneffectiveSerialMember              Serialization ignores 'writeExternal' in a record class. Remove it.  15:17..15:30  "writeExternal"
+J31008    IneffectiveSerialMember              Serialization ignores 'readExternal' in a record class. Remove it.  18:17..18:29  "readExternal"

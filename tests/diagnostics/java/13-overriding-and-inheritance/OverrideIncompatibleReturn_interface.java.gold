@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=12d9f68248bfaabf compiler.err.override.incompatible.ret(compiler.misc.clashes.with,-)@6:12
+interface Base {
+    int size();
+}
+interface Derived extends Base {
+    String size();
+    //~^ J13004 interface-overrides-interface
+}
+
+## Diagnostics
+  (count: 1)
+J13004    OverrideIncompatibleReturn           Return type is not compatible with the overridden method. Use a subtype of the overridden return type.  6:12..6:16    "size"
+          related  3:9..3:13  "overridden method"

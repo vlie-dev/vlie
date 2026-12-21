@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=75eff16c7171b142 compiler.err.module.name.mismatch@3:19 compiler.err.package.empty.or.not.found@3:47
+// ===== file: org.example.core/module-info.java =====
+module org.example.other { exports org.example.core; }
+    // ^^^ J25006 directory-name-differs
+//~^^ J25035
+
+## Diagnostics
+  (count: 2)
+J25006    ModuleNameMismatch                   Module name 'org.example.other' does not match the expected name 'org.example.core' derived from its location. Rename the module declaration to match its directory.  3:8..3:25     "org.example.other"
+J25035    EmptyOrMissingExportedPackage        Package 'org.example.core' is exported but this module holds no compilation unit of it. Correct the package name, or remove the 'exports'.  3:36..3:52    "org.example.core"

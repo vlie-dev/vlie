@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+fun run(g: () -> Int): Int = g()
+
+## Diagnostics
+  (count: 0)

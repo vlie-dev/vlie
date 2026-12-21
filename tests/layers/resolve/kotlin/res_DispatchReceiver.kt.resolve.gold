@@ -1,0 +1,38 @@
+## Source
+package com.example
+
+class Counter {
+    val count: Int = 0
+
+    fun test() {
+        val v = count
+    }
+}
+
+## FileImportMap
+language: Kotlin
+package: com.example
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)
+
+## Resolution
+count -> Member(#0)
+
+## VisibleNames (Value)
+  count (Member(#0))
+  test (Member(#1))
+
+## VisibleNames (Type)
+  Counter (Type)

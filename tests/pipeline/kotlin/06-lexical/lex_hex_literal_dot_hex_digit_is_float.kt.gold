@@ -1,0 +1,40 @@
+## Source
+0x1.0p10
+
+## Diagnostics
+  (count: 3)
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:1..1:4      "0x1"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:4..1:6      ".0"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:6..1:9      "p10"
+
+## Lexer
+INT_LITERAL                  3  "0x1"
+DOUBLE_LITERAL               2  ".0"
+IDENT                        3  "p10"
+
+## CST
+KT_SOURCE_FILE
+  ERROR
+    INT_LITERAL "0x1"
+  ERROR
+    DOUBLE_LITERAL ".0"
+  ERROR
+    IDENT "p10"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

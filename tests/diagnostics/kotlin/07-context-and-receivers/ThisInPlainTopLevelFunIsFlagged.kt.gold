@@ -1,0 +1,7 @@
+## Source
+fun f() = this
+       // ^^^^ K07001
+
+## Diagnostics
+  (count: 1)
+K07001    KNoThis                              'this' is not defined in this context. Use 'this' inside a class, an object, or a function with a receiver.  1:11..1:15    "this"

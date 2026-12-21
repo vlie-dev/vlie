@@ -1,0 +1,13 @@
+## Source
+// ===== file: lib.kt =====
+package x
+class Foo {
+    val prop: Int = 1
+}
+// ===== file: main.kt =====
+import x.Foo.prop
+//~^ K03003
+
+## Diagnostics
+  (count: 1)
+K03003    KCannotBeImported                    Cannot import 'prop'. Functions and properties can only be imported from packages or objects. Import from a companion object or the enclosing object instead.  7:1..7:18     "import x.Foo.prop"

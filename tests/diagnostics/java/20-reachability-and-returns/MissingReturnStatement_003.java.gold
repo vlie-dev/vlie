@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=bce58ff99110b47e compiler.err.missing.ret.stmt@2:65
+class T { String h(boolean b) { if (b) { return "a"; } else { } } }
+                                                             // ^ J20003 empty-else-branch
+
+## Diagnostics
+  (count: 1)
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  2:65..2:66    "}"

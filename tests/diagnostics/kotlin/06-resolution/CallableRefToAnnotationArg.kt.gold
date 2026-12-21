@@ -1,0 +1,13 @@
+## Source
+annotation class Deprecated2
+
+fun take(r: () -> Any) {}
+
+fun f() {
+    take(::Deprecated2)
+      // ^^^^^^^^^^^^^ K06012
+}
+
+## Diagnostics
+  (count: 1)
+K06012    KCallableReferenceLhsNotAClass       The left-hand side of '::' must be a class, or a value that declares the referenced member. Provide a class or a receiver that declares the member.  6:10..6:23    "::Deprecated2"

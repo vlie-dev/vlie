@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f37df53f5eb4dcff compiler.err.label.already.in.use@2:35
+class Foo { void baz() { label: { label: { break label; } } } }
+//                                ^ J05004 nested-same-label
+
+## Diagnostics
+  (count: 1)
+J05004    JDuplicateLabel                      This label name is already used by an enclosing statement. Rename one of the labels.  2:35..2:58    "label: { break label; }"

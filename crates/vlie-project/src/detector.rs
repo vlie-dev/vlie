@@ -1,0 +1,818 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Convention-based project detection.
+//!
+//! Scans the filesystem for standard build files and directory structures
+//! to identify source roots, language versions, and module boundaries.
+
+use crate::convention::{SourceRootEntry, detect_source_roots};
+use std::path::{Path, PathBuf};
+
+pub use vlie_common::{JavaVersion, KotlinVersion};
+
+/// Detected build system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DetectedBuildSystem {
+    Gradle,
+    Maven,
+    Unknown,
+}
+
+/// Result of convention-based project detection (no build system invocation).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConventionModel {
+    /// Project root directory.
+    pub root: PathBuf,
+    /// Detected build system.
+    pub build_system: DetectedBuildSystem,
+    /// Discovered modules.
+    pub modules: Vec<ConventionModule>,
+}
+
+/// A module discovered by filesystem conventions (no dependency info).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConventionModule {
+    /// Module root directory (relative to project root, or absolute if root).
+    pub path: PathBuf,
+    /// Source roots within this module.
+    pub source_roots: Vec<SourceRootEntry>,
+    /// Detected Java version (Gradle's `sourceCompatibility`/`targetCompatibility`/
+    /// `jvmTarget`, or Maven's `maven.compiler.release`/`source`/`target`).
+    pub java_version: Option<JavaVersion>,
+    /// Detected Kotlin version (Gradle's `kotlinOptions.languageVersion`, or Maven's
+    /// `kotlin.compiler.languageVersion`).
+    pub kotlin_version: Option<KotlinVersion>,
+}
+
+impl ConventionModule {
+    /// Single-module project (root directory is the only module).
+    pub fn single(root: &Path) -> Self {
+        let versions = detect_versions(root);
+        Self {
+            path: root.to_path_buf(),
+            source_roots: detect_source_roots(root),
+            java_version: versions.java,
+            kotlin_version: versions.kotlin,
+        }
+    }
+
+    /// Detect source roots by convention in the given directory.
+    pub fn from_conventions(path: &Path) -> Self {
+        let versions = detect_versions(path);
+        Self {
+            path: path.to_path_buf(),
+            source_roots: detect_source_roots(path),
+            java_version: versions.java,
+            kotlin_version: versions.kotlin,
+        }
+    }
+}
+
+/// Java/Kotlin versions detected from a module's Gradle or Maven build file, if any.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct DetectedVersions {
+    java: Option<JavaVersion>,
+    kotlin: Option<KotlinVersion>,
+}
+
+/// Heuristic: detect Java and Kotlin versions from a module's build file — Gradle's
+/// `sourceCompatibility`/`targetCompatibility`/`jvmTarget` and `kotlinOptions.languageVersion`,
+/// or Maven's `maven.compiler.release`/`source`/`target` and
+/// `kotlin.compiler.languageVersion` properties. Reads each candidate file once and
+/// extracts both languages, rather than one file read per language. Tries Gradle files
+/// before `pom.xml` — a module is one build system or the other in practice, but nothing
+/// stops both files existing (e.g. mid-migration), and Gradle is checked first only
+/// because it was supported first, with no other significance to the order. Returns a
+/// default (both `None`) if no build file is found or nothing matches.
+fn detect_versions(module_root: &Path) -> DetectedVersions {
+    for filename in &["build.gradle.kts", "build.gradle"] {
+        let build_file = module_root.join(filename);
+        if let Ok(contents) = std::fs::read_to_string(&build_file) {
+            let versions = DetectedVersions {
+                java: parse_java_version_from_gradle(&contents),
+                kotlin: parse_kotlin_version_from_gradle(&contents),
+            };
+            if versions.java.is_some() || versions.kotlin.is_some() {
+                return versions;
+            }
+        }
+    }
+    if let Ok(contents) = std::fs::read_to_string(module_root.join("pom.xml")) {
+        let versions = DetectedVersions {
+            java: parse_java_version_from_maven(&contents),
+            kotlin: parse_kotlin_version_from_maven(&contents),
+        };
+        if versions.java.is_some() || versions.kotlin.is_some() {
+            return versions;
+        }
+    }
+    DetectedVersions::default()
+}
+
+fn parse_java_version_from_gradle(contents: &str) -> Option<JavaVersion> {
+    for pattern in &[
+        r#"sourceCompatibility\s*=\s*"(\d+(?:\.\d+)?)""#,
+        r#"sourceCompatibility\s*=\s*'(\d+(?:\.\d+)?)'"#,
+        r#"targetCompatibility\s*=\s*"(\d+(?:\.\d+)?)""#,
+        r#"targetCompatibility\s*=\s*'(\d+(?:\.\d+)?)'"#,
+        r#"jvmTarget\s*=\s*"(\d+(?:\.\d+)?)""#,
+        r#"jvmTarget\s*=\s*'(\d+(?:\.\d+)?)'"#,
+    ] {
+        if let Ok(re) = regex_lite::Regex::new(pattern)
+            && let Some(caps) = re.captures(contents)
+            && let Some(m) = caps.get(1)
+        {
+            let version_str = m.as_str();
+            let version = if let Some(dot_pos) = version_str.find('.') {
+                version_str[dot_pos + 1..].parse().ok()?
+            } else {
+                version_str.parse().ok()?
+            };
+            return Some(JavaVersion(version));
+        }
+    }
+    None
+}
+
+/// Heuristic: detect Kotlin's `languageVersion` out of a `kotlinOptions { ... }` block
+/// (Groovy or Kotlin DSL, either quote style), e.g. `languageVersion = "1.9"`. A bare
+/// text scan like [`parse_java_version_from_gradle`] — it does not parse the enclosing
+/// `kotlinOptions`/`tasks.withType(KotlinCompile)` block structure, so a `languageVersion`
+/// assignment anywhere in the file matches.
+fn parse_kotlin_version_from_gradle(contents: &str) -> Option<KotlinVersion> {
+    for pattern in &[
+        r#"languageVersion\s*=\s*"(\d+\.\d+)""#,
+        r#"languageVersion\s*=\s*'(\d+\.\d+)'"#,
+    ] {
+        if let Ok(re) = regex_lite::Regex::new(pattern)
+            && let Some(caps) = re.captures(contents)
+            && let Some(m) = caps.get(1)
+        {
+            return m.as_str().parse::<KotlinVersion>().ok();
+        }
+    }
+    None
+}
+
+/// Heuristic: detect Java version from `pom.xml`'s `maven.compiler.release`/`source`/
+/// `target` properties, e.g. `<maven.compiler.release>17</maven.compiler.release>`. A
+/// bare text scan like [`parse_java_version_from_gradle`] — it does not parse XML
+/// structure, so a matching tag anywhere in the file (inside `<properties>`, a profile,
+/// or elsewhere) matches.
+fn parse_java_version_from_maven(contents: &str) -> Option<JavaVersion> {
+    for tag in &[
+        "maven.compiler.release",
+        "maven.compiler.source",
+        "maven.compiler.target",
+    ] {
+        let tag = regex_lite::escape(tag);
+        let pattern = format!(r#"<{tag}>\s*(\d+(?:\.\d+)?)\s*</{tag}>"#);
+        if let Ok(re) = regex_lite::Regex::new(&pattern)
+            && let Some(caps) = re.captures(contents)
+            && let Some(m) = caps.get(1)
+        {
+            let version_str = m.as_str();
+            let version = if let Some(dot_pos) = version_str.find('.') {
+                version_str[dot_pos + 1..].parse().ok()?
+            } else {
+                version_str.parse().ok()?
+            };
+            return Some(JavaVersion(version));
+        }
+    }
+    None
+}
+
+/// Heuristic: detect Kotlin version from `pom.xml`'s
+/// `kotlin.compiler.languageVersion` property (the Kotlin Maven plugin's standard
+/// property), e.g. `<kotlin.compiler.languageVersion>1.9</kotlin.compiler.languageVersion>`.
+fn parse_kotlin_version_from_maven(contents: &str) -> Option<KotlinVersion> {
+    let re =
+        regex_lite::Regex::new(r#"<kotlin\.compiler\.languageVersion>\s*(\d+\.\d+)\s*</kotlin\.compiler\.languageVersion>"#)
+            .ok()?;
+    let caps = re.captures(contents)?;
+    caps.get(1)?.as_str().parse::<KotlinVersion>().ok()
+}
+
+/// Detect project structure from filesystem conventions.
+///
+/// Scans for build system files (Gradle/Maven) and standard source root
+/// directory structures to build a convention-based project model.
+///
+/// Returns `None` if no recognized build system is found.
+pub fn detect_project(workspace_root: &Path) -> Option<ConventionModel> {
+    let build_system = detect_build_system(workspace_root)?;
+    let modules = detect_modules(workspace_root, build_system);
+    Some(ConventionModel {
+        root: workspace_root.to_path_buf(),
+        build_system,
+        modules,
+    })
+}
+
+fn detect_build_system(root: &Path) -> Option<DetectedBuildSystem> {
+    if root.join("build.gradle.kts").exists()
+        || root.join("build.gradle").exists()
+        || root.join("settings.gradle.kts").exists()
+        || root.join("settings.gradle").exists()
+    {
+        Some(DetectedBuildSystem::Gradle)
+    } else if root.join("pom.xml").exists() {
+        Some(DetectedBuildSystem::Maven)
+    } else {
+        None
+    }
+}
+
+fn detect_modules(root: &Path, build_system: DetectedBuildSystem) -> Vec<ConventionModule> {
+    match build_system {
+        DetectedBuildSystem::Gradle => detect_gradle_modules(root),
+        DetectedBuildSystem::Maven => detect_maven_modules(root),
+        DetectedBuildSystem::Unknown => vec![ConventionModule::single(root)],
+    }
+}
+
+fn has_build_file(path: &Path) -> bool {
+    path.join("build.gradle").exists()
+        || path.join("build.gradle.kts").exists()
+        || path.join("pom.xml").exists()
+}
+
+fn detect_gradle_modules(root: &Path) -> Vec<ConventionModule> {
+    let mut modules = vec![ConventionModule::from_conventions(root)];
+    if let Ok(entries) = std::fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() && has_build_file(&path) {
+                modules.push(ConventionModule::from_conventions(&path));
+            }
+        }
+    }
+    modules
+}
+
+fn detect_maven_modules(root: &Path) -> Vec<ConventionModule> {
+    let mut modules = vec![ConventionModule::from_conventions(root)];
+    if let Ok(entries) = std::fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() && path.join("pom.xml").exists() {
+                modules.push(ConventionModule::from_conventions(&path));
+            }
+        }
+    }
+    modules
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use tempfile::TempDir;
+
+    fn create_file(dir: &Path, name: &str) {
+        fs::write(dir.join(name), "").unwrap();
+    }
+
+    #[test]
+    fn detect_gradle_single_module() {
+        let dir = TempDir::new().unwrap();
+        create_file(dir.path(), "build.gradle");
+        create_file(dir.path(), "settings.gradle");
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+        fs::create_dir_all(dir.path().join("src/main/kotlin")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.build_system, DetectedBuildSystem::Gradle);
+        assert_eq!(model.modules.len(), 1);
+        assert_eq!(model.modules[0].source_roots.len(), 2);
+    }
+
+    #[test]
+    fn detect_gradle_multi_module() {
+        let dir = TempDir::new().unwrap();
+        create_file(dir.path(), "build.gradle");
+        create_file(dir.path(), "settings.gradle");
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        fs::create_dir_all(dir.path().join("submodule")).unwrap();
+        create_file(dir.path().join("submodule").as_path(), "build.gradle");
+        fs::create_dir_all(dir.path().join("submodule/src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.build_system, DetectedBuildSystem::Gradle);
+        assert_eq!(model.modules.len(), 2);
+    }
+
+    #[test]
+    fn detect_maven_single_module() {
+        let dir = TempDir::new().unwrap();
+        create_file(dir.path(), "pom.xml");
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+        fs::create_dir_all(dir.path().join("src/test/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.build_system, DetectedBuildSystem::Maven);
+        assert_eq!(model.modules.len(), 1);
+        assert_eq!(model.modules[0].source_roots.len(), 2);
+    }
+
+    #[test]
+    fn detect_maven_multi_module() {
+        let dir = TempDir::new().unwrap();
+        create_file(dir.path(), "pom.xml");
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        fs::create_dir_all(dir.path().join("module1")).unwrap();
+        create_file(dir.path().join("module1").as_path(), "pom.xml");
+        fs::create_dir_all(dir.path().join("module1/src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.build_system, DetectedBuildSystem::Maven);
+        assert_eq!(model.modules.len(), 2);
+    }
+
+    #[test]
+    fn detect_no_build_system() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        let model = detect_project(dir.path());
+        assert!(model.is_none());
+    }
+
+    #[test]
+    fn convention_module_single() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+        fs::create_dir_all(dir.path().join("src/main/kotlin")).unwrap();
+        fs::create_dir_all(dir.path().join("src/test/java")).unwrap();
+
+        let module = ConventionModule::single(dir.path());
+        assert_eq!(module.source_roots.len(), 3);
+    }
+
+    #[test]
+    fn convention_module_from_conventions() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir_all(dir.path().join("src/main/resources")).unwrap();
+
+        let module = ConventionModule::from_conventions(dir.path());
+        assert_eq!(module.source_roots.len(), 1);
+        assert_eq!(
+            module.source_roots[0].kind,
+            crate::convention::SourceRootKind::Resource
+        );
+    }
+
+    #[test]
+    fn detect_gradle_java_version_source_compatibility() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("build.gradle.kts"),
+            "sourceCompatibility = \"17\"\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules[0].java_version, Some(JavaVersion(17)));
+    }
+
+    #[test]
+    fn detect_gradle_java_version_target_compatibility() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("build.gradle.kts"),
+            "targetCompatibility = \"11\"\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules[0].java_version, Some(JavaVersion(11)));
+    }
+
+    #[test]
+    fn detect_gradle_java_version_jvm_target() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join("build.gradle.kts"), "jvmTarget = \"21\"\n").unwrap();
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules[0].java_version, Some(JavaVersion(21)));
+    }
+
+    #[test]
+    fn detect_gradle_java_version_groovy_format() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("build.gradle"),
+            "sourceCompatibility = '1.8'\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules[0].java_version, Some(JavaVersion(8)));
+    }
+
+    #[test]
+    fn detect_gradle_no_java_version() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("build.gradle.kts"),
+            "plugins { id(\"java\") }\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules[0].java_version, None);
+    }
+
+    #[test]
+    fn detect_gradle_multi_module_java_version_per_module() {
+        let dir = TempDir::new().unwrap();
+        create_file(dir.path(), "build.gradle");
+        create_file(dir.path(), "settings.gradle");
+        fs::write(
+            dir.path().join("build.gradle"),
+            "sourceCompatibility = \"17\"\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        fs::create_dir_all(dir.path().join("submodule")).unwrap();
+        create_file(dir.path().join("submodule").as_path(), "build.gradle");
+        fs::write(
+            dir.path().join("submodule/build.gradle"),
+            "sourceCompatibility = \"11\"\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("submodule/src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules.len(), 2);
+        assert_eq!(model.modules[0].java_version, Some(JavaVersion(17)));
+        assert_eq!(model.modules[1].java_version, Some(JavaVersion(11)));
+    }
+
+    #[test]
+    fn detect_gradle_settings_only() {
+        let dir = TempDir::new().unwrap();
+        create_file(dir.path(), "settings.gradle.kts");
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.build_system, DetectedBuildSystem::Gradle);
+        assert_eq!(model.modules.len(), 1);
+    }
+
+    #[test]
+    fn detect_maven_by_pom_xml() {
+        let dir = TempDir::new().unwrap();
+        create_file(dir.path(), "pom.xml");
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.build_system, DetectedBuildSystem::Maven);
+    }
+
+    #[test]
+    fn detect_gradle_kts() {
+        let dir = TempDir::new().unwrap();
+        create_file(dir.path(), "build.gradle.kts");
+        fs::create_dir_all(dir.path().join("src/main/kotlin")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.build_system, DetectedBuildSystem::Gradle);
+    }
+
+    #[test]
+    fn convention_model_root_is_absolute() {
+        let dir = TempDir::new().unwrap();
+        create_file(dir.path(), "build.gradle");
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert!(model.root.is_absolute());
+    }
+
+    #[test]
+    fn convention_module_path_is_absolute() {
+        let dir = TempDir::new().unwrap();
+        create_file(dir.path(), "build.gradle");
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        let module = ConventionModule::single(dir.path());
+        assert!(module.path.is_absolute());
+    }
+
+    #[test]
+    fn detect_gradle_no_submodules() {
+        let dir = TempDir::new().unwrap();
+        create_file(dir.path(), "build.gradle");
+        create_file(dir.path(), "settings.gradle");
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+        fs::create_dir_all(dir.path().join("subdir-no-build")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules.len(), 1);
+    }
+
+    #[test]
+    fn detect_maven_deeply_nested_only_top_level() {
+        let dir = TempDir::new().unwrap();
+        create_file(dir.path(), "pom.xml");
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+        fs::create_dir_all(dir.path().join("submodule/pom.xml")).unwrap();
+        fs::create_dir_all(dir.path().join("submodule/src/main/java")).unwrap();
+        fs::create_dir_all(dir.path().join("submodule/nested/pom.xml")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules.len(), 2);
+    }
+
+    #[test]
+    fn detect_gradle_groovy_file() {
+        let dir = TempDir::new().unwrap();
+        create_file(dir.path(), "build.gradle");
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.build_system, DetectedBuildSystem::Gradle);
+    }
+
+    #[test]
+    fn detect_maven_multi_module_with_java_version() {
+        let dir = TempDir::new().unwrap();
+        create_file(dir.path(), "pom.xml");
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        fs::create_dir_all(dir.path().join("module1")).unwrap();
+        create_file(dir.path().join("module1").as_path(), "pom.xml");
+        fs::create_dir_all(dir.path().join("module1/src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules.len(), 2);
+        assert_eq!(model.build_system, DetectedBuildSystem::Maven);
+    }
+
+    #[test]
+    fn detect_project_returns_none_for_empty_dir() {
+        let dir = TempDir::new().unwrap();
+
+        let model = detect_project(dir.path());
+        assert!(model.is_none());
+    }
+
+    #[test]
+    fn convention_module_from_conventions_detects_java_version() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("build.gradle.kts"),
+            "sourceCompatibility = \"17\"\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        let module = ConventionModule::from_conventions(dir.path());
+        assert_eq!(module.java_version, Some(JavaVersion(17)));
+    }
+
+    #[test]
+    fn convention_module_single_detects_java_version() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join("build.gradle.kts"), "jvmTarget = \"21\"\n").unwrap();
+        fs::create_dir_all(dir.path().join("src/main/kotlin")).unwrap();
+
+        let module = ConventionModule::single(dir.path());
+        assert_eq!(module.java_version, Some(JavaVersion(21)));
+    }
+
+    #[test]
+    fn detect_gradle_kotlin_version_kotlin_dsl_quotes() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("build.gradle.kts"),
+            "kotlinOptions {\n    languageVersion = \"1.9\"\n}\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/main/kotlin")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(
+            model.modules[0].kotlin_version,
+            Some(KotlinVersion::new(1, 9))
+        );
+    }
+
+    #[test]
+    fn detect_gradle_kotlin_version_groovy_dsl_quotes() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("build.gradle"),
+            "kotlinOptions {\n    languageVersion = '2.0'\n}\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/main/kotlin")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(
+            model.modules[0].kotlin_version,
+            Some(KotlinVersion::new(2, 0))
+        );
+    }
+
+    #[test]
+    fn detect_gradle_no_kotlin_version() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("build.gradle.kts"),
+            "plugins { kotlin(\"jvm\") }\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/main/kotlin")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules[0].kotlin_version, None);
+    }
+
+    #[test]
+    fn detect_gradle_java_and_kotlin_version_from_same_file() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("build.gradle.kts"),
+            "sourceCompatibility = \"17\"\nkotlinOptions {\n    languageVersion = \"1.9\"\n}\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/main/kotlin")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules[0].java_version, Some(JavaVersion(17)));
+        assert_eq!(
+            model.modules[0].kotlin_version,
+            Some(KotlinVersion::new(1, 9))
+        );
+    }
+
+    #[test]
+    fn detect_gradle_multi_module_kotlin_version_per_module() {
+        let dir = TempDir::new().unwrap();
+        create_file(dir.path(), "build.gradle");
+        create_file(dir.path(), "settings.gradle");
+        fs::write(
+            dir.path().join("build.gradle"),
+            "kotlinOptions {\n    languageVersion = \"2.0\"\n}\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/main/kotlin")).unwrap();
+
+        fs::create_dir_all(dir.path().join("submodule")).unwrap();
+        create_file(dir.path().join("submodule").as_path(), "build.gradle");
+        fs::write(
+            dir.path().join("submodule/build.gradle"),
+            "kotlinOptions {\n    languageVersion = \"1.9\"\n}\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("submodule/src/main/kotlin")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules.len(), 2);
+        assert_eq!(
+            model.modules[0].kotlin_version,
+            Some(KotlinVersion::new(2, 0))
+        );
+        assert_eq!(
+            model.modules[1].kotlin_version,
+            Some(KotlinVersion::new(1, 9))
+        );
+    }
+
+    #[test]
+    fn convention_module_from_conventions_detects_kotlin_version() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("build.gradle.kts"),
+            "languageVersion = \"1.9\"\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/main/kotlin")).unwrap();
+
+        let module = ConventionModule::from_conventions(dir.path());
+        assert_eq!(module.kotlin_version, Some(KotlinVersion::new(1, 9)));
+    }
+
+    #[test]
+    fn detect_maven_java_version_release() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("pom.xml"),
+            "<project><properties><maven.compiler.release>17</maven.compiler.release></properties></project>",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules[0].java_version, Some(JavaVersion(17)));
+    }
+
+    #[test]
+    fn detect_maven_java_version_source_target_old_style() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("pom.xml"),
+            "<project><properties><maven.compiler.source>1.8</maven.compiler.source><maven.compiler.target>1.8</maven.compiler.target></properties></project>",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules[0].java_version, Some(JavaVersion(8)));
+    }
+
+    #[test]
+    fn detect_maven_kotlin_version() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("pom.xml"),
+            "<project><properties><kotlin.compiler.languageVersion>1.9</kotlin.compiler.languageVersion></properties></project>",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/main/kotlin")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(
+            model.modules[0].kotlin_version,
+            Some(KotlinVersion::new(1, 9))
+        );
+    }
+
+    #[test]
+    fn detect_maven_java_and_kotlin_version_from_same_file() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("pom.xml"),
+            "<project><properties><maven.compiler.release>21</maven.compiler.release><kotlin.compiler.languageVersion>2.0</kotlin.compiler.languageVersion></properties></project>",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/main/kotlin")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules[0].java_version, Some(JavaVersion(21)));
+        assert_eq!(
+            model.modules[0].kotlin_version,
+            Some(KotlinVersion::new(2, 0))
+        );
+    }
+
+    #[test]
+    fn detect_maven_no_version_declared() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join("pom.xml"), "<project></project>").unwrap();
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules[0].java_version, None);
+        assert_eq!(model.modules[0].kotlin_version, None);
+    }
+
+    /// The Maven property tag names contain literal `.` characters
+    /// (`maven.compiler.release`); the pattern built from them must escape
+    /// those dots, not treat them as the regex any-character wildcard.
+    #[test]
+    fn detect_maven_java_version_does_not_treat_dots_in_tag_name_as_wildcards() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("pom.xml"),
+            "<project><properties><mavenXcompilerXrelease>17</mavenXcompilerXrelease></properties></project>",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules[0].java_version, None);
+    }
+
+    #[test]
+    fn detect_maven_multi_module_version_per_module() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join("pom.xml"), "<project></project>").unwrap();
+        fs::create_dir_all(dir.path().join("src/main/java")).unwrap();
+
+        fs::create_dir_all(dir.path().join("module1")).unwrap();
+        fs::write(
+            dir.path().join("module1/pom.xml"),
+            "<project><properties><maven.compiler.release>11</maven.compiler.release></properties></project>",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("module1/src/main/java")).unwrap();
+
+        let model = detect_project(dir.path()).unwrap();
+        assert_eq!(model.modules.len(), 2);
+        assert_eq!(model.modules[0].java_version, None);
+        assert_eq!(model.modules[1].java_version, Some(JavaVersion(11)));
+    }
+}

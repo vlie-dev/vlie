@@ -1,0 +1,12 @@
+## Source
+infix fun Int.plusTwice(n: Int): Int = n
+
+fun f(cond: Boolean, x: Int?) {
+    var y: Int? = x
+    val r = y plusTwice 2
+         // ^ K12008
+}
+
+## Diagnostics
+  (count: 1)
+K12008    KUnsafeInfixCall                     Infix call on a nullable receiver of type 'Int?'. Use a safe call or a null check.  5:13..5:14    "y"

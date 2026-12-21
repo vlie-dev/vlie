@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+interface Repo {
+    val id: String
+}
+
+## Diagnostics
+  (count: 0)

@@ -1,0 +1,11 @@
+## Source
+enum class Status { OK, FAIL }
+
+class Holder {
+    lateinit var s: Status.OK
+                        // ^^ K06003
+}
+
+## Diagnostics
+  (count: 1)
+K06003    KEnumEntryAsType                     Use of an enum entry name as a type is prohibited. Use the enum type 'Status' instead.  4:28..4:30    "OK"

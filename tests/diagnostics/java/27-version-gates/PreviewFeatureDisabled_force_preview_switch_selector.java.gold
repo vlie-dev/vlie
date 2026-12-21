@@ -1,0 +1,19 @@
+## Source
+//! tests: J27011 force-preview-switch-selector
+//! options: -XDforcePreview
+//! verdict: javac 25.0.5 reject h=964cea2f17d9675a compiler.err.preview.feature.disabled.plural(compiler.misc.feature.pattern.switch,-)@6:16
+class SwitchOnObject {
+    void m(Object o, Object p) {
+        switch (o) {
+//             ^^^ J27011 force-preview-switch-selector
+            default:
+        }
+        switch (p) {
+            default:
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J27011    JPreviewFeatureDisabled              This feature is a preview in this Java release and preview features are not enabled. Enable preview, or target the release that finalized it.  6:16..6:19    "(o)"

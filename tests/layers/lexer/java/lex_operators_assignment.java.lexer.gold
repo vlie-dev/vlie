@@ -1,0 +1,26 @@
+## Source
++= -= *= /= %= &= |= ^= <<= >>= >>>=
+
+## Lexer
+PLUS_EQ                      2  "+="
+WHITESPACE                   1  " "
+MINUS_EQ                     2  "-="
+WHITESPACE                   1  " "
+STAR_EQ                      2  "*="
+WHITESPACE                   1  " "
+SLASH_EQ                     2  "/="
+WHITESPACE                   1  " "
+PERCENT_EQ                   2  "%="
+WHITESPACE                   1  " "
+AMP_EQ                       2  "&="
+WHITESPACE                   1  " "
+PIPE_EQ                      2  "|="
+WHITESPACE                   1  " "
+CARET_EQ                     2  "^="
+WHITESPACE                   1  " "
+LT_LT_EQ                     3  "<<="
+WHITESPACE                   1  " "
+GT_GT_EQ                     3  ">>="
+WHITESPACE                   1  " "
+GT_GT_GT_EQ                  4  ">>>="
+NEWLINE                      1  "\n"

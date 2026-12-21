@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5f29d3888312726c compiler.err.enclosing.class.type.non.denotable@6:9
+class Box<T> {
+    class Cell { }
+
+    void open(Box<?> other) {
+        other.new Cell() { };
+//~^ J07018 wildcard-typed-parameter-qualifies-anonymous-class
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J07018    NonDenotableEnclosingType            The instance 'Box<?>' that encloses this anonymous class has a captured wildcard type, which no signature can write. Give the variable a type without wildcards, or declare a named class.  6:9..6:14     "other"

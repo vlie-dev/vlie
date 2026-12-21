@@ -1,0 +1,16 @@
+## Source
+//! release: 20
+//! verdict: javac 25.0.5 reject h=db3124df61309592 compiler.err.feature.not.supported.in.source(compiler.misc.feature.case.null,-)@6:18
+class Nulls {
+    void f(String s) {
+        switch (s) {
+            case null -> {}
+//               ^^^^ J27014 case-null-below-release-21
+            default -> {}
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J27014    JFeatureBelowMinVersion              'case null' requires Java 21 or newer. Raise the release, or rewrite the code without it.  6:18..6:22    "null"

@@ -1,0 +1,13 @@
+## Source
+//! tests: J00031 whitespace-before-closing-delimiter
+//! xlint: text-blocks
+//! verdict: javac 25.0.5 accept h=9b3aa5ddc0043f91 compiler.warn.trailing.white.space.will.be.removed@5:16
+class Blocks {
+    String a = """
+            test    """;
+    //~^^ J00031 whitespace-before-closing-delimiter
+}
+
+## Diagnostics
+  (count: 1)
+J00031    TrailingWhitespaceInTextBlock        This text block has whitespace at the end of a line, which is removed. Remove it, or escape it with '\s'.  5:16..5:19    """""

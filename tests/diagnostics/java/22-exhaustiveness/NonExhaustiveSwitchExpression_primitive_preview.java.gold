@@ -1,0 +1,56 @@
+## Source
+//! preview: true
+//! verdict: javac 25.0.5 reject h=1950f70c54b4a3b6 compiler.err.not.exhaustive@5:16 compiler.err.not.exhaustive@12:16 compiler.err.not.exhaustive@19:16 compiler.err.not.exhaustive@27:16 compiler.err.not.exhaustive@34:16 compiler.err.not.exhaustive@41:16
+class PrimitiveSwitchExhaustiveness {
+    int missingFalse(boolean b) {
+        return switch (b) {
+//~^ J22001 primitive-preview-not-exhaustive
+            case true -> 1;
+        };
+    }
+
+    int missingTrueBoxed(Boolean b) {
+        return switch (b) {
+//~^ J22001 primitive-preview-not-exhaustive
+            case false -> 1;
+        };
+    }
+
+    int guardedBoolean(boolean b, boolean cond) {
+        return switch (b) {
+//~^ J22001 primitive-preview-not-exhaustive
+            case boolean x when cond -> 1;
+            case false -> 2;
+        };
+    }
+
+    int intToFloatLossy(int x) {
+        return switch (x) {
+//~^ J22001 primitive-preview-not-exhaustive
+            case float f -> 1;
+        };
+    }
+
+    int longToDoubleLossy(long l) {
+        return switch (l) {
+//~^ J22001 primitive-preview-not-exhaustive
+            case double d -> 1;
+        };
+    }
+
+    int boxedIntToFloatLossy(Integer wi) {
+        return switch (wi) {
+//~^ J22001 primitive-preview-not-exhaustive
+            case float f -> 1;
+        };
+    }
+}
+
+## Diagnostics
+  (count: 6)
+J22001    NonExhaustiveSwitchExpression        This switch expression does not cover all possible values. Add the missing cases, or a 'default'.  5:16..8:10    "switch (b) {\n//~^ J22001 primitive-preview-not-exhaustive\n            case true -> 1;\n        }"
+J22001    NonExhaustiveSwitchExpression        This switch expression does not cover all possible values. Add the missing cases, or a 'default'.  12:16..15:10  "switch (b) {\n//~^ J22001 primitive-preview-not-exhaustive\n            case false -> 1;\n        }"
+J22001    NonExhaustiveSwitchExpression        This switch expression does not cover all possible values. Add the missing cases, or a 'default'.  19:16..23:10  "switch (b) {\n//~^ J22001 primitive-preview-not-exhaustive\n            case boolean x when cond -> 1;\n            case false -> 2;\n        }"
+J22001    NonExhaustiveSwitchExpression        This switch expression does not cover all possible values. Add the missing cases, or a 'default'.  27:16..30:10  "switch (x) {\n//~^ J22001 primitive-preview-not-exhaustive\n            case float f -> 1;\n        }"
+J22001    NonExhaustiveSwitchExpression        This switch expression does not cover all possible values. Add the missing cases, or a 'default'.  34:16..37:10  "switch (l) {\n//~^ J22001 primitive-preview-not-exhaustive\n            case double d -> 1;\n        }"
+J22001    NonExhaustiveSwitchExpression        This switch expression does not cover all possible values. Add the missing cases, or a 'default'.  41:16..44:10  "switch (wi) {\n//~^ J22001 primitive-preview-not-exhaustive\n            case float f -> 1;\n        }"

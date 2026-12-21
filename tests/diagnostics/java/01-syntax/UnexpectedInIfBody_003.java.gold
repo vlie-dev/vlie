@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=6290492b43924573 compiler.err.illegal.start.of.type@2:54
+class Foo { void bar(int x) { if (x > 0) @Deprecated } }
+                                      // ^ J01050 annotation-as-body
+
+## Diagnostics
+  (count: 1)
+J01050    JUnexpectedInIfBody                  This token cannot appear as the body of an if statement. Provide a valid statement.  2:42..2:53    "@Deprecated"
+          reported  2:54

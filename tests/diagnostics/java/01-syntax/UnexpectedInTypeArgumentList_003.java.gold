@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=a6e921ed8650b1b8 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:22 compiler.err.not.stmt@2:26 compiler.err.illegal.start.of.type@2:27 compiler.err.not.stmt@2:31
+class C { void m() { List<++> x; } }
+                       // ^^ J01060 operator-as-type-argument
+//~^^ J06007
+
+## Diagnostics
+  (count: 2)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'List'. Import it, add the dependency, or correct the name.  2:22..2:26    "List"
+J01060    JUnexpectedInTypeArgumentList        This token cannot appear in a type argument list. Provide valid type arguments inside '<' '>'.  2:27..2:29    "++"

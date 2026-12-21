@@ -1,0 +1,253 @@
+{
+  "name": "vlie",
+  "displayName": "Vlie",
+  "description": "Java and Kotlin from the Vlie language server, with no JVM.",
+  "version": "0.0.1",
+  "publisher": "vlie",
+  "license": "Apache-2.0",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vlie-dev/vlie",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./dist/extension.cjs",
+  "activationEvents": [
+    "onLanguage:java",
+    "onLanguage:kotlin"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "java",
+        "aliases": [
+          "Java"
+        ],
+        "extensions": [
+          ".java"
+        ],
+        "configuration": "./language-configuration/java.json"
+      },
+      {
+        "id": "kotlin",
+        "aliases": [
+          "Kotlin"
+        ],
+        "extensions": [
+          ".kt",
+          ".kts"
+        ],
+        "configuration": "./language-configuration/kotlin.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "vlie.restartServer",
+        "title": "Restart Server",
+        "category": "Vlie"
+      },
+      {
+        "command": "vlie.sync",
+        "title": "Sync",
+        "category": "Vlie"
+      },
+      {
+        "command": "vlie.showOutput",
+        "title": "Show Output",
+        "category": "Vlie"
+      },
+      {
+        "command": "vlie.openSettings",
+        "title": "Open Settings",
+        "category": "Vlie"
+      },
+      {
+        "command": "vlie.showSyntaxTree",
+        "title": "Show Syntax Tree",
+        "category": "Vlie"
+      },
+      {
+        "command": "vlie.showItemTree",
+        "title": "Show Item Tree",
+        "category": "Vlie"
+      },
+      {
+        "command": "vlie.showMetrics",
+        "title": "Show Server Metrics",
+        "category": "Vlie"
+      }
+    ],
+    "configuration": [
+      {
+        "title": "Vlie",
+        "properties": {
+          "vlie.server.path": {
+            "type": "string",
+            "default": "",
+            "description": "The `vlie` binary to start. Empty uses the binary this extension bundles, then `vlie` on `PATH`."
+          },
+          "vlie.server.env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "markdownDescription": "Environment variables added to the server process. The server reads `VLIE_STACK_SIZE`, `VLIE_JOBS`, `JAVA_HOME`, `KOTLIN_STDLIB`, `KOTLIN_HOME`, `VLIE_LOG`, `VLIE_PHASES` and `XDG_CACHE_HOME`; others pass through unchecked. A change applies after **Vlie: Restart Server**."
+          },
+          "vlie.trace.server": {
+            "type": "string",
+            "enum": [
+              "off",
+              "messages",
+              "verbose"
+            ],
+            "default": "off",
+            "description": "Traces the messages between the editor and the server in the Vlie output channel."
+          },
+          "vlie.java.enabled": {
+            "type": "boolean",
+            "default": true,
+            "description": "Serve Java files from the Vlie server. Off, Java files keep their highlighting and stay in the server's model, so Kotlin still resolves Java."
+          },
+          "vlie.kotlin.enabled": {
+            "type": "boolean",
+            "default": true,
+            "description": "Serve Kotlin files from the Vlie server. Off, Kotlin files keep their highlighting and stay in the server's model, so Java still resolves Kotlin."
+          }
+        }
+      },
+      {
+        "title": "Vlie Server",
+        "properties": {
+          "vlie.formatOnSave": {
+            "type": "boolean",
+            "default": false,
+            "description": "Format the document automatically before saving via textDocument/willSaveWaitUntil.",
+            "scope": "resource"
+          },
+          "vlie.inlayHints.parameterNames": {
+            "type": "boolean",
+            "default": true,
+            "description": "Show the parameter name before a literal or null argument, as an inlay hint.",
+            "scope": "resource"
+          },
+          "vlie.inlayHints.types": {
+            "type": "boolean",
+            "default": true,
+            "description": "Show the inferred type of a declaration that writes none, as an inlay hint.",
+            "scope": "resource"
+          },
+          "vlie.sync": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "automatic"
+            ],
+            "default": "ask",
+            "description": "What a changed build file does: \"ask\" asks before running the build tool to sync the project model, and \"automatic\" syncs at once. Set \"automatic\" only for a workspace you trust, because a sync runs its build.",
+            "scope": "resource"
+          },
+          "vlie.telemetry": {
+            "type": "boolean",
+            "default": false,
+            "description": "Send the editor telemetry events, such as how many files indexing read and how long it took.",
+            "scope": "resource"
+          }
+        }
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "vlie.showSyntaxTree",
+          "when": "vlie.request.syntaxTree"
+        },
+        {
+          "command": "vlie.showItemTree",
+          "when": "vlie.request.itemTree"
+        },
+        {
+          "command": "vlie.showMetrics",
+          "when": "vlie.request.metrics"
+        }
+      ]
+    },
+    "grammars": [
+      {
+        "language": "java",
+        "scopeName": "source.java.vlie",
+        "path": "./syntaxes/java.tmLanguage.json"
+      },
+      {
+        "language": "kotlin",
+        "scopeName": "source.kotlin.vlie",
+        "path": "./syntaxes/kotlin.tmLanguage.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[java]": {
+        "editor.formatOnType": true
+      },
+      "[kotlin]": {
+        "editor.formatOnType": true
+      }
+    }
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.cjs --sourcemap",
+    "vscode:prepublish": "npm run build -- --minify",
+    "format": "prettier --check .",
+    "lint": "eslint --max-warnings 0 .",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "package": "node scripts/package.ts",
+    "test:integration": "node scripts/integration.ts",
+    "check-package": "node scripts/check-package.ts",
+    "settings": "node scripts/settings.ts",
+    "package:local": "node scripts/package-local.ts",
+    "assets": "node scripts/assets.ts"
+  },
+  "dependencies": {
+    "vscode-languageclient": "12.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^26.6.11",
+    "@types/vscode": "1.91.0",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "mocha": "^11.8.0",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2",
+    "vscode-languageserver": "^11.0.2"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "Vlie reads the project's files and build tools from disk."
+    },
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In Restricted Mode, Vlie analyzes the code but runs no build: it ignores the workspace's server path and environment, and doesn't sync.",
+      "restrictedConfigurations": [
+        "vlie.server.path",
+        "vlie.server.env",
+        "vlie.sync"
+      ]
+    }
+  }
+}

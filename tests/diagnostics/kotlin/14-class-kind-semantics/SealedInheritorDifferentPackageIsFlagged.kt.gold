@@ -1,0 +1,17 @@
+## Source
+// ===== file: shapes/Shape.kt =====
+package shapes
+
+sealed class Shape
+
+// ===== file: other/Circle.kt =====
+package other
+
+import shapes.Shape
+
+class Circle : Shape()
+            // ^^^^^ K14028
+
+## Diagnostics
+  (count: 1)
+K14028    KSealedInheritorInDifferentPackage   A sealed class or interface's direct subclass must be declared in the same package as it. Move 'Circle' into package 'shapes', or move 'Shape' into 'shapes'.  11:16..11:21  "Shape"

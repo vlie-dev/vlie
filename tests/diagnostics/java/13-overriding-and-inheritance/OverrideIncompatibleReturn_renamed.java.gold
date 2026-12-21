@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=0a54cb2b1b76ef35 compiler.err.override.incompatible.ret(compiler.misc.cant.override,-)@7:16
+class Base {
+    <T> T id(T t) { return t; }
+    <T extends Comparable<T>> T copy(T t) { return t; }
+}
+class Child extends Base {
+    <S> Object id(S s) { return s; } //~ J13004 rigid-method-variable
+    <S extends Comparable<S>> S copy(S s) { return s; }
+}
+
+## Diagnostics
+  (count: 1)
+J13004    OverrideIncompatibleReturn           Return type is not compatible with the overridden method. Use a subtype of the overridden return type.  7:16..7:18    "id"
+          related  3:11..3:13  "overridden method"

@@ -1,0 +1,42 @@
+[package]
+name = "vlie-testsuite"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Theme-organized gold test suite for the Vlie platform — full-pipeline diagnostics and structure"
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+vlie-common = { path = "../vlie-common" }
+vlie-parser = { path = "../vlie-parser" }
+vlie-def = { path = "../vlie-def" }
+vlie-hir = { path = "../vlie-hir" }
+vlie-resolve = { path = "../vlie-resolve" }
+vlie-infer = { path = "../vlie-infer" }
+vlie-cfg = { path = "../vlie-cfg" }
+vlie-gold = { path = "../vlie-gold" }
+vlie-analysis = { path = "../vlie-analysis" }
+vlie-salsa = { path = "../vlie-salsa" }
+expect-test = "1"
+libtest-mimic = "0.8"
+rowan = "0.17"
+rustc-hash = "2"
+toml = "1"
+
+[[test]]
+name = "diagnostics"
+harness = false
+
+[[test]]
+name = "layers"
+harness = false
+
+[[test]]
+name = "meta"
+path = "tests/it/main.rs"

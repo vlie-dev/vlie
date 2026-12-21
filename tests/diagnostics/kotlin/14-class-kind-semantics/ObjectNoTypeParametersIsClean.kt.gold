@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+object O {
+    val x = 1
+}
+
+## Diagnostics
+  (count: 0)

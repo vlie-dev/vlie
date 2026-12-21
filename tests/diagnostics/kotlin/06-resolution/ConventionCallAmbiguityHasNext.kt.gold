@@ -1,0 +1,23 @@
+## Source
+interface HasIntHasNext {
+    operator fun hasNext(): Boolean
+    operator fun next(): Int
+}
+interface HasStringHasNext {
+    operator fun hasNext(): Boolean
+}
+interface BothHasNext : HasIntHasNext, HasStringHasNext
+
+interface HasUniqueIterator {
+    operator fun iterator(): BothHasNext
+}
+
+fun use(x: HasUniqueIterator) {
+    for (i in x) {
+           // ^ K06015
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K06015    KConventionCallAmbiguity             Method 'hasNext()' is ambiguous for this expression. Disambiguate the receiver type, or remove the conflicting extension.  15:15..15:16  "x"

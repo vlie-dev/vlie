@@ -1,0 +1,18 @@
+## Source
+//! verdict: javac 25.0.5 reject h=955bade9a87eb92c compiler.err.doesnt.exist@2:14 compiler.err.try.without.catch.finally.or.resource.decls@6:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@8:22
+import absent.Widget;
+//~^ J03001
+class Stages {
+    void f() {
+        try {}
+//      ^^^ J01068 beside-later-stage-errors
+        int number = true;
+//~^ J08001
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J03001    UnresolvedImport                     Cannot resolve import 'absent.Widget'. Check the name and spelling, add the dependency that provides it, or remove the import.  2:1..2:22     "import absent.Widget;"
+J01068    JTryWithoutCatchFinally              A 'try' block must have at least one 'catch' clause, a 'finally' clause, or a resource declaration. Add one.  6:9..6:15     "try {}"
+J08001    TypeMismatch                         Incompatible types: 'boolean' cannot be converted to 'int'. Convert the value, or change the declared type.  8:22..8:26    "true"

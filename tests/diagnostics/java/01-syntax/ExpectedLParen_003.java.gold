@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=00d567e4c751ccec compiler.err.expected@2:37 compiler.err.expected@2:39
+class Foo { void bar(int x) { switch x { case 1 -> {} } } }
+                                 // ^ J01022 switch-without-parenthesis
+                                   // ^ J01002
+
+## Diagnostics
+  (count: 2)
+J01022    JExpectedLParen                      An opening parenthesis '(' is required here. Add '('.  2:37..2:37    ""
+J01002    JExpectedRParen                      A closing parenthesis ')' is required to close this '(' construct. Add ')'.  2:39..2:39    ""

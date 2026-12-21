@@ -1,0 +1,10 @@
+## Source
+// ===== file: A.kt =====
+fun a() = b()
+// ===== file: B.kt =====
+fun b() = a()
+     // ^^^^^ K10001 mutual-recursion
+
+## Diagnostics
+  (count: 1)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'b' depends on itself. Declare an explicit return type.  4:9..4:14     "= a()"

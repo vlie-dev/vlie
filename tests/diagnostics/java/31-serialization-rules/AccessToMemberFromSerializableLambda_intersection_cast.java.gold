@@ -1,0 +1,26 @@
+## Source
+//! tests: J31015 intersection-cast-target
+//! xlint: serial
+//! verdict: javac 25.0.5 accept h=8f00ca06b0dccf49 compiler.warn.access.to.member.from.serializable.lambda@10:48 compiler.warn.access.to.member.from.serializable.lambda@14:48
+import java.io.Serializable;
+import java.util.AbstractList;
+class Items extends AbstractList<String> {
+    public String get(int i) { return ""; }
+    public int size() { return 0; }
+    Runnable touch() {
+        return (Runnable & Serializable) () -> modCount++;
+//~^ J31015 intersection-cast-target
+    }
+    Object trim() {
+        return (Serializable & Runnable) () -> removeRange(0, 1);
+//~^ J31015 intersection-cast-target
+    }
+    Object plain() {
+        return (Runnable) () -> modCount++;
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J31015    AccessToMemberFromSerializableLambda  This serializable lambda uses 'modCount', a member of a platform package that isn't public, which deserializing it may not reach. Use a public member, or make the lambda not serializable.  10:48..10:56  "modCount"
+J31015    AccessToMemberFromSerializableLambda  This serializable lambda uses 'removeRange', a member of a platform package that isn't public, which deserializing it may not reach. Use a public member, or make the lambda not serializable.  14:48..14:65  "removeRange(0, 1)"

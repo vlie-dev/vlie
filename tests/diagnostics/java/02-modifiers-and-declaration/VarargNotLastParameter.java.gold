@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=df7ea32bf8973082 compiler.err.varargs.must.be.last@2:29
+class Foo { void foo(int... a, int b) {} }
+                  // ^^^^^^^^ J02004 fixed-after-vararg-in-method
+
+## Diagnostics
+  (count: 1)
+J02004    JVarargNotLastParameter              A varargs ('...') parameter must come last. Move the parameter before the varargs parameter, or make the varargs parameter the final one.  2:22..2:30    "int... a"

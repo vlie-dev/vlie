@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=31d98568259c100a compiler.err.mod.not.allowed.here@2:27
+class Foo { volatile void f() {} }
+         // ^^^^^^^^ J02010 field-modifier-on-method
+
+## Diagnostics
+  (count: 1)
+J02010    JModifierNotAllowed                  This modifier is not allowed on this kind of declaration. Remove it, or change the declaration.  2:13..2:21    "volatile"
+          reported  2:27

@@ -1,0 +1,7 @@
+## Source
+0o177
+
+## Lexer
+INT_LITERAL                  1  "0"
+IDENT                        4  "o177"
+NEWLINE                      1  "\n"

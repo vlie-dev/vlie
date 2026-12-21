@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3dca443d464439b3 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@3:17 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@7:13
+package p;
+import p.Derived.Inner;
+//~^ J03001 member-type-inherited-through-a-class-of-the-same-file
+class Base { static class Inner {} }
+class Derived extends Base {}
+class Use { Inner i; }
+//          ^^^^^ J06007
+
+## Diagnostics
+  (count: 2)
+J03001    UnresolvedImport                     Cannot resolve import 'p.Derived.Inner'. Check the name and spelling, add the dependency that provides it, or remove the import.  3:1..3:24     "import p.Derived.Inner;"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Inner'. Import it, add the dependency, or correct the name.  7:13..7:18    "Inner"

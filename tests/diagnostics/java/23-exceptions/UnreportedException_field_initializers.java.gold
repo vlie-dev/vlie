@@ -1,0 +1,17 @@
+## Source
+//! tests: J23001 static-field-initializer
+//! tests: J23001 instance-field-initializer
+//! verdict: javac 25.0.5 reject h=fb62dcd10ea5198a compiler.err.unreported.exception.need.to.catch.or.throw@5:29 compiler.err.unreported.exception.need.to.catch.or.throw@7:19
+class Pool {
+    static int shared = open();
+//~^ J23001 static-field-initializer
+    int own = open();
+//~^ J23001 instance-field-initializer
+
+    static int open() throws java.io.IOException { return 1; }
+}
+
+## Diagnostics
+  (count: 2)
+J23001    UnreportedCheckedException           Unreported exception 'IOException' must be caught or declared. Add it to the method's 'throws' clause, or wrap the call in try/catch.  5:25..5:31    "open()"
+J23001    UnreportedCheckedException           Unreported exception 'IOException' must be caught or declared. Add it to the method's 'throws' clause, or wrap the call in try/catch.  7:15..7:21    "open()"

@@ -1,0 +1,140 @@
+## Source
+record Compact(int... xs) {
+    Compact {}
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Compact",
+                    ),
+                ),
+                kind: Record,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [
+                    ParamItem {
+                        name: Name(
+                            "xs",
+                        ),
+                        type_ref: Array {
+                            element: Primitive(
+                                Int,
+                            ),
+                        },
+                        has_default: false,
+                        annotations: [],
+                        modifiers: Modifiers(
+                            131072,
+                        ),
+                    },
+                ],
+                members: [
+                    Constructor(
+                        ConstructorItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "xs",
+                                    ),
+                                    type_ref: Array {
+                                        element: Primitive(
+                                            Int,
+                                        ),
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        131072,
+                                    ),
+                                },
+                            ],
+                            annotations: [],
+                            throws: [],
+                        },
+                    ),
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                0,
+                            ),
+                            name: Name(
+                                "xs",
+                            ),
+                            visibility: Private,
+                            modifiers: Modifiers(
+                                2,
+                            ),
+                            type_ref: Array {
+                                element: Primitive(
+                                    Int,
+                                ),
+                            },
+                            annotations: [],
+                            has_initializer: false,
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                0,
+                            ),
+                            name: Name(
+                                "xs",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Array {
+                                    element: Primitive(
+                                        Int,
+                                    ),
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

@@ -1,0 +1,261 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use vlie_hir::Expr;
+use vlie_salsa::TestDb;
+use vlie_types::Nullability;
+
+#[test]
+fn updates_clear_the_fact_after_typing_the_operand() {
+    for update in ["x++", "x--", "++x", "--x", "x += 1", "x -= 1"] {
+        let source = format!("fun f(n: Int?) {{ var x = n; x!!; {update}; x }}");
+        let (mut db, file) = TestDb::single_kotlin(&source);
+        db.seal_workspace();
+        let db = db.db();
+        let func = vlie_hir::file_functions(db, file)[0];
+        let hir = vlie_hir::function_body(db, func);
+        let result = vlie_infer::inference(db, func);
+        let operand = hir
+            .body
+            .exprs
+            .iter()
+            .find_map(|(_, expr)| match expr {
+                Expr::CompoundAssign { target, .. }
+                | Expr::PreIncrement { target }
+                | Expr::PreDecrement { target }
+                | Expr::PostIncrement { target }
+                | Expr::PostDecrement { target } => Some(*target),
+                _ => None,
+            })
+            .expect("an update operand");
+        let tail = hir.body.body_expr.expect("a block ending in x");
+        assert_eq!(
+            result
+                .expr_types
+                .get(operand)
+                .expect("the update operand's type")
+                .nullability(db),
+            Nullability::NotNull,
+            "{update}"
+        );
+        assert_eq!(
+            result
+                .expr_types
+                .get(tail)
+                .expect("the final read's type")
+                .nullability(db),
+            Nullability::Nullable,
+            "{update}"
+        );
+    }
+}
+
+#[test]
+fn deferred_lambda_does_not_inherit_later_guard() {
+    let source = "\
+fun f(x: String?): (Int) -> Int {
+    val g = { a -> x.length }
+    if (x == null) return { a: Int -> 0 }
+    return g
+}";
+    let (mut db, file) = TestDb::single_kotlin(source);
+    db.seal_workspace();
+    let db = db.db();
+    let func = vlie_hir::file_functions(db, file)[0];
+    let result = vlie_infer::inference(db, func);
+    assert!(
+        result
+            .diagnostics
+            .iter()
+            .any(|d| d.kind == vlie_common::DiagnosticKind::KUnsafeCall),
+        "expected K12004 inside deferred lambda before guard, got: {:?}",
+        result.diagnostics
+    );
+}
+
+fn read_nullabilities(source: &str, fn_name: &str) -> Vec<Nullability> {
+    let (mut db, file) = TestDb::single_kotlin(source);
+    db.seal_workspace();
+    let db = db.db();
+    let tree = vlie_def::queries::item_tree(db, file);
+    let func = vlie_hir::all_file_functions(db, file)
+        .into_iter()
+        .find(|f| {
+            f.function_item(db, tree)
+                .is_some_and(|item| item.name.as_str() == fn_name)
+        })
+        .unwrap_or_else(|| panic!("function `{fn_name}` not found"));
+    let hir = vlie_hir::function_body(db, func);
+    let result = vlie_infer::inference(db, func);
+    let mut reads: Vec<(rowan::TextSize, Nullability)> = hir
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(id, expr)| match expr {
+            Expr::Call {
+                receiver: Some(recv),
+                method_name,
+                ..
+            } if method_name.as_str() == "use" => {
+                let range = hir
+                    .source_map
+                    .expr_map_back
+                    .get(id)
+                    .and_then(|p| p.as_ref())?
+                    .range;
+                let ty = result.expr_types.get(*recv)?;
+                Some((range.start(), ty.nullability(db)))
+            }
+            _ => None,
+        })
+        .collect();
+    reads.sort_by_key(|(pos, _)| *pos);
+    reads.into_iter().map(|(_, n)| n).collect()
+}
+
+#[test]
+fn property_narrowings_are_keyed_by_receiver_and_cleared_on_write() {
+    let source = "\
+fun String.use() {}
+
+class Receiver(val p: String?)
+
+class Enclosing(var p: String?) {
+    fun Receiver.writeOuter() {
+        if (this.p == null) return
+        this@Enclosing.p = null
+        this.p.use()
+        p.use()
+    }
+
+    fun Receiver.guardOuter() {
+        if (this@Enclosing.p != null) {
+            this.p.use()
+            p.use()
+        }
+    }
+}
+
+class Same(val p: String?) {
+    fun Same.distinct() {
+        if (this@Same.p == null) return
+        this.p.use()
+        this@Same.p.use()
+    }
+
+    fun Same.checkedExtension() {
+        checkNotNull(this@checkedExtension.p)
+        this.p.use()
+        p.use()
+        this@Same.p.use()
+    }
+
+    fun alias() {
+        if (this@Same.p == null) return
+        p.use()
+        this.p.use()
+    }
+
+    inner class Inner(val p: String?) {
+        fun outerGuard() {
+            if (this@Same.p == null) return
+            this@Same.p.use()
+            this.p.use()
+        }
+    }
+}
+
+val topProp: String? = null
+
+class UsesTop {
+    fun topGuard() {
+        if (topProp == null) return
+        topProp.use()
+    }
+}
+
+class MutableProp(var p: String?) {
+    fun clearExplicit() {
+        if (p == null) return
+        p.use()
+        this.p = null
+        p.use()
+    }
+
+    fun clearLoop(c: Boolean) {
+        if (p == null) return
+        while (c) {
+            this.p = null
+            p.use()
+        }
+    }
+}
+";
+    assert_eq!(
+        read_nullabilities(source, "writeOuter"),
+        vec![Nullability::NotNull, Nullability::NotNull]
+    );
+    assert_eq!(
+        read_nullabilities(source, "guardOuter"),
+        vec![Nullability::Nullable, Nullability::Nullable]
+    );
+    assert_eq!(
+        read_nullabilities(source, "distinct"),
+        vec![Nullability::Nullable, Nullability::NotNull]
+    );
+    assert_eq!(
+        read_nullabilities(source, "checkedExtension"),
+        vec![
+            Nullability::NotNull,
+            Nullability::NotNull,
+            Nullability::Nullable
+        ]
+    );
+    assert_eq!(
+        read_nullabilities(source, "alias"),
+        vec![Nullability::NotNull, Nullability::NotNull]
+    );
+    assert_eq!(
+        read_nullabilities(source, "outerGuard"),
+        vec![Nullability::NotNull, Nullability::Nullable]
+    );
+    assert_eq!(
+        read_nullabilities(source, "topGuard"),
+        vec![Nullability::NotNull]
+    );
+    assert_eq!(
+        read_nullabilities(source, "clearExplicit"),
+        vec![Nullability::NotNull, Nullability::Nullable]
+    );
+    assert_eq!(
+        read_nullabilities(source, "clearLoop"),
+        vec![Nullability::Nullable]
+    );
+}
+
+#[test]
+fn local_return_through_finally_clears_finally_writes() {
+    let source = "\
+fun <R> inlineLike(block: () -> R): R = block()
+
+class C(var p: String?) {
+    fun String.use() {}
+
+    fun writeInFinallyOnLocalReturn(c: Boolean) {
+        if (this.p == null) return
+        inlineLike {
+            try {
+                if (c) return@inlineLike
+            } finally {
+                this.p = null
+            }
+        }
+        this.p.use()
+    }
+}
+";
+    assert_eq!(
+        read_nullabilities(source, "writeInFinallyOnLocalReturn"),
+        vec![Nullability::Nullable]
+    );
+}

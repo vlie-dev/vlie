@@ -1,0 +1,22 @@
+## Source
+class Concrete {
+    fun withBlock(): Int { return 1 }
+    fun withExpression(): Int = 1
+    fun missingMemberBody(): Int
+} //~ K02024 missing-member-body
+
+abstract class Abstract {
+    abstract fun withoutBody(): Int
+}
+
+interface Contract {
+    fun withoutBody(): Int
+}
+
+fun missingTopLevelBody(): Int; //~ K02024 missing-top-level-body
+external fun platformFunction(): Int
+
+## Diagnostics
+  (count: 2)
+K02024    KConcreteFunctionWithoutBody         Add a function body '{ … }' or '= expr', or mark the function 'abstract' or 'external'.  5:1..5:2      "}"
+K02024    KConcreteFunctionWithoutBody         Add a function body '{ … }' or '= expr', or mark the function 'abstract' or 'external'.  15:31..15:32  ";"

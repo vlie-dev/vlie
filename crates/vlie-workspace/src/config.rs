@@ -1,0 +1,230 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Applies a parsed `.vlie.toml` ([`vlie_project::Config`]) to the Salsa
+//! workspace: turns `[project]` into a [`LanguageVersions`] default override
+//! and `[lint]` into a [`DiagnosticsConfig`].
+//!
+//! Parsing is Salsa-free (`vlie_project::config`); this module is the
+//! Salsa-aware "application" half of the split documented in
+//! `project/specs/SPC-0770-vlie-toml-configuration.md`.
+//! Call after [`crate::bootstrap_workspace`] — it needs the per-module
+//! `LanguageVersions::overrides` that bootstrap already populated.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use vlie_common::TargetVersions;
+use vlie_project::{Config, RuleSetting};
+use vlie_salsa::{Db, DiagnosticsConfig, LanguageVersions};
+
+/// Overrides `db`'s [`LanguageVersions`] default with `config`'s
+/// `[project].java_version`/`kotlin_version`, preserving whatever per-module
+/// overrides bootstrap already recorded. A field `config` left unset takes
+/// the built-in default for that language, not the one in force, so applying
+/// a changed configuration drops a version the old one set (REQ-9950).
+pub fn apply_language_versions<D: Db>(db: &mut D, config: &Config) {
+    let (overrides, default) = match db.language_versions() {
+        Some(lv) => (lv.overrides(db).clone(), lv.default(db)),
+        None => (BTreeMap::new(), TargetVersions::default()),
+    };
+    let built_in = TargetVersions::default();
+    let default = TargetVersions {
+        java: config.project.java_version.unwrap_or(built_in.java),
+        kotlin: config.project.kotlin_version.unwrap_or(built_in.kotlin),
+        java_preview: default.java_preview,
+        java_force_preview: default.java_force_preview,
+        java_release: default.java_release,
+        java_compiler: default.java_compiler,
+        kotlin_features: default.kotlin_features,
+    };
+    db.set_language_versions(LanguageVersions::new(db, overrides, default));
+}
+
+/// Builds a [`DiagnosticsConfig`] from `config`'s `[lint]` table.
+///
+/// `[lint.rules]`/`[lint.categories]` entries set to `"off"` become
+/// `disabled_rules`/`disabled_categories`; entries set to a severity become
+/// `severity_overrides`/`category_overrides`. Callers pass `min_severity`,
+/// the command line's `--min-severity` floor.
+pub fn diagnostics_config<D: Db>(
+    db: &D,
+    config: &Config,
+    min_severity: Option<vlie_common::Severity>,
+) -> DiagnosticsConfig {
+    let mut disabled_rules = BTreeSet::new();
+    let mut severity_overrides = BTreeMap::new();
+    for (code, setting) in &config.lint.rules {
+        match setting {
+            RuleSetting::Off => {
+                disabled_rules.insert(code.clone());
+            }
+            RuleSetting::Severity(severity) => {
+                severity_overrides.insert(code.clone(), *severity);
+            }
+        }
+    }
+
+    let mut disabled_categories = BTreeSet::new();
+    let mut category_overrides = BTreeMap::new();
+    for (category, setting) in &config.lint.categories {
+        match setting {
+            RuleSetting::Off => {
+                disabled_categories.insert(category.clone());
+            }
+            RuleSetting::Severity(severity) => {
+                category_overrides.insert(category.clone(), *severity);
+            }
+        }
+    }
+
+    DiagnosticsConfig::new(
+        db,
+        disabled_rules,
+        disabled_categories,
+        severity_overrides,
+        category_overrides,
+        config.lint.enabled.unwrap_or(true),
+        config.lint.severity,
+        min_severity,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_common::{Category, DiagnosticKind, Severity};
+    use vlie_project::LintSection;
+    use vlie_salsa::VlieDatabase;
+
+    #[test]
+    fn apply_language_versions_overrides_default_only() {
+        let mut db = VlieDatabase::new();
+        let mut overrides = BTreeMap::new();
+        overrides.insert(
+            vlie_common::FileId::new(1),
+            TargetVersions {
+                java: vlie_common::JavaVersion(11),
+                ..Default::default()
+            },
+        );
+        db.set_language_versions(LanguageVersions::new(
+            &db,
+            overrides.clone(),
+            TargetVersions::default(),
+        ));
+
+        let config = Config {
+            project: vlie_project::ProjectSection {
+                java_version: Some(vlie_common::JavaVersion(17)),
+                kotlin_version: None,
+            },
+            lint: LintSection::default(),
+            analysis: vlie_project::AnalysisSection::default(),
+            extensions: vlie_project::ExtensionsSection::default(),
+        };
+        apply_language_versions(&mut db, &config);
+
+        let lv = db.language_versions().unwrap();
+        assert_eq!(lv.default(&db).java, vlie_common::JavaVersion(17));
+        assert_eq!(lv.default(&db).kotlin, vlie_common::KotlinVersion::LATEST);
+        // Per-module override is untouched.
+        assert_eq!(
+            lv.resolve(&db, vlie_common::FileId::new(1)).java,
+            vlie_common::JavaVersion(11)
+        );
+    }
+
+    /// REQ-3311, issue #550: a bootstrapped file that detected no build-tool
+    /// version (the common case: a plain directory, or a module with no
+    /// declared `sourceCompatibility`) must still read the `.vlie.toml`
+    /// `[project]` default `apply_language_versions` sets, applied after
+    /// `bootstrap_workspace` as the real `vlie check` path does.
+    #[test]
+    fn apply_language_versions_default_reaches_a_file_bootstrap_detected_no_version_for() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("A.java"), "class A {}").unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = vlie_vfs::Vfs::new();
+        let report = crate::bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let file_id = report.files_indexed[0];
+
+        let config = Config {
+            project: vlie_project::ProjectSection {
+                java_version: Some(vlie_common::JavaVersion(11)),
+                kotlin_version: None,
+            },
+            lint: LintSection::default(),
+            analysis: vlie_project::AnalysisSection::default(),
+            extensions: vlie_project::ExtensionsSection::default(),
+        };
+        apply_language_versions(&mut db, &config);
+
+        let lv = db.language_versions().unwrap();
+        assert_eq!(
+            lv.resolve(&db, file_id).java,
+            vlie_common::JavaVersion(11),
+            "[project] java_version must reach a file with no detected build-tool version"
+        );
+    }
+
+    #[test]
+    fn apply_language_versions_defaults_when_unset() {
+        let mut db = VlieDatabase::new();
+        let config = Config::default();
+        apply_language_versions(&mut db, &config);
+
+        let lv = db.language_versions().unwrap();
+        assert_eq!(lv.default(&db), TargetVersions::default());
+    }
+
+    /// REQ-9950: a configuration applied after another replaces its
+    /// default, so a version the first set and the second doesn't is gone.
+    #[test]
+    fn apply_language_versions_replaces_an_earlier_configuration() {
+        let mut db = VlieDatabase::new();
+        let mut first = Config::default();
+        first.project.java_version = Some(vlie_common::JavaVersion(11));
+        apply_language_versions(&mut db, &first);
+        apply_language_versions(&mut db, &Config::default());
+
+        let lv = db.language_versions().unwrap();
+        assert_eq!(lv.default(&db), TargetVersions::default());
+    }
+
+    #[test]
+    fn diagnostics_config_translates_off_and_severity_settings() {
+        let db = VlieDatabase::new();
+        let mut config = Config::default();
+        config
+            .lint
+            .rules
+            .insert("K19008".to_string(), RuleSetting::Off);
+        config
+            .lint
+            .categories
+            .insert(Category::Nullability, RuleSetting::Severity(Severity::Hint));
+
+        let diag_config = diagnostics_config(&db, &config, None);
+        let resolve =
+            |kind: DiagnosticKind| diag_config.resolve_severity(&db, kind, kind.default_severity());
+        assert!(resolve(DiagnosticKind::KDuplicateLabel).is_none());
+
+        let resolved = resolve(DiagnosticKind::KNullableTypeMultiple);
+        assert_eq!(resolved, Some(Severity::Hint));
+    }
+
+    #[test]
+    fn diagnostics_config_applies_global_tier() {
+        let db = VlieDatabase::new();
+        let mut config = Config::default();
+        config.lint.enabled = Some(false);
+
+        let diag_config = diagnostics_config(&db, &config, None);
+        let resolve =
+            |kind: DiagnosticKind| diag_config.resolve_severity(&db, kind, kind.default_severity());
+        assert!(resolve(DiagnosticKind::KPlatformTypeCoercion).is_none());
+        // Non-configurable codes ignore the global tier too.
+        assert_eq!(resolve(DiagnosticKind::TypeMismatch), Some(Severity::Error));
+    }
+}

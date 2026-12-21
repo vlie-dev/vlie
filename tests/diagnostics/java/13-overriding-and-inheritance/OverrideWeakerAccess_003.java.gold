@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=4df3589347bf2e6a compiler.err.override.weaker.access(compiler.misc.cant.override,-)@2:76
+class Base { protected void h() {} } class Sub extends Base { private void h() {} }
+                                                                        // ^ J13005 protected-to-private
+
+## Diagnostics
+  (count: 1)
+J13005    OverrideWeakerAccess                 Cannot assign weaker access privileges ('private') than the overridden 'protected' method. Widen the override's visibility.  2:76..2:77    "h"
+          related  2:29..2:30  "overridden method"

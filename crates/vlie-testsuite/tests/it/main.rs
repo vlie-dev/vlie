@@ -1,0 +1,16 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The test suite's record checks, built as one test binary so a change
+//! relinks one executable instead of one per file. `diagnostics` stays its
+//! own binary, because it runs its own harness, and `counts` and
+//! `disabled_checks` stay theirs, because each reads process-wide counters
+//! that another test in the same process would raise.
+
+mod counterparts;
+mod coverage;
+mod crate_layering;
+mod fixpoint_queries_never_evict;
+mod projects;
+mod requirements;
+mod workspace_lints;

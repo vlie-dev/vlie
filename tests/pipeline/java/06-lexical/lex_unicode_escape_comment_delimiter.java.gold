@@ -1,0 +1,23 @@
+## Source
+\u002f\u002f hello
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+LINE_COMMENT                18  "\u002f\u002f hello"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  LINE_COMMENT "\\u002f\\u002f hello"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

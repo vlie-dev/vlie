@@ -1,0 +1,40 @@
+## Source
+//! tests: J02006 after-failed-parse
+//! tests: J02007 after-failed-parse
+//! tests: J02009 after-failed-parse
+//! tests: J02010 after-failed-parse
+//! tests: J02016 after-failed-parse
+//! tests: J02017 after-failed-parse
+//! xlint: strictfp
+//! verdict: javac 25.0.5 reject h=7c4c955c3f19842d compiler.err.abstract.meth.cant.have.body@12:19 compiler.err.native.meth.cant.have.body@14:17 compiler.err.illegal.combination.of.modifiers@16:24 compiler.err.mod.not.allowed.here@18:19 compiler.err.missing.meth.body.or.decl.abstract@20:10 compiler.warn.strictfp@22:19 compiler.err.illegal.start.of.expr@24:17
+// javac checks modifiers against bodies while it enters and attributes the
+// class, which it never does once the parse failed.
+abstract class Shapes {
+    abstract void drawn() {}
+//~^ J02006
+    native void loaded() {}
+//~^ J02007
+    public private int both;
+//~^ J02009
+    volatile void sync() {}
+//~^ J02010
+    void missing();
+//~^ J02016
+    strictfp void exact() {}
+//~^ J02017
+    int x = 1 + ;
+//~^ J01008
+}
+
+## Diagnostics
+  (count: 7)
+J02006    JAbstractMethodWithBody              An abstract method cannot have a body. Remove the body, or drop 'abstract' and keep the implementation.  12:5..12:29   "abstract void drawn() {}"
+J02007    JNativeMethodWithBody                A native method cannot have a body — its implementation comes from JNI. Remove the body, or drop 'native'.  14:5..14:28   "native void loaded() {}"
+J02009    JConflictingModifiers                These modifiers conflict (e.g. 'public' with 'private'). Keep only one of them.  16:12..16:19  "private"
+          reported  16:24
+J02010    JModifierNotAllowed                  This modifier is not allowed on this kind of declaration. Remove it, or change the declaration.  18:5..18:13   "volatile"
+          reported  18:19
+J02016    JIllegalMethodBody                   This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one.  20:19..20:20  ";"
+          reported  20:10
+J02017    JRedundantStrictfp                   'strictfp' has no effect: from Java 17 on, every floating-point expression is evaluated strictly. Remove it.  22:19..22:24  "exact"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  24:17..24:18  ";"

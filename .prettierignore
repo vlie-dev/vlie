@@ -1,0 +1,5 @@
+node_modules/
+target/
+**/third-party/
+.vscode-test/
+tests/.cache/

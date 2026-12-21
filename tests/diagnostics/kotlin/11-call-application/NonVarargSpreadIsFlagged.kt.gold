@@ -1,0 +1,8 @@
+## Source
+fun f(n: Int) {}
+fun g(xs: IntArray) = f(*xs)
+                     // ^^^ K11008
+
+## Diagnostics
+  (count: 1)
+K11008    KNonVarargSpread                     The spread operator '*' can only be applied in a vararg position. Remove '*', or call a vararg function.  2:25..2:28    "*xs"

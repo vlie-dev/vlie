@@ -1,0 +1,14 @@
+## Source
+//! tests: J25010 qualified-implementation-not-a-subtype
+//! verdict: javac 25.0.5 reject h=4277a40319625bde compiler.err.service.implementation.must.be.subtype.of.service.interface@8:42
+// ===== file: m/p/S.java =====
+package p; public interface S {}
+// ===== file: m/q/Impl.java =====
+package q; public class Impl {}
+// ===== file: m/module-info.java =====
+module m { exports p; provides p.S with q.Impl; }
+//~^ J25010 qualified-implementation-not-a-subtype
+
+## Diagnostics
+  (count: 1)
+J25010    InvalidServiceImplementation         Service implementation 'q.Impl' is invalid: it must be a non-abstract, non-inner subtype of 'p.S' (or expose a public static no-args 'provider()' method) with a public no-args constructor.  8:41..8:47    "q.Impl"

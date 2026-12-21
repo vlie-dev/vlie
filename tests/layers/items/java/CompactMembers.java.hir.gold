@@ -1,0 +1,35 @@
+## Source
+//! verdict: javac 25.0.5 accept h=21b4d0ff0eb35a95
+@SuppressWarnings("unused")
+void main() {
+    IO.println(value);
+}
+
+int value = 1;
+enum Color { RED }
+@interface Marker {}
+@Marker record Point(int x) {}
+class Helper {}
+interface Task {}
+
+## HIR (CompactMembers.main)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 93..116, kind: EXPR_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["IO"] }) @Some(CstPtr { range: 93..100, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["value"] }) @Some(CstPtr { range: 109..114, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "println", args: [Idx::<Expr<'_>>(1)], type_args: []) @Some(CstPtr { range: 93..115, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 91..118, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (CompactMembers.main)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}

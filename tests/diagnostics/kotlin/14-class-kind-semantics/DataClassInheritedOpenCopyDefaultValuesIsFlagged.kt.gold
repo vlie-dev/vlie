@@ -1,0 +1,10 @@
+## Source
+open class Base {
+    open fun copy(x: Int): Base = this
+}
+data class Derived(val x: Int) : Base()
+        // ^^^^^^^ K14034
+
+## Diagnostics
+  (count: 1)
+K14034    KDataClassCopyOverrideDefaultValues  A 'data class' cannot generate 'copy': it would override the inherited 'copy' from 'Base', but every parameter of a generated 'copy' has a default value, and an override may not declare default values. Make 'Base''s 'copy' final, or drop 'data'.  4:12..4:19    "Derived"

@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7624f4ecdaea546b compiler.err.override.weaker.access(compiler.misc.cant.override,-)@2:67
+class A { public void f() {} } class B extends A { protected void f() {} }
+                                                               // ^ J13005 public-to-protected
+
+## Diagnostics
+  (count: 1)
+J13005    OverrideWeakerAccess                 Cannot assign weaker access privileges ('protected') than the overridden 'public' method. Widen the override's visibility.  2:67..2:68    "f"
+          related  2:23..2:24  "overridden method"

@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=225a6c7a4cae6907 compiler.err.abstract.cant.be.instantiated@2:33
+class T { void f() { Object o = new Runnable(); } }
+                             // ^^^^^^^^^^^^^^ J14008 jdk-interface
+
+## Diagnostics
+  (count: 1)
+J14008    AbstractTypeInstantiation            'Runnable' is abstract and cannot be instantiated. Provide a concrete implementation, e.g. an anonymous class or a lambda.  2:33..2:47    "new Runnable()"

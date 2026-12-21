@@ -1,0 +1,18 @@
+## Source
+//! tests: J33002 a-warning-on-by-default
+//! options: -Werror
+//! compilation: J33002
+//! verdict: javac 25.0.5 reject h=c513cbf82518dbd0 compiler.err.warnings.and.werror@0:0 compiler.warn.attempt.to.synchronize.on.instance.of.value.based.class@7:9
+class WarningsWithWerrorDefault {
+    void m(Integer lock) {
+        synchronized (lock) { //~ J32001
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J32001    SynchronizedOnValueBasedClass        This synchronizes on an instance of value-based class 'Integer', which has no identity to lock. Synchronize on a dedicated lock object.  7:9..7:21     "synchronized"
+
+## Compilation diagnostics
+J33002 This module's compilation reports warnings, and '-Werror' makes javac fail on them. Fix the warnings, or drop '-Werror'.

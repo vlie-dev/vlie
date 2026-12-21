@@ -1,0 +1,979 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use super::*;
+use smol_str::SmolStr;
+
+fn new_db() -> vlie_salsa::VlieDatabase {
+    vlie_salsa::VlieDatabase::new()
+}
+
+#[test]
+fn body_empty() {
+    let body: Body<'static> = Body {
+        exprs: Arena::new(),
+        pats: Arena::new(),
+        stmts: Arena::new(),
+        bindings: Arena::new(),
+        labels: Arena::new(),
+        params: Box::new([]),
+        body_expr: None,
+        anonymous_classes: Box::new([]),
+        local_classes: Box::new([]),
+        for_update_exprs: Box::new([]),
+        loop_condition_tests: Box::new([]),
+        do_while_loops: Box::new([]),
+        statement_exprs: Box::new([]),
+    };
+    assert!(body.exprs.is_empty());
+    assert!(body.params.is_empty());
+}
+
+#[test]
+fn function_body_missing_file_returns_empty_arena() {
+    // When the file does not exist in the database, the lowering returns an
+    // empty fallback body rather than panicking.
+    let db = new_db();
+    let func = FunctionLoc::of_member(&db, FileId::new(1), ItemLoc::top_level(0), 0);
+    let result = function_body(&db, func);
+    // empty_body_with_source_map returns body_expr=None (CST not found — no body at all).
+    assert!(
+        result.body.body_expr.is_none(),
+        "fallback body has no body_expr"
+    );
+    assert!(
+        result.body.exprs.is_empty(),
+        "fallback body has empty expr arena"
+    );
+    assert!(result.body.params.is_empty());
+    let violations = validate_body(&result.body);
+    assert!(
+        violations.is_empty(),
+        "fallback body must be arena-consistent"
+    );
+}
+
+/// ADR-0774: DefId and InferenceResult stay compact so every memoized body
+/// pays minimal resident memory across CLI, LSP, and daemon workloads.
+#[test]
+fn def_id_and_inference_result_sizes_stay_compact() {
+    assert!(
+        std::mem::size_of::<DefId<'static>>() <= 16,
+        "DefId grew to {} bytes",
+        std::mem::size_of::<DefId<'static>>()
+    );
+    assert!(
+        std::mem::size_of::<InferenceResult<'static>>() <= 128,
+        "InferenceResult grew to {} bytes",
+        std::mem::size_of::<InferenceResult<'static>>()
+    );
+    let empty: InferenceResult<'static> = InferenceResult::empty();
+    assert!(!empty.has_extras());
+    assert!(empty.expr_types.is_empty());
+    assert!(empty.call_resolutions.is_empty());
+
+    let high: ExprId<'static> = la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(500));
+    let low: ExprId<'static> = la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(3));
+    let map = SparseMap::from_entries(vec![(high, 20u32), (low, 10u32), (high, 30u32)]);
+    assert_eq!(map.len(), 2);
+    assert_eq!(map.get(low), Some(&10));
+    assert_eq!(map.get(high), Some(&30));
+    let missing: ExprId<'static> = la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(42));
+    assert_eq!(map.get(missing), None);
+}
+
+#[test]
+fn def_id_function() {
+    let db = new_db();
+    let owner = vlie_salsa::TypeId::new(
+        &db,
+        vlie_salsa::DeclOrigin::Error,
+        vlie_salsa::FqName::empty(),
+    );
+    let member_id = MemberId::new(owner, 1);
+    let kind = DefKind::Function(member_id);
+    match &kind {
+        DefKind::Function(mid) => {
+            assert_eq!(mid.owner, owner);
+            assert_eq!(mid.index, 1);
+        }
+        _ => panic!("expected Function variant"),
+    }
+}
+
+#[test]
+fn def_id_local() {
+    let db = new_db();
+    let func = FunctionLoc::of_member(&db, FileId::new(1), ItemLoc::top_level(0), 0);
+    let binding_id: BindingId<'_> = la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(5));
+    let kind = DefKind::Local {
+        body_owner: func,
+        binding: binding_id,
+    };
+    match kind {
+        DefKind::Local {
+            body_owner,
+            binding,
+        } => {
+            assert_eq!(body_owner.file(&db), FileId::new(1));
+            assert_eq!(binding, binding_id);
+        }
+        _ => panic!("expected Local variant"),
+    }
+}
+
+#[test]
+fn def_id_type_param() {
+    let db = new_db();
+    let type_id = vlie_salsa::TypeId::new(
+        &db,
+        vlie_salsa::DeclOrigin::Error,
+        vlie_salsa::FqName::empty(),
+    );
+    let kind = DefKind::TypeParam {
+        owner: type_id,
+        index: 2,
+    };
+    match kind {
+        DefKind::TypeParam { owner, index } => {
+            assert_eq!(index, 2);
+            let _ = owner;
+        }
+        _ => panic!("expected TypeParam variant"),
+    }
+}
+
+#[test]
+fn binding_construction() {
+    let binding: Binding<'static> = Binding {
+        name: SmolStr::new_inline("myVar"),
+        is_mutable: true,
+        annotations: Box::new([]),
+    };
+    assert_eq!(binding.name.as_str(), "myVar");
+    assert!(binding.is_mutable);
+}
+
+#[test]
+fn label_construction() {
+    let label = Label {
+        name: SmolStr::new_inline("loopLabel"),
+    };
+    assert_eq!(label.name.as_str(), "loopLabel");
+}
+
+#[test]
+fn match_arm_construction() {
+    let arm: MatchArm<'static> = MatchArm {
+        pat: la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(0)),
+        guard: None,
+        body: la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(1)),
+        falls_through: false,
+    };
+    assert_eq!(
+        arm.pat,
+        la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(0))
+    );
+    assert!(arm.guard.is_none());
+}
+
+#[test]
+fn catch_clause_construction() {
+    let clause: CatchClause<'static> = CatchClause {
+        binding: la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(3)),
+        exception_types: Box::new([]),
+        body: la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(7)),
+    };
+    assert_eq!(
+        clause.binding,
+        la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(3))
+    );
+}
+
+#[test]
+fn annotation_ref_construction() {
+    let ann: AnnotationRef<'static> = AnnotationRef {
+        name: SmolStr::new_inline("Override"),
+        qualifier: None,
+        arguments: Box::new([]),
+    };
+    assert_eq!(ann.name.as_str(), "Override");
+    assert!(ann.qualifier.is_none());
+}
+
+#[test]
+fn body_source_map_default() {
+    let sm: BodySourceMap<'static> = BodySourceMap::default();
+    assert!(sm.expr_map.is_empty());
+    assert!(sm.diagnostics.is_empty());
+}
+
+#[test]
+fn literal_kinds() {
+    use LiteralKind::*;
+    assert!(matches!(Literal { kind: Unit }.kind, Unit));
+    assert!(matches!(Literal { kind: Bool(true) }.kind, Bool(true)));
+    assert!(matches!(Literal { kind: Int(42) }.kind, Int(42)));
+    assert!(matches!(Literal { kind: Long(42) }.kind, Long(42)));
+    assert!(matches!(
+        Literal {
+            kind: Double(std::f64::consts::PI)
+        }
+        .kind,
+        Double(_)
+    ));
+    assert!(matches!(
+        Literal {
+            kind: Float(std::f32::consts::PI)
+        }
+        .kind,
+        Float(_)
+    ));
+    assert!(matches!(Literal { kind: Char(0x78) }.kind, Char(0x78)));
+    assert!(matches!(Literal { kind: Null }.kind, Null));
+}
+
+#[test]
+fn binary_ops() {
+    use BinaryOp::*;
+    assert!(matches!(Add, Add));
+    assert!(matches!(Sub, Sub));
+    assert!(matches!(Mul, Mul));
+    assert!(matches!(Div, Div));
+    assert!(matches!(Eq, Eq));
+    assert!(matches!(Ne, Ne));
+}
+
+#[test]
+fn unary_ops() {
+    use UnaryOp::*;
+    assert!(matches!(Neg, Neg));
+    assert!(matches!(Not, Not));
+    assert!(matches!(BitNot, BitNot));
+}
+
+#[test]
+fn path_construction() {
+    let path = Path {
+        segments: Box::new([SmolStr::new_inline("foo"), SmolStr::new_inline("bar")]),
+    };
+    assert_eq!(path.segments.len(), 2);
+    assert_eq!(path.segments[0].as_str(), "foo");
+    assert_eq!(path.segments[1].as_str(), "bar");
+}
+
+#[test]
+fn validate_body_clean_body() {
+    use vlie_salsa::TestDb;
+    let mut db = TestDb::new();
+    let (sf, file_id) = db.add_java("class Foo { int bar(int x) { return x + 1; } }");
+    let item_tree = vlie_def::queries::item_tree(&*db, sf);
+    let tree = item_tree.as_ref();
+    if let Some(vlie_def::Item::Class(c)) = tree.items.first()
+        && let Some(vlie_def::MemberItem::Method(_)) = c.members.first()
+    {
+        let func = FunctionLoc::of_member(&*db, file_id, ItemLoc::top_level(0), 0);
+        let result = function_body(&*db, func);
+        let violations = validate_body(&result.body);
+        assert!(
+            violations.is_empty(),
+            "clean body should have no violations: {violations:?}"
+        );
+    }
+}
+
+#[test]
+fn validate_body_detects_dangling_expr_id() {
+    // Construct a body with a StmtId pointing to an ExprId that's out of range.
+    let mut exprs: Arena<Expr<'static>> = Arena::default();
+    let e0 = exprs.alloc(Expr::Missing);
+    let pats: Arena<Pat<'static>> = Arena::default();
+    let mut stmts: Arena<Stmt<'static>> = Arena::default();
+    // Stmt points at ExprId index 99 — well beyond exprs.len() == 1
+    let dangling: ExprId<'static> = la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(99));
+    stmts.alloc(Stmt::Expr(dangling));
+    let body = Body {
+        exprs,
+        pats,
+        stmts,
+        bindings: Arena::default(),
+        labels: Arena::default(),
+        params: Box::new([]),
+        body_expr: Some(e0),
+        anonymous_classes: Box::new([]),
+        local_classes: Box::new([]),
+        for_update_exprs: Box::new([]),
+        loop_condition_tests: Box::new([]),
+        do_while_loops: Box::new([]),
+        statement_exprs: Box::new([]),
+    };
+    let violations = validate_body(&body);
+    assert!(
+        !violations.is_empty(),
+        "dangling ExprId in stmt should be detected"
+    );
+    assert!(violations[0].contains("ExprId"), "should mention ExprId");
+}
+
+#[test]
+fn java_field_body_is_its_own_declarators_initializer() {
+    use vlie_salsa::TestDb;
+    let (mut db, sf) = TestDb::single_java("class C { static final int A = 1, B = A + 1; int c; }");
+    db.seal_workspace();
+    let body = |member| {
+        let func =
+            FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), member);
+        let bwsm = function_body(db.db(), func);
+        bwsm.body.body_expr.map(|e| bwsm.body.exprs[e].clone())
+    };
+    assert!(matches!(
+        body(0),
+        Some(Expr::Literal(crate::Literal {
+            kind: crate::LiteralKind::Int(1),
+            ..
+        }))
+    ));
+    assert!(matches!(body(1), Some(Expr::BinaryOp { .. })));
+    assert!(body(2).is_none());
+}
+
+/// ADR-0766: each declaration whose annotations give values has a body of
+/// them, one statement per value: an array's elements and a nested
+/// annotation's values each one, a record's components in a body of their
+/// own, and a field declaration's annotations in its first variable's body.
+/// No body that reports diagnostics lists them.
+#[test]
+fn annotation_element_values_are_bodies_of_their_own() {
+    use vlie_salsa::TestDb;
+    let (mut db, sf) = TestDb::single_java(
+        "package p;\n\
+         @interface A { Class<?>[] x() default {}; int y() default 0; B b() default @B(1); }\n\
+         @interface B { int value(); }\n\
+         @A(x = {String.class, Integer.class}, b = @B(2))\n\
+         record R(@A(y = 3) int a) {\n  @A(y = 4) int f, g;\n  \
+         @A(y = 5) void m(@A(y = 6) int p) {}\n  @A void none() {}\n}",
+    );
+    db.seal_workspace();
+    let bodies = file_annotation_bodies(db.db(), sf);
+    let shape: Vec<(bool, Annotated, usize)> = bodies
+        .iter()
+        .map(|&func| {
+            let bwsm = function_body(db.db(), func);
+            let values = match bwsm.body.body_expr.map(|e| &bwsm.body.exprs[e]) {
+                Some(Expr::Block { stmts, .. }) => stmts.len(),
+                _ => 0,
+            };
+            (
+                func.in_file_scope(db.db()),
+                func.annotated(db.db()).unwrap(),
+                values,
+            )
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            (false, Annotated::Member(1), 1),
+            (false, Annotated::Member(2), 1),
+            (true, Annotated::Member(2), 3),
+            (false, Annotated::RecordComponents, 1),
+            (false, Annotated::Member(0), 1),
+            (false, Annotated::Member(1), 0),
+            (false, Annotated::Member(2), 2),
+        ]
+    );
+    let listed: Vec<FunctionLoc<'_>> = file_functions(db.db(), sf)
+        .into_iter()
+        .chain(file_field_initializers(db.db(), sf))
+        .collect();
+    assert!(bodies.iter().all(|b| !listed.contains(b)));
+}
+
+/// Each `BodyOwner` interns to a body whose owner, member, annotations and
+/// scope read back as written, and the same address interns to one body.
+#[test]
+fn body_owner_reads_back_from_function_loc() {
+    let db = new_db();
+    let file = FileId::new(1);
+    let class = ItemLoc::top_level(0);
+
+    let member = FunctionLoc::of_member(&db, file, class.clone(), 3);
+    assert_eq!(member.owner(&db), BodyOwner::Member(3));
+    assert_eq!(member.member(&db), Some(3));
+    assert_eq!(member.annotated(&db), None);
+    assert!(!member.in_file_scope(&db));
+    assert_eq!(
+        member,
+        FunctionLoc::new(&db, file, Some(class.clone()), BodyOwner::Member(3), None)
+    );
+
+    let default_constructor = FunctionLoc::new(
+        &db,
+        file,
+        Some(class.clone()),
+        BodyOwner::DefaultConstructor,
+        None,
+    );
+    assert_eq!(default_constructor.member(&db), None);
+    assert_eq!(default_constructor.annotated(&db), None);
+    assert!(!default_constructor.in_file_scope(&db));
+    assert_ne!(default_constructor, member);
+
+    let annotated = [
+        (Some(class.clone()), Annotated::Member(3)),
+        (Some(class.clone()), Annotated::RecordComponents),
+        (None, Annotated::Member(0)),
+        (None, Annotated::Package),
+    ];
+    for (scope, what) in annotated {
+        let body = FunctionLoc::annotations(&db, file, scope.clone(), what);
+        assert_eq!(body.owner(&db), BodyOwner::Annotations(what));
+        assert_eq!(body.member(&db), None);
+        assert_eq!(body.annotated(&db), Some(what));
+        assert_eq!(body.in_file_scope(&db), scope.is_none());
+        assert_eq!(body.item_loc(&db), scope.as_ref());
+        assert_eq!(body, FunctionLoc::annotations(&db, file, scope, what));
+    }
+    // Member 3's annotations are no body of member 3.
+    assert_ne!(
+        FunctionLoc::annotations(&db, file, Some(class), Annotated::Member(3)),
+        member
+    );
+}
+
+#[test]
+fn function_body_has_scope_root() {
+    use vlie_def::{Item, queries::item_tree};
+    use vlie_salsa::TestDb;
+    let (mut db, sf) = TestDb::single_java("class A { void m() { int x = 1; } }");
+    db.seal_workspace();
+    let tree = item_tree(db.db(), sf);
+    let Item::Class(_cls) = &tree.items[0] else {
+        panic!("expected class");
+    };
+    let func_loc = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+    let bwsm = function_body(db.db(), func_loc);
+    // Root scope must be Function kind
+    assert_eq!(
+        bwsm.scopes.scopes[bwsm.scopes.root].kind,
+        ScopeKind::Function
+    );
+    // At least the root scope (Function) plus a Block scope for the method body
+    assert!(bwsm.scopes.scopes.len() >= 2);
+}
+
+/// Regression test for a gap found in review: every Java/Kotlin lowering path that
+/// produces `Expr::Lambda` must push `ScopeKind::Lambda` around its params/body, so a
+/// lambda parameter never leaks into the enclosing scope. Initially only Kotlin's
+/// `{ ... -> ... }` literal form did this; Java lambdas, Kotlin anonymous `fun`
+/// expressions, and Kotlin local function declarations did not.
+#[test]
+fn lambda_param_lands_in_lambda_scope_not_enclosing_scope() {
+    use vlie_def::queries::item_tree;
+    use vlie_salsa::TestDb;
+
+    fn assert_has_lambda_scope(db: &TestDb, sf: vlie_salsa::SourceFile, source_desc: &str) {
+        let _ = item_tree(db.db(), sf);
+        let func_loc =
+            FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+        let bwsm = function_body(db.db(), func_loc);
+        assert!(
+            bwsm.scopes
+                .scopes
+                .iter()
+                .any(|(_, s)| s.kind == ScopeKind::Lambda),
+            "{source_desc}: expected a Lambda scope, found kinds: {:?}",
+            bwsm.scopes
+                .scopes
+                .iter()
+                .map(|(_, s)| s.kind)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    // Java lambda expression `x -> x + 1`.
+    let (mut db, sf) = TestDb::single_java(
+        "class A { java.util.function.Function<Integer,Integer> m() { return x -> x + 1; } }",
+    );
+    db.seal_workspace();
+    assert_has_lambda_scope(&db, sf, "Java lambda");
+
+    // Kotlin anonymous function expression `fun(x: Int) = x + 1`.
+    let (mut db, sf) = TestDb::single_kotlin("fun m() = fun(x: Int) = x + 1");
+    db.seal_workspace();
+    assert_has_lambda_scope(&db, sf, "Kotlin anonymous fun");
+
+    // Kotlin local function declaration `fun inner(x: Int) = x + 1`.
+    let (mut db, sf) =
+        TestDb::single_kotlin("fun m(): Int { fun inner(x: Int) = x + 1\nreturn inner(1) }");
+    db.seal_workspace();
+    assert_has_lambda_scope(&db, sf, "Kotlin local fun decl");
+}
+
+/// Regression test: a Java lambda's `Expr::Lambda::param_types` used to be
+/// unconditionally empty regardless of how many parameters the lambda
+/// declared — `schedule_lambda`'s `all_explicit` check
+/// (`param_types.iter().all(|pt| pt.is_some())`) is vacuously true on an
+/// empty slice, so every implicit-typed Java lambda parameter (`c -> ...`,
+/// the overwhelming majority of real lambdas) silently took the
+/// all-types-known path with zero parameters actually bound, instead of
+/// inferring its type from the surrounding expected functional-interface
+/// type. `param_types` must have one entry per parameter — `None` for an
+/// implicit-typed one, `Some` for an explicit one like `(Integer x) -> ...`.
+#[test]
+fn java_lambda_param_types_has_one_entry_per_parameter() {
+    use vlie_def::queries::item_tree;
+    use vlie_salsa::TestDb;
+
+    fn lambda_param_types(
+        db: &vlie_salsa::VlieDatabase,
+        sf: vlie_salsa::SourceFile,
+    ) -> Box<[Option<vlie_def::TypeRef>]> {
+        let _ = item_tree(db, sf);
+        let func_loc = FunctionLoc::of_member(db, sf.file_id(db), ItemLoc::top_level(0), 0);
+        let bwsm = function_body(db, func_loc);
+        for (_, expr) in bwsm.body.exprs.iter() {
+            if let Expr::Lambda { param_types, .. } = expr {
+                return param_types.clone();
+            }
+        }
+        panic!("no lambda found in body");
+    }
+
+    // Implicit-typed single param: one `None` entry, not zero entries.
+    let (mut db, sf) = TestDb::single_java(
+        "class A { java.util.function.Function<Integer,Integer> m() { return x -> x + 1; } }",
+    );
+    db.seal_workspace();
+    let param_types = lambda_param_types(db.db(), sf);
+    assert_eq!(
+        param_types.len(),
+        1,
+        "one implicit param, got {param_types:?}"
+    );
+    assert!(param_types[0].is_none());
+
+    // Explicit-typed single param: the real declared type is captured.
+    let (mut db, sf) = TestDb::single_java(
+        "class A { java.util.function.Function<Integer,Integer> m() { return (Integer x) -> x + 1; } }",
+    );
+    db.seal_workspace();
+    let param_types = lambda_param_types(db.db(), sf);
+    assert_eq!(
+        param_types.len(),
+        1,
+        "one explicit param, got {param_types:?}"
+    );
+    assert!(param_types[0].is_some());
+}
+
+#[test]
+fn class_init_body_lowers_properties_and_init_blocks() {
+    // A primary-ctor param, two properties (one initialized, one assigned in an
+    // init block), and an init block. The init body should carry the ctor param
+    // as a param and lower the properties + init-block statements into one block.
+    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(
+        "class C(val a: Int) {\n  val b: Int = a\n  var c: Int\n  init { c = a }\n}",
+    );
+    db.seal_workspace();
+    let func = FunctionLoc::class_init(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0));
+    let result = function_body(db.db(), func);
+    let body = &result.body;
+
+    // Primary-constructor parameter `a` is a param binding.
+    assert_eq!(body.params.len(), 1, "one primary-constructor parameter");
+
+    // Property bindings `b` and `c` exist.
+    let names: Vec<&str> = body.bindings.iter().map(|(_, b)| b.name.as_str()).collect();
+    assert!(names.contains(&"a"), "ctor param `a` bound: {names:?}");
+    assert!(names.contains(&"b"), "property `b` bound: {names:?}");
+    assert!(names.contains(&"c"), "property `c` bound: {names:?}");
+
+    // The body is a single block with at least three statements: two property
+    // `let`s and the init-block assignment.
+    let body_expr = body.body_expr.expect("init body present");
+    let Expr::Block { stmts, .. } = &body.exprs[body_expr] else {
+        panic!("init body must be a block");
+    };
+    assert!(
+        stmts.len() >= 3,
+        "block has property lets + init statement, got {}",
+        stmts.len()
+    );
+    let arena_ok = validate_body(body);
+    assert!(
+        arena_ok.is_empty(),
+        "init body arena-consistent: {arena_ok:?}"
+    );
+}
+
+#[test]
+fn class_init_body_empty_class_has_empty_block() {
+    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin("class C");
+    db.seal_workspace();
+    let func = FunctionLoc::class_init(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0));
+    let result = function_body(db.db(), func);
+    // No class body → no body_expr (fallback), and no params.
+    assert!(result.body.params.is_empty());
+}
+
+/// A class's initialization body and its first member's body are two
+/// addresses and two bodies, so a scope of one never indexes the other's
+/// scope tree (REQ-9107).
+#[test]
+fn class_init_and_first_member_are_distinct_bodies() {
+    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(
+        "class C(a: Int) {\n  fun m() { val z = 1 }\n  val b: Int = a\n}",
+    );
+    db.seal_workspace();
+    let file = sf.file_id(db.db());
+    let tree = vlie_def::queries::item_tree(db.db(), sf);
+    let Some(vlie_def::Item::Class(class)) = tree.items.first() else {
+        panic!("one class");
+    };
+    let method = class
+        .members
+        .iter()
+        .position(|m| matches!(m, vlie_def::MemberItem::Method(f) if f.name.as_str() == "m"))
+        .expect("method `m`");
+    let init = FunctionLoc::class_init(db.db(), file, ItemLoc::top_level(0));
+    let member = FunctionLoc::of_member(db.db(), file, ItemLoc::top_level(0), method as u32);
+    assert_ne!(init, member);
+    assert_eq!(init.owner(db.db()), BodyOwner::ClassInit);
+    assert_eq!(init.member(db.db()), None);
+    let names = |func| -> Vec<SmolStr> {
+        function_body(db.db(), func)
+            .body
+            .bindings
+            .iter()
+            .map(|(_, b)| b.name.clone())
+            .collect()
+    };
+    assert_eq!(names(init), ["a", "b"]);
+    assert_eq!(names(member), ["z"]);
+}
+
+/// The text `range` covers in `source`.
+fn text_at(source: &str, range: text_size::TextRange) -> &str {
+    &source[usize::from(range.start())..usize::from(range.end())]
+}
+
+/// ADR-0862: lowering records the Java syntax inference reports at, so the
+/// walk never reads the tree.
+#[test]
+fn java_sites_record_selections_creations_and_catch_alternatives() {
+    let source = "class A { void m(Object o) { o . toString(); \
+                  try { } catch (IllegalStateException | IllegalArgumentException e) { } \
+                  new Object() { }; } }";
+    let (mut db, sf) = vlie_salsa::TestDb::single_java(source);
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+    let bwsm = function_body(db.db(), func);
+    let body_sites = body_sites(db.db(), func);
+    let sites = &body_sites.java;
+
+    let (call, _) = bwsm
+        .body
+        .exprs
+        .iter()
+        .find(|(_, e)| matches!(e, Expr::Call { method_name, .. } if method_name == "toString"))
+        .expect("the call of toString");
+    let selection = sites.member_selections[&call];
+    assert_eq!(text_at(source, selection), ". toString");
+
+    let (creation, _) = bwsm
+        .body
+        .exprs
+        .iter()
+        .find(|(_, e)| matches!(e, Expr::NewAnonymous { .. }))
+        .expect("the anonymous creation");
+    let site = &sites.creations[&creation];
+    assert_eq!(text_at(source, site.new_keyword.expect("new")), "new");
+    assert_eq!(text_at(source, site.class_body_brace.expect("{")), "{");
+
+    let catch = sites
+        .catch_clauses
+        .values()
+        .next()
+        .expect("the catch clause");
+    let alternatives: Vec<&str> = catch
+        .alternatives
+        .iter()
+        .map(|r| text_at(source, *r).trim())
+        .collect();
+    assert_eq!(
+        alternatives,
+        ["IllegalStateException", "IllegalArgumentException"]
+    );
+    assert!(catch.header.is_some());
+}
+
+/// A creation's constructor type arguments, written after the `new`, are
+/// lowered on a plain creation and an anonymous class's alike, and the
+/// created class's own type arguments aren't among them.
+#[test]
+fn java_creations_lower_their_constructor_type_arguments() {
+    let source = "class A { void m() { new <String>B<Integer>(\"x\"); \
+                  new <Long>B<Integer>(1L) { }; new B<Integer>(2); } }";
+    let (mut db, sf) = vlie_salsa::TestDb::single_java(source);
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+    let bwsm = function_body(db.db(), func);
+    let named = |type_args: &[vlie_def::TypeRef]| -> Vec<String> {
+        type_args
+            .iter()
+            .map(|t| match t {
+                vlie_def::TypeRef::Named { name, .. } => name.as_str().to_owned(),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    };
+    let written: Vec<Vec<String>> = bwsm
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(_, e)| match e {
+            Expr::New { type_args, .. } | Expr::NewAnonymous { type_args, .. } => {
+                Some(named(type_args))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        written,
+        [vec!["String".to_owned()], vec!["Long".to_owned()], vec![]]
+    );
+}
+
+/// ADR-0862: lowering records where a Kotlin simple name stands, so the
+/// walk classifies it without the tree.
+#[test]
+fn kotlin_sites_record_qualifiers_and_implicit_it() {
+    let source = "fun f(xs: List<Int>) { xs.map { it + 1 } }";
+    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(source);
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+    let bwsm = function_body(db.db(), func);
+    let body_sites = body_sites(db.db(), func);
+    let sites = &body_sites.kotlin;
+    let path_named = |name: &str| {
+        bwsm.body
+            .exprs
+            .iter()
+            .find(
+                |(_, e)| matches!(e, Expr::Path(p) if p.segments.last().is_some_and(|s| s == name)),
+            )
+            .map(|(id, _)| id)
+            .unwrap_or_else(|| panic!("a path named {name}"))
+    };
+    let xs = path_named("xs");
+    let it = path_named("it");
+    assert!(sites.qualifier_names.contains(&xs));
+    assert!(!sites.qualifier_names.contains(&it));
+    assert!(sites.implicit_it.contains(&it));
+    let names: Vec<&str> = sites.dotted_names[&xs]
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(names, ["xs", "map"]);
+}
+
+/// Each `it` of a lambda with no parameter list is its implicit parameter,
+/// the second as the first though the lambda is read once, and an `it` of a
+/// lambda that declares parameters isn't.
+#[test]
+fn kotlin_sites_record_every_implicit_it_of_a_lambda() {
+    let source = "fun f(xs: List<Int>) { xs.map { it + it }; xs.map { x -> it } }";
+    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(source);
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+    let bwsm = function_body(db.db(), func);
+    let sites = body_sites(db.db(), func);
+    let its: Vec<bool> = bwsm
+        .body
+        .exprs
+        .iter()
+        .filter(|(_, e)| matches!(e, Expr::Path(p) if p.segments.last().is_some_and(|s| s == "it")))
+        .map(|(id, _)| sites.kotlin.implicit_it.contains(&id))
+        .collect();
+    assert_eq!(its, [true, true, false]);
+}
+
+/// A Kotlin class's initialization body carries its sites too, because
+/// inference walks a property's delegate over it: a qualified delegate
+/// receiver is classified from them.
+#[test]
+fn kotlin_class_init_body_records_sites_of_a_qualified_delegate() {
+    let source = "class C { val x: String by a.Factory.create() }";
+    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(source);
+    db.seal_workspace();
+    let func = FunctionLoc::class_init(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0));
+    let bwsm = function_body(db.db(), func);
+    let body_sites = body_sites(db.db(), func);
+    let sites = &body_sites.kotlin;
+    let (a, _) = bwsm
+        .body
+        .exprs
+        .iter()
+        .find(|(_, e)| matches!(e, Expr::Path(p) if p.segments.last().is_some_and(|s| s == "a")))
+        .expect("the delegate's receiver `a`");
+    assert!(sites.qualifier_names.contains(&a));
+    let names: Vec<&str> = sites.dotted_names[&a]
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(names, ["a", "Factory", "create"]);
+}
+
+/// A Java field access records the names it spells only when every
+/// receiver under it is a name, each access building on its receiver's.
+#[test]
+fn java_qualified_names_cover_pure_name_chains_only() {
+    let source = "class A { Object m() { java.util.UUID.randomUUID(); return f().g.h; } \
+                  Object f() { return null; } }";
+    let (mut db, sf) = vlie_salsa::TestDb::single_java(source);
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+    let bwsm = function_body(db.db(), func);
+    let body_sites = body_sites(db.db(), func);
+    let sites = &body_sites.java;
+    let access = |name: &str| {
+        bwsm.body
+            .exprs
+            .iter()
+            .find(|(_, e)| matches!(e, Expr::FieldAccess { name: n, .. } if n == name))
+            .map(|(id, _)| id)
+            .unwrap_or_else(|| panic!("the access of {name}"))
+    };
+    let spelled =
+        |name: &str| -> Option<Vec<SmolStr>> { sites.qualified_name(&bwsm.body, access(name)) };
+    assert_eq!(spelled("util"), Some(vec!["java".into(), "util".into()]));
+    assert_eq!(
+        spelled("UUID"),
+        Some(vec!["java".into(), "util".into(), "UUID".into()])
+    );
+    assert_eq!(
+        spelled("g"),
+        None,
+        "an access through a call spells no name"
+    );
+    assert_eq!(spelled("h"), None, "nor does one above it");
+}
+
+#[test]
+fn java_annotated_class_literals_names_method_refs_and_recovery_lower_cleanly() {
+    use vlie_common::SyntaxKind;
+    use vlie_def::PrimitiveType;
+    use vlie_salsa::TestDb;
+
+    let valid = "@interface A {}\n\
+        class C {\n\
+            static int f;\n\
+            void m() {\n\
+                Class<?> a = int @A [].class;\n\
+                Class<?> b = C @A [].class;\n\
+                int x = @A C.f;\n\
+                Object r = int::new;\n\
+            }\n\
+        }\n";
+    let (mut db, sf) = TestDb::single_java(valid);
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(1), 1);
+    let bwsm = function_body(db.db(), func);
+    assert!(
+        !bwsm
+            .body
+            .exprs
+            .iter()
+            .any(|(_, e)| matches!(e, Expr::Missing)),
+        "annotated array class literals, annotated qualified names, and int::new must not produce Expr::Missing"
+    );
+    let has_prim_array_lit = bwsm.body.exprs.iter().any(|(_, e)| {
+        matches!(
+            e,
+            Expr::ClassLiteral(TypeRef::Array { element })
+                if matches!(element.as_ref(), TypeRef::Primitive(PrimitiveType::Int))
+        )
+    });
+    assert!(
+        has_prim_array_lit,
+        "expected int @A [].class as ClassLiteral(int[])"
+    );
+    let has_class_array_lit = bwsm.body.exprs.iter().any(|(_, e)| {
+        matches!(
+            e,
+            Expr::ClassLiteral(TypeRef::Array { element })
+                if matches!(element.as_ref(), TypeRef::Named { name, .. } if name.as_str() == "C")
+        )
+    });
+    assert!(
+        has_class_array_lit,
+        "expected C @A [].class as ClassLiteral(C[])"
+    );
+    let (field, receiver) = bwsm
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, expr)| match expr {
+            Expr::FieldAccess { receiver, name } if name == "f" => Some((id, *receiver)),
+            _ => None,
+        })
+        .expect("expected @A C.f as FieldAccess(C, f)");
+    assert!(matches!(&bwsm.body.exprs[receiver], Expr::Path(p) if p.segments.as_ref() == ["C"]));
+    for (id, kind) in [
+        (receiver, SyntaxKind::NAME_REF),
+        (field, SyntaxKind::NAME_EXPR),
+    ] {
+        let ptr = bwsm
+            .source_map
+            .expr_map_back
+            .get(id)
+            .unwrap()
+            .as_ref()
+            .unwrap();
+        assert_eq!(bwsm.source_map.expr_map.get(ptr), Some(&id));
+        assert_eq!(ptr.kind, kind);
+    }
+    let has_prim_ctor_ref = bwsm.body.exprs.iter().any(|(_, e)| {
+        matches!(
+            e,
+            Expr::MethodRef {
+                receiver: None,
+                type_ref: Some(TypeRef::Primitive(PrimitiveType::Int)),
+                method_name,
+                ..
+            } if method_name == "new"
+        )
+    });
+    assert!(
+        has_prim_ctor_ref,
+        "expected int::new as MethodRef(int, new)"
+    );
+
+    // Malformed primitive in value position (`Object c = int;`) must bind
+    // Expr::Missing to a real SyntaxKind::ERROR node (REQ-2606).
+    let invalid = "class Bad { void m(int e) { Object c = int; switch (e) { case any; } } }";
+    let (mut db, sf) = TestDb::single_java(invalid);
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+    let bwsm = function_body(db.db(), func);
+    let mut saw_missing = false;
+    for (expr_id, expr) in bwsm.body.exprs.iter() {
+        if matches!(expr, Expr::Missing) {
+            saw_missing = true;
+            let ptr = bwsm
+                .source_map
+                .expr_map_back
+                .get(expr_id)
+                .and_then(|p| p.as_ref())
+                .expect("Expr::Missing must have a source map pointer");
+            assert_eq!(
+                ptr.kind,
+                SyntaxKind::ERROR,
+                "Expr::Missing must map to SyntaxKind::ERROR, got {:?}",
+                ptr.kind
+            );
+        }
+    }
+    assert!(saw_missing, "expected Expr::Missing for `Object c = int;`");
+}

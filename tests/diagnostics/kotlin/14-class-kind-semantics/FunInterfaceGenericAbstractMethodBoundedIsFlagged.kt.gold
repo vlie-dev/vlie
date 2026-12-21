@@ -1,0 +1,9 @@
+## Source
+fun interface Comparer {
+    fun <T : Comparable<T>> compare(a: T, b: T): Int
+                         // ^^^^^^^ K14016
+}
+
+## Diagnostics
+  (count: 1)
+K14016    KFunInterfaceAbstractMethodWithTypeParameters  The abstract method of a 'fun interface' cannot declare type parameters. Remove the type parameters, or drop 'fun'.  2:29..2:36    "compare"

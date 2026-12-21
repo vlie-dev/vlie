@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=906b605847c742bd compiler.err.module.decl.sb.in.module-info.java@2:1 compiler.err.invalid.module.directive@2:15
+module test { bogus some.module; }
+           // ^^^^^ J01020 unknown-directive
+//~^^ J25033
+
+## Diagnostics
+  (count: 2)
+J25033    ModuleDeclarationOutsideModuleInfo   A module declaration belongs in a file named 'module-info.java'. Move it there.  2:1..2:7      "module"
+J01020    JExpectedModuleDirective             A module directive (requires, exports, opens, uses, provides) is required here. Provide a valid directive.  2:15..2:20    "bogus"

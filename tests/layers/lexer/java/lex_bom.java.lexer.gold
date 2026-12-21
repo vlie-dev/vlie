@@ -1,0 +1,11 @@
+## Source
+\u{FEFF}x
+
+## Lexer
+ERROR                        1  "\"
+IDENT                        1  "u"
+L_BRACE                      1  "{"
+IDENT                        4  "FEFF"
+R_BRACE                      1  "}"
+IDENT                        1  "x"
+NEWLINE                      1  "\n"

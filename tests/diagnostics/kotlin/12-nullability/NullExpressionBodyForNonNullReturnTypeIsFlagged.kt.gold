@@ -1,0 +1,7 @@
+## Source
+fun g(): Int = null
+            // ^^^^ K12002
+
+## Diagnostics
+  (count: 1)
+K12002    KNullForNonNullType                  Null cannot be a value of the non-null type 'Int'. Make the type nullable ('Int?'), or provide a non-null value.  1:16..1:20    "null"

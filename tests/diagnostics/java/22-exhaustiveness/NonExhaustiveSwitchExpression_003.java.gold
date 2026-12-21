@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=837fd69f82185b35 compiler.err.not.exhaustive@2:57
+enum Dir { N, S, E, W } class T { int f(Dir d) { return switch (d) { case N -> 0; case S -> 1; }; } }
+                                                     // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ J22001 enum-constant-missing
+
+## Diagnostics
+  (count: 1)
+J22001    NonExhaustiveSwitchExpression        This switch expression does not cover all possible values. Add the missing cases, or a 'default'.  2:57..2:97    "switch (d) { case N -> 0; case S -> 1; }"

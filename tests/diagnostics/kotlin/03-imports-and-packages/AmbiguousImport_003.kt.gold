@@ -1,0 +1,17 @@
+## Source
+// ===== file: p.kt =====
+package p
+interface Shape
+// ===== file: q.kt =====
+package p
+interface Shape
+// ===== file: r.kt =====
+package p
+interface Shape
+// ===== file: main.kt =====
+import p.Shape
+//~^ K03007
+
+## Diagnostics
+  (count: 1)
+K03007    KAmbiguousImport                     Ambiguous import: 'p.Shape' matches more than one declaration under this package and name. Rename one declaration, or remove the duplicate.  11:1..11:15   "import p.Shape"

@@ -1,0 +1,82 @@
+## Source
+//! tests: J24011 local-assigned-before-use
+//! xlint: this-escape
+//! verdict: javac 25.0.5 accept h=03abea49e6b11a55 compiler.warn.possible.this.escape@19:22 compiler.warn.possible.this.escape@28:26 compiler.warn.possible.this.escape@36:26 compiler.warn.possible.this.escape@46:26 compiler.warn.possible.this.escape@60:26 compiler.warn.possible.this.escape@69:22
+// ===== file: p/Registry.java =====
+package p;
+
+public class Registry {
+    public static void add(Object o) {}
+}
+// ===== file: p/Flow.java =====
+package p;
+
+public class Flow {
+    public Flow(Object other, boolean c) {
+        Object o = other;
+        if (c) {
+            o = this;
+        }
+        Registry.add(o);
+        //~^ J24011 local-assigned-before-use
+    }
+
+    public Flow(Object other, int n) {
+        Object o = other;
+        if (n == 1) {
+            o = this;
+        } else if (n == 2) {
+            Registry.add(o);
+            //~^ J24011 local-assigned-before-use
+        }
+    }
+
+    public Flow(Object other, long n) {
+        Object o = other;
+        for (int i = 0; i < n; i++) {
+            Registry.add(o);
+            //~^ J24011 local-assigned-before-use
+            o = this;
+        }
+    }
+
+    public Flow(Object other, short n) {
+        Object o = other;
+        Object q = o;
+        while (n > 0) {
+            Registry.add(q);
+            //~^ J24011 local-assigned-before-use
+            q = o;
+            o = this;
+        }
+    }
+
+    public Flow(Object other, byte n) {
+        Object o = other;
+        try {
+            n++;
+        } catch (IllegalStateException e) {
+            o = this;
+        } catch (RuntimeException e) {
+            Registry.add(o);
+            //~^ J24011 local-assigned-before-use
+        }
+    }
+
+    public Flow(Object other, char n) {
+        Object o = other;
+        o = this;
+        o = other;
+        Registry.add(o);
+        //~^ J24011 local-assigned-before-use
+    }
+}
+
+## Diagnostics
+  (count: 6)
+J24011    PossibleThisEscape                   This can hand 'this' to code a subclass supplies before the subclass is initialized. During construction call only private, static or final methods, and pass 'this' out once it is done.  19:22..19:23  "o"
+J24011    PossibleThisEscape                   This can hand 'this' to code a subclass supplies before the subclass is initialized. During construction call only private, static or final methods, and pass 'this' out once it is done.  28:26..28:27  "o"
+J24011    PossibleThisEscape                   This can hand 'this' to code a subclass supplies before the subclass is initialized. During construction call only private, static or final methods, and pass 'this' out once it is done.  36:26..36:27  "o"
+J24011    PossibleThisEscape                   This can hand 'this' to code a subclass supplies before the subclass is initialized. During construction call only private, static or final methods, and pass 'this' out once it is done.  46:26..46:27  "q"
+J24011    PossibleThisEscape                   This can hand 'this' to code a subclass supplies before the subclass is initialized. During construction call only private, static or final methods, and pass 'this' out once it is done.  60:26..60:27  "o"
+J24011    PossibleThisEscape                   This can hand 'this' to code a subclass supplies before the subclass is initialized. During construction call only private, static or final methods, and pass 'this' out once it is done.  69:22..69:23  "o"

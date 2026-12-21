@@ -1,0 +1,74 @@
+## Source
+//! tests: J32006 written-declared-type
+//! verdict: javac 25.0.5 accept h=174804752aab3940 compiler.warn.attempt.to.use.value.based.where.identity.expected@9:18 compiler.warn.attempt.to.use.value.based.where.identity.expected@11:16 compiler.warn.attempt.to.use.value.based.where.identity.expected@13:9 compiler.warn.attempt.to.use.value.based.where.identity.expected@15:27 compiler.warn.attempt.to.use.value.based.where.identity.expected@17:32 compiler.warn.attempt.to.use.value.based.where.identity.expected@20:18 compiler.warn.attempt.to.use.value.based.where.identity.expected@25:33 compiler.warn.attempt.to.use.value.based.where.identity.expected@29:19 compiler.warn.attempt.to.use.value.based.where.identity.expected@31:22 compiler.warn.attempt.to.use.value.based.where.identity.expected@33:27 compiler.warn.attempt.to.use.value.based.where.identity.expected@36:17 compiler.warn.attempt.to.use.value.based.where.identity.expected@36:64 compiler.warn.attempt.to.use.value.based.where.identity.expected@41:35
+import java.lang.ref.WeakReference;
+import java.util.List;
+import java.util.WeakHashMap;
+import java.util.function.Consumer;
+
+class DeclaredTypes {
+    WeakReference<Integer> field;
+    //~^ J32006 written-declared-type
+    WeakHashMap<Integer, String> map;
+    //~^ J32006 written-declared-type
+    List<WeakReference<Integer>> nested;
+    //~^ J32006 written-declared-type
+    WeakReference<Integer>[] array;
+    //~^ J32006 written-declared-type
+    java.lang.ref.WeakReference<Long> qualified;
+    //~^ J32006 written-declared-type
+
+    WeakReference<Integer> result() {
+    //~^ J32006 written-declared-type
+        return null;
+    }
+
+    void parameter(WeakReference<Integer> p) {
+    //~^ J32006 written-declared-type
+    }
+
+    void body(List<WeakReference<Integer>> list) {
+    //~^ J32006 written-declared-type
+        WeakReference<Integer> local = null;
+        //~^ J32006 written-declared-type
+        for (WeakReference<Integer> each : list) {
+        //~^ J32006 written-declared-type
+        }
+        Consumer<WeakReference<Integer>> typed = (WeakReference<Integer> x) -> {};
+        //~^ J32006 written-declared-type
+        //~^^ J32006 written-declared-type
+    }
+
+    record Component(WeakReference<Integer> reference) {
+    //~^ J32006 written-declared-type
+    }
+}
+
+## Diagnostics
+  (count: 13)
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  9:5..9:27     "WeakReference<Integer>"
+          reported  9:18
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  11:5..11:33   "WeakHashMap<Integer, String>"
+          reported  11:16
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  13:5..13:33   "List<WeakReference<Integer>>"
+          reported  13:9
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  15:5..15:29   "WeakReference<Integer>[]"
+          reported  15:27
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Long' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  17:5..17:38   "java.lang.ref.WeakReference<Long>"
+          reported  17:32
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  20:5..20:27   "WeakReference<Integer>"
+          reported  20:18
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  25:20..25:42  "WeakReference<Integer>"
+          reported  25:33
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  29:15..29:43  "List<WeakReference<Integer>>"
+          reported  29:19
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  31:9..31:31   "WeakReference<Integer>"
+          reported  31:22
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  33:14..33:36  "WeakReference<Integer>"
+          reported  33:27
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  36:9..36:41   "Consumer<WeakReference<Integer>>"
+          reported  36:17
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  36:51..36:73  "WeakReference<Integer>"
+          reported  36:64
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  41:22..41:44  "WeakReference<Integer>"
+          reported  41:35

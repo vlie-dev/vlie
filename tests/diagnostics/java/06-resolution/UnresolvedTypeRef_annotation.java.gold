@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=38dcf02a7dac2305 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@3:6
+class Anns {
+    @Missing
+//~^ J06007 unresolved-annotation-type
+    void m() {}
+}
+
+## Diagnostics
+  (count: 1)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  3:6..3:13     "Missing"

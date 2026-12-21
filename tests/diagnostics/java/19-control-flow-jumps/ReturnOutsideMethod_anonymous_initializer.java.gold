@@ -1,0 +1,18 @@
+## Source
+//! verdict: javac 25.0.5 reject h=72c44102cd3cd1da compiler.err.initializer.must.be.able.to.complete.normally@5:13 compiler.err.ret.outside.meth@6:17
+class Foo {
+    void f() {
+        Object o = new Object() {
+            {
+                return;
+//              ^^^^^^^ J19006 return-in-anonymous-class-initializer
+//~^^^ J20002 return-in-initializer
+            }
+        };
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J20002    InitializerCannotCompleteNormally    This initializer block cannot complete normally. Remove the always-throwing or infinite-loop path so control can reach its end.  5:13..9:14    "{\n                return;\n//              ^^^^^^^ J19006 return-in-anonymous-class-initializer\n//~^^^ J20002 return-in-initializer\n            }"
+J19006    JReturnOutsideMethod                 'return' outside method                             6:17..6:24    "return;"

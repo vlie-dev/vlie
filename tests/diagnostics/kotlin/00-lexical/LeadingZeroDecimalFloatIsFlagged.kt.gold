@@ -1,0 +1,7 @@
+## Source
+val n = 0123.5
+     // ^^^^^^ K00035
+
+## Diagnostics
+  (count: 1)
+K00035    KLeadingZeroInDecimalLiteral         leading zeros are not allowed in a decimal literal  1:9..1:15     "0123.5"

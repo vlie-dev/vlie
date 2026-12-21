@@ -1,0 +1,22 @@
+## Source
+// ===== file: r/Rule.java =====
+package r;
+
+public class Rule {
+    public String message = "";
+
+    public void apply(Object target, Object context) {
+    }
+}
+
+// ===== file: k/Use.kt =====
+package k
+
+import r.Rule
+
+fun configured(): Int = Rule().apply { message = "x" }.message.length
+                     // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ K46001
+
+## Diagnostics
+  (count: 1)
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  16:25..16:70  "Rule().apply { message = "x" }.message.length"

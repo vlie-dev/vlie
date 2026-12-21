@@ -1,0 +1,16 @@
+## Source
+class A {
+    var count: Int = 0
+        private set
+}
+
+class B {
+    fun bump(a: A) {
+        a.count = 2
+       // ^^^^^ K04003
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K04003    KInvisibleSetter                     Cannot assign to 'count': its setter is private in 'A'. Widen the setter visibility, or assign within 'A'.  8:11..8:16    "count"

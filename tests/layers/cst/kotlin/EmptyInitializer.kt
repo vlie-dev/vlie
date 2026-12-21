@@ -1,0 +1,4 @@
+fun f() {
+    val x =
+    val y = 1
+}

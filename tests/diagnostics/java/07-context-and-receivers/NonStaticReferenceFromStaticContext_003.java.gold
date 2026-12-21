@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=2133e9bbabecff52 compiler.err.non-static.cant.be.ref(-,kindname.variable)@2:47
+class A { int value; static int h() { int v = value; return v; } }
+                                           // ^^^^^ J07001 instance-field-in-static-method
+
+## Diagnostics
+  (count: 1)
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'value' cannot be referenced from a static context. Make it static, or access it through an instance.  2:47..2:52    "value"

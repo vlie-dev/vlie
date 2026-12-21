@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=d89c7767e5d1ceae compiler.err.prob.found.req(compiler.misc.missing.ret.val,-)@2:40
+class T { String g(boolean b) { if (b) return; return "x"; } }
+                                    // ^^^^^^^ J20004 bare-return-in-non-void-method
+
+## Diagnostics
+  (count: 1)
+J20004    MissingReturnValue                   Missing return value — this method must return a 'String'. Provide a value, e.g. 'return 0;'.  2:40..2:47    "return;"

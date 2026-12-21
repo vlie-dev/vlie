@@ -1,0 +1,9 @@
+## Source
+open class Base<T>
+
+class Tri<T> : Base<Tri<Tri<Tri<T>>>>()
+   // ^^^ K09017
+
+## Diagnostics
+  (count: 1)
+K09017    KExpansiveInheritance                Expansive (non-terminating) generic inheritance detected through type parameter 'T'. Break the recursive type-argument chain.  3:7..3:10     "Tri"

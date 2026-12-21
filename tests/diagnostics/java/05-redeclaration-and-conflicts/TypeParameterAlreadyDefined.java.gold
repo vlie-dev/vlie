@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=a84eb9136f2aa653 compiler.err.already.defined(-,kindname.type.variable)@2:15 compiler.err.already.defined(-,kindname.type.variable)@4:9
+class Pair<T, T> {
+//            ^ J05008 class-type-parameter-listed-twice
+    <U, U> void swap() {}
+//      ^ J05008 method-type-parameter-listed-twice
+}
+
+## Diagnostics
+  (count: 2)
+J05008    TypeParameterAlreadyDefined          Type parameter 'T' is already declared in this list. Rename one of them.  2:15..2:16    "T"
+J05008    TypeParameterAlreadyDefined          Type parameter 'U' is already declared in this list. Rename one of them.  4:9..4:10     "U"

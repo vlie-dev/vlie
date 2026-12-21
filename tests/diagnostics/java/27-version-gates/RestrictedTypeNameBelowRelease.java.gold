@@ -1,0 +1,15 @@
+## Source
+//! tests: J27015 type-declared-with-restricted-name
+//! release: 9
+//! verdict: javac 25.0.5 accept h=13f4f36932c38858 compiler.warn.restricted.type.not.allowed@5:11 compiler.warn.restricted.type.not.allowed@7:11
+class Names {
+    class var {}
+    //~^ J27015 type-declared-with-restricted-name
+    class yield {}
+    //~^ J27015 type-declared-with-restricted-name
+}
+
+## Diagnostics
+  (count: 2)
+J27015    RestrictedTypeNameBelowRelease       'var' names a type here, which a later release forbids: it is a restricted identifier from Java 10 ('var') or 14 ('yield'). Choose another name.  5:11..5:14    "var"
+J27015    RestrictedTypeNameBelowRelease       'yield' names a type here, which a later release forbids: it is a restricted identifier from Java 10 ('var') or 14 ('yield'). Choose another name.  7:11..7:16    "yield"

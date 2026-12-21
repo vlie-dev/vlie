@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=0094e840d2da687e compiler.err.expected@2:11 compiler.err.class.method.or.field.expected@2:20
+class Foo<double @B> { }
+              // ^ J01040 annotation-after-primitive
+
+## Diagnostics
+  (count: 1)
+J01040    JUnexpectedInTypeParams              This token cannot appear in a type parameter. Provide a valid type parameter (e.g. 'T extends Foo').  2:18..2:19    "@"
+          reported  2:11

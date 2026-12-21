@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e435e866d42edb31 compiler.err.class.not.allowed@2:25
+class T { void f() { l: class C {} } }
+//                      ^^^^^^^^^^ J01075 class-as-labeled-body
+
+## Diagnostics
+  (count: 1)
+J01075    JStatementNotExpected                A type declaration is not allowed as the body of a control-flow statement. Wrap it in a block '{ ... }', or move it out.  2:25..2:35    "class C {}"

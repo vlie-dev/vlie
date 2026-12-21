@@ -1,0 +1,23 @@
+## Source
+//! expect: none
+//! verdict: javac 25.0.5 accept h=c92dd16c2644137c
+class Literals {
+    int intLiteral() {
+        return 42;
+    }
+
+    boolean boolLiteral() {
+        return true;
+    }
+
+    char charLiteral() {
+        return 'x';
+    }
+
+    double floatLiteral() {
+        return 3.14;
+    }
+}
+
+## Diagnostics
+  (count: 0)

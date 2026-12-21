@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=01db3dba54d30777 compiler.err.varargs.and.old.array.syntax@3:25
+class Params {
+    void f(int... values[]) {}
+//~^ J01084 brackets-after-a-varargs-name
+}
+
+## Diagnostics
+  (count: 1)
+J01084    JVarargsAndOldArraySyntax            A variable arity parameter cannot also have brackets after its name. Move the brackets to the type, before '...'.  3:25..3:27    "[]"

@@ -1,0 +1,39 @@
+## Source
+class DoWhile {
+    int next_power(int n) {
+        int p = 1;
+        do {
+            p *= 2;
+        } while (p < n);
+        return p;
+    }
+}
+
+## CFG (DoWhile.next_power)
+entry=bb0 exit=bb1 locals=2
+bb0:
+    expr e0
+    declare v1
+    write v1
+    goto bb2
+bb1:
+    unreachable
+bb2:
+    read v1
+    expr e2
+    write v1
+    goto bb3
+bb3:
+    read v1
+    read v0
+    expr e7
+    branch -> bb6 | bb5
+bb4:
+    read v1
+    return
+bb5:
+    goto bb4
+bb6:
+    goto bb7
+bb7:
+    goto bb2

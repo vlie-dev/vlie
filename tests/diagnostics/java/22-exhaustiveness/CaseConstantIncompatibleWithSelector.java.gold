@@ -1,0 +1,33 @@
+## Source
+//! verdict: javac 25.0.5 reject h=902e9fbfb40edd7e compiler.err.not.exhaustive.statement@5:9 compiler.err.constant.label.not.compatible@7:18 compiler.err.constant.label.not.compatible@13:18 compiler.err.constant.label.not.compatible@20:18
+class T {
+    static final int K = 3;
+    void a(Object o) {
+        switch (o) {
+//~^ J22002
+            case 0:
+//               ^ J22013 int-constant-on-object
+        }
+    }
+    void b(CharSequence s) {
+        switch (s) {
+            case "x": break;
+//               ^^^ J22013 string-constant-on-charsequence
+            default:
+        }
+    }
+    void c(Object o) {
+        switch (o) {
+            case K -> {}
+//               ^ J22013 int-constant-on-object
+            default -> {}
+        }
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J22002    NonExhaustiveSwitchStatement         This switch statement does not cover all possible values. Add the missing cases, or a 'default'.  5:9..9:10     "switch (o) {\n//~^ J22002\n            case 0:\n//               ^ J22013 int-constant-on-object\n        }"
+J22013    CaseConstantIncompatibleWithSelector  A constant label of type 'int' can't match a selector of type 'Object'. Use a type pattern, or switch over a primitive, its box, 'String' or an enum.  7:18..7:19    "0"
+J22013    CaseConstantIncompatibleWithSelector  A constant label of type 'String' can't match a selector of type 'CharSequence'. Use a type pattern, or switch over a primitive, its box, 'String' or an enum.  13:18..13:21  ""x""
+J22013    CaseConstantIncompatibleWithSelector  A constant label of type 'int' can't match a selector of type 'Object'. Use a type pattern, or switch over a primitive, its box, 'String' or an enum.  20:18..20:19  "K"

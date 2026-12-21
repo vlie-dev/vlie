@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7d2173252f9ffadc compiler.err.cant.ref.before.ctor.called@2:37
+class C { int v; C(int x) { int w = v; this(); } C() {} }
+                                 // ^ J24002 field-read-before-this-call
+
+## Diagnostics
+  (count: 1)
+J24002    ReferenceBeforeConstructorCalled     'v' may only be referenced after an explicit constructor invocation. Move the read after the 'super()'/'this()' call.  2:37..2:38    "v"

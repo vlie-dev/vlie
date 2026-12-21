@@ -1,0 +1,354 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! J04007 `AuxiliaryClassUse`: a type position, a creation or an annotation's
+//! name included, that names a top-level class from another source file
+//! whose name isn't that file's. A static qualifier in a body, `Helper.v`, is
+//! type inference's.
+
+use smol_str::SmolStr;
+use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
+use vlie_parser::SyntaxNode;
+
+use super::annotations::annotation_scope_anchor;
+use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+
+pub struct AuxiliaryClassUseCheck;
+
+impl SemanticCheck for AuxiliaryClassUseCheck {
+    fn name(&self) -> &'static str {
+        "AuxiliaryClassUseCheck"
+    }
+
+    fn codes(&self) -> &'static [DiagnosticKind] {
+        &[DiagnosticKind::AuxiliaryClassUse]
+    }
+
+    fn visitor(&self) -> Box<dyn SemanticVisitor> {
+        Box::new(AuxiliaryClassUseVisitor)
+    }
+}
+
+struct AuxiliaryClassUseVisitor;
+
+impl SemanticVisitor for AuxiliaryClassUseVisitor {
+    fn interested_kinds(&self) -> &'static [SyntaxKind] {
+        &[
+            SyntaxKind::CLASS_TYPE,
+            SyntaxKind::ANNOTATION,
+            SyntaxKind::IMPORT_DECL,
+        ]
+    }
+
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        if !cx.check_enabled(DiagnosticKind::AuxiliaryClassUse) {
+            return;
+        }
+        vlie_common::counters::record_check(DiagnosticKind::AuxiliaryClassUse);
+        if node.kind() == SyntaxKind::IMPORT_DECL {
+            report_import(node, cx, out);
+            return;
+        }
+        if node
+            .ancestors()
+            .any(|a| matches!(a.kind(), SyntaxKind::IMPORT_DECL | SyntaxKind::ERROR))
+            || (node.kind() != SyntaxKind::ANNOTATION
+                && node
+                    .ancestors()
+                    .any(|a| a.kind() == SyntaxKind::PACKAGE_DECL))
+        {
+            return;
+        }
+        let header_of = class_header_of(node);
+        // javac attributes an annotation's name as it does a type's
+        // (`Attr.checkIdInternal`), the package declaration's annotations
+        // included; the package's own name is no type. An annotation's name
+        // ends at its arguments' `(`.
+        let anchor = if node.kind() == SyntaxKind::ANNOTATION {
+            annotation_scope_anchor(node)
+        } else {
+            node.clone()
+        };
+        let name_part: Vec<_> = node
+            .children_with_tokens()
+            .take_while(|e| e.kind() != SyntaxKind::L_PAREN)
+            .collect();
+        let segments: Vec<vlie_parser::SyntaxToken> = name_part
+            .iter()
+            .filter_map(|e| e.as_node())
+            .filter(|c| c.kind() == SyntaxKind::NAME_REF)
+            .filter_map(|n| {
+                n.children_with_tokens()
+                    .filter_map(|e| e.into_token())
+                    .find(|t| t.kind() == SyntaxKind::IDENT)
+            })
+            .collect();
+        // Each name of a qualified name that selects a class is checked, the
+        // qualifier's classes included, as `Attr.visitSelect` checks each
+        // class it selects: `Helper.Inner` reports `Helper`.
+        for len in 1..=segments.len() {
+            let (last, qualifier) = segments[..len].split_last().expect("len is at least 1");
+            let type_ref = vlie_def::TypeRef::named(
+                qualifier
+                    .iter()
+                    .map(|t| vlie_def::Name::new(t.text()))
+                    .collect::<Vec<_>>(),
+                vlie_def::Name::new(last.text()),
+            );
+            let Some(tid) = cx.resolve_type_ref_at(&anchor, &type_ref) else {
+                continue;
+            };
+            let Some(declared_in) = vlie_def::auxiliary_class_file(cx.db(), tid) else {
+                continue;
+            };
+            if declared_in == cx.file().file_id(cx.db()) {
+                continue;
+            }
+            // The class name a class header names is checked before the
+            // auxiliary class may be marked, unless a class this file
+            // completes earlier named it (ADR-0580).
+            if let Some(decl) = &header_of
+                && !from_another_compilation(cx, declared_in)
+                && !named_by_an_earlier_class(cx, decl, tid)
+            {
+                continue;
+            }
+            // A qualified name, `p.Helper`, is a selection javac reports at
+            // its `.`, so the range is the `.` and the selected name
+            // (ADR-0531).
+            let dot = name_part.iter().filter_map(|e| e.as_token()).rfind(|t| {
+                t.kind() == SyntaxKind::DOT && t.text_range().end() <= last.text_range().start()
+            });
+            let range = dot.map_or(last.text_range(), |dot| {
+                rowan::TextRange::new(dot.text_range().start(), last.text_range().end())
+            });
+            out.push(Diagnostic::with_args(
+                DiagnosticKind::AuxiliaryClassUse,
+                range,
+                [
+                    SmolStr::new(last.text()),
+                    declaring_file_name(cx, declared_in),
+                ],
+            ));
+        }
+    }
+}
+
+/// J04007 for each auxiliary class an import's name selects, `Helper` in
+/// `import p.Helper.Inner;`, `import p.Helper;` or `import p.Helper.*;`,
+/// when another compilation declares the class.
+///
+/// javac attributes an import's name in `TypeEnter.ImportsPhase`, before
+/// any header of the file's classes. A class read from a class file is
+/// marked auxiliary as soon as `ClassReader` reads its `SourceFile`
+/// attribute, so an import of one from another compilation always warns. A
+/// class of the same compilation is marked only once its header completes,
+/// which happens before the import only when the compilation's order puts
+/// its file, or a file whose classes name it, first; no order is known, so
+/// that import is left out, as a class header's name is (ADR-0580).
+fn report_import(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    let tokens: Vec<vlie_parser::SyntaxToken> = node
+        .descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(|t| matches!(t.kind(), SyntaxKind::IDENT | SyntaxKind::DOT))
+        .collect();
+    let segments: Vec<&vlie_parser::SyntaxToken> = tokens
+        .iter()
+        .filter(|t| t.kind() == SyntaxKind::IDENT)
+        .collect();
+    // An import's name is fully qualified, so its first name is a package
+    // and no class.
+    for len in 2..=segments.len() {
+        let (last, qualifier) = segments[..len].split_last().expect("len is at least 2");
+        let type_ref = vlie_def::TypeRef::named(
+            qualifier
+                .iter()
+                .map(|t| vlie_def::Name::new(t.text()))
+                .collect::<Vec<_>>(),
+            vlie_def::Name::new(last.text()),
+        );
+        let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
+            continue;
+        };
+        let Some(declared_in) = vlie_def::auxiliary_class_file(cx.db(), tid) else {
+            continue;
+        };
+        if !from_another_compilation(cx, declared_in) {
+            continue;
+        }
+        let dot = tokens.iter().rfind(|t| {
+            t.kind() == SyntaxKind::DOT && t.text_range().end() <= last.text_range().start()
+        });
+        let range = dot.map_or(last.text_range(), |dot| {
+            rowan::TextRange::new(dot.text_range().start(), last.text_range().end())
+        });
+        out.push(Diagnostic::with_args(
+            DiagnosticKind::AuxiliaryClassUse,
+            range,
+            [
+                SmolStr::new(last.text()),
+                declaring_file_name(cx, declared_in),
+            ],
+        ));
+    }
+}
+
+/// Whether `declared_in` belongs to a compilation other than the file
+/// under analysis, so javac reads its classes from class files and marks an
+/// auxiliary one before any use: another compilation, or, where the files
+/// have none, another build module, which each compile on their own. An
+/// unknown compilation or module is never another.
+fn from_another_compilation(cx: &SemanticContext<'_>, declared_in: vlie_common::FileId) -> bool {
+    let db = cx.db();
+    let own = cx.file().file_id(db);
+    let compilations = db
+        .file_compilations()
+        .map(|c| (c.compilation_of(db, own), c.compilation_of(db, declared_in)));
+    if let Some((Some(own), Some(theirs))) = compilations {
+        return own != theirs;
+    }
+    let modules = db
+        .module_assignments()
+        .map(|a| (a.module_of(db, own), a.module_of(db, declared_in)));
+    matches!(modules, Some((Some(own), Some(theirs))) if own != theirs)
+}
+
+const TYPE_DECLS: &[SyntaxKind] = &[
+    SyntaxKind::CLASS_DECL,
+    SyntaxKind::INTERFACE_DECL,
+    SyntaxKind::ENUM_DECL,
+    SyntaxKind::RECORD_DECL,
+    SyntaxKind::ANNOTATION_DECL,
+];
+
+/// The class whose hierarchy `node` names, when `node` is an annotation of
+/// the declaration of a class that isn't local, or a class it names in its
+/// `extends` or `implements` clause, type arguments left out.
+///
+/// javac checks these names while `TypeEnter.HierarchyPhase` completes the
+/// class (`markDeprecated`, `attribSuperTypes`), and a class is marked
+/// auxiliary only once `TypeEnter.HeaderPhase` completes it, which for a
+/// class first named there comes later in the same round. A name is
+/// therefore reported only when a round before this class's already
+/// completed the named class's header, which depends on the order of the
+/// compilation's files, chosen by the build tool (ADR-0580).
+fn class_header_of(node: &SyntaxNode) -> Option<SyntaxNode> {
+    let parent = node.parent()?;
+    let decl = match (node.kind(), parent.kind()) {
+        (SyntaxKind::ANNOTATION, SyntaxKind::MODIFIER_LIST) => parent.parent()?,
+        (
+            SyntaxKind::CLASS_TYPE,
+            SyntaxKind::SUPER_CLASS | SyntaxKind::EXTENDS_LIST | SyntaxKind::IMPLEMENTS_LIST,
+        ) => parent.parent()?,
+        _ => return None,
+    };
+    (TYPE_DECLS.contains(&decl.kind()) && !is_local(&decl)).then_some(decl)
+}
+
+/// Whether a class of this file that javac completes in a round before
+/// `decl`'s names `target` in its header or the signatures of its members,
+/// which completes `target` through its header in that round.
+///
+/// `Enter.complete` completes the classes in the order it entered them, a
+/// class before the classes nested in it, and a round completes the class
+/// with every class its hierarchy names; a class before `decl` that names
+/// `decl` there pulls `decl` into its own round, so nothing is certain then.
+fn named_by_an_earlier_class<'db>(
+    cx: &SemanticContext<'db>,
+    decl: &SyntaxNode,
+    target: vlie_salsa::TypeId<'db>,
+) -> bool {
+    let root = decl.ancestors().last().unwrap_or_else(|| decl.clone());
+    let start = decl.text_range().start();
+    let earlier: Vec<SyntaxNode> = root
+        .descendants()
+        .filter(|d| TYPE_DECLS.contains(&d.kind()) && !is_local(d))
+        .take_while(|d| d.text_range().start() < start)
+        .collect();
+    let named_by = |class: &SyntaxNode| -> Vec<vlie_salsa::TypeId<'db>> {
+        signature_names(class)
+            .into_iter()
+            .filter_map(|d| {
+                if d.kind() == SyntaxKind::ANNOTATION {
+                    super::annotations::annotation_type_ref(&d)
+                        .and_then(|r| cx.resolve_type_ref_at(&annotation_scope_anchor(&d), &r))
+                } else {
+                    cx.resolve_type_ref_at(&d, &vlie_def::java_type_ref(&d))
+                }
+            })
+            .collect()
+    };
+    let names: Vec<Vec<vlie_salsa::TypeId<'db>>> = earlier.iter().map(named_by).collect();
+    let this = super::checked::class_self_tid(cx, decl);
+    if this.is_some_and(|this| names.iter().flatten().any(|&t| t == this)) {
+        return false;
+    }
+    names.iter().flatten().any(|&t| t == target)
+}
+
+/// The class types and annotations a class's header and its members'
+/// signatures name: the names `TypeEnter` attributes while it completes the
+/// class, before any body or initializer, and before any class nested in it.
+fn signature_names(class: &SyntaxNode) -> Vec<SyntaxNode> {
+    class
+        .descendants()
+        .filter(|d| matches!(d.kind(), SyntaxKind::CLASS_TYPE | SyntaxKind::ANNOTATION))
+        .filter(|d| {
+            d.ancestors().skip(1).take_while(|a| a != class).all(|a| {
+                matches!(
+                    a.kind(),
+                    SyntaxKind::MODIFIER_LIST
+                        | SyntaxKind::SUPER_CLASS
+                        | SyntaxKind::EXTENDS_LIST
+                        | SyntaxKind::IMPLEMENTS_LIST
+                        | SyntaxKind::PERMITS_LIST
+                        | SyntaxKind::TYPE_PARAM_LIST
+                        | SyntaxKind::TYPE_PARAM
+                        | SyntaxKind::TYPE_BOUND
+                        | SyntaxKind::TYPE_ARG_LIST
+                        | SyntaxKind::WILDCARD_TYPE
+                        | SyntaxKind::ARRAY_TYPE
+                        | SyntaxKind::CLASS_TYPE
+                        | SyntaxKind::CLASS_BODY
+                        | SyntaxKind::ENUM_BODY
+                        | SyntaxKind::FIELD_DECL
+                        | SyntaxKind::METHOD_DECL
+                        | SyntaxKind::CONSTRUCTOR_DECL
+                        | SyntaxKind::PARAM_LIST
+                        | SyntaxKind::PARAM
+                        | SyntaxKind::THROWS_LIST
+                        | SyntaxKind::RECORD_COMPONENT
+                )
+            })
+        })
+        .collect()
+}
+
+/// Whether a type declaration is local: a block, not a class body, holds it.
+fn is_local(decl: &SyntaxNode) -> bool {
+    decl.ancestors()
+        .skip(1)
+        .find(|a| {
+            matches!(
+                a.kind(),
+                SyntaxKind::BLOCK
+                    | SyntaxKind::CLASS_BODY
+                    | SyntaxKind::ENUM_BODY
+                    | SyntaxKind::SOURCE_FILE
+            )
+        })
+        .is_some_and(|a| a.kind() == SyntaxKind::BLOCK)
+}
+
+/// The name of the file that declares an auxiliary class, `Y.java`.
+fn declaring_file_name(cx: &SemanticContext<'_>, file: vlie_common::FileId) -> SmolStr {
+    cx.db()
+        .lookup_file(file)
+        .and_then(|sf| {
+            sf.path(cx.db())
+                .rsplit(['/', '\\'])
+                .next()
+                .map(SmolStr::new)
+        })
+        .unwrap_or_default()
+}

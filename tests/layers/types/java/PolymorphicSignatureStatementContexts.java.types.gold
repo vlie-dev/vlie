@@ -1,0 +1,81 @@
+## Source
+//! release: 25
+//! verdict: javac 25.0.5 accept h=92bd008b6e108b56
+import java.lang.invoke.MethodHandle;
+
+class PolymorphicSignatureStatementContexts {
+    Object calls(MethodHandle mh, boolean ready, int k) throws Throwable {
+        if (ready) mh.invokeExact();
+        else mh.invoke(k);
+        while (!ready) mh.invokeExact(k);
+        for (mh.invoke(); ready; mh.invokeExact(k)) ready = false;
+        switch (k) {
+            case 1 -> mh.invokeExact();
+            default -> mh.invoke();
+        }
+        Object chosen = ready ? mh.invokeExact() : mh.invoke(k);
+        Object yielded = switch (k) {
+            case 1 -> mh.invokeExact();
+            default -> mh.invoke();
+        };
+        return chosen;
+    }
+}
+
+## Inference: PolymorphicSignatureStatementContexts.calls
+  240..245    "ready"               Path                Boolean
+  246..249    " mh"                 Path                MethodHandle!
+  246..263    " mh.invokeExact()"   Call                Unit
+  277..280    " mh"                 Path                MethodHandle!
+  288..289    "k"                   Path                Int
+  277..290    " mh.invoke(k)"       Call                Unit
+  227..291    ""                    If                  Unit
+  308..313    "ready"               Path                Boolean
+  307..313    "!ready"              UnaryOp             Boolean
+  314..317    " mh"                 Path                MethodHandle!
+  330..331    "k"                   Path                Int
+  314..332    " mh.invokeExact(k)"  Call                Unit
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  291..333    ""                    Loop                Unit
+  347..349    "mh"                  Path                MethodHandle!
+  347..358    "mh.invoke()"         Call                Unit
+  359..365    " ready"              Path                Boolean
+  366..369    " mh"                 Path                MethodHandle!
+  382..383    "k"                   Path                Int
+  366..384    " mh.invokeExact(k)"  Call                Unit
+  385..391    " ready"              Path                Boolean
+  393..399    " false"              Literal             Boolean
+  385..399    " ready = false"      Assign              Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  333..400    ""                    Loop                Unit
+  333..400    ""                    Block               Unit
+  417..418    "k"                   Path                Int
+  438..440    " 1"                  Literal             Int
+  443..446    " mh"                 Path                MethodHandle!
+  443..460    " mh.invokeExact()"   Call                Unit
+  484..487    " mh"                 Path                MethodHandle!
+  484..496    " mh.invoke()"        Call                Unit
+  400..507    ""                    Match               Unit
+  531..537    " ready"              Path                Boolean
+  539..542    " mh"                 Path                MethodHandle!
+  539..556    " mh.invokeExact()"   Call                Object!
+  558..561    " mh"                 Path                MethodHandle!
+  569..570    "k"                   Path                Int
+  558..571    " mh.invoke(k)"       Call                Object!
+  531..571    " ready ? mh.invokeExact() : mh.invoke(k)"  If                  Object!
+  606..607    "k"                   Path                Int
+  627..629    " 1"                  Literal             Int
+  632..635    " mh"                 Path                MethodHandle!
+  632..649    " mh.invokeExact()"   Call                Object!
+  673..676    " mh"                 Path                MethodHandle!
+  673..685    " mh.invoke()"        Call                Object!
+  597..696    " switch (k) {"       Match               Object!
+  712..719    " chosen"             Path                Object!
+  697..720    ""                    Return              Nothing
+  225..726    " {"                  Block               Unit

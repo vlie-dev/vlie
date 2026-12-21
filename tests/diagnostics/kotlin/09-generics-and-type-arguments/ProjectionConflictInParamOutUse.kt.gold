@@ -1,0 +1,9 @@
+## Source
+class Consumer<in T>
+
+fun f(): Consumer<out String>? = null
+               // ^^^^^^^^^^ K09007
+
+## Diagnostics
+  (count: 1)
+K09007    KProjectionConflict                  Use-site projection 'out' conflicts with the declaration-site variance 'in' of type parameter 'T'. Remove the projection.  3:19..3:29    "out String"

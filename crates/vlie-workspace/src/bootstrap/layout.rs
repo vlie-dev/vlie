@@ -1,0 +1,546 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The claims each scanned module makes on its source roots, kept after a
+//! scan so a source file created later belongs to the compilations, and
+//! gets the views, versions and placement, the scan would have given it
+//! (ADR-0437, REQ-9906).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use salsa::Setter;
+use smol_str::SmolStr;
+use vlie_common::TargetVersions;
+use vlie_salsa::{CompilationId, Db, FileId, ModulePlacement};
+use vlie_vfs::{FileLanguage, Vfs};
+
+use super::{ModuleRoot, ModuleRoots, file_placement, root_target_versions};
+
+/// How the modules of every scanned root claim a source file, in the order
+/// the scan walks them.
+#[derive(Clone, Debug, Default)]
+pub struct SourceLayout {
+    claims: Vec<RootClaim>,
+    order: crate::layout::SourceOrder,
+}
+
+/// One root's claim on the files under it.
+#[derive(Clone, Debug)]
+struct RootClaim {
+    /// The root's canonical path, as the VFS names its files.
+    root: PathBuf,
+    /// The patterns of files under the root the build's compiler skips.
+    excludes: Vec<String>,
+    /// Whether the root is a module's source path, whose Java files only a
+    /// compiled root's leave unclaimed.
+    source_path: bool,
+    /// Whether the root is the catch-all's, whose files have no module.
+    catch_all: bool,
+    /// Whether a synced project model names the root as sources.
+    trusted: bool,
+    /// Whether the scan that walked the root read a synced project model,
+    /// so a file no synced module claims is outside the default build.
+    synced_scan: bool,
+    module: Option<SmolStr>,
+    compilation: Option<CompilationId>,
+    /// The root's target versions where they differ from the scan's default.
+    versions: Option<TargetVersions>,
+    placement: RootPlacement,
+}
+
+/// Where the module system places a file under a root.
+#[derive(Clone, Debug)]
+enum RootPlacement {
+    /// The class path, or the unnamed module.
+    None,
+    /// The module the project model places every file of the module in.
+    Module(ModulePlacement),
+    /// The module a `--patch-module` directory of the compilation's javac
+    /// arguments names, if any covers the file.
+    Patched {
+        javac: Arc<vlie_salsa::JavacOptions>,
+        workspace_root: PathBuf,
+    },
+}
+
+/// What one compilation of a file records about it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Claimed {
+    module: Option<SmolStr>,
+    compilation: Option<CompilationId>,
+    versions: Option<TargetVersions>,
+    placement: Option<ModulePlacement>,
+}
+
+/// Where a file belongs: its first claim, the further compilations that
+/// compile it as views, and the sets the scan puts its file in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Placement {
+    file: Claimed,
+    views: Vec<Claimed>,
+    catch_all_only: bool,
+    trusted: bool,
+    unbuilt: bool,
+    on_source_path: bool,
+}
+
+/// What a scan knows of one module's roots, to build its claims.
+pub(super) struct ScanContext<'a> {
+    pub(super) workspace_root: &'a Path,
+    pub(super) detected: vlie_common::JavaVersion,
+    pub(super) default_versions: TargetVersions,
+    pub(super) synced_root_count: usize,
+}
+
+impl SourceLayout {
+    /// The claims of `modules`, the last of which is the catch-all, in the
+    /// order discovery walks them: every module's compiled roots, then each
+    /// module's source path, then the catch-all's roots.
+    pub(super) fn new(
+        modules: &[ModuleRoots],
+        scan: &ScanContext<'_>,
+        order: crate::layout::SourceOrder,
+    ) -> Self {
+        let catch_all_index = modules.len().saturating_sub(1);
+        let synced_scan = scan.synced_root_count > 0;
+        let mut claims = Vec::new();
+        for (idx, module) in modules.iter().enumerate() {
+            if idx == catch_all_index {
+                for module in modules {
+                    let (Some(id), Some(entries)) = (&module.id, &module.source_path) else {
+                        continue;
+                    };
+                    let versions = TargetVersions {
+                        java_compiler: scan.detected,
+                        ..module.versions
+                    };
+                    for entry in entries {
+                        claims.push(RootClaim {
+                            root: Vfs::canonical_path(entry),
+                            excludes: Vec::new(),
+                            source_path: true,
+                            catch_all: false,
+                            trusted: true,
+                            synced_scan,
+                            module: Some(id.clone()),
+                            compilation: None,
+                            versions: (versions != scan.default_versions).then_some(versions),
+                            placement: RootPlacement::None,
+                        });
+                    }
+                }
+            }
+            for root in &module.roots {
+                claims.push(RootClaim::compiled(
+                    module,
+                    root,
+                    idx == catch_all_index,
+                    idx < scan.synced_root_count,
+                    synced_scan,
+                    scan,
+                ));
+            }
+        }
+        SourceLayout { claims, order }
+    }
+
+    /// Add `other`'s claims after this layout's, as a later workspace
+    /// folder's scan adds its files after an earlier one's.
+    pub fn extend(&mut self, other: SourceLayout) {
+        self.claims.extend(other.claims);
+        self.order.append(other.order);
+    }
+
+    /// Whether a disk file would be admitted by the same scan.
+    pub fn admits(&self, path: &Path, reader: &vlie_vfs::DiskReader) -> bool {
+        self.order.admits(path, reader)
+    }
+
+    pub(crate) fn position(&self, vfs: &Vfs, files: &[FileId], file: FileId) -> usize {
+        self.order.position(vfs, files, file)
+    }
+
+    /// Where the file at `path`, a canonical path, belongs, or `None` when
+    /// no scanned root holds it.
+    fn place(&self, path: &Path, language: FileLanguage) -> Option<Placement> {
+        let mut placed: Option<Placement> = None;
+        for claim in &self.claims {
+            if !claim.holds(path) || (claim.source_path && language != FileLanguage::Java) {
+                continue;
+            }
+            let Some(placement) = placed.as_mut() else {
+                placed = Some(Placement {
+                    file: claim.claimed(path),
+                    views: Vec::new(),
+                    catch_all_only: claim.catch_all,
+                    trusted: claim.trusted,
+                    unbuilt: claim.synced_scan && !claim.trusted,
+                    on_source_path: claim.source_path,
+                });
+                continue;
+            };
+            // A further compilation of the module that claimed the file, or
+            // of another synced module sharing its root, compiles it as a
+            // view; any other claim loses the file to the first.
+            let Some(compilation) = &claim.compilation else {
+                continue;
+            };
+            let shares = placement.file.module.as_ref() == Some(&compilation.module)
+                || (claim.trusted && placement.trusted);
+            let new = placement.file.compilation.as_ref() != Some(compilation)
+                && !placement
+                    .views
+                    .iter()
+                    .any(|view| view.compilation.as_ref() == Some(compilation));
+            if shares && new {
+                placement.views.push(claim.claimed(path));
+            }
+        }
+        placed
+    }
+}
+
+impl RootClaim {
+    fn compiled(
+        module: &ModuleRoots,
+        root: &ModuleRoot,
+        catch_all: bool,
+        trusted: bool,
+        synced_scan: bool,
+        scan: &ScanContext<'_>,
+    ) -> Self {
+        let compilation = match (&module.id, &root.compilation) {
+            (Some(id), Some(name)) => Some(CompilationId {
+                module: id.clone(),
+                name: name.clone(),
+            }),
+            _ => None,
+        };
+        let javac = root
+            .compilation
+            .as_deref()
+            .and_then(|name| module.compilation_javac.get(name))
+            .or(module.javac.as_ref());
+        let placement = match (&module.java_module, javac) {
+            (Some(java_module), _) => {
+                RootPlacement::Module(file_placement(java_module, &root.path))
+            }
+            (None, Some(javac)) => RootPlacement::Patched {
+                javac: Arc::clone(javac),
+                workspace_root: scan.workspace_root.to_path_buf(),
+            },
+            (None, None) => RootPlacement::None,
+        };
+        let versions = root_target_versions(module, root, scan.detected);
+        RootClaim {
+            root: Vfs::canonical_path(&root.path),
+            excludes: root.excludes.clone(),
+            source_path: false,
+            catch_all,
+            trusted,
+            synced_scan,
+            module: module.id.clone(),
+            compilation,
+            versions: (versions != scan.default_versions).then_some(versions),
+            placement,
+        }
+    }
+
+    /// Whether the root holds `path` and its build compiles it.
+    fn holds(&self, path: &Path) -> bool {
+        let Ok(relative) = path.strip_prefix(&self.root) else {
+            return false;
+        };
+        self.excludes.is_empty() || !vlie_project::sync::excluded_by(&self.excludes, relative)
+    }
+
+    fn claimed(&self, path: &Path) -> Claimed {
+        let placement = match &self.placement {
+            RootPlacement::None => None,
+            RootPlacement::Module(placement) => Some(placement.clone()),
+            RootPlacement::Patched {
+                javac,
+                workspace_root,
+            } => javac
+                .patched_module(path, workspace_root)
+                .map(|name| ModulePlacement::Patch { name: name.clone() }),
+        };
+        Claimed {
+            module: self.module.clone(),
+            compilation: self.compilation.clone(),
+            versions: self.versions,
+            placement,
+        }
+    }
+}
+
+/// Give `file`, a source file the workspace doesn't hold yet, the views
+/// and the records the scan gives a file at its path: one view for each
+/// further compilation that compiles it, and its module, compilation,
+/// target versions, placement and default-build, classpath and source-path
+/// sets. A file that already has views, as one recreated after a deletion
+/// keeps, or that no scanned root holds, is left as it is.
+pub(crate) fn place_new_file<D: Db>(
+    db: &mut D,
+    vfs: &mut Vfs,
+    layout: &SourceLayout,
+    file: FileId,
+) {
+    if vfs.ids_of(file).len() > 1 {
+        return;
+    }
+    let Some(placement) = layout.place(vfs.file_path(file), vfs.language(file)) else {
+        return;
+    };
+    let mut placed: Vec<(FileId, Claimed)> = vec![(file, placement.file.clone())];
+    for view in &placement.views {
+        placed.push((vfs.add_view(file), view.clone()));
+    }
+    let ids: Vec<FileId> = placed.iter().map(|(id, _)| *id).collect();
+    record_compilations(db, &placed);
+    record_modules(db, &placed);
+    record_versions(db, &placed);
+    record_placements(db, &placed);
+    record_set(db, &ids, &placement);
+}
+
+/// Set `map`'s entry for `id` to `value`, or remove it for `None`.
+fn put<K: Ord + Copy, V>(map: &mut BTreeMap<K, V>, id: K, value: Option<V>) {
+    match value {
+        Some(value) => {
+            map.insert(id, value);
+        }
+        None => {
+            map.remove(&id);
+        }
+    }
+}
+
+fn record_compilations<D: Db>(db: &mut D, placed: &[(FileId, Claimed)]) {
+    let Some(input) = db.file_compilations() else {
+        return;
+    };
+    let mut by_file = input.by_file(db).clone();
+    for (id, claimed) in placed {
+        put(&mut by_file, *id, claimed.compilation.clone());
+    }
+    if &by_file != input.by_file(db) {
+        input.set_by_file(db).to(by_file);
+    }
+}
+
+fn record_modules<D: Db>(db: &mut D, placed: &[(FileId, Claimed)]) {
+    let Some(input) = db.module_assignments() else {
+        return;
+    };
+    let mut by_file = input.by_file(db).clone();
+    for (id, claimed) in placed {
+        put(&mut by_file, *id, claimed.module.clone());
+    }
+    if &by_file != input.by_file(db) {
+        input.set_by_file(db).to(by_file);
+    }
+}
+
+fn record_versions<D: Db>(db: &mut D, placed: &[(FileId, Claimed)]) {
+    let Some(input) = db.language_versions() else {
+        return;
+    };
+    let mut overrides = input.overrides(db).clone();
+    for (id, claimed) in placed {
+        put(&mut overrides, *id, claimed.versions);
+    }
+    if &overrides != input.overrides(db) {
+        input.set_overrides(db).to(overrides);
+    }
+}
+
+fn record_placements<D: Db>(db: &mut D, placed: &[(FileId, Claimed)]) {
+    let Some(input) = db.module_placements() else {
+        return;
+    };
+    let mut by_file = input.by_file(db).clone();
+    for (id, claimed) in placed {
+        put(&mut by_file, *id, claimed.placement.clone());
+    }
+    if &by_file != input.by_file(db) {
+        input.set_by_file(db).to(by_file);
+    }
+}
+
+/// Put `ids` in, or take them out of, each set the scan decides per file.
+fn record_set<D: Db>(db: &mut D, ids: &[FileId], placement: &Placement) {
+    let file = ids[..1].to_vec();
+    if let Some(input) = db.classpath_completeness() {
+        let updated = toggled(input.incomplete(db), &file, placement.catch_all_only);
+        if &updated != input.incomplete(db) {
+            input.set_incomplete(db).to(updated);
+        }
+    }
+    if let Some(input) = db.default_build() {
+        let updated = toggled(input.unbuilt(db), ids, placement.unbuilt);
+        if &updated != input.unbuilt(db) {
+            input.set_unbuilt(db).to(updated);
+        }
+    }
+    if let Some(input) = db.source_paths() {
+        let updated = toggled(input.files(db), &file, placement.on_source_path);
+        if &updated != input.files(db) {
+            input.set_files(db).to(updated);
+        }
+    }
+}
+
+/// `set` with `ids` in it when `member`, and without them otherwise.
+fn toggled(set: &BTreeSet<FileId>, ids: &[FileId], member: bool) -> BTreeSet<FileId> {
+    let mut updated = set.clone();
+    for id in ids {
+        if member {
+            updated.insert(*id);
+        } else {
+            updated.remove(id);
+        }
+    }
+    updated
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use vlie_salsa::{Db, FileId, VlieDatabase};
+    use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
+
+    use crate::{apply_validated_changes, bootstrap_workspace};
+
+    /// A module whose two compilations share `shared`, and each compile a
+    /// root of their own.
+    fn two_compilations(root: &Path) {
+        for dir in [".vlie", "shared", "only_one", "only_two"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        let model = r#"{"version": 2, "modules": [{
+            "id": ":app", "path": ".",
+            "source_roots": [
+                {"path": "shared", "kind": "source", "language": "java"},
+                {"path": "only_one", "kind": "source", "language": "java"},
+                {"path": "only_two", "kind": "source", "language": "java"}
+            ],
+            "compilations": [
+                {"name": "one", "source_roots": ["shared", "only_one"], "scopes": ["compile"]},
+                {"name": "two", "source_roots": ["shared", "only_two"], "scopes": ["compile"]}
+            ],
+            "dependencies": []
+        }]}"#;
+        std::fs::write(root.join(".vlie/project.json"), model).unwrap();
+        std::fs::write(root.join("shared/Shared.java"), "class Shared {}\n").unwrap();
+        std::fs::write(root.join("only_one/OnlyOne.java"), "class OnlyOne {}\n").unwrap();
+    }
+
+    /// The compilation and module the database records for each of `ids`.
+    fn records(db: &VlieDatabase, ids: &[FileId]) -> Vec<(Option<String>, Option<String>)> {
+        let compilations = db.file_compilations().unwrap();
+        let modules = db.module_assignments().unwrap();
+        ids.iter()
+            .map(|id| {
+                (
+                    compilations.by_file(db).get(id).map(|c| c.name.to_string()),
+                    modules.by_file(db).get(id).map(ToString::to_string),
+                )
+            })
+            .collect()
+    }
+
+    /// The file at `path`, created on disk after the scan, as the change
+    /// pipeline reports it.
+    fn created(vfs: &mut Vfs, path: &Path, text: &str) -> ValidatedChange {
+        std::fs::write(path, text).unwrap();
+        let file = vfs.intern_file(path, FileLanguage::Java);
+        vfs.load_file(file).unwrap();
+        ValidatedChange {
+            file,
+            new_content: vfs.content(file),
+            new_hash: vfs.content_hash(file),
+            kind: ChangeKind::Created,
+            language: FileLanguage::Java,
+            path: vlie_common::logical_path(vfs.file_path(file)),
+            durability: FileDurability::Medium,
+            undecodable: None,
+        }
+    }
+
+    /// The layout places a scanned file as the scan did.
+    #[test]
+    fn the_layout_places_a_scanned_file_as_the_scan_did() {
+        let tmp = tempfile::tempdir().unwrap();
+        two_compilations(tmp.path());
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let layout = bootstrap_workspace(&mut db, &mut vfs, tmp.path()).layout;
+        for path in ["shared/Shared.java", "only_one/OnlyOne.java"] {
+            let file = vfs.lookup(&tmp.path().join(path)).unwrap();
+            let placement = layout
+                .place(vfs.file_path(file), FileLanguage::Java)
+                .unwrap();
+            let placed: Vec<_> = std::iter::once(&placement.file)
+                .chain(&placement.views)
+                .map(|claim| {
+                    (
+                        claim.compilation.as_ref().map(|c| c.name.to_string()),
+                        claim.module.as_ref().map(ToString::to_string),
+                    )
+                })
+                .collect();
+            assert_eq!(placed, records(&db, &vfs.ids_of(file)), "{path}");
+        }
+    }
+
+    /// REQ-9906: a file created after the scan in a root two compilations
+    /// share gets a view for each, in `Workspace::files` and with the module
+    /// and compilation the scan records for the scanned file beside it; one
+    /// in a root a single compilation compiles gets no view.
+    #[test]
+    fn a_file_created_after_the_scan_belongs_to_each_compilation_of_its_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        two_compilations(tmp.path());
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let layout = bootstrap_workspace(&mut db, &mut vfs, tmp.path()).layout;
+        let scanned = vfs.lookup(&tmp.path().join("shared/Shared.java")).unwrap();
+        let expected = records(&db, &vfs.ids_of(scanned));
+        assert_eq!(expected.len(), 2);
+
+        let fresh = created(
+            &mut vfs,
+            &tmp.path().join("shared/Fresh.java"),
+            "class Fresh {}\n",
+        );
+        let file = fresh.file;
+        let summary = apply_validated_changes(&mut db, &mut vfs, &layout, vec![fresh]);
+        let ids = vfs.ids_of(file);
+        assert_eq!(summary.added, ids);
+        assert_eq!(records(&db, &ids), expected);
+        let listed = db.workspace().unwrap().files(&db);
+        assert!(ids.iter().all(|id| listed.contains(id)));
+        for id in &ids {
+            assert_eq!(
+                db.lookup_file(*id).unwrap().content(&db).as_ref(),
+                "class Fresh {}\n"
+            );
+        }
+
+        let single = created(
+            &mut vfs,
+            &tmp.path().join("only_one/Single.java"),
+            "class Single {}\n",
+        );
+        let file = single.file;
+        apply_validated_changes(&mut db, &mut vfs, &layout, vec![single]);
+        assert_eq!(
+            records(&db, &vfs.ids_of(file)),
+            vec![(Some("one".to_owned()), Some(":app".to_owned()))]
+        );
+    }
+}

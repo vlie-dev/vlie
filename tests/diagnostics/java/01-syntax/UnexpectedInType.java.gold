@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=4fc24cf099f769a9 compiler.err.cant.resolve(-,kindname.class)@2:12 compiler.err.expected@2:20
+class Foo<@Annotate> { }
+                // ^ J01030 annotation-without-type-parameter
+
+## Diagnostics
+  (count: 1)
+J01030    JUnexpectedInType                    This token cannot appear in a type here. Remove it or provide a valid type.  2:20..2:21    ">"

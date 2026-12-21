@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=09ce084fcc577992 compiler.err.service.definition.is.enum@6:11
+// ===== file: m/e/Mode.java =====
+package e; public enum Mode { ON }
+// ===== file: m/module-info.java =====
+module m {
+    uses e.Mode;
+    //~^ J25028 enum-service
+}
+
+## Diagnostics
+  (count: 1)
+J25028    ServiceIsEnum                        Service 'e.Mode' is an enum, and a service must be an interface or a class. Name an interface or a class.  6:10..6:16    "e.Mode"

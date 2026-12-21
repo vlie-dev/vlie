@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=28e77cbcafd5ace3 compiler.err.unexpected.type@3:19 compiler.err.dot.class.expected@3:22
+class Literals {
+    int size = int[] + 3;
+//~^ J01089 primitive-array-type-as-a-value
+//~^^ J08006 primitive-array-type-as-a-value
+}
+
+## Diagnostics
+  (count: 2)
+J01089    JDotClassExpected                    A type here needs '.class' to form a class literal. Add '.class', or use a value.  3:16..3:21    "int[]"
+          reported  3:22
+J08006    UnexpectedType                       Unexpected type: 'int[]' is a type, but a value is required here. Reference a static member, or use '.class'.  3:16..3:21    "int[]"
+          reported  3:19

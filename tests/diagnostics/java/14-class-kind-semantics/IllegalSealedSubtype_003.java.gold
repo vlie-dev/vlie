@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b48a63ff549dd4cb compiler.err.cant.inherit.from.sealed@2:74
+sealed class Base permits Only {} final class Only extends Base {} final class Other extends Base {}
+                                                                // ^^^^^^^^^^^^^^^^ J14016 unlisted-subclass
+
+## Diagnostics
+  (count: 1)
+J14016    IllegalSealedSubtype                 'Other' is not allowed to extend sealed type 'Base': it is not listed in the 'permits' clause. Add it to 'permits', and mark 'Other' 'final', 'sealed', or 'non-sealed'.  2:68..2:85    "final class Other"
+          reported  2:74

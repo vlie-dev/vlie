@@ -1,0 +1,20 @@
+## Source
+//! verdict: javac 25.0.5 reject h=4c2f22820ad29624 compiler.err.already.defined(-,kindname.method)@5:25 compiler.err.already.defined(-,kindname.method)@10:27
+enum Level {
+    LOW;
+
+    public static Level valueOf(String name) {
+//                      ^ J05007 enum-declares-implicit-method
+        return LOW;
+    }
+
+    public static Level[] values() {
+//                        ^ J05007 enum-declares-implicit-method
+        return new Level[0];
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J05007    MethodAlreadyDefined                 This class already declares 'valueOf' with the same parameter types. Remove one, or change its parameters.  5:25..5:32    "valueOf"
+J05007    MethodAlreadyDefined                 This class already declares 'values' with the same parameter types. Remove one, or change its parameters.  10:27..10:33  "values"

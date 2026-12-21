@@ -1,0 +1,27 @@
+## Source
+//! tests: J21007 switch-local-in-loop-effectively-final
+//! expect: none
+//! verdict: javac 25.0.5 accept h=0bb71b9750330060
+class SwitchLoopEffectivelyFinal {
+    void run(char[] chars) {
+        int i = 0;
+        while (i < chars.length) {
+            switch (chars[i++]) {
+                case '<':
+                    String t = "open";
+                    Runnable r = () -> { if (t.isEmpty()) {} };
+                    r.run();
+                    continue;
+                case '.':
+                    t = "dot";
+                    if (t.isEmpty()) {}
+                    continue;
+                default:
+                    break;
+            }
+        }
+    }
+}
+
+## Diagnostics
+  (count: 0)

@@ -1,0 +1,10 @@
+## Source
+//! expect: none
+interface Named {
+    fun name(): String
+}
+
+class Wrapper(n: Named) : Named by n
+
+## Diagnostics
+  (count: 0)

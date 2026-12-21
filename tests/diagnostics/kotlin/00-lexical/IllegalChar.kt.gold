@@ -1,0 +1,11 @@
+## Source
+val x =  y
+     // ^ K00002
+     // ^ K01022
+       // ^ K01020
+
+## Diagnostics
+  (count: 3)
+K00002    KIllegalChar                         illegal character                                   1:9..1:10     ""
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  1:9..1:10     ""
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:11..1:12    "y"

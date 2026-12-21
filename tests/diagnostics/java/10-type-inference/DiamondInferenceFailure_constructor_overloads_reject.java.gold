@@ -1,0 +1,37 @@
+## Source
+//! verdict: javac 25.0.5 reject h=4c8405f861fb3016 compiler.err.cant.apply.diamond(compiler.misc.diamond,-)@23:22 compiler.err.cant.apply.diamond(compiler.misc.diamond,-)@25:24 compiler.err.cant.apply.diamond(compiler.misc.diamond,-)@27:29
+import java.util.ArrayList;
+import java.util.List;
+
+class Boxes {
+    static class Box<T extends Number> {
+        Box(T value) {
+        }
+
+        <U> Box(T value, U tag) {
+        }
+    }
+
+    static class Pair<T> {
+        Pair(T first) {
+        }
+
+        Pair(T first, int size) {
+        }
+    }
+
+    void make() {
+        Box<?> box = new Box<>("");
+        //~^ J10001 constructor-overloads-reject
+        Pair<?> pair = new Pair<>(1, "");
+        //~^ J10001 constructor-overloads-reject
+        List<String> list = new ArrayList<>(5, 6);
+        //~^ J10001 constructor-overloads-reject
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J10001    DiamondInferenceFailure              Cannot infer type arguments for the diamond '<>'. Supply explicit type arguments.  23:22..23:35  "new Box<>("")"
+J10001    DiamondInferenceFailure              Cannot infer type arguments for the diamond '<>'. Supply explicit type arguments.  25:24..25:41  "new Pair<>(1, "")"
+J10001    DiamondInferenceFailure              Cannot infer type arguments for the diamond '<>'. Supply explicit type arguments.  27:29..27:50  "new ArrayList<>(5, 6)"

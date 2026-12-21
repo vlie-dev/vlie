@@ -1,0 +1,45 @@
+[package]
+name = "vlie-service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "The protocol-agnostic IDE services of Vlie, which the LSP server and other front ends adapt"
+
+[lints]
+workspace = true
+
+[dependencies]
+rkyv.workspace = true
+fst = { version = "0.4.7", features = ["levenshtein"] }
+regex = "1.13"
+regex-syntax = "0.8"
+roaring = "0.12"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+smol_str = { workspace = true }
+thiserror = "2"
+tracing = { workspace = true }
+vlie-common = { path = "../vlie-common" }
+vlie-def = { path = "../vlie-def" }
+vlie-formatter = { path = "../vlie-formatter" }
+vlie-hir = { path = "../vlie-hir" }
+vlie-infer = { path = "../vlie-infer" }
+vlie-parser = { path = "../vlie-parser" }
+vlie-resolve = { path = "../vlie-resolve" }
+vlie-stubs = { path = "../vlie-stubs" }
+vlie-store = { path = "../vlie-store" }
+vlie-types = { path = "../vlie-types" }
+vlie-salsa = { path = "../vlie-salsa" }
+xxhash-rust = { workspace = true }
+zip = { workspace = true }
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+mimalloc = { workspace = true }
+tempfile = "3"
+vlie-salsa = { path = "../vlie-salsa" }
+vlie-starlark = { path = "../vlie-starlark" }

@@ -1,0 +1,11 @@
+## Source
+class Scheduler {
+    fun schedule(crossinline task: () -> Unit) {
+              // ^^^^^^^^^^^ K02029
+        task()
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K02029    KInlineParameterModifierWithoutInline  'noinline'/'crossinline' is only allowed on a parameter of an 'inline' function. Mark the function 'inline', or remove the modifier.  2:18..2:29    "crossinline"

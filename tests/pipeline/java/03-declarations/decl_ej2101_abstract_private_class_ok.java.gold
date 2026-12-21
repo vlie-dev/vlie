@@ -1,0 +1,89 @@
+## Source
+class Outer { private abstract class Inner { abstract void f(); } }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        5  "Outer"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+PRIVATE_KW                   7  "private"
+WHITESPACE                   1  " "
+ABSTRACT_KW                  8  "abstract"
+WHITESPACE                   1  " "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        5  "Inner"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+ABSTRACT_KW                  8  "abstract"
+WHITESPACE                   1  " "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Outer"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CLASS_DECL
+        MODIFIER_LIST
+          WHITESPACE " "
+          PRIVATE_KW "private"
+          WHITESPACE " "
+          ABSTRACT_KW "abstract"
+        WHITESPACE " "
+        CLASS_KW "class"
+        NAME
+          WHITESPACE " "
+          IDENT "Inner"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          METHOD_DECL
+            MODIFIER_LIST
+              WHITESPACE " "
+              ABSTRACT_KW "abstract"
+            WHITESPACE " "
+            VOID_KW "void"
+            NAME
+              WHITESPACE " "
+              IDENT "f"
+            PARAM_LIST
+              L_PAREN "("
+              R_PAREN ")"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

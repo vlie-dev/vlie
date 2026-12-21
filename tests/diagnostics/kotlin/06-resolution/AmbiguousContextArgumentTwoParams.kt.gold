@@ -1,0 +1,15 @@
+## Source
+class Logger
+
+context(logger: Logger)
+fun log() {}
+
+context(a: Logger, b: Logger)
+fun f() {
+    log()
+ // ^^^^^ K06017
+}
+
+## Diagnostics
+  (count: 1)
+K06017    KAmbiguousContextArgument            Ambiguous context argument: more than one context receiver matches. Disambiguate the context parameters.  8:5..8:10     "log()"

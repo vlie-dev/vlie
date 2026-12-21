@@ -1,0 +1,9 @@
+## Source
+//! tests: J01004 method-body-at-eof
+//! at: J01004@4:25
+//! verdict: javac 25.0.5 reject h=a621b9ced2fe1f04 compiler.err.premature.eof@4:25
+class Foo { void bar() {
+
+## Diagnostics
+  (count: 1)
+J01004    JExpectedRBrace                      A closing brace '}' is required to close this block. Add '}'.  4:25..4:25    ""

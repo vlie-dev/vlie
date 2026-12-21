@@ -1,0 +1,16 @@
+## Source
+class C {
+    val x: String?
+        get() = null
+    fun f(): Int {
+        if (x != null) {
+            return x.length
+                // ^ K17002
+        }
+        return 0
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K17002    KCustomGetterSmartcastImpossible     Smart cast to 'String' is impossible because 'x' is a property with a custom getter. Copy it to a local 'val' first, then use that.  6:20..6:21    "x"

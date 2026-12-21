@@ -1,0 +1,15 @@
+## Source
+class A
+class B
+class C
+class Pear<L, R>
+
+class Holder {
+    fun <X, Y> g(p: Pear<X, Y>, q: Pear<X, Y>) {}
+    fun f(a: Pear<A, C>, b: Pear<B, C>) { g(a, b) }
+                                       // ^^^^^^^ K10004
+}
+
+## Diagnostics
+  (count: 1)
+K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  8:43..8:50    "g(a, b)"

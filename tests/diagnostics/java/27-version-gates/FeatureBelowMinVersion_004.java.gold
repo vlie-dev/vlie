@@ -1,0 +1,13 @@
+## Source
+//! release: 15
+//! verdict: javac 25.0.5 reject h=2df6f82d572a94c9 compiler.err.local.enum@5:9
+class Locals {
+    void local() {
+        enum Color { RED }
+//      ^^^^^^^^^^ J27014 local-enum-below-release-16
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J27014    JFeatureBelowMinVersion              A local enum, record or interface requires Java 16 or newer. Raise the release, or rewrite the code without it.  5:9..5:19     "enum Color"

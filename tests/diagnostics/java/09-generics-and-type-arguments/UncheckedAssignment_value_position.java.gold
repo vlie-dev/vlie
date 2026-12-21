@@ -1,0 +1,55 @@
+## Source
+//! tests: J09011 value-position
+//! xlint: unchecked
+//! verdict: javac 25.0.5 accept h=0afb1fcb19ecabc5 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@17:27 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@19:30 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@21:29 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@23:31 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@25:29 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@27:32 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@29:30 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@31:30 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@31:35 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@35:14 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@37:18
+import java.util.ArrayList;
+import java.util.List;
+
+class Holder {
+    List raw;
+    List[] arr;
+    static List shared;
+
+    List get() {
+        return null;
+    }
+
+    void run(Holder h, List r, boolean c) {
+        List<String> a = h.raw;
+        //~^ J09011 value-position
+        List<String> b = this.raw;
+        //~^ J09011 value-position
+        List<String> d = get();
+        //~^ J09011 value-position
+        List<String> e = h.get();
+        //~^ J09011 value-position
+        List<String> f = arr[0];
+        //~^ J09011 value-position
+        List<String> g = Holder.shared;
+        //~^ J09011 value-position
+        List<String> k = c ? r : new ArrayList<String>();
+        //~^ J09011 value-position
+        List<String> m = c ? r : h.raw;
+        //~^ J09011 value-position
+        //~^^ J09011 value-position
+        List<String> n;
+        n = h.raw;
+        //~^ J09011 value-position
+        n = h.get();
+        //~^ J09011 value-position
+    }
+}
+
+## Diagnostics
+  (count: 11)
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  17:27..17:28  "."
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  19:30..19:31  "."
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  21:29..21:30  "("
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  23:31..23:32  "("
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  25:29..25:30  "["
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  27:32..27:33  "."
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  29:30..29:31  "r"
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  31:30..31:31  "r"
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  31:35..31:36  "."
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  35:14..35:15  "."
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  37:18..37:19  "("

@@ -1,0 +1,20 @@
+[package]
+name = "vlie-types"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Unified type representation for Java and Kotlin — Type, TypeKind, Nullability, TypeArg, InferTy"
+
+[lints]
+workspace = true
+
+[dependencies]
+salsa = "0.28"
+smol_str = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+vlie-salsa = { path = "../vlie-salsa" }
+
+[dev-dependencies]
+expect-test = "1"

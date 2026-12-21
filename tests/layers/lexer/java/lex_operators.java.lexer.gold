@@ -1,0 +1,17 @@
+## Source
++-*/%=<>!&|^~
+
+## Lexer
+PLUS                         1  "+"
+MINUS                        1  "-"
+STAR                         1  "*"
+SLASH                        1  "/"
+PERCENT_EQ                   2  "%="
+LT                           1  "<"
+GT                           1  ">"
+BANG                         1  "!"
+AMP                          1  "&"
+PIPE                         1  "|"
+CARET                        1  "^"
+TILDE                        1  "~"
+NEWLINE                      1  "\n"

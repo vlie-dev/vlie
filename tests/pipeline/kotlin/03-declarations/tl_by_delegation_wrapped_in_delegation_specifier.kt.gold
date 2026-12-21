@@ -1,0 +1,67 @@
+## Source
+class A : I by factory()
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'I' in type position. Import the type, add the dependency, or correct the name.  1:11..1:12    "I"
+
+## Lexer
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "A"
+WHITESPACE                   1  " "
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        1  "I"
+WHITESPACE                   1  " "
+IDENT                        2  "by"
+WHITESPACE                   1  " "
+IDENT                        7  "factory"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "A"
+    KT_SUPER_TYPE_LIST
+      WHITESPACE " "
+      COLON ":"
+      KT_DELEGATION_SPECIFIER
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "I"
+        WHITESPACE " "
+        IDENT "by"
+        KT_CALL_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "factory"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            R_PAREN ")"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

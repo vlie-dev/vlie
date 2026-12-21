@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=c876f5f5937591eb compiler.err.illegal.record.component.name@2:14 compiler.err.already.defined(-,kindname.record.component)@2:28
+record H(int hashCode, int hashCode) {}
+//       ^ J14011 public-object-method-name
+//                         ^ J05014 object-method-name
+
+## Diagnostics
+  (count: 2)
+J14011    InvalidRecordComponent               Illegal record component name 'hashCode': it collides with an 'Object' method. Rename the component.  2:10..2:22    "int hashCode"
+          reported  2:14
+J05014    DuplicateRecordComponent             This record already has a component named 'hashCode'. Rename one of them.  2:28..2:36    "hashCode"

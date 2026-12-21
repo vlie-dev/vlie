@@ -1,0 +1,12 @@
+## Source
+enum class Color(val rgb: Int) {
+    RED(0xFF0000);
+
+    constructor() {
+ // ^^^^^^^^^^^ K13012
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K13012    KSuperCallError                      Invalid constructor delegation in 'Color': a secondary constructor must delegate to the primary constructor via 'this(...)'.  4:5..4:16     "constructor"

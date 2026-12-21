@@ -1,0 +1,62 @@
+## Source
+package com.example.app
+
+class Main
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_PACKAGE_KW                7  "package"
+WHITESPACE                   1  " "
+IDENT                        3  "com"
+DOT                          1  "."
+IDENT                        7  "example"
+DOT                          1  "."
+IDENT                        3  "app"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        4  "Main"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_PACKAGE_DIRECTIVE
+    KT_PACKAGE_KW "package"
+    KT_NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    KT_NAME_REF
+      IDENT "example"
+    DOT "."
+    KT_NAME_REF
+      IDENT "app"
+  KT_CLASS_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Main"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: com.example.app
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

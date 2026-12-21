@@ -1,0 +1,29 @@
+## Source
+//! tests: J27012 unnamed-pattern-outside-record-pattern
+//! verdict: javac 25.0.5 reject h=e5f981f6e21807b9 compiler.err.use.of.underscore.not.allowed.non.variable@7:29 compiler.err.use.of.underscore.not.allowed.non.variable@9:39 compiler.err.use.of.underscore.not.allowed.non.variable@11:41 compiler.err.not.exhaustive.statement@16:9 compiler.err.use.of.underscore.not.allowed.non.variable@17:18
+@interface Marker {}
+
+class Patterns {
+    boolean tested(Object o) {
+        return o instanceof _
+//~^ J27012 unnamed-pattern-outside-record-pattern
+                || o instanceof final _
+//~^ J27012 unnamed-pattern-outside-record-pattern
+                || o instanceof @Marker _;
+//~^ J27012 unnamed-pattern-outside-record-pattern
+    }
+
+    void matched(Object o) {
+        switch (o) {
+            case _ -> {}
+//~^ J27012 unnamed-pattern-outside-record-pattern
+        }
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J27012    JUnderscoreNotAllowed                '_' may declare only an unnamed local variable, exception parameter, lambda parameter or pattern. Choose another name.  7:29..7:30    "_"
+J27012    JUnderscoreNotAllowed                '_' may declare only an unnamed local variable, exception parameter, lambda parameter or pattern. Choose another name.  9:39..9:40    "_"
+J27012    JUnderscoreNotAllowed                '_' may declare only an unnamed local variable, exception parameter, lambda parameter or pattern. Choose another name.  11:41..11:42  "_"
+J27012    JUnderscoreNotAllowed                '_' may declare only an unnamed local variable, exception parameter, lambda parameter or pattern. Choose another name.  17:18..17:19  "_"

@@ -1,0 +1,345 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The per-run JSON artifact: what each project cost, produced and proved.
+//!
+//! The harness serves three jobs that want different data — **gate** (did
+//! anything regress), **diagnosis** (what regressed, and where), and **trend**
+//! (is the campaign converging). A single count against a single tolerance
+//! serves the first adequately, the second barely, and the third not at all.
+//!
+//! This is what serves the second and third. One file per run, keyed by commit,
+//! kept. Three things read it back: longest-processing-time scheduling, the
+//! memory-derived concurrency cap, and the delta report — and it is the only way
+//! to attribute a slowdown to a project and a commit rather than noticing that
+//! the whole thing got slower.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+
+use super::baseline::BaselineEntry;
+
+/// Where run artifacts are kept. Gitignored with the rest of the corpus cache:
+/// these are local measurement history, not repository content.
+pub(crate) const ARTIFACT_DIR: &str = "tests/.cache/check-corpus/.artifacts";
+
+/// One whole harness run.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct RunArtifact {
+    /// Git commit the run measured, or `"unknown"` outside a repository.
+    pub(crate) commit: String,
+    /// Seconds since the Unix epoch. Sortable without a date dependency, which
+    /// is all history needs.
+    pub(crate) started_unix: u64,
+    /// Projects checked at once.
+    pub(crate) harness_jobs: usize,
+    /// Whole-run wall time.
+    pub(crate) duration_secs: f64,
+    pub(crate) projects: Vec<ProjectArtifact>,
+}
+
+/// Whether a project has a resolved project model, and therefore a classpath.
+///
+/// This is a correctness fact before it is a performance one. Without a model
+/// there is no classpath, external types do not resolve, and inference
+/// short-circuits — so "0 new unknown" on an unsynced project is far weaker
+/// evidence than the same result on a synced one, and a report that lets those
+/// two read identically is misleading.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum SyncStatus {
+    /// `.vlie/project.json` is present: real dependencies resolved.
+    Synced,
+    /// No project model. Fast for the wrong reason.
+    Unsynced,
+}
+
+/// One project's measured result.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct ProjectArtifact {
+    pub(crate) name: String,
+    /// The commit whose run measured this project. `latest.json` keeps each
+    /// project's last measurement, so its projects can come from several runs.
+    #[serde(default)]
+    pub(crate) commit: String,
+    pub(crate) sync: SyncStatus,
+    /// Wall time for this project's `vlie check`, excluding download and sync.
+    pub(crate) duration_secs: f64,
+    /// Peak resident set of the `vlie check` subprocess, in bytes; `0` when the
+    /// platform reported none.
+    pub(crate) peak_rss_bytes: u64,
+    /// Whether the result was served from the content-addressed cache.
+    pub(crate) cache_hit: bool,
+    /// Source lines the project reported analyzing.
+    pub(crate) lines: u64,
+    /// Errors counted after excluding `known_false_positives`.
+    pub(crate) counted: usize,
+    /// Counted errors per diagnostic code.
+    pub(crate) by_code: BTreeMap<String, usize>,
+    /// Distinct `(file, code)` pairs.
+    ///
+    /// Largely insensitive to cascade depth within a file: one unresolved
+    /// import can produce hundreds of downstream errors, which the raw count
+    /// reads as hundreds of problems and a human reads as one. A change that
+    /// moves the raw count sharply while this stays flat is a cascade shifting,
+    /// not a new class of defect.
+    pub(crate) distinct_file_code: usize,
+    /// Distinct codes firing at all.
+    pub(crate) distinct_codes: usize,
+    /// The files carrying the most errors, most first.
+    ///
+    /// Concentration is the strongest triage signal available and it costs a
+    /// sort: if 400 of 604 errors live in three files, that is one bug with a
+    /// reproducer attached, not four hundred.
+    pub(crate) top_files: Vec<(String, usize)>,
+    /// Files with at least one syntax-theme error.
+    ///
+    /// On real, valid, compiling code this should be near zero. Anything else
+    /// is a parser gap silently degrading every downstream analysis.
+    pub(crate) parse_failure_files: usize,
+    /// Resolution-theme errors per thousand lines — a direct proxy for
+    /// classpath completeness, and the quantitative form of [`SyncStatus`].
+    pub(crate) unresolved_per_kloc: f64,
+    /// Errors the baseline doesn't name.
+    pub(crate) added: usize,
+    pub(crate) regressed: bool,
+    pub(crate) crashed: bool,
+    /// The child's stderr when it crashed, so a crash arrives with its
+    /// diagnosis attached instead of requiring a manual re-run.
+    pub(crate) panic: Option<String>,
+    /// Whether the project has a baseline file. Without one every error it
+    /// reports needs a verdict before a baseline can record it.
+    #[serde(default = "has_baseline_by_default")]
+    pub(crate) has_baseline: bool,
+    /// The errors the project's baseline records.
+    #[serde(default)]
+    pub(crate) baseline: usize,
+    /// Every error the baseline doesn't name, by file, line and code, so a
+    /// regression arrives with the places to look at, not only a count.
+    #[serde(default)]
+    pub(crate) added_entries: Vec<BaselineEntry>,
+    /// Baseline errors this run no longer reports.
+    #[serde(default)]
+    pub(crate) fixed: usize,
+    /// Those errors, by file, line and code.
+    #[serde(default)]
+    pub(crate) fixed_entries: Vec<BaselineEntry>,
+    /// `vlie check`'s exit code, or `None` when a signal ended it.
+    #[serde(default)]
+    pub(crate) exit_code: Option<i32>,
+    /// The signal that ended `vlie check`, such as 9 when the kernel's
+    /// out-of-memory killer stopped it.
+    #[serde(default)]
+    pub(crate) signal: Option<i32>,
+    /// Why the sync left no model, when it failed. Without a model the check
+    /// runs with no classpath, so this is the first thing to read.
+    #[serde(default)]
+    pub(crate) sync_error: Option<String>,
+    /// The builds a sync that otherwise succeeded recorded as failed, as
+    /// `path: error`; their modules' dependencies are missing.
+    #[serde(default)]
+    pub(crate) failed_builds: Vec<String>,
+}
+
+/// Added or fixed errors a report lists by location before it counts the
+/// rest; every one stays in the artifact.
+pub(crate) const LISTED_ENTRIES: usize = 50;
+
+/// An artifact written before projects recorded `has_baseline` came from a
+/// run that required one.
+fn has_baseline_by_default() -> bool {
+    true
+}
+
+impl ProjectArtifact {
+    /// How `vlie check` ended when it crashed, in the words both the run's
+    /// output and the report use.
+    pub(crate) fn ending(&self) -> String {
+        match (self.signal, self.exit_code) {
+            // The kernel's out-of-memory killer sends SIGKILL, and nothing
+            // else in a corpus run does.
+            (Some(9), _) => "`vlie check` was killed by SIGKILL, most likely out of memory".into(),
+            (Some(signal), _) => format!("`vlie check` was killed by signal {signal}"),
+            (None, Some(code)) => format!("`vlie check` exited with code {code}"),
+            (None, None) => "`vlie check` ended with no exit code".into(),
+        }
+    }
+}
+
+impl RunArtifact {
+    /// Write this run under [`ARTIFACT_DIR`], keyed by commit, and update
+    /// `latest.json` with this run's projects over `previous`.
+    pub(crate) fn write(&self, root: &Path, previous: Option<&Self>) -> Result<PathBuf> {
+        let dir = root.join(ARTIFACT_DIR);
+        std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+        // Two files: the commit's for history, `latest` for the next run's
+        // scheduling and delta report, which must not have to guess.
+        let path = dir.join(format!("{}.json", self.commit));
+        std::fs::write(&path, serde_json::to_string_pretty(self)? + "\n")?;
+        let latest = match previous {
+            Some(previous) => self.merged_over(previous),
+            None => self.clone(),
+        };
+        std::fs::write(
+            dir.join("latest.json"),
+            serde_json::to_string_pretty(&latest)? + "\n",
+        )?;
+        Ok(path)
+    }
+
+    /// This run with every project of `previous` it didn't check added, so
+    /// `latest.json` holds each project's last measurement. Written as this
+    /// run alone, a run of one project left the next run's delta report
+    /// calling every other project new and its scheduler without their
+    /// durations.
+    pub(crate) fn merged_over(&self, previous: &Self) -> Self {
+        let mut merged = self.clone();
+        let checked: std::collections::BTreeSet<&str> =
+            self.projects.iter().map(|p| p.name.as_str()).collect();
+        merged.projects.extend(
+            previous
+                .projects
+                .iter()
+                .filter(|p| !checked.contains(p.name.as_str()))
+                .cloned(),
+        );
+        merged
+    }
+
+    /// Every project's last measurement, if a run was recorded.
+    pub(crate) fn previous(root: &Path) -> Option<Self> {
+        let raw = std::fs::read_to_string(root.join(ARTIFACT_DIR).join("latest.json")).ok()?;
+        let mut run: Self = serde_json::from_str(&raw).ok()?;
+        // An artifact written before projects recorded their commit took
+        // every project in the one run it names.
+        for project in &mut run.projects {
+            if project.commit.is_empty() {
+                project.commit.clone_from(&run.commit);
+            }
+        }
+        Some(run)
+    }
+
+    /// This run's projects by name, for delta reporting.
+    pub(crate) fn by_name(&self) -> BTreeMap<&str, &ProjectArtifact> {
+        self.projects.iter().map(|p| (p.name.as_str(), p)).collect()
+    }
+}
+
+/// Current commit, or `"unknown"` outside a repository.
+pub(crate) fn current_commit() -> String {
+    std::process::Command::new("git")
+        .args(["rev-parse", "--short", "HEAD"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+pub(crate) fn now_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// A run at `commit` that counted each named project's errors.
+    pub(crate) fn run(commit: &str, projects: &[(&str, usize)]) -> RunArtifact {
+        RunArtifact {
+            commit: commit.to_string(),
+            started_unix: 0,
+            harness_jobs: 1,
+            duration_secs: 0.0,
+            projects: projects
+                .iter()
+                .map(|(name, counted)| ProjectArtifact {
+                    name: (*name).to_string(),
+                    commit: commit.to_string(),
+                    sync: SyncStatus::Synced,
+                    duration_secs: 1.0,
+                    peak_rss_bytes: 0,
+                    cache_hit: false,
+                    lines: 0,
+                    counted: *counted,
+                    by_code: BTreeMap::new(),
+                    distinct_file_code: 0,
+                    distinct_codes: 0,
+                    top_files: Vec::new(),
+                    parse_failure_files: 0,
+                    unresolved_per_kloc: 0.0,
+                    added: 0,
+                    regressed: false,
+                    crashed: false,
+                    panic: None,
+                    has_baseline: true,
+                    baseline: 0,
+                    added_entries: Vec::new(),
+                    fixed: 0,
+                    fixed_entries: Vec::new(),
+                    exit_code: Some(0),
+                    signal: None,
+                    sync_error: None,
+                    failed_builds: Vec::new(),
+                })
+                .collect(),
+        }
+    }
+
+    fn names(run: &RunArtifact) -> Vec<(&str, &str, usize)> {
+        run.projects
+            .iter()
+            .map(|p| (p.name.as_str(), p.commit.as_str(), p.counted))
+            .collect()
+    }
+
+    #[test]
+    fn latest_keeps_the_projects_a_run_did_not_check() {
+        let full = run("aaa", &[("guava", 10), ("vavr", 3)]);
+        let one = run("bbb", &[("vavr", 4)]);
+        assert_eq!(
+            names(&one.merged_over(&full)),
+            [("vavr", "bbb", 4), ("guava", "aaa", 10)]
+        );
+    }
+
+    #[test]
+    fn latest_is_written_merged_and_the_commit_file_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let full = run("aaa", &[("guava", 10), ("vavr", 3)]);
+        full.write(root.path(), None).unwrap();
+        let one = run("bbb", &[("vavr", 4)]);
+        let previous = RunArtifact::previous(root.path()).unwrap();
+        one.write(root.path(), Some(&previous)).unwrap();
+
+        let latest = RunArtifact::previous(root.path()).unwrap();
+        assert_eq!(names(&latest), [("vavr", "bbb", 4), ("guava", "aaa", 10)]);
+        let own: RunArtifact = serde_json::from_str(
+            &std::fs::read_to_string(root.path().join(ARTIFACT_DIR).join("bbb.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(names(&own), [("vavr", "bbb", 4)]);
+    }
+
+    /// An artifact from before projects recorded their commit reads as the
+    /// run's own commit.
+    #[test]
+    fn an_older_artifact_gives_its_projects_the_runs_commit() {
+        let root = tempfile::tempdir().unwrap();
+        let mut old = serde_json::to_value(run("aaa", &[("guava", 10)])).unwrap();
+        old["projects"][0].as_object_mut().unwrap().remove("commit");
+        let dir = root.path().join(ARTIFACT_DIR);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("latest.json"), old.to_string()).unwrap();
+        let latest = RunArtifact::previous(root.path()).unwrap();
+        assert_eq!(names(&latest), [("guava", "aaa", 10)]);
+    }
+}

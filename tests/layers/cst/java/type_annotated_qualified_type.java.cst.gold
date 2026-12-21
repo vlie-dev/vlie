@@ -1,0 +1,88 @@
+## Source
+class C {
+    class AnnotatedQualifiedType {
+    Outer. @TypeAnnotation Inner field1;
+    java. @TA lang.Object field2;
+} v;
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CLASS_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        CLASS_KW "class"
+        NAME
+          WHITESPACE " "
+          IDENT "AnnotatedQualifiedType"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          FIELD_DECL
+            MODIFIER_LIST
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "    "
+                IDENT "Outer"
+              DOT "."
+              ANNOTATION
+                WHITESPACE " "
+                AT "@"
+                NAME_REF
+                  IDENT "TypeAnnotation"
+              NAME_REF
+                WHITESPACE " "
+                IDENT "Inner"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "field1"
+            SEMICOLON ";"
+          FIELD_DECL
+            MODIFIER_LIST
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "    "
+                IDENT "java"
+              DOT "."
+              ANNOTATION
+                WHITESPACE " "
+                AT "@"
+                NAME_REF
+                  IDENT "TA"
+              NAME_REF
+                WHITESPACE " "
+                IDENT "lang"
+              DOT "."
+              NAME_REF
+                IDENT "Object"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "field2"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          R_BRACE "}"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "v"
+      ERROR
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

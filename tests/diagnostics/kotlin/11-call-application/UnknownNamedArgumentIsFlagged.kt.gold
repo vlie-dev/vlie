@@ -1,0 +1,8 @@
+## Source
+fun f(a: Int) {}
+fun g() = f(b = 1)
+             // ^ K11004
+
+## Diagnostics
+  (count: 1)
+K11004    KUnknownNamedArgument                No parameter named 'b' found on 'f'. Use the correct parameter name, or a positional argument.  2:17..2:18    "1"

@@ -1,0 +1,20 @@
+## Source
+//! tests: J25018 opened-package-has-no-sources
+//! verdict: javac 25.0.5 accept h=6f24872fbdf733fc compiler.warn.package.empty.or.not.found@10:14 compiler.warn.package.empty.or.not.found@12:14
+// ===== file: app/com/app/A.java =====
+package com.app;
+
+public class A {}
+// ===== file: app/module-info.java =====
+module app {
+    opens com.app;
+    opens com.missing;
+    //~^ J25018 opened-package-has-no-sources
+    opens com.gone to java.base;
+    //~^ J25018 opened-package-has-no-sources
+}
+
+## Diagnostics
+  (count: 2)
+J25018    EmptyOrMissingOpenedPackage          Package 'com.missing' is opened but this module holds no compilation unit of it. Correct the package name, or remove the 'opens'.  10:11..10:22  "com.missing"
+J25018    EmptyOrMissingOpenedPackage          Package 'com.gone' is opened but this module holds no compilation unit of it. Correct the package name, or remove the 'opens'.  12:11..12:19  "com.gone"

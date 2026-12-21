@@ -1,0 +1,19 @@
+## Source
+//! verdict: javac 25.0.5 reject h=56cfe24836b0f0dd compiler.err.already.defined.single.import@10:1
+// ===== file: a/A.java =====
+package a;
+public class A { public static class T {} }
+// ===== file: b/B.java =====
+package b;
+public class B { public static class T {} }
+// ===== file: U.java =====
+import a.A.T; //~ J50001
+import static b.B.T; //~ J50001
+//~^ J03003 static-import-of-a-type-a-single-type-import-binds
+class U {}
+
+## Diagnostics
+  (count: 3)
+J50001    UnusedImport                         Import 'a.A.T' is never used. Remove it.            9:1..9:14     "import a.A.T;"
+J03003    DuplicateSingleTypeImport            The simple name 'T' is already imported from another type. Remove one import, or fully qualify one of the uses.  10:1..10:21   "import static b.B.T;"
+J50001    UnusedImport                         Import 'b.B.T' is never used. Remove it.            10:1..10:21   "import static b.B.T;"

@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=63f4b60bbd93df0f compiler.err.type.found.req(compiler.misc.type.req.ref,-)@4:9
+class Locks {
+    void f(int n) {
+        synchronized (n) {
+//                    ^ J08011 primitive-lock
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J08011    ReferenceTypeRequired                Unexpected type 'int': a reference type is required here. Use an object, or box the value.  4:23..4:24    "n"
+          reported  4:9

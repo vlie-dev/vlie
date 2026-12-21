@@ -1,0 +1,167 @@
+## Source
+class C {
+    void m() {
+        var v = new int[]{1, 2, 3};
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "C"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "m"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        3  "var"
+WHITESPACE                   1  " "
+IDENT                        1  "v"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+NEW_KW                       3  "new"
+WHITESPACE                   1  " "
+INT_KW                       3  "int"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+L_BRACE                      1  "{"
+INT_LITERAL                  1  "1"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "2"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "3"
+R_BRACE                      1  "}"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            VAR_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              IDENT "var"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "v"
+              WHITESPACE " "
+              EQ "="
+              NEW_ARRAY_EXPR
+                WHITESPACE " "
+                NEW_KW "new"
+                PRIMITIVE_TYPE
+                  WHITESPACE " "
+                  INT_KW "int"
+                L_BRACKET "["
+                R_BRACKET "]"
+                ARRAY_INIT_EXPR
+                  L_BRACE "{"
+                  LITERAL_EXPR
+                    INT_LITERAL "1"
+                  COMMA ","
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "2"
+                  COMMA ","
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "3"
+                  R_BRACE "}"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (C.m)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "v" @Some(CstPtr { range: 36..59, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 36..59, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [], name: Name("var"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(4)), mut: true) @Some(CstPtr { range: 36..59, kind: DECLARATOR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 51..52, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 53..55, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(3) }) @Some(CstPtr { range: 56..58, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::ArrayInit(None, [Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1), Idx::<Expr<'_>>(2)]) @Some(CstPtr { range: 50..59, kind: ARRAY_INIT_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::ArrayNew(Array { element: Primitive(Int) }, [], Some(Idx::<Expr<'_>>(3))) @Some(CstPtr { range: 40..59, kind: NEW_ARRAY_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 22..66, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(5))
+}
+
+## Scopes (C.m)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## Inference: C.m
+  51..52      "1"                   Literal             Int
+  53..55      " 2"                  Literal             Int
+  56..58      " 3"                  Literal             Int
+  50..59      "{1, 2, 3}"           ArrayInit           Array<Int>
+  40..59      " new int[]{1, 2, 3}"  ArrayNew            Array<Int>!
+  22..66      " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

@@ -1,0 +1,11 @@
+## Source
+//! tests: J00018 opener-then-eof
+//! at: J00018@5:16 J01053@6:1
+//! verdict: javac 25.0.5 reject h=c88eb58a02ce52dd compiler.err.unclosed.text.block@5:16 compiler.err.premature.eof@6:1
+class A {
+    String s = """
+
+## Diagnostics
+  (count: 2)
+J00018    JUnterminatedTextBlock               This text block is not closed. Add """ on its own line to terminate it.  5:16..6:1     """"\n"
+J01053    JPrematureEOF                        The file ended while the parser was still reading a construct. Complete or close the unfinished code.  6:1..6:1      ""

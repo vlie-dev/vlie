@@ -1,0 +1,196 @@
+## Source
+class C {
+    boolean a, b, c;
+
+    void m() {
+        var v = a || b && c;
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "C"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+BOOLEAN_KW                   7  "boolean"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "c"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "m"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        3  "var"
+WHITESPACE                   1  " "
+IDENT                        1  "v"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+WHITESPACE                   1  " "
+PIPE_PIPE                    2  "||"
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+WHITESPACE                   1  " "
+AMP_AMP                      2  "&&"
+WHITESPACE                   1  " "
+IDENT                        1  "c"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          BOOLEAN_KW "boolean"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "a"
+        COMMA ","
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "b"
+        COMMA ","
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "c"
+        SEMICOLON ";"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            VAR_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              IDENT "var"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "v"
+              WHITESPACE " "
+              EQ "="
+              BINARY_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "a"
+                WHITESPACE " "
+                PIPE_PIPE "||"
+                BINARY_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "b"
+                  WHITESPACE " "
+                  AMP_AMP "&&"
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "c"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (C.m)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "v" @Some(CstPtr { range: 58..74, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 58..74, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [], name: Name("var"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(4)), mut: true) @Some(CstPtr { range: 58..74, kind: DECLARATOR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 62..64, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 67..69, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["c"] }) @Some(CstPtr { range: 72..74, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::BinaryOp(Idx::<Expr<'_>>(1), And, Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 67..74, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Or, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 62..74, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 44..81, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(5))
+}
+
+## Scopes (C.m)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## Inference: C.m
+  62..64      " a"                  Path                Boolean
+  67..69      " b"                  Path                Boolean
+  72..74      " c"                  Path                Boolean
+  67..74      " b && c"             BinaryOp            Boolean
+  62..74      " a || b && c"        BinaryOp            Boolean
+  44..81      " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

@@ -1,0 +1,139 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Common types for the Vlie language server platform.
+//!
+//! This crate provides the foundational types shared across all Vlie crates:
+//! the [`SyntaxKind`] token taxonomy, the unified [`Diagnostic`] type, and the
+//! diagnostic kind enums for every pipeline stage.
+
+pub mod alloc_stats;
+pub mod counters;
+pub mod depth;
+mod diagnostics;
+mod file_id;
+mod fixture;
+mod java_charset;
+mod javac_args;
+pub mod kmp;
+mod kotlin_features;
+pub mod kotlin_testdata;
+mod language;
+pub mod memory;
+mod path;
+pub mod phase_spans;
+mod syntax_kind;
+pub mod testing;
+mod undecodable;
+mod version;
+
+pub use diagnostics::{
+    Category, Counterpart, Diagnostic, DiagnosticContext, DiagnosticKind, DiagnosticTag,
+    JavacStage, LevelRule, RelatedInformation, Severity, SeverityOverrides, ThemeKind,
+    debug_assert_declared_codes, javac_default_lint,
+};
+pub use file_id::{ContentHash, FileId};
+pub use fixture::{
+    FixtureFile, JAR_MANIFEST, SOURCE_PATH_DIR, Verdict, VerdictDiagnostic, carries_javac_verdict,
+    class_path_jars, fixture_source_hash, module_path_jars, patch_archives, patch_module_args,
+    split_multi_file_fixture,
+};
+pub use java_charset::java_charset;
+pub use javac_args::javac_option_takes_value;
+pub use kmp::{
+    Compilation, SourceSet, SourceSetKind, TargetPlatform, classify_source_set, is_common_source,
+};
+pub use kotlin_features::{
+    KOTLIN_FEATURES, KotlinFeature, KotlinFeatureKind, KotlinFeatures, kotlin_feature,
+};
+pub use kotlin_testdata::{
+    KotlinTestBundle, KotlinTestDirectives, KotlinTestFile, KotlinTestModule, KotlinTestSection,
+    KotlinTestSectionKind, parse_kotlin_testdata, split_kotlin_testdata_sections,
+    strip_kotlin_diagnostic_markers,
+};
+pub use language::Language;
+pub use path::{logical_path, user_cache_dir, user_config_dir};
+pub use syntax_kind::SyntaxKind;
+pub use undecodable::{Undecodable, UndecodableSequence};
+pub use version::{
+    FeatureStatus, JAVA_FEATURES, JavaFeature, JavaFeatureRow, JavaVersion, KotlinVersion,
+    ParseKotlinVersionError, TargetVersions, jdk_feature_version,
+};
+
+/// What each crate's `set_memo_capacity` sizes its LRU-bounded queries for.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum MemoBudget {
+    /// A pool of `threads` workers, `scale` times wider. A query whose size
+    /// equals its declared `lru` is left alone, because setting a capacity
+    /// costs allocations even at the declared size: on pmd, about 10 million
+    /// more.
+    Pool {
+        /// The worker count analysis runs on.
+        threads: usize,
+        /// The user's multiplier, `[analysis] memo_scale`.
+        scale: usize,
+    },
+    /// The sizes [`MemoBudget::Pool`] gives, set on every query, the ones at
+    /// their declared size included, which restores them after a
+    /// [`MemoBudget::Flush`].
+    Restore {
+        /// The worker count analysis runs on.
+        threads: usize,
+        /// The user's multiplier, `[analysis] memo_scale`.
+        scale: usize,
+    },
+    /// One memo per query, which the language server's soft flush sets before
+    /// it sweeps (ADR-0871). The value is 1 because Salsa reads a capacity of
+    /// 0 as unbounded.
+    Flush,
+}
+
+impl MemoBudget {
+    /// The capacity to set on a query declared with `lru = base` that keeps
+    /// `per_worker` memos for each worker, or `None` to leave it alone.
+    pub fn capacity(self, base: usize, per_worker: usize) -> Option<usize> {
+        match self {
+            MemoBudget::Pool { threads, scale } => memo_capacity(base, threads, per_worker, scale),
+            MemoBudget::Restore { threads, scale } => {
+                Some(memo_capacity(base, threads, per_worker, scale).unwrap_or(base))
+            }
+            MemoBudget::Flush => Some(1),
+        }
+    }
+}
+
+/// Memo capacity for a query whose single-threaded cap is `base`, on a pool of
+/// `threads` workers, scaled by a user-supplied `scale`.
+///
+/// A query's LRU cap is a count of retained results. It must comfortably exceed
+/// the number of workers that can hold a live entry at once, or workers evict
+/// each other's in-flight memos and turn hits into re-executions.
+///
+/// The `threads * per_worker` term exists for that, and is deliberately sized so
+/// it changes nothing at today's core counts — at 16 workers it returns `None`
+/// and nothing is set: measured on pmd (3,322 files,
+/// 24,663 bodies) at 1 and 16 workers, every query executes exactly once per
+/// input — `full_cst` 3,322 times against an LRU of 64, `inference` 24,666
+/// against an LRU of 128. Nothing is re-executed, because a batch analyzes each
+/// file once and never revisits it, and evicting a memo nobody asks for again is
+/// free. Raising the caps would buy memory, not speed: `full_cst` retains 84% of
+/// what it allocates.
+///
+/// The term is insurance against a machine large enough for the premise to
+/// become true — on 128 cores an LRU of 64 is smaller than the number of
+/// simultaneously live parses — and `scale` is for the workload where the
+/// premise is different in kind rather than in degree: an editor revisits files
+/// on every keystroke, so a memo evicted there is re-executed for real.
+/// Returns `None` when the result would equal `base` — the caller should then
+/// leave the declared `lru = N` alone rather than re-asserting it. Setting a
+/// capacity is not free even when the number is unchanged: on pmd, calling the
+/// setter with the same values the attribute already declares moved the run from
+/// 176,726,470 allocations to 186,530,302. The declared cap and an explicitly
+/// set one of the same size are not the same thing, so the default path must not
+/// touch it.
+fn memo_capacity(base: usize, threads: usize, per_worker: usize, scale: usize) -> Option<usize> {
+    let capacity = base
+        .max(threads.saturating_mul(per_worker))
+        .saturating_mul(scale.max(1));
+    (capacity != base).then_some(capacity)
+}

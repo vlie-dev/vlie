@@ -1,0 +1,15 @@
+## Source
+// ===== file: a.kt =====
+package a
+class C
+// ===== file: b.kt =====
+package b
+class C
+// ===== file: main.kt =====
+import a.C
+import b.C
+//~^ K03005
+
+## Diagnostics
+  (count: 1)
+K03005    KConflictingImport                   Conflicting import: the name 'C' is imported more than once. Alias one import with 'as', e.g. 'import java.sql.Date as SqlDate'.  9:1..9:11     "import b.C"

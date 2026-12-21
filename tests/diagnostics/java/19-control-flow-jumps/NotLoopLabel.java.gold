@@ -1,0 +1,29 @@
+## Source
+//! verdict: javac 25.0.5 reject h=329f7a01ea3e34ba compiler.err.not.loop.label@7:21 compiler.err.not.loop.label@13:28 compiler.err.not.loop.label@18:28
+class Foo {
+    void f(int[] values, int x) {
+        label: {
+            for (int v : values) {
+                if (v == 2)
+                    continue label;
+//                  ^^^^^^^^^^^^^^^ J19009 continue-to-labeled-block
+            }
+        }
+        sw: switch (x) {
+            case 0:
+                for (;;) { continue sw; }
+//                         ^^^^^^^^^^^^ J19009 continue-to-labeled-block
+            default:
+        }
+        cond: if (x > 0) {
+            while (true) { continue cond; }
+//                         ^^^^^^^^^^^^^^ J19009 continue-to-labeled-block
+        }
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J19009    JNotLoopLabel                        'label' labels no loop, so 'continue label' has nothing to continue. Label the loop instead, or use 'break'.  7:21..7:36    "continue label;"
+J19009    JNotLoopLabel                        'sw' labels no loop, so 'continue sw' has nothing to continue. Label the loop instead, or use 'break'.  13:28..13:40  "continue sw;"
+J19009    JNotLoopLabel                        'cond' labels no loop, so 'continue cond' has nothing to continue. Label the loop instead, or use 'break'.  18:28..18:42  "continue cond;"

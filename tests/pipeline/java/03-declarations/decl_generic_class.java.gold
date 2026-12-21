@@ -1,0 +1,332 @@
+## Source
+// ===== file: GenericClass.java =====
+import java.io.Serializable;
+
+public class GenericClass<T extends Comparable<T>> implements Serializable {
+    private final T value;
+
+    public GenericClass(T value) {
+        this.value = value;
+    }
+
+    public T getValue() {
+        return value;
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IMPORT_KW                    6  "import"
+WHITESPACE                   1  " "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        2  "io"
+DOT                          1  "."
+IDENT                       12  "Serializable"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+PUBLIC_KW                    6  "public"
+WHITESPACE                   1  " "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       12  "GenericClass"
+LT                           1  "<"
+IDENT                        1  "T"
+WHITESPACE                   1  " "
+EXTENDS_KW                   7  "extends"
+WHITESPACE                   1  " "
+IDENT                       10  "Comparable"
+LT                           1  "<"
+IDENT                        1  "T"
+GT_GT                        2  ">>"
+WHITESPACE                   1  " "
+IMPLEMENTS_KW               10  "implements"
+WHITESPACE                   1  " "
+IDENT                       12  "Serializable"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+PRIVATE_KW                   7  "private"
+WHITESPACE                   1  " "
+FINAL_KW                     5  "final"
+WHITESPACE                   1  " "
+IDENT                        1  "T"
+WHITESPACE                   1  " "
+IDENT                        5  "value"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+PUBLIC_KW                    6  "public"
+WHITESPACE                   1  " "
+IDENT                       12  "GenericClass"
+L_PAREN                      1  "("
+IDENT                        1  "T"
+WHITESPACE                   1  " "
+IDENT                        5  "value"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+THIS_KW                      4  "this"
+DOT                          1  "."
+IDENT                        5  "value"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        5  "value"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+PUBLIC_KW                    6  "public"
+WHITESPACE                   1  " "
+IDENT                        1  "T"
+WHITESPACE                   1  " "
+IDENT                        8  "getValue"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+IDENT                        5  "value"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "io"
+    DOT "."
+    NAME_REF
+      IDENT "Serializable"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+      NEWLINE "\n"
+      NEWLINE "\n"
+      PUBLIC_KW "public"
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "GenericClass"
+    TYPE_PARAM_LIST
+      LT "<"
+      TYPE_PARAM
+        NAME
+          IDENT "T"
+        TYPE_BOUND
+          WHITESPACE " "
+          EXTENDS_KW "extends"
+          CLASS_TYPE
+            NAME_REF
+              WHITESPACE " "
+              IDENT "Comparable"
+            TYPE_ARG_LIST
+              LT "<"
+              TYPE_ARG
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "T"
+              GT ">"
+      GT ">"
+    WHITESPACE " "
+    IMPLEMENTS_KW "implements"
+    IMPLEMENTS_LIST
+      CLASS_TYPE
+        NAME_REF
+          WHITESPACE " "
+          IDENT "Serializable"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PRIVATE_KW "private"
+          WHITESPACE " "
+          FINAL_KW "final"
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "T"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "value"
+        SEMICOLON ";"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PUBLIC_KW "public"
+        NAME
+          WHITESPACE " "
+          IDENT "GenericClass"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "T"
+            NAME
+              WHITESPACE " "
+              IDENT "value"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            ASSIGN_EXPR
+              FIELD_ACCESS_EXPR
+                THIS_EXPR
+                  NEWLINE "\n"
+                  WHITESPACE "        "
+                  THIS_KW "this"
+                DOT "."
+                NAME_REF
+                  IDENT "value"
+              WHITESPACE " "
+              EQ "="
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "value"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PUBLIC_KW "public"
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "T"
+        NAME
+          WHITESPACE " "
+          IDENT "getValue"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "value"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (GenericClass.GenericClass)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "value" @Some(CstPtr { range: 159..166, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 159..166, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 169..197, kind: EXPR_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(5)) @None
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::This() @Some(CstPtr { range: 169..182, kind: THIS_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::FieldAccess(Idx::<Expr<'_>>(0), "value") @Some(CstPtr { range: 169..188, kind: FIELD_ACCESS_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["value"] }) @Some(CstPtr { range: 190..196, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Assign(Idx::<Expr<'_>>(1), Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 169..196, kind: ASSIGN_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 167..203, kind: BLOCK })
+    Idx::<Expr<'_>>(5) = Expr::Call(method: "super", args: [], type_args: []) @None
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (GenericClass.GenericClass)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (GenericClass.getValue)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 230..252, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["value"] }) @Some(CstPtr { range: 245..251, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 230..252, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 228..258, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(2))
+}
+
+## Scopes (GenericClass.getValue)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: GenericClass.<init>
+  169..182    ""                    This                GenericClass<T0!>
+  169..188    ""                    FieldAccess         T0!
+  190..196    " value"              Path                T0!
+  169..196    ""                    Assign              T0!
+  167..203    " {"                  Block               Unit
+  <no range>  <?>                   Call                Unit
+
+## Inference: GenericClass.getValue
+  245..251    " value"              Path                T0!
+  230..252    ""                    Return              Nothing
+  228..258    " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+  Serializable -> Type(<resolved>)
+
+on_demand:
+  Package(java.lang)

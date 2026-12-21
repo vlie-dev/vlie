@@ -1,0 +1,10 @@
+## Source
+open class Base {
+    fun copy(x: Int): Base = this
+}
+data class Derived(val x: Int) : Base()
+        // ^^^^^^^ K14033
+
+## Diagnostics
+  (count: 1)
+K14033    KDataClassInheritedMemberConflict    A 'data class' cannot generate 'copy': the member of that name inherited from 'Base' is final, or has an incompatible parameter count, so the compiler-generated member cannot validly override it. Adjust or remove 'Base''s 'copy', or drop 'data'.  4:12..4:19    "Derived"

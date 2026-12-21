@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=c5193800b333f7ed compiler.err.expected2@3:30
+class Creations {
+    Object value = new Object;
+//~^ J01090 creation-without-arguments
+}
+
+## Diagnostics
+  (count: 1)
+J01090    JCreationArgumentsExpected           An instance creation needs an argument list '(...)', or an array creation '[...]'. Add one.  3:20..3:30    "new Object"
+          reported  3:30

@@ -1,0 +1,9 @@
+## Source
+val x = 0xGHI
+     // ^^ K00012
+       // ^^^ K01020
+
+## Diagnostics
+  (count: 2)
+K00012    KExpectedHexDigit                    expected hexadecimal digit                          1:9..1:11     "0x"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:11..1:14    "GHI"

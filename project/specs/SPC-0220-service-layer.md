@@ -1,0 +1,96 @@
+---
+id: SPC-0220
+artifact: spec
+status: live
+revised: 2026-12-20
+states:
+  [
+    REQ-1225,
+    REQ-1226,
+    REQ-1227,
+    REQ-1228,
+    REQ-1229,
+    REQ-1230,
+    REQ-8751,
+    REQ-8752,
+    REQ-6217,
+  ]
+---
+
+# Service layer (vlie-service)
+
+## Status
+
+| Field              | Value                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation     | **Implemented** — powers all `vlie-lsp` IDE features and the persisted workspace indexes shared with `vlie check`               |
+| Owning crate       | `crates/vlie-service` (32 modules); index persistence via `crates/vlie-def::persist` and `vlie-store`                           |
+| Related boundaries | `crates/vlie-analysis` (diagnostics), `crates/vlie-formatter` (formatting), `crates/vlie-lsp` (LSP adapter & capability gating) |
+
+`crates/vlie-service` powers every IDE feature of `vlie-lsp` as well as the persisted workspace indexes shared with `vlie check`. Diagnostic computation lives in `vlie-analysis` rather than `vlie-service`.
+
+## Scope
+
+This specification defines the protocol-agnostic service layer in `crates/vlie-service`: its crate boundary, exported IDE feature APIs, shared identity and transaction models, persisted per-file indexes, availability model, and failure behavior.
+
+Detailed behavior for individual feature families is owned by their dedicated specifications: diagnostic aggregation and multi-file scheduling in `SPC-0130` and `SPC-0240`, LSP transport and capability registration in `SPC-0260`, symbol indexing in `SPC-0270`, navigation and structure in `SPC-0280`–`SPC-0290`, completion in `SPC-0300`, hover and signature help in `SPC-0310`, semantic tokens in `SPC-0320`, formatting in `SPC-0340`, refactoring transactions and rename in `SPC-0350`–`SPC-0360`, and code actions in `SPC-0370`.
+
+## Boundary
+
+```mermaid
+flowchart LR
+ LSP["vlie-lsp (LSP 3.18)"] --> SVC["vlie-service"]
+ LSP --> ANA["vlie-analysis (diagnostics)"]
+ CLI["vlie check (CLI)"] --> ANA
+ CLI --> SVC
+ SVC --> CORE["vlie-parser, vlie-formatter, vlie-def, vlie-hir, vlie-resolve, vlie-infer, vlie-stubs"]
+ SVC --> STORE["vlie-store (LMDB) & vlie-salsa"]
+```
+
+- **Protocol-agnostic portable types (`REQ-1225`, `REQ-1229`)**: `vlie-service` has no dependency on `gen-lsp-types`, `async-lsp`, `clap`, or any MCP/protocol crate. Functions accept `&dyn vlie_salsa::Db`, `SourceFile` or `SyntaxDocument`, `FileId`, and `rowan::{TextSize, TextRange}`, and return plain owned structs with byte ranges. Protocol adapters convert byte offsets to negotiated line/character encodings and URIs at the edge.
+- **Read-only over Salsa (`REQ-1230`)**: Every service function reads from an immutable `&dyn Db` snapshot and never mutates database inputs. Edits are returned as `RefactoringTransaction` values (`crates/vlie-service/src/transaction.rs`) validated against current file content hashes and full-parse error counts before a front end applies or sends them.
+- **Unified document, symbol, and spelling models**:
+- `SyntaxDocument` (`document.rs`) lets syntax-only requests serve both workspace `SourceFile`s and read-only `LibraryDocument`s (`library.rs`, backed by source archives or rendered bytecode stubs).
+- `SymbolId` (`symbol.rs`) gives types and members a serializable, cross-revision identity keyed by JVM binary name, erased descriptor, and optional library archive hash.
+- `Spellings` (`spelling.rs`) centralizes Java/Kotlin cross-language symbol spelling (JVM projections, `@JvmName`, Java getter/setter properties) across navigation, references, usages, and rename.
+- **Per-compilation class views**: Document-scoped requests (`hover`, `completion`, `signature_help`, `rename`, `implementation`, `moniker`, `semantic_tokens`) pass the requesting file's `ClassViewKey` (`view_of` / `symbol_view`) because library member indices count one copy's members. Non-document requests (type and call hierarchies, library documents, and `SymbolId::of`/`resolve`) read `ClassViewKey::POOL`; `SymbolId` names library members by the pool's first copy, and find references, code lenses, and call hierarchy match by `(owner, member_index)`.
+- **Diagnostics outside `vlie-service`**: `vlie-service` does not depend on `vlie-analysis` or `vlie-cfg`. `vlie check` and `vlie-lsp` use `vlie_analysis::diagnostics_for` for source diagnostics and `vlie_analysis::compilation_diagnostics` for compilation reports. Workspace diagnostic pulls use `vlie_analysis::diagnostics_for_streaming` to deliver results in schedule order (`SPC-0130`). `vlie_service::fixes::code_actions` receives already-computed diagnostics from the caller rather than running analysis itself. The driver selects the diagnostics available at the editor's current level.
+
+## Behavior
+
+### Implemented API surface
+
+All modules below live in `crates/vlie-service/src/` and are re-exported from `crates/vlie-service/src/lib.rs` (directly or by module):
+
+| Category                     | Module(s)                                                                          | Primary public functions and types                                                                                                                                                                                                                                            |
+| ---------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Document structure           | `structure`, `document`                                                            | `document_symbols` (hierarchical tree from `ItemTree`, `REQ-8752`), `folding_ranges`, `selection_ranges`, `highlights`, `document_links`, `linked_label_ranges`, `SyntaxDocument`                                                                                             |
+| Navigation & hierarchies     | `navigation`, `implementation`, `hierarchy`                                        | `definition`, `symbol_at`, `name_at`, `type_definition`, `implementation`, `implementations`, `overridden`, `overriders`, `declaration`, `supertypes`, `subtypes`, `incoming_calls`, `outgoing_calls`, `warm_subtypes`, `Destination`, `NavTarget`, `HierarchyItem`           |
+| References & search          | `references`, `workspace_symbols`, `text_search`, `word_filter`                    | `file_references`, `find_references`, `file_symbols`, `workspace_symbols` (per-module FST + subsequence/Levenshtein-2), `text_search` (per-module roaring-bitmap trigrams), `file_word_filter`                                                                                |
+| Completion & assistance      | `access`, `completion`, `hover`, `signature`                                       | `completion`, `inline_completion`, `hover`, `symbol_documentation`, `doc_to_markdown`, `signature_help`, `Completions`, `HoverResult`, `SignatureHelp`                                                                                                                        |
+| Semantic tokens & hints      | `semantic_tokens`, `inlay_hints`                                                   | `semantic_tokens`, `TOKEN_TYPES`, `TOKEN_MODIFIERS`, `inlay_hints`, `resolve_hint` (note: range slicing and delta encoding live in `vlie-lsp/src/semantic.rs`)                                                                                                                |
+| Lenses, colors & debug       | `lenses`, `colors`, `inline_values`, `moniker`                                     | `code_lenses`, `lens_targets`, `document_colors`, `color_presentation`, `inline_values`, `moniker`, `library_moniker`                                                                                                                                                         |
+| Code actions & refactoring   | `fixes`, `imports`, `rename`, `file_moves`, `transaction`                          | `code_actions`, `compute_fix`, `offered_kinds` (`AddImport`, `RemoveImport`, `OrganizeImports`, `FixAll`, `AddOverride`), `ImportBlock`, `import_transaction`, `prepare_rename`, `rename`, `moved_files`, `RefactoringTransaction`                                            |
+| Formatting & indentation     | `formatting`, `on_type`                                                            | `format`, `format_range`, `formatting::format_ranges` (`FormatOptions`, `IndentStyle`, `FormatTextEdit`, `REQ-8751`), `indent_edit` (formatter-backed indentation for `textDocument/onTypeFormatting`, `REQ-9860`, `REQ-9972`)                                                |
+| Library documents & identity | `library`, `symbol`, `spelling`                                                    | `library_document`, `library_document_at`, `library_location`, `library_symbol_at`, `library_hover`, `SymbolId`, `Spellings`                                                                                                                                                  |
+| Persisted workspace indexes  | `lib`, `declarations`, `usages`, `word_filter`, `text_search`, `workspace_symbols` | `content_indexes` (5 per-file LMDB indexes: `ItemTreeIndex`, `WordFilterIndex`, `TrigramIndex`, `OutlineIndex`, `DeclarationHashIndex`), `workspace_indexes` (adds `UsageIndex`), `file_declaration_hash`, `workspace_declaration_fingerprint`, `file_usages`, `usage_counts` |
+
+### Availability gating
+
+`vlie_salsa::AvailabilityLevel` defines four monotonically rising levels (`REQ-9891`, `REQ-9910`): `Lexical`, `OpenFilesParsed`, `FullyParsed`, and `FullSemantic`, stored outside Salsa so level changes invalidate no memos.
+
+The LSP executor checks the method before taking a snapshot. Untracked service entry points read `db.availability()` and return successful partial answers immediately (`REQ-1226`, `REQ-1227`). Tracked queries never branch on this untracked value.
+
+- At `Lexical`, progressive services return empty results.
+- At `OpenFilesParsed`, the open tree supplies declaration hover, local source signatures, syntax completion, lexical tokens and syntax diagnostics.
+- At `FullyParsed`, `symbol_at` resolves declarations and header names, hover includes written local types, signature help searches workspace declarations, tokens include outlines and diagnostics include resolution. Completion stays syntax-only.
+- At `FullSemantic`, the services can use expression inference, reference indexes, classpath candidates and the full diagnostic pipeline.
+
+## Failure paths
+
+- **Cancellation**: Salsa signals cancellation by unwinding with `salsa::Cancelled`. Every `catch_unwind` inside `vlie-service` re-throws `salsa::Cancelled` (`fixes.rs::offered`, `inlay_hints.rs::body_hints`) so cancellation always propagates to the caller's executor (`vlie-lsp/src/executor.rs`) or analysis driver (`vlie-analysis/src/driver.rs`) and never turns into a silent partial result.
+- **Typed domain errors**: Expected refusals return typed errors rather than panics — `RenameError` (`rename.rs`), `TransactionError` (`transaction.rs`), and `TextSearchError` (`text_search.rs`).
+- **Local panic containment in `vlie-service`**:
+- `fixes::code_actions` wraps each `FixProvider` offer call in `catch_unwind`, logs a warning on panic, and returns actions from the remaining providers.
+- `inlay_hints::body_hints` catches non-cancellation panics per function body and returns an empty hint slice for that body.
+- **Request and unit boundaries outside `vlie-service`**: `vlie-lsp/src/executor.rs` catches panics and propagated cycle panics per request and returns LSP `InternalError`; `vlie-analysis/src/driver.rs` isolates panics per analyzed file unit (`REQ-9888`).

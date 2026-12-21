@@ -1,0 +1,11 @@
+## Source
+class Greeter {
+    fun greet(): String = "hi"
+}
+
+fun f(g: Greeter?) = g::greet
+                  // ^ K12011
+
+## Diagnostics
+  (count: 1)
+K12011    KUnsafeCallableReference             Bound callable reference on a nullable receiver of type 'Greeter?'. Assert non-null, or guard before '::'.  5:22..5:23    "g"

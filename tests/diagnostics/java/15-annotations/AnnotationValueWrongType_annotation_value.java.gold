@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=81793db0bcb24e11 compiler.err.annotation.not.valid.for.type@3:8
+@interface Count { int value(); }
+@Count(@Deprecated)
+//~^ J15004 annotation-for-non-annotation-element
+class Holder {}
+
+## Diagnostics
+  (count: 1)
+J15004    AnnotationValueWrongType             Annotation value for 'value' must be 'int'. Provide a constant of the element type.  3:8..3:19     "@Deprecated"

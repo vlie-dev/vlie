@@ -1,0 +1,4 @@
+//! verdict: javac 25.0.5 reject h=d1219adbaef7a10c compiler.err.module.decl.sb.in.module-info.java@2:1 compiler.err.conflicting.exports@2:40
+module com.app { exports p.q; exports p.q; }
+                           // ^^^^^^^^^^^^ J25004 same-package-twice
+//~^^ J25033 module-declaration-in-another-file

@@ -1,0 +1,19 @@
+## Source
+interface A {
+    fun f(x: Int = 1) {}
+}
+
+interface B {
+    fun f(x: Int = 2) {}
+}
+
+class C : A, B {
+    override fun f(x: Int) {
+        super.f()
+           // ^ K07003
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K07003    KAmbiguousSuper                      Multiple supertypes define 'f'. Specify the intended supertype in angle brackets, e.g. 'super<Type>.f()'.  11:15..11:16  "f"

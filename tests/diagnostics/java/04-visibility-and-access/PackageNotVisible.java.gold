@@ -1,0 +1,17 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f4e33e45fd9ab233 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read,-)@10:8
+// ===== file: a/module-info.java =====
+module a { exports pkga; }
+// ===== file: a/pkga/A.java =====
+package pkga; public class A {}
+// ===== file: b/module-info.java =====
+module b {}
+// ===== file: b/pkgb/B.java =====
+package pkgb;
+import pkga.A;
+//~^ J04003 owner-module-not-required
+public class B { A a; }
+
+## Diagnostics
+  (count: 1)
+J04003    PackageNotVisible                    Package 'pkga' is not visible: module 'b' does not read module 'a' that owns it. Add 'requires a;' to 'b'.  10:1..10:15   "import pkga.A;"

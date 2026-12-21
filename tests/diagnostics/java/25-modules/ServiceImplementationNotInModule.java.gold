@@ -1,0 +1,16 @@
+## Source
+//! verdict: javac 25.0.5 reject h=2bf7aea68abd579f compiler.err.service.implementation.not.in.right.module@7:5 compiler.err.service.implementation.must.be.subtype.of.service.interface@7:34
+// ===== file: m/p/Codec.java =====
+package p; public interface Codec {}
+// ===== file: m/module-info.java =====
+module m {
+    exports p;
+    provides p.Codec with java.io.File;
+    //~^ J25029 library-implementation
+    //~^^ J25010 library-implementation
+}
+
+## Diagnostics
+  (count: 2)
+J25029    ServiceImplementationNotInModule     Implementation 'java.io.File' isn't declared in this module, and a module can provide only its own types. Provide a type of this module.  7:5..7:13     "provides"
+J25010    InvalidServiceImplementation         Service implementation 'java.io.File' is invalid: it must be a non-abstract, non-inner subtype of 'p.Codec' (or expose a public static no-args 'provider()' method) with a public no-args constructor.  7:27..7:39    "java.io.File"

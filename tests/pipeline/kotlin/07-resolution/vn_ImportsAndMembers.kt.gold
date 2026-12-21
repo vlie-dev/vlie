@@ -1,0 +1,320 @@
+## Source
+// ===== file: Lib.kt =====
+package lib
+class Helper
+
+// ===== file: main.kt =====
+package test
+import lib.Helper
+class Foo {
+    val alpha: Int = 0
+    fun test() {
+        val beta = 1
+        val gamma = 2
+        val result = alpha + beta + gamma
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer [Lib.kt]
+KT_PACKAGE_KW                7  "package"
+WHITESPACE                   1  " "
+IDENT                        3  "lib"
+NEWLINE                      1  "\n"
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        6  "Helper"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+
+## CST [Lib.kt]
+KT_SOURCE_FILE
+  KT_PACKAGE_DIRECTIVE
+    KT_PACKAGE_KW "package"
+    KT_NAME_REF
+      WHITESPACE " "
+      IDENT "lib"
+  KT_CLASS_DECL
+    NEWLINE "\n"
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Helper"
+  NEWLINE "\n"
+  NEWLINE "\n"
+
+## Lexer [main.kt]
+KT_PACKAGE_KW                7  "package"
+WHITESPACE                   1  " "
+IDENT                        4  "test"
+NEWLINE                      1  "\n"
+IDENT                        6  "import"
+WHITESPACE                   1  " "
+IDENT                        3  "lib"
+DOT                          1  "."
+IDENT                        6  "Helper"
+NEWLINE                      1  "\n"
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        3  "Foo"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        5  "alpha"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        4  "test"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        4  "beta"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        5  "gamma"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "2"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        6  "result"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        5  "alpha"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+IDENT                        4  "beta"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+IDENT                        5  "gamma"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST [main.kt]
+KT_SOURCE_FILE
+  KT_PACKAGE_DIRECTIVE
+    KT_PACKAGE_KW "package"
+    KT_NAME_REF
+      WHITESPACE " "
+      IDENT "test"
+  KT_IMPORT_DIRECTIVE
+    NEWLINE "\n"
+    IDENT "import"
+    KT_NAME_REF
+      WHITESPACE " "
+      IDENT "lib"
+    DOT "."
+    KT_NAME_REF
+      IDENT "Helper"
+  KT_CLASS_DECL
+    NEWLINE "\n"
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "alpha"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+        WHITESPACE " "
+        EQ "="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "0"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "test"
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_PROPERTY_DECL
+            NEWLINE "\n"
+            WHITESPACE "        "
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "beta"
+            WHITESPACE " "
+            EQ "="
+            KT_LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "1"
+          KT_PROPERTY_DECL
+            NEWLINE "\n"
+            WHITESPACE "        "
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "gamma"
+            WHITESPACE " "
+            EQ "="
+            KT_LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "2"
+          KT_PROPERTY_DECL
+            NEWLINE "\n"
+            WHITESPACE "        "
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "result"
+            WHITESPACE " "
+            EQ "="
+            KT_BINARY_EXPR
+              KT_BINARY_EXPR
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "alpha"
+                WHITESPACE " "
+                PLUS "+"
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "beta"
+              WHITESPACE " "
+              PLUS "+"
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "gamma"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (Foo.test)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "beta" @Some(CstPtr { range: 82..103, kind: KT_PROPERTY_DECL })
+    Idx::<Binding<'_>>(1) = "gamma" @Some(CstPtr { range: 103..125, kind: KT_PROPERTY_DECL })
+    Idx::<Binding<'_>>(2) = "result" @Some(CstPtr { range: 125..167, kind: KT_PROPERTY_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 82..103, kind: KT_PROPERTY_DECL })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 103..125, kind: KT_PROPERTY_DECL })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 125..167, kind: KT_PROPERTY_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(0)), mut: false) @Some(CstPtr { range: 82..103, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(1)), mut: false) @Some(CstPtr { range: 103..125, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(6)), mut: false) @Some(CstPtr { range: 125..167, kind: KT_PROPERTY_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 101..103, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 123..125, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["alpha"] }) @Some(CstPtr { range: 146..152, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["beta"] }) @Some(CstPtr { range: 154..159, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::BinaryOp(Idx::<Expr<'_>>(2), Add, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 146..159, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Path(Path { segments: ["gamma"] }) @Some(CstPtr { range: 161..167, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::BinaryOp(Idx::<Expr<'_>>(4), Add, Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 146..167, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 80..173, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(7))
+}
+
+## Scopes (Foo.test)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(2)])
+}
+
+## Inference: Foo.test
+  101..103    " 1"                  Literal             Int
+  123..125    " 2"                  Literal             Int
+  146..152    " alpha"              Path                Int
+  154..159    " beta"               Path                Int
+  146..159    " alpha + beta"       BinaryOp            Int
+  161..167    " gamma"              Path                Int
+  146..167    " alpha + beta + gamma"  BinaryOp            Int
+  80..173     " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: test
+
+explicit:
+  Helper -> Type(<resolved>)
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)
+
+## Resolution
+alpha -> Member(#0)
+beta -> Local
+gamma -> Local
+
+## VisibleNames (Value)
+  alpha (Member(#0))
+  test (Member(#1))
+
+## VisibleNames (Type)
+  Helper (Type)
+  Foo (Type)

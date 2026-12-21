@@ -1,0 +1,25 @@
+## Source
+// K10009: the builder-inference type parameter solves to an anonymous-object
+// type - it has no expressible name to substitute back at the call site.
+open class Base
+
+class Box<T> {
+    fun set(item: T) {}
+}
+
+fun <T> build(block: Box<T>.() -> Unit): Box<T> {
+    val b = Box<T>()
+    b.block()
+    return b
+}
+
+fun use() {
+    val result = build {
+              // ^^^^^^^ K10009
+        set(object : Base() {})
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K10009    KBuilderInferenceAnonymousType       Builder inference could not complete here: the inferred type is an anonymous object, which has no name to write down. Add an explicit type argument.  16:18..19:6   "build {\n              // ^^^^^^^ K10009\n        set(object : Base() {})\n    }"

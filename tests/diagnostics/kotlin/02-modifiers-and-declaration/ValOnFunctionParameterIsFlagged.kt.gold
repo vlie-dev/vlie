@@ -1,0 +1,7 @@
+## Source
+fun f(val x: Int) {}
+   // ^^^ K02028
+
+## Diagnostics
+  (count: 1)
+K02028    KValOrVarOnParameter                 'val'/'var' is not allowed on a function parameter. Remove the modifier (use a primary-constructor parameter to declare a property).  1:7..1:10     "val"

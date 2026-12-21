@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=dfc5f4a5c9f7269e compiler.err.does.not.override.abstract@2:1 compiler.err.illegal.combination.of.modifiers@2:35 compiler.warn.strictfp@2:35
+class Bar { abstract strictfp int compute(); }
+                  // ^^^^^^^^ J02014 abstract-strictfp-method
+//~^^ J02017 strictfp-on-method
+//~^^^ J13008
+
+## Diagnostics
+  (count: 3)
+J13008    AbstractMethodNotImplemented         'Bar' is not abstract and does not override abstract method 'compute' in 'Bar'. Implement 'compute', or declare 'Bar' abstract.  2:1..2:10     "class Bar"
+J02014    JAbstractStrictfp                    A method cannot be both 'abstract' and 'strictfp'. Remove one of the modifiers ('strictfp' has been deprecated since Java 17).  2:22..2:30    "strictfp"
+          reported  2:35
+J02017    JRedundantStrictfp                   'strictfp' has no effect: from Java 17 on, every floating-point expression is evaluated strictly. Remove it.  2:35..2:42    "compute"

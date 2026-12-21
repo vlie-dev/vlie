@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=bdd1cc2c01b9fda6 compiler.err.does.not.override.abstract@2:76
+interface Shape { double area(); } abstract class Base implements Shape {} class Circle extends Base {}
+                                                                        // ^^^^^^^^^^^^ J13008 through-abstract-superclass
+
+## Diagnostics
+  (count: 1)
+J13008    AbstractMethodNotImplemented         'Circle' is not abstract and does not override abstract method 'area' in 'Shape'. Implement 'area', or declare 'Circle' abstract.  2:76..2:88    "class Circle"

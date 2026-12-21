@@ -1,0 +1,7 @@
+## Source
+data class Box(vararg val xs: Int)
+                       // ^^ K14006
+
+## Diagnostics
+  (count: 1)
+K14006    KDataClassInvalidParameter           A 'data class' primary-constructor parameter 'xs' must be a 'val'/'var' property and cannot be 'vararg'. Make it a property.  1:27..1:29    "xs"

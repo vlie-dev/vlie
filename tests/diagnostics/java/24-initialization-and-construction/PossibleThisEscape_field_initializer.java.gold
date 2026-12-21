@@ -1,0 +1,53 @@
+## Source
+//! tests: J24011 field-initializer
+//! xlint: this-escape
+//! verdict: javac 25.0.5 accept h=3e7075f78fa68bab compiler.warn.possible.this.escape@8:22 compiler.warn.possible.this.escape@10:23 compiler.warn.possible.this.escape@23:24 compiler.warn.possible.this.escape@32:24
+// ===== file: p/Counter.java =====
+package p;
+
+public class Counter {
+    int first = count();
+    //~^ J24011 field-initializer
+    int second = count();
+    //~^ J24011 field-initializer
+    static int shared = 0;
+
+    public Counter() {}
+
+    public Counter(int start) {}
+
+    public int count() {
+        return 1;
+    }
+
+    public static class Defaulted {
+        int size = size();
+        //~^ J24011 field-initializer
+
+        public int size() {
+            return 0;
+        }
+    }
+
+    public static class Delegating {
+        int size = size();
+        //~^ J24011 field-initializer
+
+        public Delegating() {
+            this(1);
+        }
+
+        private Delegating(int n) {}
+
+        public int size() {
+            return 0;
+        }
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J24011    PossibleThisEscape                   This can hand 'this' to code a subclass supplies before the subclass is initialized. During construction call only private, static or final methods, and pass 'this' out once it is done.  8:22..8:23    "("
+J24011    PossibleThisEscape                   This can hand 'this' to code a subclass supplies before the subclass is initialized. During construction call only private, static or final methods, and pass 'this' out once it is done.  10:23..10:24  "("
+J24011    PossibleThisEscape                   This can hand 'this' to code a subclass supplies before the subclass is initialized. During construction call only private, static or final methods, and pass 'this' out once it is done.  23:24..23:25  "("
+J24011    PossibleThisEscape                   This can hand 'this' to code a subclass supplies before the subclass is initialized. During construction call only private, static or final methods, and pass 'this' out once it is done.  32:24..32:25  "("

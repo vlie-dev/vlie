@@ -1,0 +1,138 @@
+## Source
+fun name(s: String?): String {
+    return s ?: "default"
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        4  "name"
+L_PAREN                      1  "("
+IDENT                        1  "s"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+QUESTION                     1  "?"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "s"
+WHITESPACE                   1  " "
+ELVIS                        2  "?:"
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         7  "default"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "name"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "s"
+        COLON ":"
+        KT_NULLABLE_TYPE
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "String"
+          QUESTION "?"
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "String"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_ELVIS_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "s"
+          WHITESPACE " "
+          ELVIS "?:"
+          KT_STRING_TEMPLATE_EXPR
+            WHITESPACE " "
+            STRING_TEMPLATE_START "\""
+            STRING_TEMPLATE_PART "default"
+            STRING_TEMPLATE_END "\""
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (name)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "s" @Some(CstPtr { range: 9..19, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..19, kind: KT_PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 41..43, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: String("default") }) @None
+    Idx::<Expr<'_>>(2) = Expr::StringConcat([Idx::<Expr<'_>>(1)]) @Some(CstPtr { range: 46..56, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Elvis(Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 41..56, kind: KT_ELVIS_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Return(value: Idx::<Expr<'_>>(3), target: None) @Some(CstPtr { range: 30..56, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(4)), ) @Some(CstPtr { range: 28..58, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(5))
+}
+
+## Scopes (name)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## Inference: name
+  41..43      " s"                  Path                String?
+  <no range>  <?>                   Literal             String
+  46..56      " \"default\""        StringConcat        String
+  41..56      " s ?: \"default\""   Elvis               String
+  30..56      ""                    Return              Nothing
+  28..58      " {"                  Block               Nothing
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

@@ -1,0 +1,16 @@
+## Source
+// ===== file: lib.kt =====
+package net.tool
+
+class Gadget
+// ===== file: main.kt =====
+fun take(a: Any) {}
+
+fun call() {
+    take(net.tool)
+      // ^^^^^^^^ K06010
+}
+
+## Diagnostics
+  (count: 1)
+K06010    KExpressionExpectedPackageFound      Expression expected, but a package name was found. Append a member, e.g. 'net.tool.Date'.  9:10..9:18    "net.tool"

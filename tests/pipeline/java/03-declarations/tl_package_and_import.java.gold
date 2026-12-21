@@ -1,0 +1,78 @@
+## Source
+package com.foo; import java.util.List; class Foo {}
+
+## Diagnostics
+  (count: 1)
+J50001    UnusedImport                         Import 'java.util.List' is never used. Remove it.   1:18..1:40    "import java.util.List;"
+
+## Lexer
+PACKAGE_KW                   7  "package"
+WHITESPACE                   1  " "
+IDENT                        3  "com"
+DOT                          1  "."
+IDENT                        3  "foo"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+IMPORT_KW                    6  "import"
+WHITESPACE                   1  " "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        4  "List"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        3  "Foo"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  PACKAGE_DECL
+    PACKAGE_KW "package"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "foo"
+    SEMICOLON ";"
+  IMPORT_DECL
+    WHITESPACE " "
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "util"
+    DOT "."
+    NAME_REF
+      IDENT "List"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: com.foo
+
+explicit:
+  List -> Type(<resolved>)
+
+on_demand:
+  Package(java.lang)

@@ -1,0 +1,19 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f336bc16a8053727 compiler.err.cant.apply.symbols(-,kindname.constructor)@8:9 compiler.err.cant.apply.symbols(-,kindname.method)@9:12 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:18
+record Choice(int x) {
+    Choice(int x) { this.x = x; }
+    Choice(String s) { this(s.length()); }
+}
+class Use {
+    void calls(int[] arr) throws InterruptedException {
+        new Choice(false); //~ J11002 record-overloads
+        arr.wait(1, 2, 3); //~ J11002 object-overloads
+        arr.wait("bad"); //~ J11003 object-wait-argument
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J11002    NoApplicableOverload                 No suitable method 'Choice' found for 'Choice(boolean)'. Adjust the argument types, or add a matching overload.  8:9..8:26     "new Choice(false)"
+J11002    NoApplicableOverload                 No suitable method 'wait' found for 'wait(int, int, int)'. Adjust the argument types, or add a matching overload.  9:9..9:26     "arr.wait(1, 2, 3)"
+J11003    ArgumentTypeMismatch                 Argument 1 of 'wait' requires 'long' but 'String' was passed. Convert the argument, or pick a matching overload.  10:18..10:23  ""bad""

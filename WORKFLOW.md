@@ -1,0 +1,94 @@
+# Vlie workflow
+
+## From issue to implementation
+
+Vlie's [project record](project/README.md) describes the implemented system and
+its requirements. Use GitHub for unfinished work. Link related issues by number
+and keep the same issue open through verification.
+
+- **Feature** tracks a capability from evidence and design to code, tests, and
+  acceptance. Use it for architecture work and diagnostic groups.
+- **Bug** records a reproduction, expected behavior, owning mechanism, and
+  regression check.
+- **Research** records a question, method, findings, and follow-up work.
+
+Use plain titles. Begin with the roadmap wave, blocking dependencies, and
+`Addresses` or `Violates` requirements when known. Apply one label from each of
+the `type`, `area`, `lang`, `priority`, and `track` axes. The canonical set lives in
+[`.github/setup-labels.sh`](.github/setup-labels.sh).
+
+Read the current specification and requirement before changing behavior. If no
+specification covers the behavior, agree on the design in the issue first. Land
+behavior changes with the updated specification and requirement test links.
+
+## Branches and verification
+
+Work on a branch based on `main`. Keep each change reviewable and run the
+verification tiers locally:
+
+| Command                | When                        | Scope                                                                                                                      |
+| ---------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `mise run verify-fast` | During implementation       | Changed crates, affected gold themes, and relevant meta checks                                                             |
+| `mise run verify`      | Before committing           | Formatting, codegen, workspace Clippy, reverse dependencies, and relevant gold, dependency and Markdown checks             |
+| `mise run verify-push` | Before pushing and queueing | Workspace suite, full gold and edit trials, rustdoc, doctests, build, and applicable dependency, grammar and editor checks |
+
+Use one Cargo test invocation per worktree. The verifier coordinates concurrent
+builds across worktrees. Run `mise run worktree-seed` before the first build in a
+new parallel worktree when you have a compatible local build tree to copy.
+
+Pull requests get formatting, codegen, Markdown, SPDX header, and contribution
+checks. Merge Queue runs the full gate on the synthetic merge commit, including
+applicable dependency, grammar, and editor checks. The required check is **CI**. Scheduled
+corpus and compiler-oracle runs cover a broader set of source projects. Use
+`workflow_dispatch` for a full main verification run before tagging.
+
+## Commits and pull requests
+
+Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
+Use the scoped form `fix(scope): imperative subject`, with a scope from the
+crate or component. Keep the final squash subject within 72 characters,
+including the GitHub PR suffix. Use one short paragraph in the body explaining
+the effect and the reason. Put detailed verification, failures, and the reasons
+for skipped checks in PR comments or linked check output.
+
+For each authored commit, use `git commit -S -s` to sign the commit and add the
+[DCO sign-off](https://developercertificate.org/). The signature verifies the
+commit, and the sign-off certifies your right to contribute the work. Follow
+the [SPDX source and attribution rules](CODING_GUIDELINES.md#license-headers).
+
+Use `Refs: #N` for the tracked issue. Add `Closes #N`
+in the PR description and final commit when the PR meets the issue's acceptance
+criteria. Use `Refs: #N` by itself for partial work.
+
+```text
+fix(resolve): accept qualified interface defaults
+
+Apply the override check to direct superinterfaces.
+
+Closes #123
+Refs: #123
+Signed-off-by: Example Contributor <contributor@example.com>
+```
+
+GitHub uses the PR title and description for the squash commit. Before entering
+the queue, ensure they read as the final commit message. After review and the
+required checks, use Merge Queue to squash. Verify the resulting message on
+`main` when testing a rule or template change.
+
+## Review
+
+Review behavior against the issue and the requirements. Check that the change
+fixes the owning mechanism, exercises the affected paths, preserves crate
+boundaries, and updates the record. Report the first failing checks and the
+number of cases affected. Distinguish blocking defects from suggestions and cite
+the affected file, rule, or reproduction.
+
+## Releases
+
+During pre-alpha, GitHub Releases is the distribution channel. Run
+`python3 tools/release-notes.py prepare` to review the next `0.0.N` and changelog,
+then run it with `--apply` on a clean release branch. Review the manifests,
+lockfiles, and changelog in the release PR. After the PR merges and a full
+manual CI run is green on that exact commit, sign and push `v0.0.N`. The release
+workflow packages the matching server and VSIX files. A manual release workflow
+run produces development artifacts for inspection.

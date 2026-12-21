@@ -1,0 +1,27 @@
+## Source
+//! tests: J25021 annotation-element
+//! xlint: exports
+//! verdict: javac 25.0.5 accept h=42282ffad1536c99 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@18:21 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@18:40
+// ===== file: m/module-info.java =====
+module m {
+    exports m.api;
+}
+// ===== file: m/m/internal/I.java =====
+package m.internal;
+
+public class I {}
+// ===== file: m/m/api/Ann.java =====
+package m.api;
+
+import m.internal.I;
+
+public @interface Ann {
+    Class<? extends I> value() default I.class;
+    //~^ J25021 annotation-element
+    //~^^ J25021 annotation-element
+}
+
+## Diagnostics
+  (count: 2)
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  18:21..18:22  "I"
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  18:40..18:41  "I"

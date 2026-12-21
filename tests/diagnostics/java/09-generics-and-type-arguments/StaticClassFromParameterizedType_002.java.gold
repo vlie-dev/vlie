@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=74311650a1b077a1 compiler.err.cant.select.static.class.from.param.type@3:22
+class Box<T> { interface I {} }
+class C { Box<String>.I y; }
+       // ^^^^^^^^^^^^^ J09002 member-interface
+
+## Diagnostics
+  (count: 1)
+J09002    StaticClassFromParameterizedType     Cannot select the static nested type 'I' from a parameterized type. Drop the type arguments on the outer type and use the raw form.  3:11..3:24    "Box<String>.I"

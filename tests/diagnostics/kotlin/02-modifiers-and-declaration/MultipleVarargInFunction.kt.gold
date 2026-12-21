@@ -1,0 +1,7 @@
+## Source
+fun f(vararg xs: Int, vararg ys: String) {}
+                   // ^^^^^^^^^^^^^^^^^ K02023
+
+## Diagnostics
+  (count: 1)
+K02023    KMultipleVarargParameters            A function can have at most one 'vararg' parameter. Remove the extra 'vararg'.  1:23..1:40    "vararg ys: String"

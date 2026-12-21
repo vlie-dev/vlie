@@ -1,0 +1,64 @@
+## Source
+// ===== file: com/example/package-info.java =====
+@Deprecated
+@SuppressWarnings("all")
+package com.example;
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+AT                           1  "@"
+IDENT                       10  "Deprecated"
+NEWLINE                      1  "\n"
+AT                           1  "@"
+IDENT                       16  "SuppressWarnings"
+L_PAREN                      1  "("
+STRING_LITERAL               5  ""all""
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+PACKAGE_KW                   7  "package"
+WHITESPACE                   1  " "
+IDENT                        3  "com"
+DOT                          1  "."
+IDENT                        7  "example"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  PACKAGE_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        AT "@"
+        NAME_REF
+          IDENT "Deprecated"
+      ANNOTATION
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "SuppressWarnings"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          LITERAL_EXPR
+            STRING_LITERAL "\"all\""
+        R_PAREN ")"
+    NEWLINE "\n"
+    PACKAGE_KW "package"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    SEMICOLON ";"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: com.example
+
+explicit:
+
+on_demand:
+  Package(java.lang)

@@ -1,0 +1,57 @@
+## Source
+//! tests: J15002 exception-parameter-not-targeted
+//! tests: J15002 enhanced-for-variable-not-targeted
+//! tests: J15002 lambda-parameter-not-targeted
+//! verdict: javac 25.0.5 reject h=f2f7c35eeb8192bf compiler.err.annotation.type.not.applicable@22:18 compiler.err.annotation.type.not.applicable@26:18 compiler.err.annotation.type.not.applicable@32:14 compiler.err.annotation.type.not.applicable@35:14 compiler.err.annotation.type.not.applicable@40:31 compiler.err.annotation.type.not.applicable@42:34 compiler.err.annotation.type.not.applicable@44:53
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Target;
+import java.util.function.IntBinaryOperator;
+import java.util.function.IntUnaryOperator;
+
+@Target(ElementType.FIELD)
+@interface OnField {}
+
+@Target(ElementType.LOCAL_VARIABLE)
+@interface OnLocal {}
+
+@Target(ElementType.PARAMETER)
+@interface OnParameter {}
+
+class Contexts {
+    void caught() {
+        try {
+        } catch (@OnLocal RuntimeException e) {
+//~^ J15002 exception-parameter-not-targeted
+        }
+        try {
+        } catch (@OnField IllegalStateException | IllegalArgumentException e) {
+//~^ J15002 exception-parameter-not-targeted
+        }
+    }
+
+    void loops(int[] values) {
+        for (@OnField int v : values) {
+//~^ J15002 enhanced-for-variable-not-targeted
+        }
+        for (@OnParameter int v : values) {
+//~^ J15002 enhanced-for-variable-not-targeted
+        }
+    }
+
+    IntUnaryOperator local = (@OnLocal int x) -> x;
+//~^ J15002 lambda-parameter-not-targeted
+    IntUnaryOperator implicit = (@OnField var x) -> x;
+//~^ J15002 lambda-parameter-not-targeted
+    IntBinaryOperator second = (@OnParameter int x, @OnField int y) -> x;
+//~^ J15002 lambda-parameter-not-targeted
+}
+
+## Diagnostics
+  (count: 7)
+J15002    AnnotationNotApplicable              Annotation '@OnLocal' is not applicable to this kind of declaration. Apply it only to the targets allowed by its '@Target'.  22:18..22:26  "@OnLocal"
+J15002    AnnotationNotApplicable              Annotation '@OnField' is not applicable to this kind of declaration. Apply it only to the targets allowed by its '@Target'.  26:18..26:26  "@OnField"
+J15002    AnnotationNotApplicable              Annotation '@OnField' is not applicable to this kind of declaration. Apply it only to the targets allowed by its '@Target'.  32:14..32:22  "@OnField"
+J15002    AnnotationNotApplicable              Annotation '@OnParameter' is not applicable to this kind of declaration. Apply it only to the targets allowed by its '@Target'.  35:14..35:26  "@OnParameter"
+J15002    AnnotationNotApplicable              Annotation '@OnLocal' is not applicable to this kind of declaration. Apply it only to the targets allowed by its '@Target'.  40:31..40:39  "@OnLocal"
+J15002    AnnotationNotApplicable              Annotation '@OnField' is not applicable to this kind of declaration. Apply it only to the targets allowed by its '@Target'.  42:34..42:42  "@OnField"
+J15002    AnnotationNotApplicable              Annotation '@OnField' is not applicable to this kind of declaration. Apply it only to the targets allowed by its '@Target'.  44:53..44:61  "@OnField"

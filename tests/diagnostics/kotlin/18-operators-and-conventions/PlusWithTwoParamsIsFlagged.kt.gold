@@ -1,0 +1,9 @@
+## Source
+class V {
+    operator fun plus(a: Int, b: Int): V = this
+                  // ^^^^^^^^^^^^^^^^ K18002
+}
+
+## Diagnostics
+  (count: 1)
+K18002    KInapplicableOperatorModifier        'operator' function 'plus' must declare 1 value parameter(s), but has 2. Match the operator's arity, or remove 'operator'.  2:22..2:38    "(a: Int, b: Int)"

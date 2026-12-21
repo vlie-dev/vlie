@@ -1,0 +1,44 @@
+## Source
+//! tests: J09016 constructor-invocation
+//! xlint: unchecked
+//! verdict: javac 25.0.5 accept h=c0c898c556e2b86c compiler.warn.unchecked.generic.array.creation@12:13 compiler.warn.unchecked.generic.array.creation@24:14 compiler.warn.unchecked.generic.array.creation@31:9 compiler.warn.unchecked.generic.array.creation@33:11
+import java.util.ArrayList;
+import java.util.List;
+
+class Node {
+    @SuppressWarnings("unchecked")
+    Node(List<String>... ls) {}
+
+    Node(int i) {
+        this(new ArrayList<String>());
+        //~^ J09016 constructor-invocation
+    }
+
+    class Inner {
+        @SuppressWarnings("unchecked")
+        Inner(List<String>... ls) {}
+    }
+}
+
+class Leaf extends Node {
+    Leaf(List<String> a) {
+        super(a);
+        //~^ J09016 constructor-invocation
+    }
+}
+
+class Calls {
+    void run(List<String> a, Node n) {
+        new Node(a);
+        //~^ J09016 constructor-invocation
+        n.new Inner(a);
+        //~^ J09016 constructor-invocation
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J09016    UncheckedGenericArrayCreation        This varargs call creates an array of the non-reifiable type 'List<String>[]', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe.  12:13..12:14  "("
+J09016    UncheckedGenericArrayCreation        This varargs call creates an array of the non-reifiable type 'List<String>[]', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe.  24:14..24:15  "("
+J09016    UncheckedGenericArrayCreation        This varargs call creates an array of the non-reifiable type 'List<String>[]', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe.  31:9..31:12   "new"
+J09016    UncheckedGenericArrayCreation        This varargs call creates an array of the non-reifiable type 'List<String>[]', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe.  33:11..33:14  "new"

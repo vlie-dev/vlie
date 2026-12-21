@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+fun sizes(xs: java.util.ArrayList<String>): List<Int> = xs.map { it.length }
+
+## Diagnostics
+  (count: 0)

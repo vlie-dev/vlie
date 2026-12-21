@@ -1,0 +1,127 @@
+## Source
+//! preview: true
+//! verdict: javac 25.0.5 reject h=6aae88d7f0983b64 compiler.err.pattern.dominated@7:18 compiler.err.duplicate.case.label@13:13 compiler.err.pattern.dominated@22:18 compiler.err.pattern.dominated@28:18 compiler.err.pattern.dominated@34:18 compiler.err.pattern.dominated@39:18 compiler.err.duplicate.case.label@48:13 compiler.err.duplicate.case.label@54:13 compiler.err.duplicate.case.label@60:13 compiler.err.duplicate.unconditional.pattern@69:18 compiler.err.duplicate.unconditional.pattern@74:18 compiler.err.unconditional.pattern.and.default@82:13 compiler.err.constant.label.not.compatible@90:18 compiler.err.pattern.or.enum.req@92:18 compiler.err.constant.label.not.compatible@97:18 compiler.err.constant.label.not.compatible@102:18
+class PrimitiveSwitchLabels {
+    void repeatedNarrowing(long value) {
+        switch (value) {
+            case int i -> {}
+            case int j -> {}
+//~^ J22003 primitive-pattern-dominated
+            default -> {}
+        }
+        switch (value) {
+            case 9223372036854775807L + 1L -> {}
+            case -9223372036854775808L -> {}
+//~^ J22004 primitive-duplicate-case
+            default -> {}
+        }
+    }
+
+    void dominatedPatterns(long l, Object o, int x) {
+        switch (l) {
+            case int i -> {}
+            case byte b -> {}
+//~^ J22003 primitive-pattern-dominated
+            default -> {}
+        }
+        switch (o) {
+            case Number n -> {}
+            case int i -> {}
+//~^ J22003 primitive-pattern-dominated
+            default -> {}
+        }
+        switch (x) {
+            case long v -> {}
+            case 5 -> {}
+//~^ J22003 primitive-pattern-dominated
+        }
+        switch (x) {
+            case byte b -> {}
+            case (byte) 5 -> {}
+//~^ J22003 primitive-pattern-dominated
+            default -> {}
+        }
+    }
+
+    void duplicateLabels(float f, double d, boolean b) {
+        switch (f) {
+            case Float.NaN -> {}
+            case 0.0f / 0.0f -> {}
+//~^ J22004 primitive-duplicate-case
+            default -> {}
+        }
+        switch (d) {
+            case Double.NaN -> {}
+            case 0.0 / 0.0 -> {}
+//~^ J22004 primitive-duplicate-case
+            default -> {}
+        }
+        switch (b) {
+            case true -> {}
+            case true -> {}
+//~^ J22004 primitive-duplicate-case
+            default -> {}
+        }
+    }
+
+    void duplicateUnconditional(int x, boolean b) {
+        switch (x) {
+            case long l -> {}
+            case int i -> {}
+//~^ J22006 primitive-duplicate-unconditional
+        }
+        switch (b) {
+            case Boolean bx -> {}
+            case boolean by -> {}
+//~^ J22006 primitive-duplicate-unconditional
+        }
+    }
+
+    void unconditionalAndDefault(float f) {
+        switch (f) {
+            case double d -> {}
+            default -> {}
+//~^ J22007 primitive-unconditional-and-default
+        }
+    }
+
+    void wideningConstantsAndVariable(long l, float f, double d) {
+        long lv = 1L;
+        switch (l) {
+            case 1 -> {}
+//~^ J22013 primitive-widening-constant
+            case lv -> {}
+//~^ J22012 primitive-variable-label
+            default -> {}
+        }
+        switch (f) {
+            case 1L -> {}
+//~^ J22013 primitive-widening-constant
+            default -> {}
+        }
+        switch (d) {
+            case 1.0f -> {}
+//~^ J22013 primitive-widening-constant
+            default -> {}
+        }
+    }
+}
+
+## Diagnostics
+  (count: 16)
+J22003    PatternDominated                     This case label is dominated by an earlier case and can never match. Reorder the cases, most specific first.  7:18..7:23    "int j"
+J22004    DuplicateCaseLabel                   Duplicate case label: an earlier case of this switch already has this value. Remove one of the labels, or give it a different value.  13:13..13:39  "case -9223372036854775808L"
+J22003    PatternDominated                     This case label is dominated by an earlier case and can never match. Reorder the cases, most specific first.  22:18..22:24  "byte b"
+J22003    PatternDominated                     This case label is dominated by an earlier case and can never match. Reorder the cases, most specific first.  28:18..28:23  "int i"
+J22003    PatternDominated                     This case label is dominated by an earlier case and can never match. Reorder the cases, most specific first.  34:18..34:19  "5"
+J22003    PatternDominated                     This case label is dominated by an earlier case and can never match. Reorder the cases, most specific first.  39:18..39:26  "(byte) 5"
+J22004    DuplicateCaseLabel                   Duplicate case label: an earlier case of this switch already has this value. Remove one of the labels, or give it a different value.  48:13..48:29  "case 0.0f / 0.0f"
+J22004    DuplicateCaseLabel                   Duplicate case label: an earlier case of this switch already has this value. Remove one of the labels, or give it a different value.  54:13..54:27  "case 0.0 / 0.0"
+J22004    DuplicateCaseLabel                   Duplicate case label: an earlier case of this switch already has this value. Remove one of the labels, or give it a different value.  60:13..60:22  "case true"
+J22006    DuplicateUnconditionalPattern        An earlier pattern of this switch already matches every value of the selector, so this one never matches. Remove one of them.  69:18..69:23  "int i"
+J22006    DuplicateUnconditionalPattern        An earlier pattern of this switch already matches every value of the selector, so this one never matches. Remove one of them.  74:18..74:28  "boolean by"
+J22007    UnconditionalPatternAndDefault       This switch has both a 'default' and a pattern that matches every value of the selector, so one of them never matches. Remove one of them.  82:13..82:20  "default"
+J22013    CaseConstantIncompatibleWithSelector  A constant label of type 'int' can't match a selector of type 'long'. Use a type pattern, or switch over a primitive, its box, 'String' or an enum.  90:18..90:19  "1"
+J22012    PatternOrEnumConstantRequired        This case label is no constant, enum constant or pattern. Use a constant, an enum constant, or a type pattern.  92:18..92:20  "lv"
+J22013    CaseConstantIncompatibleWithSelector  A constant label of type 'long' can't match a selector of type 'float'. Use a type pattern, or switch over a primitive, its box, 'String' or an enum.  97:18..97:20  "1L"
+J22013    CaseConstantIncompatibleWithSelector  A constant label of type 'float' can't match a selector of type 'double'. Use a type pattern, or switch over a primitive, its box, 'String' or an enum.  102:18..102:22  "1.0f"

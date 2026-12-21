@@ -1,0 +1,14 @@
+## Source
+interface Service {
+    fun start()
+    fun stop()
+}
+
+class PartialService : Service {
+   // ^^^^^^^^^^^^^^ K13005
+    override fun start() {}
+}
+
+## Diagnostics
+  (count: 1)
+K13005    KAbstractMemberNotImplemented        Class 'PartialService' is not abstract and does not implement abstract member 'stop'. Implement it, or mark 'PartialService' abstract.  6:7..6:21     "PartialService"

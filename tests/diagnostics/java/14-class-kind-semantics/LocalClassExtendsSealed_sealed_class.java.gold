@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=551db7ba9c5b6935 compiler.err.local.classes.cant.extend.sealed(compiler.misc.local,-)@4:15
+sealed class Shape permits Circle {
+    void build() {
+        final class Square extends Shape { }
+//~^ J14024 local-class-extends-a-sealed-class
+    }
+}
+
+final class Circle extends Shape { }
+
+## Diagnostics
+  (count: 1)
+J14024    LocalClassExtendsSealed              A local or anonymous class cannot extend the sealed type 'Shape'. Declare a named member or top-level class instead.  4:9..4:27     "final class Square"
+          reported  4:15

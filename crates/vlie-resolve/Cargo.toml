@@ -1,0 +1,31 @@
+[package]
+name = "vlie-resolve"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Name resolution — FileImportMap, BodyScopes, core resolution types for the Vlie platform"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-salsa = { path = "../vlie-salsa" }
+vlie-common = { path = "../vlie-common" }
+vlie-def = { path = "../vlie-def" }
+vlie-hir = { path = "../vlie-hir" }
+vlie-parser = { path = "../vlie-parser" }
+vlie-types = { path = "../vlie-types" }
+la-arena = "0.3"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+smallvec = "1"
+salsa = "0.28"
+
+[dev-dependencies]
+expect-test = "1"
+vlie-stubs = { path = "../vlie-stubs" }
+zip = { workspace = true }
+tempfile = "3"

@@ -1,0 +1,8 @@
+{
+  // Upstream licence texts are copied verbatim, so no rule applies to them.
+  "ignores": ["**/third-party/**", "**/node_modules/**"],
+  // Ignored files, such as `target/` and the downloaded corpora under
+  // `tests/.cache/`, aren't the repository's, so the hook, `mise run lint-md`
+  // and CI all skip them from this one list.
+  "gitignore": true
+}

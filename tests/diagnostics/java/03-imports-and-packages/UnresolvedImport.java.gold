@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=cf4adf96139223e6 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:17 compiler.err.doesnt.exist@4:14
+import java.util.Nope;
+//~^ J03001 missing-type-in-jdk-package
+import nosuch.Thing;
+//~^ J03001 missing-package
+class C {}
+
+## Diagnostics
+  (count: 2)
+J03001    UnresolvedImport                     Cannot resolve import 'java.util.Nope'. Check the name and spelling, add the dependency that provides it, or remove the import.  2:1..2:23     "import java.util.Nope;"
+J03001    UnresolvedImport                     Cannot resolve import 'nosuch.Thing'. Check the name and spelling, add the dependency that provides it, or remove the import.  4:1..4:21     "import nosuch.Thing;"

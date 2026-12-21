@@ -1,0 +1,10 @@
+## Source
+enum class Direction { NORTH, SOUTH }
+enum class Weekday { MON, TUE }
+
+fun compare(a: Direction, b: Weekday): Boolean = a != b
+                                              // ^^^^^^ K14030
+
+## Diagnostics
+  (count: 1)
+K14030    KIncompatibleEnumComparison          Comparing incompatible enum types 'Direction' and 'Weekday' is always 'false'. Compare values of the same enum type.  4:50..4:56    "a != b"

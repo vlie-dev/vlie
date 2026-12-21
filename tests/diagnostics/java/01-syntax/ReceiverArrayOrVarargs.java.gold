@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=94f6cd675632ad36 compiler.err.incorrect.receiver.type@3:27 compiler.err.varargs.and.receiver@3:35
+class Receivers {
+    void varargs(Receivers... this) {}
+//~^ J01086 varargs-receiver
+//~^^ J01097 varargs-receiver-type
+}
+
+## Diagnostics
+  (count: 2)
+J01097    JIncorrectReceiverType               A receiver parameter's type must be the class that declares the method, 'Receivers'. Change its type to 'Receivers'.  3:18..3:27    "Receivers"
+          reported  3:27
+J01086    JReceiverArrayOrVarargs              A receiver parameter is the enclosing type itself, never an array or variable arity. Remove the brackets or '...'.  3:31..3:35    "this"
+          reported  3:35

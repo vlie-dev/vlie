@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8927411782b06f3f compiler.err.implicit.class.does.not.have.main.method@2:1 compiler.err.illegal.nonascii.digit@2:10
+int x = 1۳;
+     // ^^ J00003 non-ascii-digit-after-ascii-digit
+//~^^ J14025
+
+## Diagnostics
+  (count: 2)
+J14025    ImplicitClassWithoutMain             A compact source file needs a main method, 'void main()' or 'void main(String[] args)', to start from. Declare one.  2:1..2:4      "int"
+J00003    JIllegalNonAsciiDigit                Java numeric literals must use ASCII digits 0–9. Replace the non-ASCII digit with its ASCII equivalent.  2:9..2:11     "1۳"

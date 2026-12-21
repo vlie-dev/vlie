@@ -1,0 +1,65 @@
+name: Corpus (Mixed)
+
+# Runs `vlie check` on the 100 mixed Java+Kotlin corpus projects (including
+# `kotlin`, `compose-multiplatform-core`, and `gradle`) via the shared reusable
+# corpus workflow: nightly on `main` when new commits have landed since the
+# previous nightly run, plus manual `workflow_dispatch`.
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+    inputs:
+      projects:
+        description: "Mixed Java+Kotlin projects to check, comma-separated, or `all` for every Mixed corpus project"
+        required: true
+        default: "all"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Check for new commits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" != "schedule" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          last_sha=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/check-corpus-mixed.yml/runs?branch=main&event=schedule&status=completed&per_page=10" \
+            --jq "[.workflow_runs[] | select(.id != ${RUN_ID} and .conclusion == \"success\")][0].head_sha // \"\"" 2>/dev/null || true)
+
+          if [ -n "$last_sha" ] && [ "$last_sha" = "$CURRENT_SHA" ]; then
+            echo "No new commits on main since last nightly run (${last_sha}); skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "New commits on main (${last_sha:-none} -> ${CURRENT_SHA}); running nightly Mixed corpus." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
+  corpus:
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/_check-corpus.yml
+    with:
+      language: mixed
+      projects: ${{ inputs.projects || 'all' }}
+      free_android_sdk: false
+      install_kotlin: true

@@ -1,0 +1,9 @@
+## Source
+class C {
+    constructor(var z: Int) {}
+             // ^^^ K02028
+}
+
+## Diagnostics
+  (count: 1)
+K02028    KValOrVarOnParameter                 'val'/'var' is not allowed on a function parameter. Remove the modifier (use a primary-constructor parameter to declare a property).  2:17..2:20    "var"

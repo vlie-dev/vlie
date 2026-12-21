@@ -1,0 +1,17 @@
+## Source
+class Runner {
+    inline fun runNoinline(noinline block: () -> Unit) {
+        block()
+    }
+}
+
+fun f(r: Runner) {
+    while (true) {
+        r.runNoinline { continue }
+                     // ^^^^^^^^ K19011
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K19011    KNonLocalContinueInNonInlineLambda   'continue' cannot jump across a function boundary out of a non-inline lambda. Restructure the loop, or make the called function 'inline'.  9:25..9:33    "continue"

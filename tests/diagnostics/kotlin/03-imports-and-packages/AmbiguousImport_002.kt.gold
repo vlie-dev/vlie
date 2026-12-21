@@ -1,0 +1,14 @@
+## Source
+// ===== file: x.kt =====
+package x.y
+class Widget
+// ===== file: z.kt =====
+package x.y
+class Widget
+// ===== file: main.kt =====
+import x.y.Widget as W
+//~^ K03007
+
+## Diagnostics
+  (count: 1)
+K03007    KAmbiguousImport                     Ambiguous import: 'x.y.Widget' matches more than one declaration under this package and name. Rename one declaration, or remove the duplicate.  8:1..8:23     "import x.y.Widget as W"

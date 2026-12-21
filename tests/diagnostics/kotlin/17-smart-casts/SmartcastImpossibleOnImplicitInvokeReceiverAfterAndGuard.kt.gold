@@ -1,0 +1,15 @@
+## Source
+fun f(gp: (() -> Int)?, other: Boolean): Int {
+    var g = gp
+    val reset = { g = null }
+    if (g != null && other) {
+        return g()
+            // ^^^ K17006
+    }
+    reset()
+    return 0
+}
+
+## Diagnostics
+  (count: 1)
+K17006    KSmartcastImpossibleOnImplicitInvokeReceiver  Smart cast to '() -> Int' is impossible for the implicit 'invoke' receiver 'g' because it is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then call that.  5:16..5:19    "g()"

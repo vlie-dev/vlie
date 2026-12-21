@@ -1,0 +1,18 @@
+## Source
+// ===== file: Ops.java =====
+package a;
+public interface Ops {
+    default void op(int a, int b) {}
+}
+// ===== file: main.kt =====
+package a
+class Impl : Ops {
+    fun g() {
+        op(a = 1, b = 2)
+            // ^ K11006
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K11006    KNamedArgumentsNotAllowed            Named arguments are not allowed here: 'op' has no accessible Kotlin parameter names. Use positional arguments instead.  10:16..10:17  "1"

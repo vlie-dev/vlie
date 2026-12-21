@@ -1,0 +1,317 @@
+## Source
+class C {
+    void m() {
+        class Outer {
+    void method() {
+        class Local {}
+        abstract class AbstractLocal {}
+        final class FinalLocal {}
+        interface LocalInterface {}
+        enum LocalEnum { A, B }
+        record LocalRecord(int x) {}
+    }
+}
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "C"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "m"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        5  "Outer"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        6  "method"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        5  "Local"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+ABSTRACT_KW                  8  "abstract"
+WHITESPACE                   1  " "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       13  "AbstractLocal"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+FINAL_KW                     5  "final"
+WHITESPACE                   1  " "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       10  "FinalLocal"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+INTERFACE_KW                 9  "interface"
+WHITESPACE                   1  " "
+IDENT                       14  "LocalInterface"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+ENUM_KW                      4  "enum"
+WHITESPACE                   1  " "
+IDENT                        9  "LocalEnum"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        1  "A"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "B"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        6  "record"
+WHITESPACE                   1  " "
+IDENT                       11  "LocalRecord"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          CLASS_DECL
+            MODIFIER_LIST
+            NEWLINE "\n"
+            WHITESPACE "        "
+            CLASS_KW "class"
+            NAME
+              WHITESPACE " "
+              IDENT "Outer"
+            CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              METHOD_DECL
+                MODIFIER_LIST
+                NEWLINE "\n"
+                WHITESPACE "    "
+                VOID_KW "void"
+                NAME
+                  WHITESPACE " "
+                  IDENT "method"
+                PARAM_LIST
+                  L_PAREN "("
+                  R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  CLASS_DECL
+                    MODIFIER_LIST
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    CLASS_KW "class"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "Local"
+                    CLASS_BODY
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      R_BRACE "}"
+                  CLASS_DECL
+                    MODIFIER_LIST
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      ABSTRACT_KW "abstract"
+                    WHITESPACE " "
+                    CLASS_KW "class"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "AbstractLocal"
+                    CLASS_BODY
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      R_BRACE "}"
+                  CLASS_DECL
+                    MODIFIER_LIST
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      FINAL_KW "final"
+                    WHITESPACE " "
+                    CLASS_KW "class"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "FinalLocal"
+                    CLASS_BODY
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      R_BRACE "}"
+                  INTERFACE_DECL
+                    MODIFIER_LIST
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    INTERFACE_KW "interface"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "LocalInterface"
+                    CLASS_BODY
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      R_BRACE "}"
+                  ENUM_DECL
+                    MODIFIER_LIST
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    ENUM_KW "enum"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "LocalEnum"
+                    ENUM_BODY
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      ENUM_CONSTANT
+                        NAME
+                          WHITESPACE " "
+                          IDENT "A"
+                      COMMA ","
+                      ENUM_CONSTANT
+                        NAME
+                          WHITESPACE " "
+                          IDENT "B"
+                      WHITESPACE " "
+                      R_BRACE "}"
+                  RECORD_DECL
+                    MODIFIER_LIST
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    IDENT "record"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "LocalRecord"
+                    PARAM_LIST
+                      L_PAREN "("
+                      RECORD_COMPONENT
+                        PRIMITIVE_TYPE
+                          INT_KW "int"
+                        NAME
+                          WHITESPACE " "
+                          IDENT "x"
+                      R_PAREN ")"
+                    CLASS_BODY
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      R_BRACE "}"
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  R_BRACE "}"
+              NEWLINE "\n"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (C.m)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 24..276, kind: CLASS_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 24..276, kind: CLASS_DECL })
+    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 22..282, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(1))
+  local_classes: [
+    [0] "Outer" methods: [method]
+  ]
+}
+
+## Scopes (C.m)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: C.m
+  24..276     ""                    Block               Unit
+  22..282     " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

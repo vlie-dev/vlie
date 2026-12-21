@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5324c85b66f6605b compiler.err.fp.number.too.small@2:21
+class A { float f = 1e-46f; }
+                 // ^^^^^^ J00030 float-rounds-to-zero
+
+## Diagnostics
+  (count: 1)
+J00030    JFloatUnderflow                      This floating-point literal is too small for its type and would round to zero. Use a larger magnitude or accept zero.  2:21..2:27    "1e-46f"

@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=c750566506dec982 compiler.err.expected@2:10 compiler.err.class.method.or.field.expected@2:22
+class Foo int x = 5; }
+      // ^ J01021 class-body
+                  // ^ J01027
+
+## Diagnostics
+  (count: 2)
+J01021    JExpectedLBrace                      An opening brace '{' is required here to start a block or body. Add '{'.  2:10..2:10    ""
+J01027    JUnexpectedInDeclaration             This token cannot appear here in a declaration. Remove it or fix the surrounding declaration syntax.  2:22..2:23    "}"

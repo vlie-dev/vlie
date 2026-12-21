@@ -1,0 +1,15 @@
+## Source
+//! release: 16
+//! tests: J27003 non-sealed-modifier
+//! verdict: javac 25.0.5 reject h=6ba55280669b53fb compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.sealed.classes,-)@6:1 compiler.err.non.sealed.with.no.sealed.supertype@6:12
+class Shape {}
+
+non-sealed class Circle extends Shape {}
+//~^ J27003 non-sealed-modifier
+//~^^ J14023
+
+## Diagnostics
+  (count: 2)
+J27003    JSealedClassBelowMinVersion          sealed classes require Java 17 or newer             6:1..6:11     "non-sealed"
+J14023    NonSealedWithoutSealedSupertype      'Circle' is 'non-sealed' but has no sealed direct supertype. Remove 'non-sealed', or seal the supertype.  6:1..6:24     "non-sealed class Circle"
+          reported  6:12

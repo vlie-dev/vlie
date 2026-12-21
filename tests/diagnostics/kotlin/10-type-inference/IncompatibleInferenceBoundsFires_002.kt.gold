@@ -1,0 +1,14 @@
+## Source
+class A
+class B
+class Box<U>
+
+class Holder {
+    fun <X> g(p: Box<X>, q: Box<X>, r: Box<X>) {}
+    fun f(a: Box<A>, b: Box<B>) { g(a, a, b) }
+                               // ^^^^^^^^^^ K10004
+}
+
+## Diagnostics
+  (count: 1)
+K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  7:35..7:45    "g(a, a, b)"

@@ -1,0 +1,57 @@
+---
+artifact: requirements
+topic: kotlin-diagnostics-receivers
+revised: 2026-12-19
+---
+
+# Kotlin Diagnostics Receivers requirements
+
+## REQ-5901
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/07-context-and-receivers/ThisAtTopLevelValIsFlagged.kt, tests/diagnostics/kotlin/07-context-and-receivers/ThisInPlainFunBlockBodyIsFlagged.kt, tests/diagnostics/kotlin/07-context-and-receivers/ThisInPlainTopLevelFunIsFlagged.kt]
+
+When an unlabeled Kotlin this outside any lambda has no enclosing class, object, or receiver-bearing function, the semantic analysis MUST report K07001 NoThis.
+
+## REQ-5902
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/07-context-and-receivers/SuperInTopLevelFunIsFlagged.kt, tests/diagnostics/kotlin/07-context-and-receivers/SuperInTopLevelValIsFlagged.kt]
+
+When a Kotlin super member access has no enclosing class or object, the semantic analysis MUST report K07002 SuperNotAvailable.
+
+## REQ-5903
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperBetweenInterfacesIsFlagged.kt, tests/diagnostics/kotlin/13-overriding-and-inheritance/AmbiguousDefaultSuperCallIsClean.kt]
+
+When an unqualified Kotlin super member access names a member that two or more resolved supertypes of the class declare, the semantic analysis MUST report K07003 AmbiguousSuper.
+
+## REQ-5904
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/07-context-and-receivers/OuterInstancePropertyFromNestedIsFlagged.kt]
+
+When a bare name inside a nested Kotlin class that is not inner binds only to an instance member of an enclosing outer class, the semantic analysis MUST report K07004 InaccessibleOuterClassReceiver.
+
+## REQ-5905
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/07-context-and-receivers/AbstractSuperCallIsFlagged.kt, tests/diagnostics/kotlin/07-context-and-receivers/QualifiedAbstractSuperCallIsFlagged.kt]
+
+When a Kotlin super call resolves to a member that the named supertype declares abstract, the type inference MUST report K07005 AbstractMemberAccessedDirectly.

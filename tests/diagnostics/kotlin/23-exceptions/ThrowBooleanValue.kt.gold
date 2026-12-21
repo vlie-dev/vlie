@@ -1,0 +1,9 @@
+## Source
+fun f(b: Boolean) {
+    throw b
+       // ^ K23001
+}
+
+## Diagnostics
+  (count: 1)
+K23001    KThrowableTypeMismatch               Only subtypes of 'Throwable' can be thrown; 'Boolean' is not. Throw an exception type instead.  2:11..2:12    "b"

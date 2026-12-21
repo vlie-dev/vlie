@@ -1,0 +1,113 @@
+---
+id: SPC-0175
+artifact: spec
+status: live
+revised: 2026-12-20
+states:
+  [
+    REQ-1162,
+    REQ-8628,
+    REQ-8632,
+    REQ-9895,
+    REQ-9896,
+    REQ-9897,
+    REQ-9898,
+    REQ-9899,
+    REQ-9909,
+    REQ-8303,
+    REQ-8304,
+    REQ-8305,
+    REQ-8306,
+  ]
+---
+
+# Persistent store (vlie-store)
+
+## Status
+
+| Field                | Value                                                                                                                                                                            |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Implemented                                                                                                                                                                      |
+| Owning crate         | `vlie-store` (`lib.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                            |
+| Related crates       | `vlie-def` (`persist.rs`), `vlie-service` (`lib.rs`, `word_filter.rs`, `text_search.rs`, `workspace_symbols.rs`, `declarations.rs`, `usages.rs`), `vlie-stubs` (`disk_cache.rs`) |
+
+## Scope
+
+This specification defines Vlie's persistent LMDB store (`vlie-store`) and the per-file index persistence layer (`vlie-def::persist`): database layout, framing and checksums, multi-version key prefixing, crash atomicity, cross-process concurrency, and validated in-place reads of archived values. The Salsa dependency graph, CSTs, HIR bodies, and inference results are never persisted. Library stub cache eviction and archive prefetching are specified in SPC-0170.
+
+## Boundary
+
+### Environments
+
+Vlie opens two LMDB environments through `vlie_store::Store::shared` (`heed` 0.23.1, `INITIAL_MAP_SIZE = 1 GiB`, dynamically doubled on `MapFull`), each placed in a `format-1` (`STORE_FORMAT_VERSION = 1`) subdirectory. LMDB (`heed`) is selected over `redb` (which copies values onto the heap on read) and SQLite (page-cache overhead), providing memory-mapped reads and non-blocking cross-process readers.
+
+| Environment          | Directory                                                                                 | Purpose                                                                                                          |
+| -------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Workspace store      | `<project_root>/.vlie/cache/index/format-1` (`vlie_def::persist::workspace_store_dir`)    | Per-file workspace indexes shared by `vlie check` and `vlie lsp`.                                                |
+| Shared library store | `$XDG_CACHE_HOME/vlie/stubs/format-1` (`vlie_stubs::disk_cache::default_cache_dir(None)`) | Library `ClassStub`s, archive `JarClassIndex`es, and JDK module descriptors shared across workspaces (SPC-0170). |
+
+### Tables (`vlie_store::Table`)
+
+Every environment opens `meta` plus nine named LMDB databases (`Table::ALL`). Values are serialized with `rkyv` and prefixed with an 8-byte `xxHash3-64` checksum:
+
+| Table (`Table` variant)                | Key format                                                 | Value                                                                                                                                                                            | Populated by                                                                        |
+| -------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `meta`                                 | `format`, `writer`, `used:<table>:<ver>`, archive registry | Format, writer, version timestamps and archive ownership and retirement                                                                                                          | `vlie-store`                                                                        |
+| `item_tree` (`ItemTree`)               | `<ver:4><path>\0<content_hash:16>` (`file_key`)            | `ItemTree` (`FORMAT_VERSION = 15`)                                                                                                                                               | `vlie-def::persist::ItemTreeIndex` (`content_indexes`)                              |
+| `word_index` (`WordIndex`)             | `file_key`                                                 | Per-file identifier `WordFilter`                                                                                                                                                 | `vlie-service::word_filter::WordFilterIndex` (`content_indexes`)                    |
+| `trigrams` (`Trigrams`)                | `file_key`                                                 | Per-file trigram set for text search                                                                                                                                             | `vlie-service::text_search::TrigramIndex` (`content_indexes`)                       |
+| `symbols` (`Symbols`)                  | `file_key`                                                 | Per-file outline `FileSymbols`                                                                                                                                                   | `vlie-service::workspace_symbols::OutlineIndex` (`content_indexes`)                 |
+| `declaration_hash` (`DeclarationHash`) | `file_key`                                                 | Per-file `DeclarationHash` for workspace fingerprint                                                                                                                             | `vlie-service::declarations::DeclarationHashIndex` (`content_indexes`)              |
+| `usage` (`Usage`)                      | `file_key`                                                 | Per-file `FileUsages` (`fingerprint` + resolved symbol usages with receiver/expected context; `NEEDS_CURRENT_CHECK = true`, checked against `workspace_declaration_fingerprint`) | `vlie-service::usages::UsageIndex` (`workspace_indexes`, LSP background collection) |
+| `stubs` (`Stubs`)                      | `<ver:4><jar_hash:16><class_path>` (`archive_key`)         | `ClassStub` (`CACHE_FORMAT_VERSION = 59`)                                                                                                                                        | `vlie-stubs::disk_cache`                                                            |
+| `decl_index` (`DeclIndex`)             | `<ver:4><jar_hash:16>[release:2]`                          | `JarClassIndex` including embedded Kotlin stubs, version 57                                                                                                                      | `vlie-stubs::disk_cache`                                                            |
+| `type_index` (`TypeIndex`)             | `file_key`                                                 | `FileTypes` with package, top-level class names and optional Kotlin facade, version 1                                                                                            | `vlie-def::persist::TypeIndexPersist`                                               |
+
+## Behaviour
+
+### Lazy loading and persistence lifecycle (`vlie-def::persist`)
+
+Derived per-file indexes are persisted rather than CSTs or inference memos because startup profiling exhibits a fixed per-file startup cost (`0.123 s + 276 us/file`, `R^2 = 0.983`) with opening-file analysis accounting for only 5% of median time-to-first-diagnostic (3-6x inference speedups barely move TTFD and doubling the classpath leaves TTFD unchanged). Persisted indexes must preserve both cold/warm session invariance and worker-count (`--jobs`) invariance (REQ-8304).
+
+- **Opening**: `open_workspace_store(project_root, indexes)` opens `Store::shared` and registers each index's version via `Store::use_table_version`. If the store cannot be opened, the warning is logged and analysis proceeds cold.
+- **Zero-decode startup probe (`load`)**: `probe_paths` groups indexes by key layout and calls `Store::present_masks` once per group to compute a `u16` bitmask of present tables per `SourceFile` without copying or deserializing any payload. `attach` checks the current path, compilation and hash before assigning each matching file a `Persisted { content_hash, tables_mask, reader }` handle on its `SourceFile` Salsa input. Persisted per-file payloads enter Salsa exclusively as an input (`SourceFile::persisted`, REQ-1041), never as query results; library archive inputs use `Durability::HIGH` while workspace files use lower durability so workspace edits never revalidate library-only queries.
+- **Mapped reads** use unaligned `rkyv` archives because LMDB places values after variable-length keys. `with_archived` reads both the persisted handle and current content hash as Salsa dependencies. It requires a known matching hash and the table bit. `Store::access` and `with_archived` validate the mapped bytes with `bytecheck`, including range ordering. Their callbacks finish before the read transaction ends. Only owned names and coordinates cross into Salsa constructors. `stored` and `Store::get` deserialize on demand for callers that require owned values, and `stored` adopts the current file ID.
+- **Batched atomic write-back (`persist`)**: After probing the current keys with `present_masks`, `persist` encodes only missing or non-current entries (checking `I::is_current` when `NEEDS_CURRENT_CHECK` is true) in batches of `BATCH_FILES = 512`. Each batch commits in one atomic LMDB write transaction, removing prior versions of each written file via `Writer::delete_prefix` before inserting the new `(path, content_hash)` key (REQ-9909).
+- **Table coverage** differs by caller. `vlie check` reads and writes item trees and type names. The benchmark writes all six content indexes. The language server loads all seven indexes and refreshes the input masks after background usage collection. Collection and shutdown both write missing content indexes and missing or stale usage lists for saved files. They skip overlays whose content differs from disk. Word, trigram, outline and declaration hash entries use version 2. Usage lists use version 7. When a compilation is present, a leading NUL, the decimal byte lengths of the module and compilation names separated and terminated by colons, and the two names precede the path. This separates compilation views of a shared source and prevents aliases with plain path keys. A list is reusable only under its workspace declaration fingerprint. When an unsaved overlay changes declarations, the writer preserves the saved usage lists and writes only content indexes for other saved files.
+
+### Shared archive registry
+
+In `meta`, `archive:<path hash>` stores the content digest for a path. Empty `content:<digest><path hash>` entries let a prefix scan find the remaining paths for a digest. Each hash occupies 16 bytes. An unchanged scan checks both directions in a read transaction. A changed scan updates both directions before testing which digests lost their last path.
+
+The same transaction deletes the retired digest's stubs and release indexes and records `retired:<digest>`. Writers check that marker inside the transaction that publishes a stub or index. Registering the digest again clears its marker. This lets standalone archive lookups cache unregistered content while preventing delayed writes from undoing eviction.
+
+- **Database rebuilds between waves (REQ-9897).** Before the first rebuild, `collect_with_timings_sweeping` calls `carry_item_trees` for every indexed file. With a workspace store, it persists missing trees and reloads the handles. Without a store, after a write failure or when the reload is incomplete, a shared `MemoryReader` supplies the remaining serialized item trees by path and content hash through the same `Persisted` input. It serves only `ItemTreeIndex`. The batch has fixed file contents, so `rebuild_into` can copy these handles on every rebuild without extracting declarations again.
+
+### Format versioning and multi-build sharing
+
+- **Store-level format (`STORE_FORMAT_VERSION`)**: Every environment lives under `<dir>/format-<N>`, so an incompatible store-layout change opens a parallel directory without disturbing older builds.
+- **Table-level format (`Store::use_table_version`)**: Each process must call `Store::use_table_version(table, version)` once per table before any read or write on that table, registering a `u32` format version. For workspace tables, `vlie-def::persist::build_version(I::FORMAT_VERSION)` hashes `I::FORMAT_VERSION` together with the running binary's size and modification time so any rebuild automatically gets a distinct key namespace.
+- **Version prefixing and retention**: Every read, write, `delete`, `delete_prefix`, `retain`, and `clear` prefixes keys with the table's 4-byte big-endian version (`Writer::retain` strips the 4-byte version prefix before passing keys to the caller predicate). Entries written by another version are invisible (treated as misses) and left untouched, so multiple Vlie builds safely share one store (REQ-1162). `use_table_version` timestamps each declared version in `meta` (`used:<table>:<ver>`) and retains the 4 most recently declared versions (`RETAINED_VERSIONS = 4`), pruning entries of older versions. If retaining 4 versions per table grows a shared store past acceptable developer-machine disk size (up to ~4x a single version's size, plus 4 bytes per key), reduce `RETAINED_VERSIONS` or add an age-based eviction limit.
+
+### Atomicity, checksums, and concurrency
+
+- **Crash atomicity (REQ-9898)**: Every `Store::write` runs inside an LMDB `RwTxn` and commits atomically; a process killed mid-write leaves the last committed state intact.
+- **Integrity checks** cover each payload with a little-endian xxHash3-64 checksum before structural validation. Failure sets the process corruption flag and writes `format-1/corrupt` without entering LMDB. Reads then miss and writes fail. Each process holds a shared lock on `recovery.lock`. The next open takes an exclusive lock to discard the marked data and lock files before reopening. If a peer still holds a shared lock, analysis proceeds without the store.
+- **Opening damaged files** (`REQ-8628`, `REQ-8632`). If LMDB rejects the header with `Invalid` or `Corrupted`, the opener writes the same marker and returns the error. It checks the mapping before retaining the environment for the process lifetime. A failed extent check marks the store and releases the environment, so the same process can retry recovery.
+- **Unix mapping faults** (REQ-8632). The store checks the latest committed extent against the length of `data.mdb` before transactions, after read callbacks, before commit and before resizing. A C probe touches each value page before checksum validation. Its thread-local `sigsetjmp` target covers only the probed bytes. Linux and macOS also identify the LMDB mapping by device, inode and size at open and after resizing. For a fault inside that range during a transaction, the handler substitutes a zero page and records the fault. The transaction discards the result and marks the store corrupt. Neither path jumps across Rust destructors or LMDB locks. Other faults pass to the preceding handler. Without a known mapping range, only the C probe catches faults. Non-Unix builds use extent, checksum and archive checks.
+- **Map growth**: An `RwLock` (`gate`) coordinates transactions within a process (shared lock for `read`/`try_write`, exclusive lock for `grow` and `adopt_map_size`). On `MdbError::MapFull`, `Store::write` doubles `map_size` via `env.resize` and retries the transaction.
+- **Adopting another process's map size (REQ-9899)**: A process that grows the map persists the new size in the data file. When committed pages extend beyond a peer's mapped range, LMDB returns `MdbError::MapResized` when that peer starts a transaction. `Store::read` and `Store::write` catch it, release their shared `gate`, take the exclusive `gate` so no transaction of the process is active, call `env.resize(0)` (which adopts the size in the latest meta page), and retry the transaction. The initial write transaction of `Store::open_new` that creates the tables retries on `MapResized` and `MapFull` the same way, because a peer may grow the map while this process opens it. A read that still fails reports a miss and a write returns the error.
+- **Cross-process concurrency (REQ-9899)**: `Store::shared` enforces one open LMDB `Env` per canonical directory per process. `validate_format` runs once under the registry mutex. It clears the tables only if the stored format is missing or differs from the expected format. Corruption recovery uses the filesystem marker before LMDB opens. A long-lived process keeps its environment and declared table versions until restart. Across processes, LMDB allows non-blocking concurrent readers and serializes writers automatically, and each process adopts a map size another process set, so `vlie lsp` and `vlie check` safely share the same store however either one grows it.
+
+## Failure paths
+
+| Condition                                      | Current behavior                                                                                                                                          |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Store directory unavailable or LMDB open fails | `open_workspace_store` logs a warning and returns `None`; analysis runs cold without persistence.                                                         |
+| Bad checksum or invalid archive                | Quarantines the store and returns a miss.                                                                                                                 |
+| Unix guard encounters `SIGBUS`                 | Marks the environment corrupt without issuing a write into the damaged map.                                                                               |
+| Another build's table version                  | Treated as a miss; other build's entries remain untouched (up to 4 retained versions per table, REQ-1162).                                                |
+| Different `STORE_FORMAT_VERSION`               | Opens a separate `format-<N>` directory beside the existing one.                                                                                          |
+| LMDB `MapFull`                                 | Acquires exclusive `gate`, doubles `map_size`, and retries the write transaction.                                                                         |
+| LMDB `MapResized`                              | Releases the shared `gate`, acquires the exclusive `gate`, adopts the persisted map size with `env.resize(0)`, and retries the read or write transaction. |
+| Process killed mid-write                       | LMDB rolls back uncommitted transaction; last committed state survives (REQ-9898).                                                                        |

@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=a7959be69069b884 compiler.err.anonymous.diamond.method.does.not.override.superclass(compiler.misc.diamond.anonymous.methods.implicitly.override,-)@5:14
+class Task<T> { void run(int n) {} }
+class Use {
+    Task<String> task = new Task<>() {
+        void run(String name) {} //~ J13020 same-name-different-parameters
+        void run(int n) {}
+    };
+}
+
+## Diagnostics
+  (count: 1)
+J13020    AnonymousDiamondMethodNotOverride    An anonymous class created with '<>' may declare only methods that override its supertype's, and 'run' overrides none. Make it private, give the type arguments, or remove it.  5:14..5:17    "run"

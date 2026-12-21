@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3af7173c996aaec5 compiler.err.package.empty.or.not.found@3:20 compiler.err.package.empty.or.not.found@5:20 compiler.err.package.clash.from.requires@7:1
+// ===== file: x/module-info.java =====
+module x { exports shared; }
+// ===== file: y/module-info.java =====
+module y { exports shared; }
+// ===== file: z/module-info.java =====
+module z { requires java.base; requires x; requires y; }
+//~^ J25007 package-exported-by-two-required-modules
+
+## Diagnostics
+  (count: 1)
+J25007    PackageClashFromRequires             Package 'shared' is read from both 'x' and 'y'. A module may read a package from only one source — drop one 'requires', or restructure the exports.  7:1..7:7      "module"

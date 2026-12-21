@@ -1,0 +1,15 @@
+## Source
+//! tests: J08024 generic-method
+//! verdict: javac 25.0.5 reject h=81416a0ee1952a45 compiler.err.prob.found.req(compiler.misc.invalid.generic.lambda.target,-)@8:23
+class Targets {
+    interface Identity {
+        <T> T apply(T t);
+    }
+
+    Identity lambda = x -> x;
+//~^ J08024 generic-method
+}
+
+## Diagnostics
+  (count: 1)
+J08024    GenericLambdaTarget                  The method of 'Identity' is generic, which a lambda can't implement. Use a method reference, or make the method non-generic.  8:23..8:29    "x -> x"

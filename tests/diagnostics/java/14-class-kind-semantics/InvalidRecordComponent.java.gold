@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=09d64b2d94940008 compiler.err.illegal.record.component.name@2:14
+record R(int hashCode) {}
+      // ^^^^^^^^^^^^ J14011 public-object-method-name
+
+## Diagnostics
+  (count: 1)
+J14011    InvalidRecordComponent               Illegal record component name 'hashCode': it collides with an 'Object' method. Rename the component.  2:10..2:22    "int hashCode"
+          reported  2:14

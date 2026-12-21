@@ -1,0 +1,11 @@
+## Source
+interface Repo {
+    fun get()
+}
+
+interface CachedRepo : Repo by backing
+                    // ^^^^ K16002
+
+## Diagnostics
+  (count: 1)
+K16002    KDelegationInInterface               An interface cannot use 'by' delegation. Remove the 'by' clause delegating to 'Repo'.  5:24..5:28    "Repo"

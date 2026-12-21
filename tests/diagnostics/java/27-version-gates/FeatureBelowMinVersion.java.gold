@@ -1,0 +1,51 @@
+## Source
+//! release: 8
+//! compilation: J33005 J33006 J33007
+//! verdict: javac 25.0.5 reject h=291b101a45a9228e compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.private.intf.methods,-)@7:23 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.var.in.try.with.resources,-)@13:20 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.multiple.case.labels,-)@21:21 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.switch.rules,-)@31:20
+import java.io.StringReader;
+
+interface Helper {
+    private int secret() { return 1; }
+//  ^^^^^^^^^^^^^^^^^^ J27014 private-interface-method-below-release-9
+}
+
+class Gates {
+    void resource(StringReader reader) throws Exception {
+        try (reader) {
+//           ^^^^^^ J27014 variable-as-try-resource-below-release-9
+            reader.read();
+        }
+    }
+
+    void labels(int x) {
+        switch (x) {
+            case 1, 2:
+//                  ^ J27014 several-case-labels-below-release-14
+                break;
+            default:
+                break;
+        }
+    }
+
+    void rules(int x) {
+        switch (x) {
+            case 1 -> System.out.println(x);
+//                 ^^ J27014 switch-rule-statement-below-release-14
+            default -> System.out.println(0);
+        }
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J27014    JFeatureBelowMinVersion              A private interface method requires Java 9 or newer. Raise the release, or rewrite the code without it.  7:5..7:23     "private int secret"
+          reported  7:23
+J27014    JFeatureBelowMinVersion              A variable as a try resource requires Java 9 or newer. Raise the release, or rewrite the code without it.  13:14..13:20  "reader"
+          reported  13:20
+J27014    JFeatureBelowMinVersion              Several labels in one case requires Java 14 or newer. Raise the release, or rewrite the code without it.  21:21..21:22  "2"
+J27014    JFeatureBelowMinVersion              A switch rule requires Java 14 or newer. Raise the release, or rewrite the code without it.  31:20..31:22  "->"
+
+## Compilation diagnostics
+J33005 Source level 8 is obsolete, and a future javac will refuse it. Compile at a newer level.
+J33006 Target level 8 is obsolete, and a future javac will refuse it. Compile for a newer release.
+J33007 This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.

@@ -1,0 +1,16 @@
+## Source
+//! tests: J32002 division-in-field-initializer
+//! xlint: divzero
+//! verdict: javac 25.0.5 accept h=2994d38bf0327879 compiler.warn.div.zero@6:17 compiler.warn.div.zero@8:24
+class FieldMaths {
+    int x = 1;
+    int y = x / 0;
+    //~^ J32002 division-in-field-initializer
+    static int z = 2 % (0);
+    //~^ J32002 division-in-field-initializer
+}
+
+## Diagnostics
+  (count: 2)
+J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  6:17..6:18    "0"
+J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  8:24..8:27    "(0)"

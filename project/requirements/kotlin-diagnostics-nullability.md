@@ -1,0 +1,126 @@
+---
+artifact: requirements
+topic: kotlin-diagnostics-nullability
+revised: 2026-12-20
+---
+
+# Kotlin Diagnostics Nullability requirements
+
+## REQ-6151
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/12-nullability/NullableCallToNonNullIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/NullableMemberCallToNonNullIsFlagged.kt]
+
+When a Kotlin initializer that is a call has a nullable type assignable to the non-null declared type except for nullability, the type inference MUST report K12001 NullabilityMismatch.
+
+## REQ-6152
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/12-nullability/NullExpressionBodyForNonNullReturnTypeIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/NullLiteralForNonNullLocalIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/NullLiteralForNonNullPrimitiveIsFlagged.kt]
+
+When a null literal is the initializer, returned value, or expression body for a Kotlin declared type that is non-null, the type inference MUST report K12002 NullForNonNullType.
+
+## REQ-6153
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/12-nullability/SuperQualifiedSafeCallIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/SuperSafeCallIsFlagged.kt]
+
+When a Kotlin safe call has super, plain or labeled, as its receiver, the type inference MUST report K12003 UnexpectedSafeCall.
+
+## REQ-6154
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/12-nullability/UnsafeCallOnNullableParamIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/UnsafeMethodCallOnNullableIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/NonNullReceiverExtensionCallIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/NullableReceiverExtensionCallIsClean.kt]
+
+When a Kotlin member call or property access without a safe call or non-null assertion has a local or parameter receiver whose flow-narrowed type is nullable, the type inference MUST report K12004 UnsafeCall.
+
+## REQ-6155
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/12-nullability/UnsafeArithmeticOnNullableIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/UnsafeComparisonOnNullableIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/UnsafeIndexOnNullableIsFlagged.kt]
+
+When the left operand of a Kotlin arithmetic or ordering operator, or the base of an index, has a flow-narrowed nullable type, the type inference MUST report K12005 UnsafeOperatorCall.
+
+## REQ-6156
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/12-nullability/UnsafeImplicitInvokeOnNullableIsFlagged.kt]
+
+When Kotlin code invokes a local whose flow-narrowed type is a nullable function type without an explicit invoke, the type inference MUST report K12006 UnsafeImplicitInvokeCall.
+
+## REQ-6158
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/12-nullability/UnsafeCallOnNullableParamIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/UnsafeMethodCallOnNullableIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/UnsafeInfixCallOnNullableLocalIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/NullableReceiverExtensionCallIsClean.kt]
+
+When a Kotlin infix call has a receiver whose flow-narrowed type is nullable, type inference MUST report K12008 UnsafeInfixCall instead of K12004 unless an in-scope extension of that name accepts the actual nullable receiver.
+
+## REQ-6159
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/12-nullability/IteratorOnNullableParamIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/IteratorOnNullableVarIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/IteratorOnNullableWithLabelIsFlagged.kt]
+
+When a Kotlin for loop iterates a local or parameter whose flow-narrowed type is nullable, the type inference MUST report K12009 IteratorOnNullable.
+
+## REQ-6160
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/12-nullability/ComponentFunctionOnNullableParamIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/ComponentFunctionOnNullableTripleIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/ComponentFunctionOnNullableVarIsFlagged.kt]
+
+When a Kotlin destructuring declaration destructures a local or parameter whose flow-narrowed type is nullable, the type inference MUST report K12010 ComponentFunctionOnNullable once for the declaration.
+
+## REQ-6161
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/12-nullability/UnsafeCallableReferenceOnNullableParamIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/UnsafeCallableReferenceOnNullableVarIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/UnsafeCallableReferenceToMethodOnNullableParamIsFlagged.kt]
+
+When a Kotlin bound callable reference is taken on a local or parameter receiver whose flow-narrowed type is nullable, the type inference MUST report K12011 UnsafeCallableReference.
+
+## REQ-6191
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Kotlin type carries more than one nullability marker, the parser MUST report the warning K12012 NullableTypeMultiple at each redundant marker.
+
+## REQ-6192
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/46-nullness/PlatformFieldAfterLibraryExtension.kt, tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercionOnValDeclarationIsFlagged.kt, tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercionOnReassignmentIsFlagged.kt, tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercionOnReturnIsFlagged.kt, tests/diagnostics/kotlin/06-resolution/ClassLiteralJavaPropertyTypesAsClassClean.kt]
+
+When a Java platform-typed value flows into a non-null Kotlin receiver, initializer, reassignment, or return position, the type inference MUST report the configurable warning K46001 PlatformTypeCoercion.

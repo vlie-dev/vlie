@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b679d6ac0d57d9b4 compiler.err.illegal.start.of.expr@6:28
+class Calls {
+    <T> T id(T value) { return value; }
+
+    void use() {
+        String s = <String>id("a");
+//~^ J01092 unqualified-call-with-type-arguments
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J01092    JTypeArgumentsWithoutQualifier       Explicit type arguments need a qualifier: write 'this.<T>m()' or 'Type.<T>m()'.  6:20..6:28    "<String>"
+          reported  6:28

@@ -1,0 +1,29 @@
+## Source
+//! tests: J06001 declaration-names-type-of-missing-package
+//! verdict: javac 25.0.5 reject h=2f3b9c4ddba501f9 compiler.err.doesnt.exist@6:13 compiler.err.doesnt.exist@9:9 compiler.err.doesnt.exist@9:26 compiler.err.doesnt.exist@15:17
+import java.util.List;
+
+class Holder {
+    nope.pkg.Widget widget;
+    //~^ J06001 declaration-names-type-of-missing-package
+
+    nope.Gadget make(gone.Part part) {
+    //~^ J06001 declaration-names-type-of-missing-package
+    //~^^ J06001 declaration-names-type-of-missing-package
+        return null;
+    }
+
+    List<missing.Item> items;
+    //~^ J06001 declaration-names-type-of-missing-package
+}
+
+## Diagnostics
+  (count: 4)
+J06001    UnresolvedQualifierSegment           Cannot resolve the qualifier 'nope.pkg'. Check the package or type name, add the dependency, or import the type.  6:5..6:13     "nope.pkg"
+          reported  6:13
+J06001    UnresolvedQualifierSegment           Cannot resolve the qualifier 'nope'. Check the package or type name, add the dependency, or import the type.  9:5..9:9      "nope"
+          reported  9:9
+J06001    UnresolvedQualifierSegment           Cannot resolve the qualifier 'gone'. Check the package or type name, add the dependency, or import the type.  9:22..9:26    "gone"
+          reported  9:26
+J06001    UnresolvedQualifierSegment           Cannot resolve the qualifier 'missing'. Check the package or type name, add the dependency, or import the type.  15:10..15:17  "missing"
+          reported  15:17

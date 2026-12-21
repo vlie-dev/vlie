@@ -1,0 +1,19 @@
+## Source
+//! tests: J08001 bounded-wildcard-into-an-invariant-argument
+//! verdict: javac 25.0.5 reject h=bb7f3ca7897d42f7 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@8:26 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@9:27 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:33
+import java.util.List;
+import java.util.Map;
+
+class T {
+    void f(List<? extends Integer> e, List<? super Integer> s, Map<String, ? extends Number> m) {
+        List<Number> a = e; //~ J08001 bounded-wildcard-into-an-invariant-argument
+        List<Integer> b = s; //~ J08001 bounded-wildcard-into-an-invariant-argument
+        Map<String, Number> c = m; //~ J08001 bounded-wildcard-into-an-invariant-argument
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J08001    TypeMismatch                         Incompatible types: 'List<capture of ? extends Integer>' cannot be converted to 'List<Number>'. Convert the value, or change the declared type.  8:26..8:27    "e"
+J08001    TypeMismatch                         Incompatible types: 'List<capture of ? super Integer>' cannot be converted to 'List<Integer>'. Convert the value, or change the declared type.  9:27..9:28    "s"
+J08001    TypeMismatch                         Incompatible types: 'Map<String, capture of ? extends Number>' cannot be converted to 'Map<String, Number>'. Convert the value, or change the declared type.  10:33..10:34  "m"

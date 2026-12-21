@@ -1,0 +1,10 @@
+## Source
+fun f(p: Int): Int {
+    p = 2
+ // ^^^^^ K21002
+    return p
+}
+
+## Diagnostics
+  (count: 1)
+K21002    KValReassignment                     'p' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  2:5..2:10     "p = 2"

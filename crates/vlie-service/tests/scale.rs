@@ -1,0 +1,245 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The symbol index at the scale its requirements name: a workspace of
+//! 50,000 files across 50 modules, which `workspace/symbol` must still
+//! serve with its bounded answer, and an edit must leave every other
+//! module's index in place (REQ-7434, REQ-8356, REQ-1317, REQ-1318); and a
+//! warm start, which answers from the indexes a cold run stored
+//! (REQ-1320).
+//!
+//! The edit also times the per-file word filter (REQ-1319). Optimized
+//! builds enforce the release targets, and debug builds check for larger
+//! regressions on the same input.
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use smol_str::{SmolStr, format_smolstr};
+use vlie_salsa::{Language, TestDb};
+use vlie_service::workspace_symbols::{SymbolUnit, unit_index};
+use vlie_service::{FoundSymbol, SearchScope, workspace_symbols};
+
+// Measure indexing and reclamation with the server's allocator.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+// Optimized test binaries enforce the product budgets. The ordinary debug
+// suite checks the same data and retains its coarse regression limits.
+fn budget(debug: Duration, release_ms: u64) -> Duration {
+    if cfg!(debug_assertions) {
+        debug
+    } else {
+        Duration::from_millis(release_ms)
+    }
+}
+
+const FILES: usize = 50_000;
+const MODULES: usize = 50;
+
+/// The most a warm query may take on a debug build.
+const WARM_QUERY: Duration = Duration::from_secs(2);
+
+/// The most a warm start may take on a debug build: loading every file's
+/// stored indexes and answering one query.
+const WARM_START: Duration = Duration::from_secs(60);
+
+/// Number of modules indexed concurrently per sweep batch so peak transient
+/// parse-tree memory stays bounded while saturating a handful of cores.
+const INDEX_BATCH: usize = 4;
+
+fn names(found: &[FoundSymbol]) -> Vec<&str> {
+    found.iter().map(FoundSymbol::name).collect()
+}
+
+/// Build every module's symbol index in bounded parallel batches, sweeping
+/// transient parse trees between batches as the server does.
+fn build_module_indexes(db: &mut TestDb, modules: usize) {
+    let names: Vec<SmolStr> = (0..modules)
+        .map(|module| format_smolstr!("m{module}"))
+        .collect();
+    for batch in names.chunks(INDEX_BATCH) {
+        let snapshot = db.db().clone();
+        std::thread::scope(|scope| {
+            for module in batch {
+                let db = snapshot.clone();
+                scope.spawn(move || {
+                    let unit = SymbolUnit::new(&db, module.clone());
+                    let _ = unit_index(&db, unit);
+                });
+            }
+        });
+        drop(snapshot);
+        db.db_mut().gc_sweep();
+    }
+}
+
+#[test]
+fn a_50k_file_workspace_answers_symbol_queries() {
+    let (mut db, files) = workspace(FILES, MODULES);
+    build_module_indexes(&mut db, MODULES);
+    let scope = SearchScope::Workspace;
+    let cold = workspace_symbols(db.db(), "C49999", &scope);
+    assert_eq!(names(&cold).first(), Some(&"C49999"));
+    // The server sweeps the transient parse trees at the end of indexing.
+    db.db_mut().gc_sweep();
+
+    assert_eq!(
+        files
+            .iter()
+            .map(|&file| vlie_service::file_symbols(db.db(), file).len())
+            .sum::<usize>(),
+        1_000_000
+    );
+    let started = Instant::now();
+    let warm = workspace_symbols(db.db(), "C49999", &scope);
+    let warm_query = started.elapsed();
+    assert_eq!(warm, cold);
+    assert!(
+        warm_query < budget(WARM_QUERY, 10),
+        "a warm query took {warm_query:?}"
+    );
+
+    // A broad query matches every file's declarations and keeps the best.
+    let broad = workspace_symbols(db.db(), "c", &scope);
+    assert_eq!(broad.len(), 256);
+
+    // An edit re-indexes its own module; the query after it sees the edit.
+    let Some(&file) = files.first() else {
+        panic!("the workspace has files");
+    };
+    assert!(vlie_service::file_word_filter(db.db(), file).may_contain("C0"));
+    db.set_file_text(file, "package p0;\nclass Renamed {}\n");
+    let started = Instant::now();
+    let updated = vlie_service::file_word_filter(db.db(), file);
+    let word_update = started.elapsed();
+    assert!(updated.may_contain("Renamed"));
+    let unit = SymbolUnit::new(db.db(), SmolStr::new("m0"));
+    let started = Instant::now();
+    unit_index(db.db(), unit);
+    let rebuild = started.elapsed();
+    let after = workspace_symbols(db.db(), "Renamed", &scope);
+    let elapsed = started.elapsed();
+    assert_eq!(names(&after), ["Renamed"]);
+    assert!(
+        elapsed < WARM_QUERY * 5,
+        "a query after an edit took {elapsed:?}"
+    );
+    eprintln!(
+        "warm query {warm_query:?}, word update {word_update:?}, module rebuild {rebuild:?}, through search {elapsed:?}"
+    );
+    assert!(
+        word_update < budget(Duration::from_secs(2), 1),
+        "word update took {word_update:?}"
+    );
+    assert!(
+        rebuild < budget(WARM_QUERY * 5, 5),
+        "index rebuild took {rebuild:?}"
+    );
+}
+
+/// A database over `count` files of `modules` modules, sealed, with the
+/// files' handles.
+fn workspace(count: usize, modules: usize) -> (TestDb, Vec<vlie_salsa::SourceFile>) {
+    let mut db = TestDb::new();
+    let mut by_file = BTreeMap::new();
+    let mut files = Vec::with_capacity(count);
+    for n in 0..count {
+        let module = n % modules;
+        let path = format!("/w/m{module}/src/p{module}/C{n}.java");
+        let extra = if count == FILES {
+            "int a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q;"
+        } else {
+            ""
+        };
+        let text =
+            format!("package p{module};\nclass C{n} {{ int f{n}; void m{n}() {{}} {extra} }}\n");
+        let (source, id) = db.add_file_at(&path, &text, Language::Java);
+        files.push(source);
+        by_file.insert(id, format_smolstr!("m{module}"));
+    }
+    db.seal_workspace();
+    let assignments = vlie_salsa::ModuleAssignments::new(db.db(), by_file, BTreeMap::new());
+    db.db_mut().set_module_assignments(assignments);
+    (db, files)
+}
+
+/// A warm start loads the content indexes a cold run stored and answers
+/// the same query the cold run did, from the stored outlines.
+#[test]
+fn a_warm_start_answers_from_the_stored_indexes() {
+    const COUNT: usize = 10_000;
+    let Ok(dir) = tempfile::tempdir() else {
+        panic!("a temporary directory");
+    };
+    let Ok(store) = vlie_store::Store::shared(dir.path()) else {
+        panic!("a store in the temporary directory");
+    };
+    let indexes = vlie_service::content_indexes();
+    let scope = SearchScope::Workspace;
+
+    let (mut cold, files) = workspace(COUNT, 10);
+    build_module_indexes(&mut cold, 10);
+    let expected = workspace_symbols(cold.db(), "m9999", &scope);
+    assert_eq!(names(&expected).first(), Some(&"m9999"));
+    let persisted = vlie_def::persist::persist(cold.db(), &store, &files, &indexes);
+    assert_eq!(persisted.ok(), Some(COUNT * indexes.len()));
+
+    let (mut warm, files) = workspace(COUNT, 10);
+    let started = Instant::now();
+    let loaded = vlie_def::persist::load(warm.db_mut(), &store, &files, &indexes);
+    let answered = workspace_symbols(warm.db(), "m9999", &scope);
+    let elapsed = started.elapsed();
+    assert_eq!(loaded, COUNT);
+    assert_eq!(answered, expected);
+    assert!(elapsed < WARM_START, "a warm start took {elapsed:?}");
+}
+
+/// Fresh processes cannot reuse the in-memory archive memo. Give both the
+/// same isolated cache and require the second to find the stored index.
+#[test]
+fn library_index_survives_a_restart() {
+    const PHASE: &str = "VLIE_TEST_LIBRARY_PHASE";
+    if let Ok(phase) = std::env::var(PHASE) {
+        let start = Instant::now();
+        let cache = vlie_stubs::default_cache_dir(None);
+        assert_eq!(cache.exists(), phase == "warm");
+        let mut db = TestDb::new();
+        db.seal_workspace();
+        let archive = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../vlie-stubs/tests/fixtures/java-fixtures.jar");
+        let bytes = std::fs::read(&archive).unwrap();
+        let fingerprint = vlie_common::ContentHash::of_bytes(&bytes);
+        let jar = vlie_salsa::JarEntry::new(archive, *fingerprint.as_bytes());
+        let input = vlie_salsa::ClasspathInput::new(db.db(), vec![jar].into());
+        db.db_mut().set_classpath(input);
+        let matches = workspace_symbols(db.db(), "Gauge", &SearchScope::WorkspaceAndDeps);
+        assert!(
+            matches
+                .iter()
+                .any(|m| matches!(m, FoundSymbol::Library(_) if m.name() == "Gauge"))
+        );
+        vlie_stubs::flush_stub_cache();
+        assert!(cache.exists());
+        if phase == "warm" {
+            assert!(
+                start.elapsed() < budget(Duration::from_secs(10), 2_000),
+                "{:?}",
+                start.elapsed()
+            );
+        }
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    for phase in ["cold", "warm"] {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "library_index_survives_a_restart"])
+            .env(PHASE, phase)
+            .env("HOME", dir.path())
+            .env("LOCALAPPDATA", dir.path())
+            .env("XDG_CACHE_HOME", dir.path())
+            .status()
+            .unwrap();
+        assert!(status.success(), "{phase}");
+    }
+}

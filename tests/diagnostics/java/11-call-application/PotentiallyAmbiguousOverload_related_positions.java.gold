@@ -1,0 +1,97 @@
+## Source
+//! tests: J11009 related-positions
+//! xlint: overloads
+//! verdict: javac 25.0.5 accept h=1e1179500a1193ad compiler.warn.potentially.ambiguous.overload@11:10 compiler.warn.potentially.ambiguous.overload@15:10 compiler.warn.potentially.ambiguous.overload@19:10 compiler.warn.potentially.ambiguous.overload@23:10 compiler.warn.potentially.ambiguous.overload@27:10 compiler.warn.potentially.ambiguous.overload@31:14 compiler.warn.potentially.ambiguous.overload@40:10 compiler.warn.potentially.ambiguous.overload@44:10 compiler.warn.potentially.ambiguous.overload@48:10 compiler.warn.potentially.ambiguous.overload@52:10 compiler.warn.potentially.ambiguous.overload@60:10 compiler.warn.potentially.ambiguous.overload@64:10 compiler.warn.potentially.ambiguous.overload@68:10 compiler.warn.potentially.ambiguous.overload@77:10
+import java.util.Collection;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+class Related<U extends Number> {
+    void same(String s, Consumer<String> c) {}
+    void same(String s, Function<String, Integer> f) {}
+    //~^ J11009 related-positions
+
+    void sub(Object o, Consumer<String> c) {}
+    void sub(String s, Function<String, Integer> f) {}
+    //~^ J11009 related-positions
+
+    void wide(int i, Consumer<String> c) {}
+    void wide(long l, Function<String, Integer> f) {}
+    //~^ J11009 related-positions
+
+    <T extends String> void bound(T t, Consumer<String> c) {}
+    void bound(String s, Function<String, Integer> f) {}
+    //~^ J11009 related-positions
+
+    void classVar(U u, Consumer<String> c) {}
+    void classVar(Number n, Function<String, Integer> f) {}
+    //~^ J11009 related-positions
+
+    <T> void renamed(List<T> t, Consumer<String> c) {}
+    <S> void renamed(List<S> s, Function<String, Integer> f) {}
+    //~^ J11009 related-positions
+}
+
+// Condition: a type variable's bound is read with its arguments, so a class
+// or method type variable bounded by a parameterized type is a subtype of it
+// and of its supertypes.
+class ParameterizedBound<W extends List<?>, S extends List<String>> {
+    void wildcard(List<?> l, Consumer<String> c) {}
+    void wildcard(W w, Function<String, Integer> f) {}
+    //~^ J11009 related-positions
+
+    void exact(List<String> l, Consumer<String> c) {}
+    void exact(S s, Function<String, Integer> f) {}
+    //~^ J11009 related-positions
+
+    void supertype(Collection<?> c, Consumer<String> k) {}
+    void supertype(S s, Function<String, Integer> f) {}
+    //~^ J11009 related-positions
+
+    <T extends List<?>> void method(T t, Consumer<String> c) {}
+    void method(List<?> l, Function<String, Integer> f) {}
+    //~^ J11009 related-positions
+}
+
+// Condition: a wildcard argument contains the argument it bounds, and a
+// type variable's wildcard bound reaches the same wildcard (JLS 4.5.1).
+class WildcardContainment<L extends List<? extends Number>> {
+    void extendsArg(List<Number> l, Consumer<String> c) {}
+    void extendsArg(List<? extends Number> l, Function<String, Integer> f) {}
+    //~^ J11009 related-positions
+
+    void superArg(List<Integer> l, Consumer<String> c) {}
+    void superArg(List<? super Integer> l, Function<String, Integer> f) {}
+    //~^ J11009 related-positions
+
+    void bound(List<? extends Number> l, Consumer<String> c) {}
+    void bound(L l, Function<String, Integer> f) {}
+    //~^ J11009 related-positions
+}
+
+// Condition: a record's superclass is `java.lang.Record` (JLS 8.10).
+record Point(int x) {}
+
+class Records {
+    void record(Record r, Consumer<String> c) {}
+    void record(Point p, Function<String, Integer> f) {}
+    //~^ J11009 related-positions
+}
+
+## Diagnostics
+  (count: 14)
+J11009    PotentiallyAmbiguousOverload         'same(String, Function<String, Integer>)' in 'Related' and 'same(String, Consumer<String>)' in 'Related' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  11:10..11:14  "same"
+J11009    PotentiallyAmbiguousOverload         'sub(String, Function<String, Integer>)' in 'Related' and 'sub(Object, Consumer<String>)' in 'Related' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  15:10..15:13  "sub"
+J11009    PotentiallyAmbiguousOverload         'wide(long, Function<String, Integer>)' in 'Related' and 'wide(int, Consumer<String>)' in 'Related' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  19:10..19:14  "wide"
+J11009    PotentiallyAmbiguousOverload         'bound(String, Function<String, Integer>)' in 'Related' and 'bound(T, Consumer<String>)' in 'Related' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  23:10..23:15  "bound"
+J11009    PotentiallyAmbiguousOverload         'classVar(Number, Function<String, Integer>)' in 'Related' and 'classVar(U, Consumer<String>)' in 'Related' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  27:10..27:18  "classVar"
+J11009    PotentiallyAmbiguousOverload         'renamed(List<S>, Function<String, Integer>)' in 'Related' and 'renamed(List<T>, Consumer<String>)' in 'Related' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  31:14..31:21  "renamed"
+J11009    PotentiallyAmbiguousOverload         'wildcard(W, Function<String, Integer>)' in 'ParameterizedBound' and 'wildcard(List<?>, Consumer<String>)' in 'ParameterizedBound' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  40:10..40:18  "wildcard"
+J11009    PotentiallyAmbiguousOverload         'exact(S, Function<String, Integer>)' in 'ParameterizedBound' and 'exact(List<String>, Consumer<String>)' in 'ParameterizedBound' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  44:10..44:15  "exact"
+J11009    PotentiallyAmbiguousOverload         'supertype(S, Function<String, Integer>)' in 'ParameterizedBound' and 'supertype(Collection<?>, Consumer<String>)' in 'ParameterizedBound' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  48:10..48:19  "supertype"
+J11009    PotentiallyAmbiguousOverload         'method(List<?>, Function<String, Integer>)' in 'ParameterizedBound' and 'method(T, Consumer<String>)' in 'ParameterizedBound' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  52:10..52:16  "method"
+J11009    PotentiallyAmbiguousOverload         'extendsArg(List<? extends Number>, Function<String, Integer>)' in 'WildcardContainment' and 'extendsArg(List<Number>, Consumer<String>)' in 'WildcardContainment' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  60:10..60:20  "extendsArg"
+J11009    PotentiallyAmbiguousOverload         'superArg(List<? super Integer>, Function<String, Integer>)' in 'WildcardContainment' and 'superArg(List<Integer>, Consumer<String>)' in 'WildcardContainment' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  64:10..64:18  "superArg"
+J11009    PotentiallyAmbiguousOverload         'bound(L, Function<String, Integer>)' in 'WildcardContainment' and 'bound(List<? extends Number>, Consumer<String>)' in 'WildcardContainment' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  68:10..68:15  "bound"
+J11009    PotentiallyAmbiguousOverload         'record(Point, Function<String, Integer>)' in 'Records' and 'record(Record, Consumer<String>)' in 'Records' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  77:10..77:16  "record"

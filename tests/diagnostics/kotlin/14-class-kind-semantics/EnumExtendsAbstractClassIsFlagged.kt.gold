@@ -1,0 +1,11 @@
+## Source
+abstract class Shape(val n: Int)
+
+enum class Kind : Shape(0) {
+               // ^^^^^ K14018
+    A
+}
+
+## Diagnostics
+  (count: 1)
+K14018    KClassInSupertypeForEnum             An 'enum class' cannot extend a class 'Shape'. Enums implicitly extend 'kotlin.Enum'; they may only implement interfaces.  3:19..3:24    "Shape"

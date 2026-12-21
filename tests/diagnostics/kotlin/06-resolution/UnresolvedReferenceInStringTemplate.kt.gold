@@ -1,0 +1,12 @@
+## Source
+// A `$name` in a string template reads the variable it names, so a name
+// nothing declares is unresolved there as anywhere else.
+fun greet(name: String): String {
+    val greeting = "Hello, $name and ${name.length}"
+    return "$greeting, $missing"
+//                      ^^^^^^^ K06004
+}
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  5:25..5:32    "missing"

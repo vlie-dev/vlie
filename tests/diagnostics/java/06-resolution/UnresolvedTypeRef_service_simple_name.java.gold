@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e4750f72399c06cf compiler.err.cant.resolve(-,kindname.class)@4:10
+// ===== file: m/module-info.java =====
+module m {
+    uses Nope;
+//~^ J06007 service-simple-name-unresolved
+}
+
+## Diagnostics
+  (count: 1)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Nope'. Import it, add the dependency, or correct the name.  4:10..4:14    "Nope"

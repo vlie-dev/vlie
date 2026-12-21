@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e8566267ff7fdddf compiler.err.invalid.repeatable.annotation.not.documented@5:1
+import java.lang.annotation.Documented;
+import java.lang.annotation.Repeatable;
+@Documented
+@Repeatable(Tags.class)
+//~^ J15024 container-not-documented
+@interface Tag {}
+@interface Tags { Tag[] value(); }
+
+## Diagnostics
+  (count: 1)
+J15024    RepeatableContainerNotDocumented     Containing annotation interface 'Tags' is not '@Documented' though 'Tag' is. Annotate 'Tags' '@Documented'.  5:1..5:24     "@Repeatable(Tags.class)"

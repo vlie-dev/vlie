@@ -1,0 +1,14 @@
+## Source
+//! preview: true
+//! xlint: preview
+//! verdict: javac 25.0.5 accept h=8cc721309a60fb58 compiler.warn.preview.feature.use.plural(compiler.misc.feature.primitive.patterns,-)@6:29
+class Flags {
+    boolean test(Object o) {
+        return o instanceof int i;
+//~^ J27022 primitive-instanceof-pattern
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J27022    PreviewFeatureUse                    Using a primitive type in a pattern relies on a preview feature, which a later release may change or remove. Avoid it in code that must outlive this release.  6:29..6:34    "int i"

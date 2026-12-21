@@ -1,0 +1,898 @@
+---
+artifact: requirements
+topic: diagnostics
+revised: 2026-12-20
+---
+
+# Diagnostics requirements
+
+## REQ-0511
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+The header of an implemented, final diagnostic card MUST show the full code followed by the name with no separator, as in `## J03001 Name`.
+
+## REQ-0512
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+A reserved diagnostic card MUST show the pending marker, as in `J03NNN`, and carry a `> **Reserved.**` note giving the reason it is deferred.
+
+## REQ-0513
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-testsuite/tests/it/main.rs]
+
+Diagnostic codes MUST be defined in `crates/vlie-common/src/diagnostics/`, with each descriptor in the `diagnostics!` table in `kind.rs` and derived metadata in `meta/mod.rs`.
+
+## REQ-0514
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-testsuite/tests/it/main.rs]
+
+Diagnostic messages MUST interpolate arguments as `{0}`, `{1}` and so on through `Diagnostic::with_args`.
+
+## REQ-0515
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+Each diagnostic MUST be emitted from the stage its card's **Emission** line names: `vlie_parser`, `vlie_resolve`, `vlie_infer`, `vlie_cfg` or `vlie_analysis`.
+
+## REQ-0518
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-xtask/src/verify.rs]
+
+The diagnostics gold harness MUST run each fixture as its own test, named by its path from the workspace root. Scoped verification MUST run every affected diagnostic filter and omit filters already covered by another selected filter.
+
+## REQ-0520
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+When a diagnostic is sound only with a real standard library, its card MUST stay reserved with that reason.
+
+## REQ-0523
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+
+A diagnostics gold fixture MUST live at `tests/diagnostics/<lang>/<MM-slug>/<Name>.<lang>` with its gold sidecar at `<Name>.<lang>.gold`, where `<MM-slug>` names the semantic area the fixture exercises.
+
+## REQ-1245
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-common/src/diagnostics/mod.rs]
+
+Every pipeline stage MUST report diagnostics through the one `Diagnostic` type defined in `vlie-common`.
+
+## REQ-1246
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-common/src/diagnostics/tests.rs]
+
+Every `DiagnosticKind` variant MUST map to a stable code string, a variant name, and a human-readable message.
+
+## REQ-1249
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Lexer and parser diagnostic messages MUST NOT interpolate runtime values; only semantic diagnostics carry dynamic names, types, and candidates.
+
+## REQ-1250
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-common/src/diagnostics/mod.rs]
+
+Every new diagnostic MUST be documented in the Diagnostics Reference before it ships.
+
+## REQ-1251
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-common/src/diagnostics/mod.rs, crates/vlie-testsuite/tests/diagnostics.rs]
+
+A full-pipeline gold file MUST list the diagnostics of every stage in one `## Diagnostics` block sorted by byte offset, showing `(count: 0)` for a clean file.
+
+## REQ-1252
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-common/src/diagnostics/mod.rs]
+
+A semantic layer MUST NOT emit a diagnostic for a condition the syntax analysis already detects.
+
+## REQ-1265
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a more specific diagnostic at the same location explains the root cause of another, the service layer MUST drop the less specific diagnostic.
+
+## REQ-1267
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-common/src/diagnostics/tests.rs, tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionSuppressedOnDeclaration.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionSuppressedForFile.kt]
+
+When a containing declaration carries `@Suppress("code")` in Kotlin or `@SuppressWarnings("code")` in Java, the service layer MUST NOT report a configurable diagnostic matching that Vlie diagnostic code inside that declaration.
+
+Vlie codes select individual diagnostics. Annotations also accept compiler names under REQ-3427 and REQ-3434, which can select multiple Vlie diagnostics.
+
+## REQ-1268
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionSuppressedByComment.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnDeclaration.kt]
+
+When the line immediately before a diagnostic's line holds a `// noinspection code` comment, the service layer MUST NOT report a configurable diagnostic with that code on the diagnostic's line. The comment MUST match Vlie codes only.
+
+## REQ-1269
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When `DiagnosticsConfig` names a baseline file, the service layer MUST NOT report a diagnostic the baseline records as pre-existing.
+
+## REQ-1270
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-analysis/src/lib.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/counts.rs]
+
+The service layer MUST compute each diagnostic phase only once the availability level that phase needs is reached.
+
+## REQ-1272
+
+- class: functional
+- status: approved
+- revised: 2026-12-01
+- verification: behavioural
+- tests: [crates/vlie-analysis/src/lib.rs]
+
+Vlie MUST report at most one Error-severity diagnostic per Java source position javac reports at, keeping the one of the earliest stage, the lexer's and the parser's before every later stage's.
+
+javac's `Log` reports one error per file and offset (`Log.shouldReport`), and a syntax error at a position hides the follow-on errors there.
+
+## REQ-1273
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-analysis/src/lib.rs, crates/vlie-parser/src/queries.rs]
+
+Vlie MUST report every diagnostic its stages find for a file, with no limit on their number, other than the parser's own per-file cap of 100 syntax errors.
+
+javac's `-Xmaxerrs` and `-Xmaxwarns` limit what one compilation prints, counted across its files in the order javac reports them, so no per-file limit reproduces them, and a per-file limit drops findings javac reports: vavr's `API.java` has 1,694 `leaks.not.accessible.not.required.transitive` warnings, and Vlie previously truncated them at 1,000.
+
+## REQ-3400
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+A finalized diagnostic code MUST NOT change meaning or be reassigned within a major version.
+
+## REQ-3402
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-common/src/diagnostics/tests.rs]
+
+A Java diagnostic and a Kotlin diagnostic MUST NOT share a code, and the analyzer never merges or deduplicates them across languages even when they describe an analogous condition.
+
+## REQ-3403
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+A diagnostic's `NN` sequence number MUST be assigned within its category only when the diagnostic is implemented and finalized; until then its card shows the pending marker.
+
+## REQ-3405
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/it/main.rs]
+
+A diagnostic's range MUST NOT be empty; a diagnostic on a desugared construct with no source text of its own is reported on the nearest CST-backed ancestor.
+
+## REQ-3406
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+When a finalized diagnostic condition is split or merged, the catalog MUST keep the old code as deprecated and add new codes, and the surfacing layer maps both during the transition.
+
+## REQ-3407
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Every diagnostic card MUST record its `Emission:`, either as a model by-product of a named model-building query or as an analysis in a named checker.
+
+## REQ-3408
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+One root cause MUST produce exactly one diagnostic while analysis continues for every sibling, with resolution failures yielding `ResolvedName::Error` and type failures yielding `TypeKind::Error`.
+
+## REQ-3409
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A diagnostic in the `Internal` category (the `90` to `99` band) MUST NOT be shown to users.
+
+## REQ-3410
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/it/smoke.rs]
+
+Each severity SHOULD map to an LSP `DiagnosticSeverity` and a CLI exit contribution as Error to `Error` (1) and non-zero, Warning to `Warning` (2) and zero by default, Suggestion to `Information` (3) and zero, and Hint to `Hint` (4) and zero.
+
+## REQ-3411
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+`DiagnosticKind::category` MUST NOT return `Internal` or `Custom` for a built-in diagnostic; `Custom(String)` is reserved for Starlark extension rules.
+
+## REQ-3412
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-common/src/diagnostics/tests.rs, tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment_forbid_feature.kt]
+
+When a declaration carries `@Suppress("<code>")` in Kotlin or `@SuppressWarnings("<code>")` in Java, or the line immediately before a statement holds `// noinspection <code>`, the analyzer MUST NOT report that diagnostic code on the annotated declaration or commented statement when the diagnostic is configurable.
+
+Annotations and `// noinspection` comments MUST NOT suppress non-configurable diagnostics—namely internal diagnostics and default-enabled error-level diagnostics that mirror hard compiler errors—because silencing a hard error would allow `vlie check` to pass code that cannot compile.
+
+## REQ-3413
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+A diagnostic's `MM` category MUST name the semantic kind of problem it reports, independent of the stage that detects it.
+
+## REQ-3415
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-common/src/diagnostics/tests.rs]
+
+Each diagnostic's code, name, message, category, default level, default state and suppression names MUST be defined in exactly one place in the source.
+
+## REQ-3416
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-common/src/diagnostics/tests.rs]
+
+The identifier a user writes in configuration or suppression for a diagnostic MUST stay the same when the diagnostic's default level or theme changes.
+
+## REQ-3417
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-common/src/diagnostics/tests.rs]
+
+Each diagnostic MUST declare its language, its default level, whether it is on by default, whether a user may change its level, and the compiler diagnostic it corresponds to or that it has none.
+
+## REQ-3418
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-workspace/src/bootstrap.rs, crates/vlie-lsp/src/diagnostics.rs, src/lib.rs, tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment.kt, tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment_forbid_feature.kt]
+
+A diagnostic's default level MUST be able to depend on the language version and language features of the file it reports on.
+
+## REQ-3419
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A diagnostic's range MUST start at the first character of a significant token and end at the last character of one, never inside whitespace or a comment.
+
+A range that starts in the trivia before a construct reports it on the previous line; on javac's examples that misplaced 56 errors.
+
+## REQ-3420
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A diagnostic about a conflict between two source locations, such as an override and the method it overrides or a redeclaration and the first declaration, MUST carry the second location in its relatedInformation.
+
+## REQ-3421
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A diagnostic that marks unused or redundant code MUST carry the DiagnosticTag Unnecessary, so an editor can fade the code.
+
+## REQ-3422
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+A diagnostic's message MUST state only the problem, with the symbols and types involved, leaving out fix advice and specification citations, because a fix belongs to a `quickfix` CodeAction and a citation to the diagnostic's `codeDescription`.
+
+The reviewer of the change that adds or edits a message judges it.
+
+## REQ-3423
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Rendering a diagnostic's message MUST insert each argument's text exactly once and unchanged, even when the argument itself contains a placeholder such as `{1}`.
+
+## REQ-3424
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-common/src/diagnostics/tests.rs]
+
+Every diagnostic's default level MUST be one of four levels: error, warning, information or hint.
+
+## REQ-3425
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-lsp/src/diagnostics.rs, src/lib.rs]
+
+A user MUST be able to silence any diagnostic whose condition the reference compiler doesn't report as an error.
+
+## REQ-3427
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-common/src/diagnostics/tests.rs, tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnDeclaration.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnExpression.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnAccessors.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnParameters.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameForFile.kt, tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariableKotlincNameOnDeclaration.kt, tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariableKotlincNameForFile.kt]
+
+When a Kotlin declaration, expression, accessor, parameter, or file carries a `@Suppress` annotation naming a kotlinc diagnostic, Vlie MUST match the name against the descriptor's kotlinc names ignoring ASCII case and suppress each match in that scope whose per-file base level is configurable. Vlie diagnostic codes MUST match case-sensitively. A use-site annotation MUST apply only within the scope of its target, including the primary constructor parameter for `@param:Suppress` and the explicit setter parameter for `@setparam:Suppress`.
+
+## REQ-3428
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-oracle/src/oracle/keymap.rs]
+
+A Vlie diagnostic's identifier MUST be Vlie's own, not a javac key or a kotlinc diagnostic name, while each diagnostic records the compiler names it corresponds to.
+
+The owner chose this on 2026-11-07: javac's keys are internal and cover several causes each, kotlinc renames its diagnostics between versions, and most of Vlie's catalog has no compiler counterpart.
+
+## REQ-3429
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+A diagnostic with no compiler counterpart MUST be off by default unless its condition is almost always a defect in the code that has it, because a check that fires on correct code teaches users to ignore every diagnostic.
+
+The reviewer of the change that adds the diagnostic judges it, with the diagnostic's precision on the corpus as evidence.
+
+## REQ-3430
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Two diagnostics whose conditions contradict each other, so that following one triggers the other, MUST NOT both be on by default.
+
+A block-bodied lambda flagged as convertible to an expression body, and the expression body then flagged as convertible to a block, is the case this rules out.
+
+## REQ-3431
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-common/src/diagnostics/tests.rs]
+
+Turning off all diagnostics without a compiler counterpart MUST leave the warnings that mirror a javac or kotlinc warning reported.
+
+## REQ-3432
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A diagnostic that marks the use of a deprecated declaration MUST carry the DiagnosticTag Deprecated, so an editor can strike the code through.
+
+## REQ-3433
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-common/src/diagnostics/tests.rs]
+
+Each of the four diagnostic levels, error, warning, information or hint, MUST be the default level of at least one Java diagnostic and at least one Kotlin diagnostic, because a level no diagnostic uses goes untested in every consumer.
+
+## REQ-3434
+
+- class: functional
+- status: approved
+- revised: 2026-11-14
+- verification: behavioural
+- tests: [crates/vlie-common/src/diagnostics/tests.rs, tests/diagnostics/java/09-generics-and-type-arguments/UncheckedCast.java, tests/diagnostics/java/00-lexical/InconsistentTextBlockIndentation.java, tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideReturn_method_suppression.java, tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideReturn_class_suppression_negative.java]
+
+When a Java declaration carries `@SuppressWarnings` naming a javac lint category, Vlie MUST suppress the configurable diagnostics it maps to that category within the declaration. `synchronization` MUST match `identity` as an alias. The category names `text-blocks` and `always` MUST leave diagnostics visible. J13018 UncheckedOverrideReturn on a method overriding an abstract or interface method MUST use the enclosing class as its suppression context, matching javac 25.
+
+## REQ-7506
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When inference produces a root `TypeKind::Error` for a name, field, type reference, or unsolved type variable, it MUST report exactly one diagnostic for that root.
+
+## REQ-7507
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When recovery turns a type into `Error`, the analyzer SHOULD record what it tried, including the candidate names considered, the import suggestions, and the reason, so structured output can surface it.
+
+## REQ-7508
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a declaration fails an override, record-constructor, sealed-clause, or other legality check, the analyzer MUST still enter the member with its best-effort declared signature, so references to it resolve.
+
+## REQ-7509
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+An annotation error MUST NOT hide the annotated declaration from analysis.
+
+## REQ-7510
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+An unresolved or invalid import MUST NOT stop resolution of the rest of the import list or of the file's bodies.
+
+## REQ-7511
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+An unresolved-import diagnostic MUST carry the range of its import declaration, not an empty range at offset zero.
+
+## REQ-7512
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+When more than one candidate survives resolution for one name, the analyzer MUST keep one deterministic candidate for navigation and report the ambiguity.
+
+## REQ-7513
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+While the project index is still building, an unresolved-symbol diagnostic SHOULD be provisional and suppressible, so it does not flicker.
+
+## REQ-7514
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+A missing stdlib class or missing dependency class SHOULD be reported as a project or classpath configuration problem, not as an error in user code.
+
+## REQ-7700
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-common/src/diagnostics/tests.rs]
+
+Every built-in diagnostic code MUST be Java-specific (`J`) or Kotlin-specific (`K`), including internal `J90xxx` and `K90xxx` codes.
+
+## REQ-7701
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+The diagnostic catalog MUST cover every compilation-preventing condition that javac or kotlinc rejects, and it may be finer-grained than either compiler.
+
+## REQ-7703
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-testsuite/tests/it/main.rs]
+
+A Java diagnostic card MUST NOT be merged with, or cross-referenced to, a Kotlin code, and a Kotlin card likewise to a Java code.
+
+## REQ-7707
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+Vlie's diagnostic codes MUST NOT be collapsed to match a compiler's coarser grouping; codes are split by the fix they call for.
+
+## REQ-7708
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+Each javac `compiler.misc.*` reason fragment embedded in `prob.found.req` or `cant.apply.symbol` SHOULD map to its own Vlie code.
+
+## REQ-7709
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+
+A Kotlin type mismatch caused only by nullability SHOULD be reported with a dedicated nullability code that carries the `?.`, `!!`, and null-guard fixes, not the generic type-mismatch code.
+
+## REQ-7710
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-testsuite/tests/diagnostics.rs]
+
+The catalog MUST NOT allocate codes for obsolete K1 factory names: `IMPORT_FROM_SINGLETON`, `PACKAGE_OR_CLASSIFIER_REDECLARATION`, `STAR_PROJECTION_NOT_ALLOWED`, `CONSTANT_EXPECTED_TYPE_MISMATCH`, the `TYPE_INFERENCE_*` family, and `NON_EXHAUSTIVE_WHEN_STATEMENT`.
+
+## REQ-7713
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-common/src/diagnostics/mod.rs]
+
+When two stages can detect the same root cause, the analyzer MUST report it once.
+
+## REQ-7750
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-testsuite/tests/it/main.rs]
+
+Every implemented code's entry in its theme specification MUST state the condition that fires the code, its message, its detection, its emitting stage and its recovery, and the code's gold fixtures hold its examples.
+
+## REQ-7751
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+A card's Detection field MUST describe Vlie's own stage, model, and trigger predicate, with any compiler key only in a trailing `Compiler ref:` clause.
+
+## REQ-7752
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-testsuite/tests/it/main.rs]
+
+Each diagnostic MUST be emitted in exactly one way: as a by-product of the query that builds its model, or by one analytics pass (the CST validator, the semantic validator, or the flow validator).
+
+## REQ-7753
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+A diagnostic condition MUST be filed at the stage that detects it: a rule decidable from the CST alone belongs to the CST validator even when the reference compiler reports it later, and a rule needing a resolved or typed model belongs to the semantic validator.
+
+## REQ-7754
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+When two same-language cards describe one condition, the reference MUST keep one canonical card and replace or delete the other with a one-line cross-reference, dropping no condition.
+
+## REQ-7756
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+The recovery in a code's theme specification entry MUST name the poison value produced, how sibling nodes stay isolated, and any quick-fix metadata recorded, not only that analysis continues.
+
+## REQ-7800
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+The semantic validator MUST NOT recompute the `file_import_map` and `infer_body` results it consumes.
+
+## REQ-7803
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-workspace/src/config.rs]
+
+A user MUST be able to disable, or change the severity of, all configurable diagnostics belonging to a single theme through configuration, while leaving any diagnostic in that theme whose reference-compiler counterpart is an error fixed at error severity (whereas any diagnostic whose compiler counterpart is not an error can be silenced or remapped).
+
+## REQ-7907
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+A diagnostic that the existing infrastructure cannot detect soundly MUST stay reserved, with its blocker named on the card, rather than ship as an approximation that risks false positives.
+
+## REQ-7909
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+The Java catalog MUST NOT carry a code for an error that javac never emits for Java 8 and later sources, such as `type.var.more.than.once`.
+
+## REQ-9200
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-testsuite/tests/disabled_checks.rs]
+
+A diagnostic that the source language's compiler emits as a warning MUST NOT default to error severity.
+
+## REQ-9202
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-testsuite/tests/it/main.rs]
+
+A diagnostic’s category MUST match its code’s original `MM` unless its descriptor explicitly assigns a different current theme. Changing the current theme MUST preserve the code (`REQ-3416`).
+
+## REQ-9204
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+The analyzer MUST detect each lint condition in exactly one place.
+
+## REQ-9205
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A user MUST be able to toggle or suppress each distinct diagnostic condition without silencing a different condition.
+
+## REQ-9206
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+A diagnostic MUST NOT ship unless it can be decided without an analysis layer that does not yet exist.
+
+## REQ-9207
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/kotlin/10-type-inference/CallToAnOverloadWithDeclaredTypeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/TargetedGenericOverloadProbeIsClean.kt]
+
+When a check cannot decide a case soundly, the check MUST NOT emit a diagnostic for that case.
+
+## REQ-9210
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+A consumer MUST be able to obtain every diagnostic for a file from one query.
+
+## REQ-9918
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/java/50-unused-code]
+
+When a Java single-type or single-static import resolves, and names a simple name that appears neither as an identifier in the file outside its import and package declarations (excluding annotations on the package declaration) nor in any comment in the file, the analysis MUST report J50001 UnusedImport on the import declaration.
+
+An unused import is faded in the editor and can be deleted by the remove-unused-import code action. Because `package-info.java` places package annotations on the package declaration itself, imports referenced by those annotations count as used, matching javac `-Xlint:all`. Counting names appearing in comments as used preserves imports referenced only from Javadoc tags such as `{@link}`. On-demand imports are never reported, and unresolved imports are excluded because they already report J03001 and removing them would hide the resolution error.
+
+## REQ-6594
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [tests/diagnostics/java/50-unused-code, crates/vlie-cfg/tests/liveness.rs]
+
+When J50002 UnusedLocalVariable is enabled and a reachable Java local variable declaration declares a local that no expression of its body reads, the flow analysis MUST report J50002 on the local's name.
+
+A read counts wherever it appears, in a `case` constant, unreachable code, a lambda, a method reference's receiver or a local or anonymous class whose body spells the name, so the warning never fires on a local some code may read. A name starting with `_`, a try-with-resources variable, a for-each variable, a catch parameter and a pattern binding are never reported. The code is off by default, because an unused local is a matter of taste javac never reports.
+
+## REQ-6595
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [tests/diagnostics/java/50-unused-code, crates/vlie-cfg/tests/liveness.rs]
+
+When J50003 DeadStore is enabled and a reachable write to a Java local that some expression reads is followed on every path by another write to it or by the end of its scope before any read, the flow analysis MUST report J50003 on the assigned local, or on the initializer when the write is one.
+
+A write in a protected block preserves the preceding value for a handler that may read it. A write in a `finally` block is reported only when every reachable copy leaves it unread. A capture by a lambda or a local or anonymous class prevents a dead-store warning because the capture may observe the value. The code is off by default.

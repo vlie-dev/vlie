@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f6e1939524d627c3 compiler.err.catch.without.try@2:26
+class Foo { void baz() { catch(Throwable t) { t.printStackTrace(); } } }
+                      // ^^^^^ J01069 catch-as-statement
+
+## Diagnostics
+  (count: 1)
+J01069    JCatchWithoutTry                     A 'catch' block must follow a 'try' block. Add a matching 'try' or remove the 'catch'.  2:26..2:31    "catch"

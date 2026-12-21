@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=12a0732e4cbffc56 compiler.err.module.decl.sb.in.module-info.java@2:1 compiler.err.expected@2:16
+module first {} module second {} module third {}
+             // ^^^^^^^^^^^^^ J25015 two-declarations-in-one-file
+
+## Diagnostics
+  (count: 1)
+J25015    DuplicateModule                      More than one module is declared in this compilation unit. Keep a single 'module' declaration.  2:17..2:30    "module second"
+          reported  2:16

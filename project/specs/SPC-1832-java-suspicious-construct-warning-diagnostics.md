@@ -1,0 +1,139 @@
+---
+id: SPC-1832
+artifact: spec
+status: live
+revised: 2026-12-19
+states:
+  [
+    REQ-5711,
+    REQ-5714,
+    REQ-5300,
+    REQ-5301,
+    REQ-5302,
+    REQ-5306,
+    REQ-5691,
+    REQ-5305,
+    REQ-5307,
+    REQ-5308,
+    REQ-5625,
+  ]
+---
+
+# Java suspicious construct warning diagnostics (theme 32)
+
+## Status
+
+- **Implemented codes:** 6 (`J32001`–`J32006`) — all `Warning` level (`J32001` and `J32006` in `identity`, on by default; `J32002` in `divzero`, `J32003` and `J32004` in `try`, and `J32005` in `dangling-doc-comments`, off by default).
+- **Reserved codes:** 0.
+- **Emitting crates:**
+- `vlie-parser` (`ExplicitCloseOfTryResource` in `crates/vlie-parser/src/analysis/java/lint.rs` for `J32003`; `DanglingDocComment` in `crates/vlie-parser/src/analysis/java/dangling.rs` for `J32005`).
+- `vlie-infer` (`crates/vlie-infer/src/walk/expr.rs` for `J32001`; `crates/vlie-infer/src/walk/divzero.rs` for `J32002`; `crates/vlie-infer/src/walk/identity.rs` for `J32006`).
+- `vlie-cfg` (`crates/vlie-cfg/src/flow_diagnostics.rs` for `J32004`).
+- `vlie-analysis` (`RequiresIdentityTypeCheck` in `crates/vlie-analysis/src/semantic/java/identity.rs` for `J32006`).
+- **Open issues:** #995 (javac 25 warning parity) and #999 (condition-based gold coverage).
+
+## Scope
+
+Theme `32` holds the Java diagnostics (`J32001`–`J32006`) that mirror javac 25's warnings about constructs that compile but are likely wrong, such as synchronizing on or requiring identity from a value-based class, integer division by constant zero, redundant or unused try-with-resources, and dangling documentation comments. Advisory bug-pattern checks that javac does not report belong to themes `40`–`49`. The whole-catalog contract is defined in `SPC-1000`.
+
+## Boundary
+
+- **Suppression:** A warning in this theme is silenced by its code or by its javac lint category in `@SuppressWarnings` (`SPC-0240`). Warnings in the `identity` category (`J32001`, `J32006`) also accept `synchronization`, javac's alias for `identity`, both in `@SuppressWarnings` (`vlie-common`, `SPC-0240`) and in `-Xlint:` compiler options (`LINT_ALIASES` in `crates/vlie-salsa/src/javac_options.rs`).
+- **Value-based and identity annotations:** Class files mark value-based classes with `@jdk.internal.ValueBased` (written in `ct.sym` as invisible `jdk/internal/ValueBased+Annotation`, stored on class stubs as `value_based`), and mark type parameters or method parameters requiring identity with `@jdk.internal.RequiresIdentity` (`ct.sym`'s `RequiresIdentity+Annotation`, stored as `requires_identity`). Source declarations express both through the same annotations once `jdk.internal` is exported; because `ct.sym` omits both annotation types, an unresolved annotation name written `jdk.internal.X` or imported from `jdk.internal` counts. `vlie_infer::identity` answers both queries across source and bytecode declarations.
+
+## Behaviour
+
+### Kind
+
+Compiler rule. Every diagnostic in this theme mirrors a javac 25 warning and takes javac 25's default state and lint category (`SPC-1000`).
+
+### Summary
+
+| Code     | Name                              | Level   | Lint category           | Default | Stage                              | javac counterpart                                         |
+| -------- | --------------------------------- | ------- | ----------------------- | ------- | ---------------------------------- | --------------------------------------------------------- |
+| `J32001` | `SynchronizedOnValueBasedClass`   | Warning | `identity`              | on      | Type inference                     | `attempt.to.synchronize.on.instance.of.value.based.class` |
+| `J32002` | `DivisionByConstantZero`          | Warning | `divzero`               | off     | Type inference                     | `div.zero`                                                |
+| `J32003` | `ExplicitCloseOfTryResource`      | Warning | `try`                   | off     | CST validator                      | `try.explicit.close.call`                                 |
+| `J32004` | `UnusedTryResource`               | Warning | `try`                   | off     | Flow analysis                      | `try.resource.not.referenced`                             |
+| `J32005` | `DanglingDocComment`              | Warning | `dangling-doc-comments` | off     | CST validator                      | `dangling.doc.comment`                                    |
+| `J32006` | `ValueBasedWhereIdentityExpected` | Warning | `identity`              | on      | Semantic validator, Type inference | `attempt.to.use.value.based.where.identity.expected`      |
+
+### J32001 SynchronizedOnValueBasedClass
+
+A `synchronized` statement whose lock expression's inferred type is a value-based class (such as `Integer`, `LocalDate`, `Optional`, or a source class annotated `@jdk.internal.ValueBased`) fires at the `synchronized` keyword recorded by lowering in the body source map (REQ-5300, REQ-5300, JLS 14.19). Type variables and supertypes such as `Number` are not reported. Level: Warning. Stage: type inference (`vlie-infer`). Lint: `identity` (on by default). javac ref: `compiler.warn.attempt.to.synchronize.on.instance.of.value.based.class`. Message: `"This synchronizes on an instance of value-based class '{0}', which has no identity to lock. Synchronize on a dedicated lock object."`
+
+### J32002 DivisionByConstantZero
+
+A `/` or `%` expression whose result type is integral, or a `/=` or `%=` compound assignment whose target type is integral, with a divisor that the constant evaluator evaluates to zero fires at the divisor (REQ-5301, JLS 15.17.2, 15.17.3). Floating-point divisions and non-constant divisors are not reported. The post-pass records a check only when the code is enabled. Level: Warning. Stage: type inference post-pass (`vlie-infer`). Lint: `divzero` (off by default). javac ref: `compiler.warn.div.zero`. Message: `"This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor."`
+
+### J32003 ExplicitCloseOfTryResource
+
+A zero-argument `r.close` call inside the `try` block of a try-with-resources statement declaring resource `r` fires at `close` (REQ-5302, JLS 14.20.3). `ExplicitCloseOfTryResource` matches the receiver identifier syntactically in `vlie-parser` against the declared resource names rather than resolving symbols. Level: Warning. Stage: CST validator (`vlie-parser`). Lint: `try` (off by default). javac ref: `compiler.warn.try.explicit.close.call`. Message: `"This resource is closed explicitly inside the try-with-resources that already closes it. Remove the call."`
+
+### J32004 UnusedTryResource
+
+A named try-with-resources variable (other than `_`) that no name resolving to that variable references — in a later resource initializer, the `try` block, or a lambda or class declared therein — fires at its name (REQ-5306, JLS 14.20.3), matching javac's `Flow.AssignAnalyzer` tracking `unrefdResources` by symbol. References to same-named fields or catch parameters in `catch`/`finally` (outside resource scope), qualified field selections such as `System.in`, methods, labels, and plain assignment targets do not count as references. Existing-variable resources (`try (outer)`) are not checked. Flow analysis evaluates this over resolved body names; synthetic closes added by lowering carry no source reference. Level: Warning. Stage: flow analysis (`vlie-cfg`). Lint: `try` (off by default). javac ref: `compiler.warn.try.resource.not.referenced`. Message: `"Resource '{0}' is never referenced in its try-with-resources. Use it, or name it '_'."`
+
+### J32005 DanglingDocComment
+
+A documentation comment that documents no declaration fires at the comment (REQ-5691). Each declaration attaches to the last doc comment before its first token, so earlier doc comments before the same token and doc comments inside a declaration header (after an annotation, among modifiers, in a parameter list, or in a record header) dangle. Comments in a field initializer (scanned by javac after saving the field's dangling comments), before a body's `;` or `}`, before an import, or before a `package` declaration dangle only when another declaration follows in the file (so a doc comment before `package` in `package-info.java` never fires). Comments before the `}` ending an enum's constants with no `;` and comments immediately after an enum constant's name do not dangle (REQ-5711). Inside a method, constructor, initializer, or lambda body, only a local variable declaration directly in a block reports: a comment before the token after a declarator's name and brackets dangles, whereas comments before the declaration's first token, in its final initializer, or in any other statement do not (javac drops queued comments at statement end and only `variableDeclaratorRest` saves them first; a comment before a body's `{` belongs to the declaration header, REQ-5714). Nested class bodies inside bodies are checked normally; `module-info.java` is skipped. `/**/` and comments starting with more stars count as documentation comments, matching javac's `JavaTokenizer` (REQ-5714). A contiguous run of `///` lines separated only by single line breaks and spaces, tabs, or form feeds is one Markdown documentation comment reported at its first line (so `////` separator lines count too), except a `///` line starting and ending on the first line of the file, which javac skips like a shebang (REQ-5625). `DanglingDocComment` walks the file's tokens in one pass. Level: Warning. Stage: CST validator (`vlie-parser`). Lint: `dangling-doc-comments` (off by default). javac ref: `compiler.warn.dangling.doc.comment`. Message: `"This documentation comment documents no declaration. Move it before one, or make it a plain comment."`
+
+### J32006 ValueBasedWhereIdentityExpected
+
+A type passing a value-based class as the argument to a type parameter marked `@jdk.internal.RequiresIdentity`, or an argument whose type is a value-based class passed to a parameter so marked, fires. Types are traversed as in javac's `Check.RequiresIdentityVisitor`: class type arguments and enclosing types, wildcard bounds, array element types, single type-variable bounds, and captured variable bounds. Only an argument that is itself a value-based class triggers the warning (`WeakReference<? extends Integer>`, `WeakReference<T>` with `T extends Integer`, and intersection types are skipped). Written types (`RequiresIdentityTypeCheck`) and inferred types and arguments (`check_requires_identity`) are split across two stages sharing `vlie_infer::identity` predicates because no query resolves a declaration's written types to `Type` with method type variables under their owners; a query that resolves declaration types with their owning type variables would allow unifying both checks into one visitor:
+
+- **Semantic validator (`RequiresIdentityTypeCheck` in `vlie-analysis`, REQ-5305):** Inspects every written type — class supertypes and type-parameter bounds, method return types and type-parameter bounds, declared types of fields, parameters, locals, `for` variables, and record components, cast types, binding pattern types, class instance creation types (twice for anonymous classes), and explicit type arguments. A single-bound type parameter fires at its name, each bound of an intersection at its written site, and other types at javac's position (last `<` or `.` of a class type, first `[` of an array type). A record component fires once, and again when the record declares a compact constructor.
+- **Type inference post-pass (`vlie-infer`, REQ-5307, REQ-5308):** Inspects inferred types and call arguments — `var` locals, `var` `for` variables, and untyped lambda parameters (at the declaration's first token); diamond creations (at the class type), including diamond anonymous classes (`is_diamond_anonymous` in `crates/vlie-infer/src/walk/identity.rs`), which check their inferred superclass type twice at the class type (`visitNewClass` and `attribClass`) and check their implicit `super(...)` constructor call at the class body (`anonymous_super_call`); method reference target types (at the qualifier); arguments to calls, creations, `this(...)`/`super(...)`, and anonymous-class implicit `super(...)` calls (at the body, with excess varargs arguments checked against the last parameter); and explicit type arguments passed to a method's or constructor's own `@RequiresIdentity` type parameter.
+
+javac checks a variable's declared type and a method's return type and type parameters under the enclosing environment's lint state, so `@SuppressWarnings` on the declaration itself does not suppress `J32006` there while `@SuppressWarnings` on an enclosing method or class does. Level: Warning. Stage: semantic validator (`vlie-analysis`) and type inference post-pass (`vlie-infer`). Lint: `identity` (on by default). javac ref: `compiler.warn.attempt.to.use.value.based.where.identity.expected`. Message: `"Value-based class '{0}' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here."`
+
+### Conditions
+
+Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`, #999). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+
+| Code     | Condition                                  | What the fixture shows                                                                                                                                                                                                                                                                                                              |
+| -------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `J32001` | `lock-of-value-based-type`                 | locks of type `Integer`, `LocalDate` and `Optional<String>`                                                                                                                                                                                                                                                                         |
+| `J32001` | `lock-of-identity-type`                    | near miss: locks of type `Object`, `Number`, `String` and `StringBuilder`                                                                                                                                                                                                                                                           |
+| `J32002` | `integral-division-by-constant-zero`       | with `-Xlint:divzero`, `/`, `%`, `/=` and `%=` by `0`, `ZERO`, `0L` and `(1 - 1)`                                                                                                                                                                                                                                                   |
+| `J32002` | `floating-or-non-constant-divisor`         | near miss: `d / 0` on a `double`, `0 / x`, `x / zero` and `x / 2`                                                                                                                                                                                                                                                                   |
+| `J32002` | `division-in-field-initializer`            | with `-Xlint:divzero`, an instance field's initializer divides by `0` and a static field's takes `%` by `(0)`, reported at its `(`                                                                                                                                                                                                  |
+| `J32003` | `resource-closed-inside-its-try`           | with `-Xlint:try`, `reader.close()` inside the try that declares `reader`                                                                                                                                                                                                                                                           |
+| `J32003` | `close-of-another-object`                  | near miss: a call of another method on the resource and of `close()` on another reader                                                                                                                                                                                                                                              |
+| `J32003` | `after-failed-parse`                       | a resource closed inside its `try`, in a file whose parse failed, which javac reports past the parse error                                                                                                                                                                                                                          |
+| `J32004` | `resource-never-referenced`                | with `-Xlint:try`, a lone resource and the second of two that is never named                                                                                                                                                                                                                                                        |
+| `J32004` | `resource-only-assigned`                   | with `-Xlint:try`, a resource whose only mention is `out = null`, which javac reports as unreferenced                                                                                                                                                                                                                               |
+| `J32004` | `resource-referenced-or-unnamed`           | near miss: a used resource, an existing variable as a resource and `_`                                                                                                                                                                                                                                                              |
+| `J32004` | `after-failed-parse`                       | a resource never referenced, in a file whose parse failed, which javac reports past the parse error                                                                                                                                                                                                                                 |
+| `J32004` | `name-repeated-elsewhere`                  | with `-Xlint:try`, resources whose names a field read in a `catch` and a `finally`, `System.in`, a catch parameter, `this.reader`, a method, a label and a type repeat, and one in an anonymous class's method (REQ-5306)                                                                                                           |
+| `J32004` | `read-in-lambda-or-class`                  | near miss: resources read in a lambda, an anonymous class, a local class's field initializer, a later resource's initializer and an anonymous class nested in another                                                                                                                                                               |
+| `J32005` | `earlier-doc-or-inside-header`             | with `-Xlint:dangling-doc-comments`, doc comments before `package` and an import, the first of two before a class and of two before an enum constant, after an annotation, among modifiers, in a parameter list, a record header and a field initializer, and in an anonymous class body                                            |
+| `J32005` | `before-close-with-later-declaration`      | doc comments before a class body's `}`, a stray `;` and an enum body's `}` after a `,`, with a class declared later in the file                                                                                                                                                                                                     |
+| `J32005` | `attached-in-body-or-trailing`             | near miss: doc comments before annotations, line and block comments, type parameters and an initializer, in a method and a lambda body, before an enum's constants end with no `;`, and at the end of the file                                                                                                                      |
+| `J32005` | `after-failed-parse`                       | two doc comments before a method in a file whose parse failed, which javac reports past the parse error                                                                                                                                                                                                                             |
+| `J32005` | `local-variable-declaration`               | doc comments after local variables' names, `/**/` and `/****/` after fields' names, one before a later declarator, one in a lambda body, and `/*** ***/` before a constructor's body; near miss: two doc comments before a local variable, one in its last initializer, one before another statement and a plain comment (REQ-5714) |
+| `J32005` | `after-enum-constant-name`                 | doc comments in an enum constant's arguments and after them; near miss: doc comments right after a constant's name, before its `,`, `(` or the enum's `}` (REQ-5711)                                                                                                                                                                |
+| `J32005` | `field-initializer`                        | doc comments in a field's array initializer with a field declared after it; near miss: the same comments in the last field of a file, which no declaration follows                                                                                                                                                                  |
+| `J32005` | `markdown-comment`                         | `///` comments: a `////` licence-header frame before `package`, a run a blank line separates from the method's, a `/** */` before a two-line run, a run before a block comment, and the first of two `////` separators around a plain comment                                                                                       |
+| `J32005` | `markdown-comment-attached`                | near miss: a `///` line that starts the file and ends on its first line, a run of differently indented `///` lines, a `////` separator before a field, a run after a plain comment and runs in a method body                                                                                                                        |
+| `J32006` | `written-declared-type`                    | `WeakReference<Integer>`, `WeakHashMap<Integer, String>`, `List<WeakReference<Integer>>`, an array and a qualified type as a field's, return, parameter, local, `for` variable, lambda parameter and record component type                                                                                                          |
+| `J32006` | `written-class-header`                     | a class and a method type parameter bounded by `WeakReference<Integer>`, a field typed by such a type variable, an intersection bound, and `extends` and `implements` clauses                                                                                                                                                       |
+| `J32006` | `written-expression-type`                  | a cast, an intersection cast's component, a binding pattern, a creation and an anonymous class's creation, and explicit type arguments of a call and a method reference                                                                                                                                                             |
+| `J32006` | `inferred-type`                            | `var` from a diamond creation and from a captured wildcard, a `for` variable `var`, a lambda parameter with no type, and a constructor reference's target                                                                                                                                                                           |
+| `J32006` | `argument-to-identity-parameter`           | a value-based argument to `WeakReference`'s constructor, `WeakHashMap.put` and `Cleaner.register`, parenthesized, conditional, call, field access and cast arguments, `super(i)`, and an anonymous class's implicit `super` call                                                                                                    |
+| `J32006` | `suppressed-outside-declaration`           | a field's, method's, parameter's and local's own `@SuppressWarnings("identity")` and a `var`'s `"synchronization"` don't silence it; a class's `"synchronization"` and `"identity"` silence its header and members                                                                                                                  |
+| `J32006` | `identity-not-required-or-not-value-based` | near miss: `WeakReference<String>`, a wildcard and a type variable bounded by `Integer`, a value-based class only as `WeakHashMap`'s value, `Optional<Integer>`, an intersection, and primitive, type variable, `Number` and `Object` arguments                                                                                     |
+
+### Parameter annotation alignment for `@RequiresIdentity`
+
+Class-file parameter annotations align to parameters as javac's `ClassReader` maps them: 1-to-1 when counts match; skipping `MethodParameters`-flagged synthetic/mandated parameters when present; without `MethodParameters`, shifting only constructor parameters (enum name/ordinal or local-class enclosing instance) and dropping misaligned entries otherwise.
+
+## Failure paths
+
+| Code               | Recovery                                   |
+| ------------------ | ------------------------------------------ |
+| `J32001`           | report and keep the statement              |
+| `J32002`           | report and keep the expression             |
+| `J32003`, `J32004` | report and keep the statement              |
+| `J32005`           | report and keep the comment                |
+| `J32006`           | report and keep the type or the expression |

@@ -1,0 +1,54 @@
+## Source
+//! enable: K29001
+fun use(value: Any?) {}
+
+fun unused() {
+    val count = 1
+     // ^ K29001 never-used
+    var total: Int
+     // ^ K29001 never-used
+}
+
+fun components(pair: Pair<Int, Int>) {
+    val (first, second) = pair
+             // ^ K29001 destructuring-component-unused
+    use(first)
+}
+
+fun loopComponents(pairs: List<Pair<Int, Int>>): Int {
+    var sum = 0
+    for ((key, weight) in pairs) {
+            // ^ K29001 destructuring-component-unused
+        sum += key
+    }
+    return sum
+}
+
+fun call(block: (Int) -> Unit) {
+    block(1)
+}
+
+fun insideLambda() {
+    call {
+        val square = it * it
+         // ^ K29001 never-used
+    }
+}
+
+fun shadowed() {
+    val name = 1
+     // ^ K29001 never-used
+    run {
+        val name = 2
+        use(name)
+    }
+}
+
+## Diagnostics
+  (count: 6)
+K29001    KUnusedVariable                      Variable 'count' is never used. Remove it.          5:9..5:14     "count"
+K29001    KUnusedVariable                      Variable 'total' is never used. Remove it.          7:9..7:14     "total"
+K29001    KUnusedVariable                      Variable 'second' is never used. Remove it.         12:17..12:23  "second"
+K29001    KUnusedVariable                      Variable 'weight' is never used. Remove it.         19:16..19:22  "weight"
+K29001    KUnusedVariable                      Variable 'square' is never used. Remove it.         32:13..32:19  "square"
+K29001    KUnusedVariable                      Variable 'name' is never used. Remove it.           38:9..38:13   "name"

@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=43ceff37371aa383 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@2:26 compiler.err.expected2@2:29
+class Foo { void bar() { f(1 2); } }
+                          // ^ J01005 call-arguments
+//~^^ J06005
+
+## Diagnostics
+  (count: 2)
+J06005    UnresolvedMethod                     Cannot find method 'f'. Check the name, the argument types, or the receiver's type.  2:26..2:29    "f(1"
+J01005    JExpectedComma                       A comma is required to separate elements in this list. Add ',' between the items.  2:30..2:31    "2"
+          reported  2:29

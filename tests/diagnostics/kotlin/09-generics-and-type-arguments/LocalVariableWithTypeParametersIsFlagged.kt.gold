@@ -1,0 +1,9 @@
+## Source
+fun f() {
+    val <T> x: Int = 0
+     // ^^^ K09005
+}
+
+## Diagnostics
+  (count: 1)
+K09005    KLocalVariableWithTypeParameters     A local variable cannot declare type parameters. Remove the type parameters.  2:9..2:12     "<T>"

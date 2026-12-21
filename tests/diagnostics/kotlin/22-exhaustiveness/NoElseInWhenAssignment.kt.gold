@@ -1,0 +1,12 @@
+## Source
+fun f(a: Boolean, b: Boolean) {
+    val x = when {
+         // ^^^^ K22006
+        a -> 1
+        b -> 2
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K22006    KNoElseInWhen                        A 'when' used as an expression must be exhaustive. This subjectless 'when' needs an 'else' branch.  2:13..2:17    "when"

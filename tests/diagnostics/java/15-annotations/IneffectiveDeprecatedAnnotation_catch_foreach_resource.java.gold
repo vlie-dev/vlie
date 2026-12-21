@@ -1,0 +1,32 @@
+## Source
+//! tests: J15017 deprecated-on-catch-foreach-resource
+//! xlint: deprecation
+//! verdict: javac 25.0.5 accept h=08d523ea89287d89 compiler.warn.deprecated.annotation.has.no.effect(-,kindname.variable)@8:51 compiler.warn.deprecated.annotation.has.no.effect(-,kindname.variable)@12:40 compiler.warn.deprecated.annotation.has.no.effect(-,kindname.variable)@16:75 compiler.warn.deprecated.annotation.has.no.effect(-,kindname.variable)@18:40
+import java.util.List;
+
+class Holder {
+    void run(List<String> items, Object o) throws Exception {
+        for (final @Deprecated /*2*/ String /*3*/ item : items) {}
+        //~^ J15017 deprecated-on-catch-foreach-resource
+        try {
+            throw new Exception();
+        } catch (@Deprecated Exception e) {}
+        //~^ J15017 deprecated-on-catch-foreach-resource
+        try {
+            throw new Exception();
+        } catch (final @Deprecated RuntimeException | java.io.IOException e) {}
+        //~^ J15017 deprecated-on-catch-foreach-resource
+        try (@Deprecated AutoCloseable r = null) {}
+        //~^ J15017 deprecated-on-catch-foreach-resource
+        // A pattern variable is no declaration javac checks.
+        if (o instanceof @Deprecated String s) {}
+        if (o instanceof final @Deprecated CharSequence c) {}
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J15017    IneffectiveDeprecatedAnnotation      '@Deprecated' has no effect on a local variable. Remove it.  8:51..8:55    "item"
+J15017    IneffectiveDeprecatedAnnotation      '@Deprecated' has no effect on a catch parameter. Remove it.  12:40..12:41  "e"
+J15017    IneffectiveDeprecatedAnnotation      '@Deprecated' has no effect on a catch parameter. Remove it.  16:75..16:76  "e"
+J15017    IneffectiveDeprecatedAnnotation      '@Deprecated' has no effect on a local variable. Remove it.  18:40..18:41  "r"

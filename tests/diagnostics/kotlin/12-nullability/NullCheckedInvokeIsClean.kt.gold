@@ -1,0 +1,11 @@
+## Source
+//! expect: none
+fun run(g: (() -> Int)?): Int {
+    if (g != null) {
+        return g()
+    }
+    return 0
+}
+
+## Diagnostics
+  (count: 0)

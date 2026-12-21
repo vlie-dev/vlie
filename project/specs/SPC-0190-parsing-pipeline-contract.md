@@ -1,0 +1,113 @@
+---
+id: SPC-0190
+artifact: spec
+status: live
+revised: 2026-12-19
+states: [REQ-1185, REQ-1186, REQ-1187, REQ-1188, REQ-1189, REQ-1190, REQ-1191]
+---
+
+# Parsing pipeline contract (vlie-parser)
+
+## Status
+
+| Attribute      | Value                                                                                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation | **Implemented** — full Java and Kotlin pipelines, diet/full modes, subtree incremental reparse, and CST validation are live                                        |
+| Owning crates  | `vlie-parser` (`src/lexer/`, `src/parser/`, `src/ast/`, `src/analysis/`, `src/queries.rs`), `vlie-common` (`src/syntax_kind/`, `src/diagnostics/`, `src/depth.rs`) |
+
+## Scope
+
+This specification defines the whole-pipeline contract for turning Java and Kotlin source text into a lossless Rowan CST and phase-0 syntax diagnostics: public entry points, parse modes, stage boundaries, pipeline-wide invariants (`REQ-1185`–`REQ-1191`), and failure bounds. Internal details of each stage are delegated to the child specifications under `SPC-0400`: lexer (`SPC-0410`), token cache (`SPC-0420`), parser (`SPC-0430`), error recovery (`SPC-0440`), `TreeSink` and CST shape (`SPC-0450`), generated typed AST (`SPC-0460`), Salsa parse queries (`SPC-0470`), CST validator (`SPC-0480`), and version gates (`SPC-0490`). Higher-level script semantics live in `SPC-0215`, and protocol-agnostic diagnostic orchestration belongs to `SPC-0220`.
+
+## Boundary
+
+### Synchronous entry points
+
+Defined in `crates/vlie-parser/src/parser/mod.rs` and re-exported from `crates/vlie-parser/src/lib.rs`:
+
+```rust
+pub fn parse_java(source: &str, mode: ParseMode) -> Parse<JavaFile>
+pub fn parse_java_module(source: &str) -> Parse<JavaFile>
+pub fn parse_kotlin(source: &str, mode: ParseMode) -> Parse<KotlinFile>
+
+pub struct Parse<T: AstNode> {
+ green: GreenNode,
+ errors: Arc<[Diagnostic]>,
+ _phantom: PhantomData<fn -> T>,
+}
+```
+
+- `parse.tree` wraps the green tree in a red `SyntaxNode` and casts the root to `T` (`JavaFile` for `SOURCE_FILE`, `KotlinFile` for `KT_SOURCE_FILE`).
+- `parse.green` returns `&GreenNode` (position-independent, `Send + Sync`) for Salsa storage and incremental reparse.
+- `parse.errors` returns parser diagnostics collected by `TreeSink`; `parse.ok` reports whether `errors` is empty. Lexer diagnostics are returned separately on `LexOutput::diagnostics`, and syntax-analysis diagnostics come from `analysis::run_enabled_checks`; the Salsa layer merges all three in `queries::syntax_diagnostics`.
+- `parse_java_module(source)` parses `module-info.java` with its dedicated module grammar in `ParseMode::Full`.
+- Additional crate entry points support benchmarks (`parse_java_raw`, `parse_kotlin_raw`, which stop after event emission) and unit tests (`parse_java_type`, `parse_java_type_params`, `parse_java_expr`, `parse_kotlin_type`, `parse_kotlin_expr`).
+- `JavaFile` and `KotlinFile` in `parser/mod.rs` are thin root wrappers; generated typed AST wrappers (`SourceFile`, `KtSourceFile`, and all child nodes) live in `crates/vlie-parser/src/ast/{java,kotlin}/`.
+
+### Parse modes
+
+| Mode   | Behavior                                                                                                                                                                                                                      | Consumers                                                                                                      |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `Full` | Expands every declaration and body into CST nodes                                                                                                                                                                             | `full_cst`, `syntax_check_diagnostics`, `syntax_diagnostics`, HIR lowering, formatting, open-file IDE features |
+| `Diet` | Parses declarations in full; wraps skipped method, constructor, initializer, non-inline Kotlin function, and accessor/delegate bodies in flat composite `BLOCK_STUB` or `EXPRESSION_BODY_STUB` nodes holding their raw tokens | `diet_cst`, `expanded_cst`, `parser_diagnostics`, `ItemTree` (`vlie-def`), cross-file indexing                 |
+
+In `Diet` mode, Kotlin `inline fun` bodies remain parsed in full, as do Java `static final` field initializers, Kotlin `const val` initializers, annotation arguments, `package-info.java`, and `module-info.java`.
+
+### Salsa query boundary
+
+`crates/vlie-parser/src/queries.rs` (detailed in `SPC-0470`) exposes the pipeline to the rest of the workspace through `ParseResult` (`Arc<GreenNode>` plus `Arc<[Diagnostic]>`) and seven tracked queries: `diet_cst`, `full_cst`, `expanded_cst`, `lexer_diagnostics`, `parser_diagnostics`, `syntax_check_diagnostics`, and `syntax_diagnostics`. `SyntaxNode` values are never stored across Salsa query boundaries.
+
+## Behaviour
+
+### Pipeline stages
+
+```mermaid
+flowchart LR
+ Source["Source &str"] --> Lexer["Lexer (java / kotlin)"]
+ Lexer -->|"LexOutput (tokens, LineIndex, lexer diagnostics)"| TS1["TokenSource"]
+ TS1 -->|"Meaningful tokens + trivia queries"| Parser["Parser (Full / Diet)"]
+ Parser -->|"Vec of Events"| Sink["TreeSink"]
+ Lexer -->|"Raw tokens via second TokenSource"| Sink
+ Sink -->|"GreenNode + parser diagnostics"| CST["Lossless Rowan CST"]
+ CST -->|"Full CST only"| Validator["CST Validator (SyntaxCheck)"]
+ Validator -->|"Validation diagnostics"| Agg["queries::syntax_diagnostics"]
+```
+
+| Stage           | Owning module(s)                                   | Input                               | Output                                                            | Owns                                                                                                                                                             |
+| --------------- | -------------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lexer           | `lexer/java/`, `lexer/kotlin/`                     | `&str`                              | `LexOutput`: `Vec<Token>`, `LineIndex`, `Vec<Diagnostic>`         | Token classification, numeric/string literals, JLS §3.3 Unicode escapes, Kotlin string templates                                                                 |
+| `TokenSource`   | `parser/token_source.rs`                           | Raw `&[Token]` + `&str`             | Filtered meaningful-token view with byte offsets                  | Trivia skipping (`WHITESPACE`, `NEWLINE`, comments, `SHEBANG`, `BOM`), lookahead, adjacency and newline queries                                                  |
+| Parser          | `parser/core.rs`, `parser/java/`, `parser/kotlin/` | `TokenSource` + `ParseMode`         | `Vec<Event>` (`Start`, `Token`, `Finish`, `Placeholder`, `Error`) | Grammar rules, speculation checkpoints, diet body skipping, fuel/depth/error budgets, parser diagnostics                                                         |
+| `TreeSink`      | `parser/tree_sink.rs`                              | `Vec<Event>` + second `TokenSource` | `(GreenNode, Vec<Diagnostic>)`                                    | Direct `GreenNode::new`/`GreenToken::new` construction, trivia re-attachment, `forward_parent` resolution, split tokens (`>>`/`>>>`), error span materialization |
+| Syntax analysis | `analysis/`, `queries::syntax_check_diagnostics`   | Full `SyntaxNode` + target versions | `Vec<Diagnostic>`                                                 | Single-pass pre-order `SyntaxCheck` traversal, structural checks, and language-version gates                                                                     |
+
+The first four stages run synchronously inside `parse_java`, `parse_java_module`, and `parse_kotlin`; `TreeSink` constructs a second `TokenSource` over the same `&lex_output.tokens` slice to re-attach trivia in source order. Diet parse is a `ParseMode`, not a separate stage. For single edits inside an open document's body (`BLOCK`/`KT_BLOCK` in full mode, `BLOCK_STUB` or inline `KT_BLOCK` in diet mode), `queries::edit_open_document` and `parser/reparse.rs` re-lex and reparse only that body and splice it into the previous `GreenNode`, falling back to a full parse whenever the boundary check declines.
+
+Stage separation holds across the pipeline: lexers classify bytes without consulting grammar; the parser emits flat events without allocating CST nodes; typed AST wrappers in `ast/` are zero-cost views over `SyntaxNode`; and syntax analysis walks the finished full CST before any name resolution or type inference runs.
+
+### Pipeline invariants
+
+| Invariant           | Requirement | Current behavior                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lossless text       | `REQ-1185`  | Every source byte lands in one leaf token in both `Full` and `Diet` modes; invalid regions are wrapped in `ERROR` nodes that retain their original text. Verified by property tests in `crates/vlie-parser/tests/it/parser_properties.rs`.                                                                                                                                 |
+| No panics           | `REQ-1186`  | Lexers always advance on any valid UTF-8 input. Deep nesting is bounded by the thread-local recursion counter `vlie_common::depth::MAX_DEPTH` (`2_000`), which emits `JInternalLimit`/`KInternalLimit` via `Parser::depth_exceeded`.                                                                                                                                       |
+| Finite time         | `REQ-1187`  | Lexers advance by at least one byte per iteration. The parser enforces `DEFAULT_FUEL = 256` calls to `current` without `bump`, caps parser errors at `MAX_ERRORS_PER_FILE = 100`, and enforces `MAX_DEPTH = 2_000`.                                                                                                                                                        |
+| Determinism         | `REQ-1188`  | All stages are pure, synchronous functions of source text, language, and parse mode; `ParseResult` uses structural `PartialEq`/`Eq` so Salsa backdates identical parses.                                                                                                                                                                                                   |
+| Typed diagnostics   | `REQ-1189`  | Every lexer, parser, and syntax-analysis diagnostic uses a stable `DiagnosticKind` variant from `crates/vlie-common/src/diagnostics/kind.rs`.                                                                                                                                                                                                                              |
+| Phase separation    | `REQ-1190`  | Enforced by crate boundaries: `vlie-parser` depends only on `vlie-common` and `vlie-salsa`, never on `vlie-def`, `vlie-hir`, `vlie-resolve`, `vlie-types`, `vlie-infer`, `vlie-cfg`, or `vlie-analysis`. `SyntaxCheck` takes no `&dyn Db`.                                                                                                                                 |
+| No synthetic tokens | `REQ-1191`  | Neither parser inserts synthetic tokens into the CST for missing syntax. Neither Java nor Kotlin lexers emit `SIGNIFICANT_NEWLINE` (Kotlin lexes `NEWLINE` trivia and checks `has_newline_before` / `at_newline_boundary` in the parser). Java missing tokens emit zero-width `ErrorSpan::Point` diagnostics; Kotlin `kt_expect` emits `ErrorSpan::NextToken` diagnostics. |
+
+Vlie uses a lossless Rowan red-green CST (wrapping invalid regions in `ERROR` nodes that retain their original text) rather than a trivia-dropping AST because formatting (`SPC-0340`), refactoring (`SPC-0350`), and source conversion require byte-exact reproduction of unchanged source alongside full error recovery. The larger memory footprint relative to an AST is mitigated by storing position-free `GreenNode` values in Salsa (never `SyntaxNode`), LRU-evicting `full_cst` for closed files (`SPC-0120`, `SPC-0470`), and stubbing bodies in `Diet` mode for cross-file indexing.
+
+The parser never inserts synthetic tokens for missing syntax because synthetic tokens would break the lossless round-trip invariant (`REQ-1185`) and expose nonexistent tokens to editors, formatters, and refactorings. The trade-off is that every typed-AST accessor and downstream stage (lowering, inference, analysis) must handle structurally incomplete nodes with absent (`None`) children.
+
+Because `TreeSink` constructs `GreenNode` and `GreenToken` values directly without a shared `NodeCache` (`SPC-0450`), independent parses of identical text allocate distinct `Arc` values; `ParseResult` pairs that direct construction with structural `PartialEq`/`Eq` so Salsa still backdates downstream queries (`SPC-0470`).
+
+## Failure paths
+
+- **Unexpected tokens**: Grammar recovery skips unexpected tokens to a safe local boundary (statement, member, or top-level declaration) and wraps them in `ERROR` nodes that retain their original text.
+- **Kotlin package directives in statement position**: The parser reports the unexpected `package` and puts the directive text in one `ERROR` node, ending it at a newline, semicolon, closing brace, or end of file. Later stages see the directive's name as text inside that node.
+- **Java fault frontier**: `parse_java` and `parse_java_module` enable `ErrorFrontier` (`report_one_error_per_fault`), suppressing cascading parser diagnostics at or before the furthest fault offset (including faults reported by the Java lexer).
+- **Kotlin deduplication**: `parse_kotlin` uses `context_error_code` and `last_error_offset` to emit at most one parser error per byte offset when multiple expectations fail on the same token.
+- **Fuel and depth exhaustion**: When fuel hits zero, `Parser::current` returns `SyntaxKind::EOF` to unwind stuck loops; `parse_java` and `parse_java_module` then call `refuel` and drain any remaining tokens into `ERROR` nodes. When recursion depth hits `MAX_DEPTH`, `Parser::depth_exceeded` emits one internal-limit diagnostic and wraps the remaining balanced construct in an `ERROR` node.
+- **Error cap**: Once `error_count` reaches `MAX_ERRORS_PER_FILE` (`100`), further parser `Event::Error` emissions are suppressed while tree construction continues to completion.

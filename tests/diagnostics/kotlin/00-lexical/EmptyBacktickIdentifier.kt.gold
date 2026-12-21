@@ -1,0 +1,7 @@
+## Source
+val `` = 1
+ // ^^ K00032
+
+## Diagnostics
+  (count: 1)
+K00032    KEmptyBacktickIdentifier             empty backtick identifier                           1:5..1:7      "``"

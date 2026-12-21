@@ -1,0 +1,69 @@
+# Vlie
+
+[![Website](https://img.shields.io/badge/web-vlie.dev-blue)](https://vlie.dev)
+
+Vlie is a native Rust language server and command-line analyzer for Java and Kotlin®.
+It provides diagnostics, navigation, completion, formatting, and selected code
+actions through the Language Server Protocol (LSP).
+
+Vlie's recorded development began on May 28, 2026. The original development
+history remains in the project's private repository. Language names describe
+the source languages Vlie supports.
+
+## Pre-alpha status
+
+| Area              | Available today                                                                                                                | In progress                                                                   |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| Java              | Analysis and formatting for Java 8–25, including Java 25 compact source files, module imports, and flexible constructor bodies | Java 27 language features and additional compiler parity                      |
+| Kotlin            | Parsing, language-version checks through 2.4, and semantic analysis including smart casts and classpath declarations           | Kotlin 2.5 language features and broader diagnostic and type-inference parity |
+| Build integration | Trusted Maven and Gradle sync, including mixed workspaces and Android debug variants                                           | Additional build layouts, variants, and dependency resolution cases           |
+| Editor tooling    | LSP navigation, completion, diagnostics, formatting, rename, and selected fixes                                                | Broader refactoring support and more verified installation environments       |
+| CI and extensions | JSON and SARIF diagnostics, compiler-oracle suites, and Starlark extensions                                                    | Broader extension APIs and framework modeling                                 |
+
+The compiler-oracle suites compare selected cases against `javac` and `kotlinc`.
+See [the project record](project/README.md) for precise behavior and coverage.
+
+## Try it
+
+Download a matching binary from [GitHub Releases](https://github.com/vlie-dev/vlie/releases)
+when available, or build from source:
+
+```sh
+cargo build --locked --profile dist -p vlie
+./target/dist/vlie version
+```
+
+For a Maven or Gradle project you trust:
+
+```sh
+vlie sync --trust --project-dir /path/to/project
+vlie check --no-sync /path/to/project
+```
+
+Maven and Gradle still perform the build and code generation. `vlie sync` runs the
+trusted build tool to capture modules, compiler options, classpaths, and source
+roots, including generated sources exposed by the build. Vlie then analyzes that
+model natively. Trust grants are per workspace and can be listed or revoked with
+`vlie trust`.
+
+Run `vlie fmt --check` to verify formatting or `vlie check --format sarif` to export
+diagnostics. See the [CLI specification](project/specs/SPC-0750-cli-command-surface.md)
+for options and exit codes.
+
+## Editor integrations
+
+- [VS Code](editors/vscode/README.md) has a platform-specific VSIX with the matching
+  server inside. Install the VSIX for the workspace host's platform.
+- [Neovim](editors/neovim/README.md), [Emacs](editors/emacs/README.md),
+  [Helix](editors/helix/README.md), and [Sublime Text](editors/sublime/README.md)
+  provide source integrations that use a local `vlie` binary.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to set up a checkout and run local checks,
+[WORKFLOW.md](WORKFLOW.md) for issues and pull requests, and
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community standards.
+See [CONTRIBUTORS.md](CONTRIBUTORS.md) for the list of authors.
+
+Vlie is licensed under [Apache-2.0](LICENSE). Third-party notices are supplied
+alongside the corresponding assets.

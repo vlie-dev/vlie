@@ -1,0 +1,8 @@
+## Source
+class Box
+typealias Box = Int
+       // ^^^ K05002
+
+## Diagnostics
+  (count: 1)
+K05002    KClassifierRedeclaration             Redeclaration: 'Box' is already declared as a classifier in this scope. Rename one declaration.  2:11..2:14    "Box"

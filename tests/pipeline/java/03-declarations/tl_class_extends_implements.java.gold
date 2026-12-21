@@ -1,0 +1,133 @@
+## Source
+class Bar {}
+
+interface Baz {}
+
+interface Qux {}
+
+class Foo extends Bar implements Baz, Qux {}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        3  "Bar"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+INTERFACE_KW                 9  "interface"
+WHITESPACE                   1  " "
+IDENT                        3  "Baz"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+INTERFACE_KW                 9  "interface"
+WHITESPACE                   1  " "
+IDENT                        3  "Qux"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        3  "Foo"
+WHITESPACE                   1  " "
+EXTENDS_KW                   7  "extends"
+WHITESPACE                   1  " "
+IDENT                        3  "Bar"
+WHITESPACE                   1  " "
+IMPLEMENTS_KW               10  "implements"
+WHITESPACE                   1  " "
+IDENT                        3  "Baz"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Qux"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Bar"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  INTERFACE_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "Baz"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  INTERFACE_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "Qux"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    WHITESPACE " "
+    EXTENDS_KW "extends"
+    SUPER_CLASS
+      CLASS_TYPE
+        NAME_REF
+          WHITESPACE " "
+          IDENT "Bar"
+    WHITESPACE " "
+    IMPLEMENTS_KW "implements"
+    IMPLEMENTS_LIST
+      CLASS_TYPE
+        NAME_REF
+          WHITESPACE " "
+          IDENT "Baz"
+      COMMA ","
+      CLASS_TYPE
+        NAME_REF
+          WHITESPACE " "
+          IDENT "Qux"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

@@ -1,0 +1,7 @@
+## Source
+fun f(m: Map<Int>) {}
+         // ^^^^^ K09002
+
+## Diagnostics
+  (count: 1)
+K09002    KWrongNumberOfTypeArguments          2 type argument(s) expected for 'Map'. Supply the correct number of type arguments.  1:13..1:18    "<Int>"

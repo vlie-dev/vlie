@@ -1,0 +1,19 @@
+## Source
+//! tests: J25004 module-error-keeps-attribution
+//! verdict: javac 25.0.5 reject h=ccb3175743b278dd compiler.err.conflicting.exports@6:13 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:13
+// ===== file: m/module-info.java =====
+module m {
+    exports p;
+    exports p;
+}
+// ===== file: m/p/A.java =====
+package p;
+
+public class A {
+    int x = "not an int";
+//~^ J08001
+}
+
+## Diagnostics
+  (count: 1)
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  12:13..12:25  ""not an int""

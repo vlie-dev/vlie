@@ -1,0 +1,7 @@
+## Source
+infix fun baz(x: Int): Int = x
+          // ^^^^^^^^ K18004
+
+## Diagnostics
+  (count: 1)
+K18004    KInapplicableInfixModifier           'infix' function 'baz' must be a member or extension function that takes a single value parameter.  1:14..1:22    "(x: Int)"

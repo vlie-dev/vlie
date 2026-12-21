@@ -1,0 +1,16 @@
+## Source
+//! tests: J06005 method-missing-on-captured-super-wildcard
+//! verdict: javac 25.0.5 reject h=6704a6c3f40b4fdf compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@9:24
+import java.util.List;
+
+class T {
+    static <X> X first(List<X> l) { return l.get(0); }
+
+    int f(List<? super Integer> l) {
+        return first(l).intValue(); //~ J06005 method-missing-on-captured-super-wildcard
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J06005    UnresolvedMethod                     Cannot find method 'intValue'. Check the name, the argument types, or the receiver's type.  9:16..9:35    "first(l).intValue()"

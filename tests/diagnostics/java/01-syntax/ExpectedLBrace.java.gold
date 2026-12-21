@@ -1,0 +1,9 @@
+## Source
+//! tests: J01021 class-body
+//! at: J01021@4:10
+//! verdict: javac 25.0.5 reject h=565bdb960ff2129c compiler.err.expected@4:10
+class Foo void bar() {}
+
+## Diagnostics
+  (count: 1)
+J01021    JExpectedLBrace                      An opening brace '{' is required here to start a block or body. Add '{'.  4:10..4:10    ""

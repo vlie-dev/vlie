@@ -1,0 +1,372 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! How a Gradle sync fails and what it keeps when it half-succeeds, driven
+//! by a fake wrapper in a temporary build.
+
+use std::path::Path;
+use std::time::Duration;
+
+use super::super::config::{ProjectConfig, SourceRootConfig, load_project_config};
+use super::*;
+
+/// The JVMs of a host with nothing installed beyond the environment's own.
+fn no_jvms() -> Jvms {
+    Jvms {
+        default: String::new(),
+        installed: Vec::new(),
+    }
+}
+
+/// A model of one module `:app` whose roots are `paths`, as the init script
+/// writes it.
+fn model(paths: &[&str]) -> String {
+    let mut config: ProjectConfig = serde_json::from_str(
+        r#"{"version": 2, "build_system": "gradle",
+            "modules": [{"id": ":app", "path": "app", "source_roots": []}]}"#,
+    )
+    .unwrap();
+    config.modules[0].source_roots = paths
+        .iter()
+        .map(|path| SourceRootConfig {
+            path: (*path).into(),
+            kind: "source".into(),
+            language: Some("kotlin".into()),
+            generated: false,
+            package_prefix: None,
+            excludes: Vec::new(),
+        })
+        .collect();
+    serde_json::to_string(&config).unwrap()
+}
+
+/// A build at a new temporary root whose `gradlew` logs each call to
+/// `calls.log` and then runs `body` for the model task; the generation
+/// task succeeds. The root it returns is canonical.
+#[cfg(unix)]
+fn build(body: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let wrapper = root.join("gradlew");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\necho \"$*\" >> \"$(dirname \"$0\")/calls.log\"\n\
+             case \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n{body}\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (tmp, root)
+}
+
+/// The script lines that write `model` as the run's output.
+fn writes(model: &str) -> String {
+    format!("mkdir -p .vlie && printf '%s' '{model}' > .vlie/sync-output.json")
+}
+
+/// The model task runs the fake wrapper ran.
+fn model_runs(root: &Path) -> usize {
+    std::fs::read_to_string(root.join("calls.log"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| l.contains("vlieProjectModel"))
+        .count()
+}
+
+/// REQ-1130: a Gradle that runs past the timeout is killed, the sync fails
+/// with the timeout, and no model is written.
+#[cfg(unix)]
+#[test]
+fn a_gradle_running_past_the_timeout_fails_the_sync() {
+    let (_tmp, root) = build("exec sleep 60");
+    let options = SyncOptions::new(root.clone()).timeout(Duration::from_secs(2));
+    let started = std::time::Instant::now();
+    let synced = sync_gradle_on(&root, &options, &no_jvms());
+    assert!(
+        matches!(
+            synced,
+            Err(SyncError::Timeout {
+                tool: BuildTool::Gradle,
+                ..
+            })
+        ),
+        "{synced:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(30));
+    assert!(!root.join(".vlie/project.json").exists());
+}
+
+/// REQ-1139: a wrapper checked out without its executable bit gets it, and
+/// the sync goes on.
+#[cfg(unix)]
+#[test]
+fn a_wrapper_that_is_not_executable_is_made_executable_and_synced() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_tmp, root) = build(&writes(&model(&[])));
+    let wrapper = root.join("gradlew");
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    assert!(synced.is_complete());
+    let mode = std::fs::metadata(&wrapper).unwrap().permissions().mode();
+    assert_eq!(mode & 0o111, 0o111);
+}
+
+/// REQ-1131: a wrapper that finds no JVM fails the sync with the request
+/// for a JDK.
+#[cfg(unix)]
+#[test]
+fn a_wrapper_without_a_jvm_asks_for_a_jdk() {
+    let (_tmp, root) = build(
+        "echo \"ERROR: JAVA_HOME is not set and no 'java' command could be found in your \
+         PATH.\" >&2\nexit 1",
+    );
+    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms());
+    let Err(error) = synced else {
+        panic!("synced without a JVM");
+    };
+    assert!(matches!(error, SyncError::NoJvm), "{error:?}");
+    assert!(error.to_string().contains("JDK 17+"), "{error}");
+}
+
+/// REQ-1140: a Gradle that couldn't reach a repository and wrote no model
+/// fails the sync with the suggestion to sync offline.
+#[cfg(unix)]
+#[test]
+fn an_unreachable_repository_suggests_an_offline_sync() {
+    let (_tmp, root) = build(
+        "echo '> Could not resolve com.x:y:1.' >&2\n\
+         echo '   > Could not GET https://repo/x. java.net.UnknownHostException: repo' >&2\n\
+         exit 1",
+    );
+    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms());
+    let Err(error) = synced else {
+        panic!("synced without a network");
+    };
+    assert!(
+        matches!(error, SyncError::NetworkUnavailable { offline: false, .. }),
+        "{error:?}"
+    );
+    assert!(
+        error.to_string().contains("`vlie sync --offline`"),
+        "{error}"
+    );
+}
+
+/// REQ-1142: a build script that fails gives the sync error the failure
+/// report's blocks, not the advice or the noise around them.
+#[cfg(unix)]
+#[test]
+fn a_failing_build_script_gives_what_went_wrong() {
+    let (_tmp, root) = build(
+        "cat >&2 <<'EOF'\nStarting a Gradle Daemon\n\nFAILURE: Build failed with an \
+         exception.\n\n* Where:\nBuild file '/p/build.gradle' line: 7\n\n* What went \
+         wrong:\nCould not find method implementatoin()\n\n* Try:\n> Run with --stacktrace.\n\n\
+         BUILD FAILED in 2s\nEOF\nexit 1",
+    );
+    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms());
+    let Err(SyncError::GradleFailed(lines)) = synced else {
+        panic!("{synced:?}");
+    };
+    assert_eq!(
+        lines,
+        "* Where:\nBuild file '/p/build.gradle' line: 7\n* What went wrong:\n\
+         Could not find method implementatoin()"
+    );
+}
+
+/// REQ-8698: a model salvaged from a Gradle that failed after writing it is
+/// written, and its root build is recorded as failed, so the model isn't
+/// complete.
+#[cfg(unix)]
+#[test]
+fn a_model_from_a_failed_build_is_not_complete() {
+    let (_tmp, root) = build(&format!(
+        "{}\necho '* What went wrong:' >&2\necho 'Deprecated Gradle features were used' >&2\n\
+         exit 1",
+        writes(&model(&[]))
+    ));
+    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    assert!(!synced.is_complete());
+    assert_eq!(synced.failed_builds[0].path, ".");
+    assert!(
+        synced.failed_builds[0]
+            .error
+            .contains("Deprecated Gradle features"),
+        "{:?}",
+        synced.failed_builds
+    );
+    let written = load_project_config(&root).unwrap().unwrap();
+    assert_eq!(written.failed_builds, synced.failed_builds);
+    assert!(!root.join(".vlie/sync-output.json").exists());
+}
+
+/// REQ-8698: a model an interrupted run left is recovered without running
+/// Gradle, post-processed as a fresh one is, and recorded as incomplete.
+#[cfg(unix)]
+#[test]
+fn a_recovered_model_is_post_processed_and_not_complete() {
+    let (_tmp, root) = build(&writes(&model(&[])));
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(
+        root.join(".vlie/sync-output.json"),
+        model(&[
+            "app/src/main/kotlin",
+            "app/build/generated-sources/kotlin-dsl-accessors/kotlin",
+        ]),
+    )
+    .unwrap();
+    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    assert_eq!(model_runs(&root), 0, "a recovery runs no Gradle");
+    let roots: Vec<&str> = synced.modules[0]
+        .source_roots
+        .iter()
+        .map(|r| r.path.as_str())
+        .collect();
+    assert_eq!(
+        roots,
+        ["app/src/main/kotlin"],
+        "the Kotlin DSL root is dropped"
+    );
+    assert!(!synced.is_complete());
+    assert_eq!(synced.failed_builds[0].path, ".");
+    assert!(synced.failed_builds[0].error.contains("--resync"));
+}
+
+/// REQ-8698: under `--resync` an interrupted run's model is discarded and
+/// Gradle runs again, so the model is complete.
+#[cfg(unix)]
+#[test]
+fn a_resync_discards_an_interrupted_model_and_runs_gradle() {
+    let (_tmp, root) = build(&writes(&model(&["app/src/main/kotlin"])));
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(root.join(".vlie/sync-output.json"), model(&["stale"])).unwrap();
+    let options = SyncOptions::new(root.clone()).resync();
+    let synced = sync_gradle_on(&root, &options, &no_jvms()).unwrap();
+    assert_eq!(model_runs(&root), 1);
+    assert!(synced.is_complete(), "{:?}", synced.failed_builds);
+    assert_eq!(
+        synced.modules[0].source_roots[0].path,
+        "app/src/main/kotlin"
+    );
+}
+
+/// A run killed while writing its output leaves a file that doesn't parse,
+/// which is never recovered: Gradle runs again and only its output is read.
+#[cfg(unix)]
+#[test]
+fn a_truncated_interrupted_model_is_not_recovered() {
+    let (_tmp, root) = build(&writes(&model(&["app/src/main/kotlin"])));
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(
+        root.join(".vlie/sync-output.json"),
+        r#"{"version": 2, "mod"#,
+    )
+    .unwrap();
+    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    assert_eq!(model_runs(&root), 1);
+    assert!(synced.is_complete());
+}
+
+/// A Gradle that failed without writing a model doesn't pick up a stale
+/// output file an earlier run left that didn't parse.
+#[cfg(unix)]
+#[test]
+fn a_failed_run_reads_no_stale_output() {
+    let (_tmp, root) = build("echo '* What went wrong:' >&2\necho 'broken' >&2\nexit 1");
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(root.join(".vlie/sync-output.json"), "{").unwrap();
+    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms());
+    assert!(
+        matches!(synced, Err(SyncError::GradleFailed(_))),
+        "{synced:?}"
+    );
+}
+
+/// REQ-1142, REQ-8698: a failing Gradle that leaves a truncated
+/// `sync-output.json` reports Gradle's failure lines and removes the corrupt
+/// file rather than surfacing a JSON parse error.
+#[cfg(unix)]
+#[test]
+fn a_failed_build_with_truncated_output_reports_gradles_error() {
+    let (_tmp, root) = build(
+        "mkdir -p .vlie && printf '%s' '{\"version\": 2, \"mod' > .vlie/sync-output.json\n\
+         echo '* What went wrong:' >&2\necho 'script blew up' >&2\nexit 1",
+    );
+    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms());
+    let Err(SyncError::GradleFailed(lines)) = synced else {
+        panic!("{synced:?}");
+    };
+    assert!(lines.contains("script blew up"), "{lines}");
+    assert!(!root.join(".vlie/sync-output.json").exists());
+    assert!(!root.join(".vlie/project.json").exists());
+}
+
+/// REQ-9907: a Gradle sync keeps the working set the model on disk names,
+/// in the model it writes and in the one it returns.
+#[cfg(unix)]
+#[test]
+fn a_gradle_sync_keeps_the_working_set() {
+    let (_tmp, root) = build(&writes(&model(&[])));
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        r#"{"version": 2, "modules": [], "working_set": [":core"]}"#,
+    )
+    .unwrap();
+    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    assert_eq!(synced.working_set, [":core"]);
+    let written = load_project_config(&root).unwrap().unwrap();
+    assert_eq!(written.working_set, [":core"]);
+}
+
+/// REQ-8698: a Gradle sync run on its own discards the earlier model under
+/// `--resync` as [`sync`](super::super::sync) does, so one whose Gradle
+/// writes no model leaves none; a plain sync that fails the same way leaves
+/// the model it found.
+#[cfg(unix)]
+#[test]
+fn a_failed_gradle_resync_leaves_no_model() {
+    for resync in [false, true] {
+        let (_tmp, root) = build("echo '* What went wrong:' >&2\necho 'broken' >&2\nexit 1");
+        let model = root.join(".vlie/project.json");
+        std::fs::create_dir_all(root.join(".vlie")).unwrap();
+        std::fs::write(
+            &model,
+            r#"{"version": 2, "modules": [], "working_set": [":core"]}"#,
+        )
+        .unwrap();
+        let options = SyncOptions::new(root.clone()).resync_if(resync);
+        let synced = sync_gradle_on(&root, &options, &no_jvms());
+        assert!(
+            matches!(synced, Err(SyncError::GradleFailed(_))),
+            "resync {resync}: {synced:?}"
+        );
+        assert_eq!(model.exists(), !resync, "resync {resync}");
+    }
+}
+
+/// REQ-8698, REQ-9907: a Gradle `--resync` replaces a pre-existing model
+/// while keeping the user's working set.
+#[cfg(unix)]
+#[test]
+fn a_gradle_resync_replaces_the_model_and_keeps_the_working_set() {
+    let (_tmp, root) = build(&writes(&model(&["app/src/main/kotlin"])));
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        concat!(
+            r#"{"version": 2, "working_set": [":core"], "#,
+            r#""modules": [{"id": ":stale", "source_roots": []}]}"#,
+        ),
+    )
+    .unwrap();
+    let options = SyncOptions::new(root.clone()).resync();
+    let synced = sync_gradle_on(&root, &options, &no_jvms()).unwrap();
+    assert_eq!(synced.working_set, [":core"]);
+    let written = load_project_config(&root).unwrap().unwrap();
+    assert_eq!(written.modules.len(), 1);
+    assert_eq!(written.modules[0].id, ":app");
+    assert_eq!(written.working_set, [":core"]);
+}

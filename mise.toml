@@ -1,0 +1,291 @@
+# Vlie development tooling
+# Run `mise install` to install all tools.
+#
+# The repository is a mise monorepo: this file holds the tools
+# every part shares and the server's tasks, and each part under
+# `config_roots` keeps its own tasks, and only the tools it pins differently,
+# in its own mise.toml. Run a part's task from anywhere as
+# `mise run //grammars:check` or `mise run //vscode:test`, or by its bare name
+# inside the part's directory.
+monorepo_root = true
+# The oldest mise that reads this file: `gate` lists its steps as `{ task = … }`
+# entries, which older releases can't parse. CI runs the release its
+# `mise-action` steps pin.
+min_version = "2026.12.3"
+
+[monorepo]
+config_roots = ["grammars", "editors/*"]
+
+[monorepo.path_aliases]
+vscode = "editors/vscode"
+neovim = "editors/neovim"
+emacs = "editors/emacs"
+helix = "editors/helix"
+sublime = "editors/sublime"
+
+# Rust comes from `rust-toolchain.toml`, the one place its release and
+# components are pinned, so mise, rustup and CI never disagree on a compiler.
+[settings]
+idiomatic_version_file_enable_tools = ["rust"]
+
+# Every tool CI or the gate runs is pinned here, and CI installs it from here,
+# so a new release can't fail the gate on `main` with no commit to blame.
+# Move a pin in its own commit. The VS Code extension's workflow
+# names the Node.js release itself, because it runs without mise.
+[tools]
+# Pinned to JDK 25, the release every gold fixture's verdict was recorded
+# with, so the gold harness reads the same JDK locally and on CI. Pinned to
+# an LTS release, not "latest": check-corpus's real Gradle/Maven dependency
+# resolution runs each project's own build-tool version, and both Gradle's
+# bundled Groovy compiler and older Maven Help Plugin versions fail outright
+# on a bleeding-edge JDK (JDK 26 class files are major version 70). `vlie
+# sync` finds a project's pinned JDK among the ones mise installs, so keep
+# JDK 21 installed for corpus projects whose build wants it. The exact build
+# reports the javac version `tests/oracle/reference.toml` pins, which
+# `cargo xtask verdict` requires; a newer 25.0.5.x build reports another.
+# Move it with `reference.toml`.
+java = "temurin-25.0.5+8.0.LTS"
+# The release of the standard library jar CI's gold run reads, so kotlinc in
+# the oracle and the grammars' corpus compile agrees with the gold verdicts.
+kotlin = { version = "2.4.20", asset_pattern = "kotlin-compiler-*.zip", bin_path = "kotlinc/bin" }
+# Pinned for every part: the extension's scripts run as TypeScript, which
+# needs Node.js 22.18 or later, and the grammars and CI run the same version.
+node = "26.14.0"
+# Thin-client checks use the standard-library TOML reader.
+python = "3.13.15"
+# The sync tests run real builds with these, locally and in CI's Test job.
+gradle = "9.9.3"
+maven = "3.10.2"
+"github:nextest-rs/nextest" = { version = "0.9.145", version_prefix = "cargo-nextest-" }
+# The prebuilt release, which the Dependencies workflow runs too.
+"github:EmbarkStudios/cargo-deny" = "0.22.2"
+# CI's Markdown lint job installs the same two versions.
+"npm:markdownlint-cli2" = "0.24.2"
+"npm:prettier" = "3.10.2"
+
+# Development helpers no check depends on, so they follow their latest
+# release.
+gh = "latest"
+"cargo:cargo-fuzz" = "latest"
+"cargo:cargo-watch" = "latest"
+"cargo:flamegraph" = "latest"
+"cargo:cargo-machete" = "latest"
+
+# The gate's verbs, as AGENTS.md declares them. `gate` runs the part each
+# commit passes locally, one step after another, because the cargo steps
+# share one build lock; the full test verb runs in CI on the pull request.
+# `gate` leaves out what CI's Check (`alloc-stats`), Test, Gold, Jobs
+# invariance, cargo deny, Grammars and VS Code jobs check, and the doctests;
+# `typecheck` and `deny` run two of them locally. It runs rustdoc, because a
+# doc link to a private item fails CI's Docs job and nothing else catches it.
+
+# The tiered local verification loop: agents verify locally instead of
+# deferring full test and gold runs to CI, coordinated across parallel agents
+# and Docker worker containers via `VLIE_AGENT_SLOTS_DIR`.
+[tasks.verify-fast]
+run = "cargo xtask verify --fast"
+description = "Inner-loop verification: changed crates, affected gold themes, and stated edits"
+
+[tasks.verify]
+run = "cargo xtask verify"
+description = "Commit verification: fmt, codegen, clippy, reverse-dep tests, layers, meta, affected gold themes, and cargo deny when manifests change"
+
+[tasks.verify-push]
+run = "cargo xtask verify --push"
+description = "Full local pre-push gate: fmt, codegen, clippy, alloc-stats, 100% workspace tests, layers, diagnostics/edit gold, rustdoc, doctests, build, cargo deny/grammars/vscode when touched, and Markdown"
+
+[tasks.worktree-seed]
+run = "cargo xtask worktree-seed"
+description = "Clone target/debug from a sibling worktree via copy-on-write (APFS/reflink) for fast parallel agent startup"
+
+[tasks.gate]
+description = "Run the static checks every commit passes locally: formatting, Clippy, codegen, rustdoc, the build and Markdown"
+run = [
+  { task = "fmt-check" },
+  { task = "check" },
+  { task = "codegen-check" },
+  { task = "doc" },
+  { task = "build" },
+  { task = "lint-md" },
+  { task = "fmt-md-check" },
+]
+
+# The pre-commit hook checks only the staged files' formatting, so a commit
+# waits about a second for it; everything slower is `gate` and CI.
+[tasks.hooks]
+run = "git config core.hooksPath .githooks"
+description = "Point git at .githooks/ for every worktree of this clone, in place of .git/hooks/"
+
+[tasks.unhooks]
+run = "git config --unset core.hooksPath"
+description = "Stop using .githooks/, so git reads .git/hooks/ again"
+
+[tasks.check]
+run = "cargo clippy --workspace --all-targets -- -D warnings"
+description = "Run clippy with strict warnings"
+
+[tasks.typecheck]
+run = "cargo check --workspace --all-targets"
+description = "Type-check every target"
+
+[tasks.build]
+run = "cargo build --workspace --bin vlie"
+description = "Build a debug binary of vlie using the unified workspace feature set"
+
+[tasks.build-release]
+run = "cargo build --release -p vlie"
+description = "Build a release binary of vlie"
+
+[tasks.test]
+run = [
+  "cargo nextest run --workspace",
+  "cargo test --workspace --doc",
+  "cargo test --workspace --test layers",
+  "cargo test --workspace --test diagnostics",
+]
+description = "Run all tests: nextest, the doctests, the combined layer gold suite, then the diagnostics gold suite"
+
+[tasks.doc]
+run = "cargo doc --workspace --no-deps"
+env = { RUSTDOCFLAGS = "-D warnings" }
+description = "Build the API docs, failing on any rustdoc warning, as CI does"
+
+[tasks.codegen-check]
+run = "cargo xtask codegen --check"
+description = "Fail if a committed generated file differs from a fresh run"
+
+[tasks.deny]
+run = "cargo deny check advisories bans licenses sources"
+description = "Check the dependency graph against deny.toml"
+
+[tasks.sweep]
+run = "cargo xtask sweep"
+description = "Remove the build variants in target/ no build has used for a day, keeping each crate's newest (`-- --dry-run` lists them)"
+
+# Outside `gate`, because the record carries coverage findings older than any
+# one change: compare its counts with `main`'s and add none.
+[tasks.record-check]
+run = "paw check"
+description = "Check the record under project/ and its indexes"
+
+[tasks.watch]
+run = "cargo watch -x 'clippy --workspace --all-targets'"
+description = "Watch for changes and run clippy"
+
+[tasks.fmt]
+run = "cargo fmt --all"
+description = "Format all Rust code"
+
+[tasks.fmt-check]
+run = "cargo fmt --all -- --check"
+description = "Check formatting without modifying files"
+
+[tasks.add-license-headers]
+run = "python3 tools/license-headers.py --apply"
+description = "Add missing SPDX headers to Vlie source files"
+
+[tasks.check-license-headers]
+run = "python3 tools/license-headers.py"
+description = "Check SPDX headers on Vlie source files without modifying files"
+
+[tasks.lint-md]
+run = "markdownlint-cli2 '**/*.md'"
+description = "Lint all Markdown files"
+
+[tasks.fmt-md]
+run = "prettier --write '**/*.md'"
+description = "Format all Markdown files with prettier"
+
+[tasks.fmt-md-check]
+run = "prettier --check '**/*.md'"
+description = "Check Markdown formatting without modifying files"
+
+[tasks.corpus-download]
+run = "cargo xtask corpus download all"
+description = "Download Java and Kotlin source corpora"
+
+[tasks.corpus-download-java]
+run = "cargo xtask corpus download java"
+description = "Download Java source corpora"
+
+[tasks.corpus-download-kotlin]
+run = "cargo xtask corpus download kotlin"
+description = "Download Kotlin source corpus"
+
+[tasks.fixtures-jar]
+run = "rm -rf target/fixtures-jar && javac --release 17 -d target/fixtures-jar $(find tools/test-fixtures/java-lib/src -name '*.java') && jar --create --file crates/vlie-stubs/tests/fixtures/java-fixtures.jar -C target/fixtures-jar ."
+description = "Rebuild the committed Java test library jar from tools/test-fixtures/java-lib"
+
+[tasks.corpus-check]
+run = "cargo run --release -p vlie-corpus -- corpus check"
+description = "Run lexer, parser, syntax validator, roundtrip, structural, and HIR checks on all corpora"
+
+[tasks.corpus-check-path]
+usage = 'arg "<path>" help="A path under tests/.cache/, language prefix included, e.g. kotlin/compiler/testData"'
+run = 'cargo run --release -p vlie-corpus -- corpus check "$usage_path"'
+description = "Run all corpus checks for one path under tests/.cache/"
+
+[tasks.corpus]
+depends = ["corpus-download", "corpus-check"]
+description = "Download all corpora and run the unified corpus check"
+
+[tasks.bench-check]
+run = "cargo run --release -p vlie-bench -- bench check"
+description = "Time `vlie check` on the five-project probe set (minimum of N runs) and save the figures under target/bench/"
+
+[tasks.corpus-toolchains]
+run = "cargo xtask corpus toolchains"
+description = "Install corpus JDKs and Gradle 8 (8.14.2, then 8) before updating Maven toolchains"
+
+[tasks.corpus-prepare]
+depends = ["corpus-toolchains"]
+usage = 'arg "[project]" help="One check-corpus project by name; every project when omitted"'
+run = 'cargo run --release -p vlie-corpus -- check-corpus --prepare ${usage_project:+--project "$usage_project"}'
+description = "Download each check-corpus project at its pinned commit and run vlie sync on it, which runs the project's own build as far as the model needs"
+
+[tasks.check-corpus]
+usage = 'arg "[project]" help="One check-corpus project by name; every project when omitted"'
+run = 'cargo run -p vlie-corpus -- check-corpus ${usage_project:+--project "$usage_project"}'
+description = "Run vlie check against real-world project snapshots and compare to baselines"
+
+[tasks.check-corpus-update-baseline]
+usage = 'arg "[project]" help="One check-corpus project by name; every project when omitted"'
+run = 'cargo run -p vlie-corpus -- check-corpus --update-baseline ${usage_project:+--project "$usage_project"}'
+description = "Regenerate check-corpus baselines from the current vlie check output"
+
+[tasks.corpus-oracle]
+usage = 'arg "[project]" help="One check-corpus project by name; every Java corpus project, smallest first, when omitted"'
+run = [
+  "cargo build --release -p vlie -p vlie-oracle -p vlie-corpus",
+  'status=0; for dir in $(target/release/vlie-corpus check-corpus --list --language java ${usage_project:+--project "$usage_project"}); do target/release/vlie-oracle oracle --project "$dir" || status=1; done; exit $status',
+]
+description = "Compare javac 25 with vlie check on each synced Java check-corpus project, one at a time, writing target/oracle/project/<name>/"
+
+[tasks.oracle-javac-examples]
+depends = ["corpus-download-java"]
+run = [
+  "cargo build --release -p vlie -p vlie-oracle",
+  "target/release/vlie-oracle oracle --javac-examples tests/.cache/java/test/langtools/tools/javac/diags/examples --vlie target/release/vlie",
+]
+description = "Compare javac 25 with vlie check on OpenJDK's javac diagnostic examples"
+
+[tasks.oracle-kotlin-testdata]
+depends = ["corpus-download-kotlin"]
+usage = 'arg "[suite]" help="Subset of Kotlin compiler tests: all (default), kotlin, or mixed"'
+run = [
+  "cargo build --release -p vlie -p vlie-oracle",
+  'target/release/vlie-oracle oracle --kotlin-testdata --suite "${usage_suite:-all}" tests/.cache/kotlin/compiler/testData/diagnostics/tests tests/.cache/kotlin/compiler/testData/diagnostics/testsWithStdLib tests/.cache/kotlin/compiler/testData/diagnostics/testsWithJvmBackend --vlie target/release/vlie --out "target/oracle/kotlin-testdata-${usage_suite:-all}.json"',
+]
+description = "Compare kotlinc with vlie check on upstream Kotlin compiler diagnostics (tests, testsWithStdLib, testsWithJvmBackend)"
+
+[tasks."ci:grammars"]
+description = "Run every check the grammars' CI job runs"
+depends = ["//grammars:check"]
+
+[tasks."ci:vscode"]
+description = "Run every stage the Visual Studio Code extension's CI job runs"
+depends = ["//vscode:ci"]
+
+[tasks."ci:clients"]
+description = "Check thin editor clients"
+depends = ["//neovim:ci", "//emacs:ci", "//helix:ci", "//sublime:ci"]

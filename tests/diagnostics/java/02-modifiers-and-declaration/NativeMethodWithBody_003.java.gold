@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=9bcced299f73f583 compiler.err.native.meth.cant.have.body@2:25
+class Baz { native void process(int x) { System.out.println(x); } }
+         // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ J02007 native-method-with-body
+
+## Diagnostics
+  (count: 1)
+J02007    JNativeMethodWithBody                A native method cannot have a body — its implementation comes from JNI. Remove the body, or drop 'native'.  2:13..2:66    "native void process(int x) { System.out.println(x); }"

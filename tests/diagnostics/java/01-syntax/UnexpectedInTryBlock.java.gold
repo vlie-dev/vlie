@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=ff675c1bf26d75e0 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:33 compiler.err.illegal.start.of.type@2:42
+class Foo { void bar() { try { @Annotate } finally { } } }
+                            // ^ J01047 annotation-without-statement
+
+## Diagnostics
+  (count: 1)
+J01047    JUnexpectedInTryBlock                This token cannot appear directly in a try block. Use valid statements inside the try body.  2:32..2:41    "@Annotate"
+          reported  2:42

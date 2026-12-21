@@ -1,0 +1,4515 @@
+{
+  "entries": [
+    {
+      "file": "aop/src/main/kotlin/io/micronaut/aop/util/CompletableFutureContinuation.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "aop/src/main/kotlin/io/micronaut/aop/util/CompletableFutureContinuation.kt",
+      "line": 51,
+      "code": "K06004"
+    },
+    {
+      "file": "aop/src/main/kotlin/io/micronaut/aop/util/KotlinInterceptedMethodHelper.kt",
+      "line": 36,
+      "code": "K10006"
+    },
+    {
+      "file": "context-propagation/src/test/kotlin/io/micronaut/context/propagation/client/ClientFilterPropagatedContextSpec.kt",
+      "line": 39,
+      "code": "K10006"
+    },
+    {
+      "file": "context-propagation/src/test/kotlin/io/micronaut/context/propagation/mdc/MdcPropagationSpec.kt",
+      "line": 47,
+      "code": "K06004"
+    },
+    {
+      "file": "context-propagation/src/test/kotlin/io/micronaut/context/propagation/mdc/MdcPropagationSpec.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "context-propagation/src/test/kotlin/io/micronaut/context/propagation/mdc/MdcPropagationSpec.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "context-propagation/src/test/kotlin/io/micronaut/context/propagation/mdc/MdcPropagationSpec.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "context-propagation/src/test/kotlin/io/micronaut/context/propagation/mdc/MdcPropagationSpec.kt",
+      "line": 61,
+      "code": "K06004"
+    },
+    {
+      "file": "context-propagation/src/test/kotlin/io/micronaut/context/propagation/mdc/MdcPropagationSpec.kt",
+      "line": 124,
+      "code": "K10003"
+    },
+    {
+      "file": "context-propagation/src/test/kotlin/io/micronaut/context/propagation/mdc/MdcPropagationSpec.kt",
+      "line": 125,
+      "code": "K06004"
+    },
+    {
+      "file": "context-propagation/src/test/kotlin/io/micronaut/context/propagation/mdc/MdcPropagationSpec.kt",
+      "line": 144,
+      "code": "K06004"
+    },
+    {
+      "file": "context-propagation/src/test/kotlin/io/micronaut/context/propagation/mdc/MdcPropagationSpec.kt",
+      "line": 147,
+      "code": "K19009"
+    },
+    {
+      "file": "context-propagation/src/test/kotlin/io/micronaut/context/propagation/mdc/MdcPropagationSpec.kt",
+      "line": 148,
+      "code": "K06004"
+    },
+    {
+      "file": "context-propagation/src/test/kotlin/io/micronaut/context/propagation/mdc/MdcPropagationSpec.kt",
+      "line": 155,
+      "code": "K20001"
+    },
+    {
+      "file": "context-propagation/src/test/kotlin/io/micronaut/context/propagation/mdc/MdcPropagationSpec.kt",
+      "line": 177,
+      "code": "K04002"
+    },
+    {
+      "file": "context-propagation/src/test/kotlin/io/micronaut/context/propagation/mdc/MdcPropagationSpec.kt",
+      "line": 177,
+      "code": "K06004"
+    },
+    {
+      "file": "context-python/src/main/java/io/micronaut/context/python/GraalPyHostAccessFactory.java",
+      "line": 578,
+      "code": "J08009"
+    },
+    {
+      "file": "context-python/src/main/java/io/micronaut/context/python/aop/PythonProxyCreator.java",
+      "line": 796,
+      "code": "J10002"
+    },
+    {
+      "file": "core-processor/src/main/java/io/micronaut/context/visitor/ConfigurationMetadataWriterVisitor.java",
+      "line": 122,
+      "code": "J10002"
+    },
+    {
+      "file": "core-processor/src/main/java/io/micronaut/context/visitor/ConfigurationMetadataWriterVisitor.java",
+      "line": 240,
+      "code": "J10002"
+    },
+    {
+      "file": "core-processor/src/main/java/io/micronaut/context/visitor/ConfigurationMetadataWriterVisitor.java",
+      "line": 244,
+      "code": "J10002"
+    },
+    {
+      "file": "core-processor/src/main/java/io/micronaut/context/visitor/VisitorUtils.java",
+      "line": 93,
+      "code": "J10002"
+    },
+    {
+      "file": "core-processor/src/main/java/io/micronaut/inject/ast/beans/BeanMethodElement.java",
+      "line": 67,
+      "code": "J10002"
+    },
+    {
+      "file": "core-processor/src/main/java/io/micronaut/inject/ast/beans/InjectableElement.java",
+      "line": 34,
+      "code": "J10002"
+    },
+    {
+      "file": "core-processor/src/main/java/io/micronaut/inject/configuration/ConfigurationUtils.java",
+      "line": 69,
+      "code": "J10002"
+    },
+    {
+      "file": "core-processor/src/main/java/io/micronaut/inject/processing/DeclaredBeanElementCreator.java",
+      "line": 117,
+      "code": "J10002"
+    },
+    {
+      "file": "core-processor/src/main/java/io/micronaut/inject/processing/DeclaredBeanElementCreator.java",
+      "line": 695,
+      "code": "J10002"
+    },
+    {
+      "file": "core-processor/src/main/java/io/micronaut/inject/processing/DeclaredBeanElementCreator.java",
+      "line": 706,
+      "code": "J10002"
+    },
+    {
+      "file": "core-processor/src/main/java/io/micronaut/inject/processing/DeclaredBeanElementCreator.java",
+      "line": 711,
+      "code": "J10002"
+    },
+    {
+      "file": "core-processor/src/main/java/io/micronaut/inject/processing/FactoryBeanElementCreator.java",
+      "line": 169,
+      "code": "J10002"
+    },
+    {
+      "file": "core-processor/src/main/java/io/micronaut/inject/processing/FactoryBeanElementCreator.java",
+      "line": 170,
+      "code": "J10002"
+    },
+    {
+      "file": "core-processor/src/main/java/io/micronaut/inject/processing/FactoryBeanElementCreator.java",
+      "line": 336,
+      "code": "J10002"
+    },
+    {
+      "file": "core-processor/src/main/java/io/micronaut/inject/processing/FactoryBeanElementCreator.java",
+      "line": 338,
+      "code": "J10002"
+    },
+    {
+      "file": "http/src/main/kotlin/io/micronaut/http/bind/binders/ContinuationArgumentBinder.kt",
+      "line": 27,
+      "code": "K03001"
+    },
+    {
+      "file": "http/src/main/kotlin/io/micronaut/http/bind/binders/ContinuationArgumentBinder.kt",
+      "line": 46,
+      "code": "K06004"
+    },
+    {
+      "file": "http/src/main/kotlin/io/micronaut/http/bind/binders/ContinuationArgumentBinder.kt",
+      "line": 47,
+      "code": "K06004"
+    },
+    {
+      "file": "http/src/main/kotlin/io/micronaut/http/bind/binders/ContinuationArgumentBinder.kt",
+      "line": 138,
+      "code": "K06004"
+    },
+    {
+      "file": "http/src/main/kotlin/io/micronaut/http/bind/binders/ContinuationArgumentBinder.kt",
+      "line": 140,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-java/src/main/java/io/micronaut/annotation/processing/PackageElementVisitorProcessor.java",
+      "line": 220,
+      "code": "J08009"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/KotlinNativeElementsHelper.kt",
+      "line": 101,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/KotlinOutputVisitor.kt",
+      "line": 18,
+      "code": "K03001"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/KotlinOutputVisitor.kt",
+      "line": 35,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/KotlinOutputVisitor.kt",
+      "line": 45,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/KotlinOutputVisitor.kt",
+      "line": 55,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/KotlinOutputVisitor.kt",
+      "line": 55,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/KotlinOutputVisitor.kt",
+      "line": 60,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/KotlinOutputVisitor.kt",
+      "line": 60,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/KotlinOutputVisitor.kt",
+      "line": 65,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/KotlinOutputVisitor.kt",
+      "line": 65,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/KotlinOutputVisitor.kt",
+      "line": 72,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/KotlinOutputVisitor.kt",
+      "line": 72,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/KotlinOutputVisitor.kt",
+      "line": 82,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/KotlinOutputVisitor.kt",
+      "line": 88,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/KotlinOutputVisitor.kt",
+      "line": 100,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 77,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 111,
+      "code": "K20001"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 143,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 260,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 260,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 275,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 282,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 297,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 319,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 320,
+      "code": "K19009"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 342,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 383,
+      "code": "K10004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 410,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 412,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 418,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 461,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 481,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 487,
+      "code": "K19009"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 498,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 499,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 552,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 576,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 595,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 614,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 632,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 652,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 678,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotationMetadataBuilder.kt",
+      "line": 691,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinAnnotations.kt",
+      "line": 47,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 20,
+      "code": "K03001"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 63,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 78,
+      "code": "K06001"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 94,
+      "code": "K06001"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 98,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 102,
+      "code": "K06001"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 104,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 107,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 111,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 116,
+      "code": "K06001"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 127,
+      "code": "K06001"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 138,
+      "code": "K06001"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 142,
+      "code": "K06001"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 146,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 150,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 150,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 151,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 153,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 157,
+      "code": "K06001"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 163,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 181,
+      "code": "K06001"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 183,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 187,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 189,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 195,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/annotation/KotlinElementAnnotationMetadataFactory.kt",
+      "line": 195,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 70,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 70,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 78,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 87,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 94,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 94,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 107,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 107,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 134,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 161,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 166,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 167,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 168,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 177,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 182,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 184,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 189,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 189,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/beans/BeanDefinitionProcessor.kt",
+      "line": 209,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinElement.kt",
+      "line": 132,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinElement.kt",
+      "line": 235,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinElement.kt",
+      "line": 235,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinElement.kt",
+      "line": 269,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinElement.kt",
+      "line": 315,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinElement.kt",
+      "line": 315,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinElement.kt",
+      "line": 625,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinElement.kt",
+      "line": 632,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinElement.kt",
+      "line": 643,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinElement.kt",
+      "line": 699,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinElement.kt",
+      "line": 699,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinMethodElement.kt",
+      "line": 49,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinMethodElement.kt",
+      "line": 54,
+      "code": "K11002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinMethodElement.kt",
+      "line": 57,
+      "code": "K11002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinMethodElement.kt",
+      "line": 60,
+      "code": "K11002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinMethodElement.kt",
+      "line": 67,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinMethodElement.kt",
+      "line": 70,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinMethodElement.kt",
+      "line": 74,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinMethodElement.kt",
+      "line": 95,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinMethodElement.kt",
+      "line": 101,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinMethodElement.kt",
+      "line": 108,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinMethodElement.kt",
+      "line": 110,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinMethodElement.kt",
+      "line": 113,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinMethodElement.kt",
+      "line": 121,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinMethodElement.kt",
+      "line": 125,
+      "code": "K17004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinMethodElement.kt",
+      "line": 154,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinMethodElement.kt",
+      "line": 154,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinMethodElement.kt",
+      "line": 154,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinPropertyAccessorMethodElement.kt",
+      "line": 38,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinPropertyAccessorMethodElement.kt",
+      "line": 42,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinPropertyElement.kt",
+      "line": 54,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinPropertyElement.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinPropertyElement.kt",
+      "line": 58,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinPropertyElement.kt",
+      "line": 59,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinPropertyElement.kt",
+      "line": 59,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinPropertyElement.kt",
+      "line": 60,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinPropertyElement.kt",
+      "line": 66,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinPropertyElement.kt",
+      "line": 67,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinPropertyElement.kt",
+      "line": 74,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinPropertyElement.kt",
+      "line": 75,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinPropertyElement.kt",
+      "line": 88,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinPropertyElement.kt",
+      "line": 92,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinPropertyElement.kt",
+      "line": 124,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinPropertyElement.kt",
+      "line": 126,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/AbstractKotlinPropertyElement.kt",
+      "line": 128,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KDocParser.kt",
+      "line": 50,
+      "code": "K00029"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KDocParser.kt",
+      "line": 84,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KDocParser.kt",
+      "line": 105,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KDocParser.kt",
+      "line": 121,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinAnnotationElement.kt",
+      "line": 46,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 83,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 87,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 91,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 95,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 96,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 99,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 100,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 100,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 103,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 112,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 118,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 121,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 128,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 132,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 138,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 142,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 148,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 149,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 166,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 168,
+      "code": "K11002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 181,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 182,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 183,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 183,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 186,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 187,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 190,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 195,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 199,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 203,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 208,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 216,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 225,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 233,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 242,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 250,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 252,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 258,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 266,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 348,
+      "code": "K11002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 368,
+      "code": "K19009"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 370,
+      "code": "K10005"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 370,
+      "code": "K19009"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 406,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 408,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 420,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 421,
+      "code": "K11002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 421,
+      "code": "K11002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 429,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 430,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 430,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 437,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 444,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 453,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 453,
+      "code": "K10004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 453,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 453,
+      "code": "K11002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 467,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 467,
+      "code": "K10004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 467,
+      "code": "K11002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 468,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 474,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 474,
+      "code": "K10005"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 477,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 479,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 490,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 490,
+      "code": "K10005"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 491,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 619,
+      "code": "K06008"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 633,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 642,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 653,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 679,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 686,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 715,
+      "code": "K17003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 739,
+      "code": "K10004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 739,
+      "code": "K11002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinClassElement.kt",
+      "line": 988,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinConstructorElement.kt",
+      "line": 59,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinElementFactory.kt",
+      "line": 39,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinEnumConstructorElement.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinEnumElement.kt",
+      "line": 37,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinEnumElement.kt",
+      "line": 43,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinEnumElement.kt",
+      "line": 48,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinEnumElement.kt",
+      "line": 49,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinEnumElement.kt",
+      "line": 70,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinFieldElement.kt",
+      "line": 37,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinFieldElement.kt",
+      "line": 40,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinFieldElement.kt",
+      "line": 43,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinFieldElement.kt",
+      "line": 44,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinFieldElement.kt",
+      "line": 46,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinFieldElement.kt",
+      "line": 47,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinFieldElement.kt",
+      "line": 47,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinFieldElement.kt",
+      "line": 58,
+      "code": "K07003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinFieldElement.kt",
+      "line": 69,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinFieldElement.kt",
+      "line": 71,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinFieldElement.kt",
+      "line": 73,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinGenericPlaceholderElement.kt",
+      "line": 65,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinGenericPlaceholderElement.kt",
+      "line": 68,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinGenericPlaceholderElement.kt",
+      "line": 79,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinGenericPlaceholderElement.kt",
+      "line": 80,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinGenericPlaceholderElement.kt",
+      "line": 84,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinGenericPlaceholderElement.kt",
+      "line": 91,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinGenericPlaceholderElement.kt",
+      "line": 110,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinGenericPlaceholderElement.kt",
+      "line": 122,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinGenericPlaceholderElement.kt",
+      "line": 122,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinMethodElement.kt",
+      "line": 51,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinMethodElement.kt",
+      "line": 55,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinMethodElement.kt",
+      "line": 56,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinMethodElement.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinMethodElement.kt",
+      "line": 59,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinMethodElement.kt",
+      "line": 82,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinMethodElement.kt",
+      "line": 83,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinMethodElement.kt",
+      "line": 86,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinMethodElement.kt",
+      "line": 87,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinMethodElement.kt",
+      "line": 87,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinMethodElement.kt",
+      "line": 104,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinMethodElement.kt",
+      "line": 104,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinMethodElement.kt",
+      "line": 104,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinMethodElement.kt",
+      "line": 105,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinMethodElement.kt",
+      "line": 108,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinMethodElement.kt",
+      "line": 131,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinMethodElement.kt",
+      "line": 141,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinParameterElement.kt",
+      "line": 39,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinParameterElement.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinParameterElement.kt",
+      "line": 42,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinParameterElement.kt",
+      "line": 43,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinParameterElement.kt",
+      "line": 45,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinParameterElement.kt",
+      "line": 49,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinParameterElement.kt",
+      "line": 58,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 47,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 50,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 52,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 56,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 59,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 59,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 61,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 61,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 65,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 88,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 92,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 101,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 103,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 114,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 115,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 119,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 119,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyElement.kt",
+      "line": 145,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyGetterMethodElement.kt",
+      "line": 56,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyGetterMethodElement.kt",
+      "line": 57,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyGetterMethodElement.kt",
+      "line": 60,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyGetterMethodElement.kt",
+      "line": 61,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertyGetterMethodElement.kt",
+      "line": 71,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertySetterMethodElement.kt",
+      "line": 24,
+      "code": "K03001"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinPropertySetterMethodElement.kt",
+      "line": 63,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinSimplePropertyElement.kt",
+      "line": 49,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinSimplePropertyElement.kt",
+      "line": 50,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinSimplePropertyElement.kt",
+      "line": 68,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinSimplePropertyElement.kt",
+      "line": 75,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinSimplePropertyElement.kt",
+      "line": 77,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinSimplePropertyElement.kt",
+      "line": 92,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinSimplePropertyElement.kt",
+      "line": 99,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinSimplePropertyElement.kt",
+      "line": 112,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinSimplePropertyElement.kt",
+      "line": 112,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinSimplePropertyElement.kt",
+      "line": 115,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinSimplePropertyElement.kt",
+      "line": 115,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinTypeArgumentElement.kt",
+      "line": 26,
+      "code": "K03001"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinTypeArgumentElement.kt",
+      "line": 42,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinTypeArgumentElement.kt",
+      "line": 67,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinTypeArgumentElement.kt",
+      "line": 70,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinTypeArgumentElement.kt",
+      "line": 76,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinTypeArgumentElement.kt",
+      "line": 82,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinTypeArgumentElement.kt",
+      "line": 99,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 109,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 109,
+      "code": "K11002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 121,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 142,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 142,
+      "code": "K11002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 150,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 150,
+      "code": "K11002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 231,
+      "code": "K00029"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 238,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 244,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 247,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 250,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 254,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 267,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 274,
+      "code": "K11003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 295,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 295,
+      "code": "K11002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 301,
+      "code": "K11002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 319,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 322,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 325,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 349,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 391,
+      "code": "K00029"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 406,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinVisitorContext.kt",
+      "line": 411,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinWildcardElement.kt",
+      "line": 48,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinWildcardElement.kt",
+      "line": 52,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinWildcardElement.kt",
+      "line": 64,
+      "code": "K16007"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinWildcardElement.kt",
+      "line": 65,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinWildcardElement.kt",
+      "line": 86,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinWildcardElement.kt",
+      "line": 92,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinWildcardElement.kt",
+      "line": 99,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinWildcardElement.kt",
+      "line": 106,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinWildcardElement.kt",
+      "line": 137,
+      "code": "K12004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinWildcardElement.kt",
+      "line": 137,
+      "code": "K12004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinWildcardElement.kt",
+      "line": 142,
+      "code": "K12004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinWildcardElement.kt",
+      "line": 148,
+      "code": "K12004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/KotlinWildcardElement.kt",
+      "line": 149,
+      "code": "K12004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/LoadedVisitor.kt",
+      "line": 107,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/LoadedVisitor.kt",
+      "line": 123,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/LoadedVisitor.kt",
+      "line": 124,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 31,
+      "code": "K03001"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 65,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 65,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 67,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 67,
+      "code": "K04002"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 78,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 100,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 110,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 120,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 126,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 136,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 138,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 139,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 149,
+      "code": "K10006"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 172,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 174,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 175,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 211,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 217,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 218,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 221,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 223,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 229,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 229,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 231,
+      "code": "K06001"
+    },
+    {
+      "file": "inject-kotlin/src/main/kotlin/io/micronaut/kotlin/processing/visitor/TypeElementSymbolProcessor.kt",
+      "line": 232,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/aop/compile/NamedTestAnnMapper.kt",
+      "line": 15,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/aop/factory/ConcreteClass.kt",
+      "line": 93,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/aop/factory/InterfaceImpl.kt",
+      "line": 62,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/aop/introduction/ListenerAdviceMarkerMapper.kt",
+      "line": 8,
+      "code": "K09006"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/aop/introduction/ListenerAdviceMarkerMapper.kt",
+      "line": 15,
+      "code": "K09006"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/aop/introduction/ListenerAdviceMarkerMapper.kt",
+      "line": 20,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/aop/introduction/MyRepoIntroducer.kt",
+      "line": 18,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/aop/introduction/StubIntroducer.kt",
+      "line": 13,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/aop/introduction/with_around/ProxyAdviceInterceptor.kt",
+      "line": 36,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/aop/introduction/with_around/ProxyAdviceInterceptor.kt",
+      "line": 43,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/aop/itfce/InterfaceImpl.kt",
+      "line": 94,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/aop/itfce/InterfaceTypeLevelImpl.kt",
+      "line": 75,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/aop/proxytarget/ProxyingClass.kt",
+      "line": 130,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/aop/simple/AnotherClass.kt",
+      "line": 131,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/aop/simple/SimpleClass.kt",
+      "line": 149,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/beans/configproperties/RecConf.kt",
+      "line": 14,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/beans/configproperties/TeamConfiguration.kt",
+      "line": 28,
+      "code": "K07004"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/beans/configproperties/TeamConfiguration.kt",
+      "line": 28,
+      "code": "K07004"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/beans/configproperties/TeamConfiguration.kt",
+      "line": 28,
+      "code": "K07004"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/elementapi/EntityAnnotationMapper.kt",
+      "line": 37,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/elementapi/EntityAnnotationMapper.kt",
+      "line": 41,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/elementapi/EntityAnnotationMapper.kt",
+      "line": 45,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/elementapi/EntityAnnotationMapper.kt",
+      "line": 49,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/elementapi/EntityAnnotationMapper.kt",
+      "line": 53,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/elementapi/EntityAnnotationMapper.kt",
+      "line": 57,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/elementapi/EntityAnnotationMapper.kt",
+      "line": 61,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/elementapi/EntityAnnotationMapper.kt",
+      "line": 65,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/elementapi/EntityAnnotationMapper.kt",
+      "line": 69,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/elementapi/EntityAnnotationMapper.kt",
+      "line": 73,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/elementapi/EntityAnnotationMapper.kt",
+      "line": 77,
+      "code": "K10003"
+    },
+    {
+      "file": "inject-kotlin/src/test/kotlin/io/micronaut/kotlin/processing/inject/configproperties/RecConf.kt",
+      "line": 15,
+      "code": "K06004"
+    },
+    {
+      "file": "inject-python/src/main/java/io/micronaut/python/processing/element/PythonClassElement.java",
+      "line": 808,
+      "code": "J10002"
+    },
+    {
+      "file": "inject-python/src/main/java/io/micronaut/python/processing/visitor/PythonTypeElementVisitorProcessor.java",
+      "line": 380,
+      "code": "J10002"
+    },
+    {
+      "file": "inject-python/src/main/java/io/micronaut/python/processing/visitor/PythonTypeElementVisitorProcessor.java",
+      "line": 382,
+      "code": "J10002"
+    },
+    {
+      "file": "inject-python/src/main/java/io/micronaut/python/processing/visitor/PythonTypeElementVisitorProcessor.java",
+      "line": 585,
+      "code": "J08009"
+    },
+    {
+      "file": "test-suite-kotlin-graalvm/src/test/kotlin/example/micronaut/HelloController.kt",
+      "line": 22,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin-graalvm/src/test/kotlin/example/micronaut/HelloControllerTest.kt",
+      "line": 19,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin-graalvm/src/test/kotlin/example/micronaut/HelloControllerTest.kt",
+      "line": 20,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin-graalvm/src/test/kotlin/example/micronaut/HelloControllerTest.kt",
+      "line": 26,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin-graalvm/src/test/kotlin/example/micronaut/HelloControllerTest.kt",
+      "line": 27,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin-graalvm/src/test/kotlin/example/micronaut/suspend/SuspendingTargetMethodTest.kt",
+      "line": 52,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin-graalvm/src/test/kotlin/example/micronaut/suspend/SuspendingTargetMethodTest.kt",
+      "line": 62,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/AnotherOpenSingleton.kt",
+      "line": 20,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/AnotherOpenSingleton.kt",
+      "line": 21,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/AroundSpec.kt",
+      "line": 3,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/AroundSpec.kt",
+      "line": 16,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/AroundSpec.kt",
+      "line": 30,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/AroundSpec.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/AroundSpec.kt",
+      "line": 54,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/NotNull.kt",
+      "line": 20,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/NotNull.kt",
+      "line": 21,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/NotNull.kt",
+      "line": 22,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/NotNull.kt",
+      "line": 23,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/NotNull.kt",
+      "line": 24,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/NotNull.kt",
+      "line": 25,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/NotNullInterceptor.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/NotNullInterceptor.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/NotNullInterceptor.kt",
+      "line": 34,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/NotNullMyInlineInnerExample.kt",
+      "line": 32,
+      "code": "K14024"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/OpenSingleton.kt",
+      "line": 20,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin-ksp-all-open/src/test/kotlin/io/micronaut/docs/aop/around/OpenSingleton.kt",
+      "line": 21,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/annotation/processing/SuspendFunctionInterceptorSpec.kt",
+      "line": 10,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/annotation/processing/SuspendFunctionInterceptorSpec.kt",
+      "line": 21,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/annotation/processing/SuspendFunctionInterceptorSpec.kt",
+      "line": 35,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/annotation/processing/SuspendFunctionInterceptorSpec.kt",
+      "line": 41,
+      "code": "K12008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/annotation/processing/SuspendFunctionInterceptorSpec.kt",
+      "line": 46,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/core/beans/KotlinBeanIntrospectionSpec.kt",
+      "line": 6,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/core/beans/KotlinBeanIntrospectionSpec.kt",
+      "line": 18,
+      "code": "K06008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/core/beans/KotlinBeanIntrospectionSpec.kt",
+      "line": 24,
+      "code": "K06008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/core/beans/KotlinBeanIntrospectionSpec.kt",
+      "line": 49,
+      "code": "K06008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/core/beans/KotlinBeanIntrospectionSpec.kt",
+      "line": 56,
+      "code": "K06008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/core/beans/KotlinBeanIntrospectionSpec.kt",
+      "line": 63,
+      "code": "K06008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/core/beans/KotlinBeanIntrospectionSpec.kt",
+      "line": 77,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/core/beans/KotlinBeanIntrospectionSpec.kt",
+      "line": 96,
+      "code": "K06008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/core/beans/KotlinBeanIntrospectionSpec.kt",
+      "line": 103,
+      "code": "K06008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/core/beans/KotlinBeanIntrospectionSpec.kt",
+      "line": 110,
+      "code": "K06008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/core/beans/KotlinBeanIntrospectionSpec.kt",
+      "line": 117,
+      "code": "K06008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/core/beans/KotlinBeanIntrospectionSpec.kt",
+      "line": 131,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/core/beans/KotlinBeanIntrospectionSpec.kt",
+      "line": 178,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/annotation/headers/PetClient.kt",
+      "line": 18,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/annotation/headers/PetClient.kt",
+      "line": 19,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/annotation/headers/PetController.kt",
+      "line": 18,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/annotation/retry/PetClient.kt",
+      "line": 18,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/annotation/retry/PetClient.kt",
+      "line": 19,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/annotation/retry/PetFallback.kt",
+      "line": 18,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/annotation/retry/PetFallback.kt",
+      "line": 19,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/advice/method/MyFactory.kt",
+      "line": 20,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/advice/type/MyFactory.kt",
+      "line": 20,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around/AroundSpec.kt",
+      "line": 3,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around/AroundSpec.kt",
+      "line": 16,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around/AroundSpec.kt",
+      "line": 30,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around/AroundSpec.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around/AroundSpec.kt",
+      "line": 54,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around/NotNull.kt",
+      "line": 20,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around/NotNull.kt",
+      "line": 21,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around/NotNull.kt",
+      "line": 22,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around/NotNull.kt",
+      "line": 23,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around/NotNull.kt",
+      "line": 24,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around/NotNull.kt",
+      "line": 25,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around/NotNullInterceptor.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around/NotNullInterceptor.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around/NotNullInterceptor.kt",
+      "line": 34,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around/NotNullMyInlineInnerExample.kt",
+      "line": 33,
+      "code": "K14024"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around_reactive/TxInterceptor.kt",
+      "line": 41,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around_reactive/TxManager.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around_reactive/TxManager.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around_reactive/TxManager.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around_reactive/TxManager.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around_reactive/TxManager.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around_reactive/TxManager.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/around_reactive/TxSpec.kt",
+      "line": 27,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/introduction/Stub.kt",
+      "line": 21,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/introduction/Stub.kt",
+      "line": 22,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/introduction/Stub.kt",
+      "line": 23,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/introduction/Stub.kt",
+      "line": 24,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/introduction/Stub.kt",
+      "line": 25,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/introduction/Stub.kt",
+      "line": 26,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/introduction/Stub.kt",
+      "line": 27,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/introduction/StubIntroduction.kt",
+      "line": 29,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/lifecycle/LifeCycleAdviseSpec.kt",
+      "line": 11,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/lifecycle/ProductInterceptors.kt",
+      "line": 16,
+      "code": "K14035"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/lifecycle/ProductInterceptors.kt",
+      "line": 32,
+      "code": "K14035"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/retry/ProgrammaticBookService.kt",
+      "line": 70,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/retry/ProgrammaticBookService.kt",
+      "line": 80,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/retry/ProgrammaticBookService.kt",
+      "line": 92,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/retry/ProgrammaticBookService.kt",
+      "line": 102,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/aop/retry/ProgrammaticRetrySpec.kt",
+      "line": 27,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/basics/HelloController.kt",
+      "line": 43,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/client/ThirdPartyClientFilterSpec.kt",
+      "line": 73,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/client/ThirdPartyClientFilterSpec.kt",
+      "line": 77,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/client/filter/BasicAuth.kt",
+      "line": 20,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/client/filter/BasicAuth.kt",
+      "line": 21,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/client/filter/BasicAuth.kt",
+      "line": 22,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/client/filter/BasicAuthFilterSpec.kt",
+      "line": 32,
+      "code": "K04002"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/client/filter/BasicAuthFilterSpec.kt",
+      "line": 32,
+      "code": "K04002"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/client/filter/GoogleAuthFilter.kt",
+      "line": 28,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/client/filter/GoogleAuthFilter.kt",
+      "line": 31,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/builder/EngineFactory.kt",
+      "line": 29,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/builder/SparkPlug.kt",
+      "line": 54,
+      "code": "K07004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/builder/SparkPlug.kt",
+      "line": 54,
+      "code": "K07004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/builder/SparkPlug.kt",
+      "line": 54,
+      "code": "K07004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/converters/MapToLocalDateConverter.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/converters/MyConfigurationPropertiesSpec.kt",
+      "line": 16,
+      "code": "K11003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/env/EachBeanTest.kt",
+      "line": 8,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/env/EachBeanTest.kt",
+      "line": 27,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/env/EachBeanTest.kt",
+      "line": 30,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/env/EachPropertyTest.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/env/EachPropertyTest.kt",
+      "line": 45,
+      "code": "K11003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/env/EachPropertyTest.kt",
+      "line": 50,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/env/EachPropertyTest.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/immutable/ValueAddedTaxConfigurationSpec.kt",
+      "line": 18,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/importer/DemoPropertySourceImporter.kt",
+      "line": 27,
+      "code": "K04002"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/importer/DemoPropertySourceImporterTest.kt",
+      "line": 33,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/itfce/VehicleSpec.kt",
+      "line": 3,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/config/properties/EngineImpl.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/context/events/application/SampleEventListener.kt",
+      "line": 20,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/context/events/application/SampleEventListenerSpec.kt",
+      "line": 7,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/context/events/async/SampleEventListener.kt",
+      "line": 19,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/context/events/async/SampleEventListener.kt",
+      "line": 36,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/context/events/async/SampleEventListenerSpec.kt",
+      "line": 8,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/context/events/listener/SampleEventListener.kt",
+      "line": 19,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/context/events/listener/SampleEventListenerSpec.kt",
+      "line": 6,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/datavalidation/groups/EmailControllerSpec.kt",
+      "line": 19,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/datavalidation/params/EmailControllerSpec.kt",
+      "line": 4,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/datavalidation/pogo/EmailControllerSpec.kt",
+      "line": 4,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/expressions/AnnotationContextExampleSpec.kt",
+      "line": 11,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/expressions/ExampleJobSpec.kt",
+      "line": 12,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/factories/primitive/EngineSpec.kt",
+      "line": 10,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/client/bind/annotation/Metadata.kt",
+      "line": 5,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/client/bind/annotation/Metadata.kt",
+      "line": 6,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/client/bind/annotation/MetadataClientArgumentBinder.kt",
+      "line": 13,
+      "code": "K09006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/client/bind/method/NameAuthorization.kt",
+      "line": 5,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/client/bind/method/NameAuthorization.kt",
+      "line": 6,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/client/bind/method/NameAuthorizationBinder.kt",
+      "line": 12,
+      "code": "K09006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/client/bind/method/NameAuthorizationBinder.kt",
+      "line": 22,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/client/proxy/ProxyFilter.kt",
+      "line": 30,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/client/proxy/ProxyFilter.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/client/proxy/ProxyFilter.kt",
+      "line": 32,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/client/proxy/ProxyFilter.kt",
+      "line": 33,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/bind/annotation/ShoppingCart.kt",
+      "line": 5,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/bind/annotation/ShoppingCart.kt",
+      "line": 6,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/bind/annotation/ShoppingCart.kt",
+      "line": 7,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/bind/annotation/ShoppingCart.kt",
+      "line": 8,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/bind/annotation/ShoppingCartRequestArgumentBinder.kt",
+      "line": 4,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/bind/annotation/ShoppingCartRequestArgumentBinder.kt",
+      "line": 18,
+      "code": "K09006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/bind/annotation/ShoppingCartRequestArgumentBinder.kt",
+      "line": 37,
+      "code": "K14035"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/bind/type/ShoppingCartRequestArgumentBinder.kt",
+      "line": 5,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/bind/type/ShoppingCartRequestArgumentBinder.kt",
+      "line": 26,
+      "code": "K14035"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/bind/type/ShoppingCartRequestArgumentBinder.kt",
+      "line": 30,
+      "code": "K14035"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/cors/CorsControllerTest.kt",
+      "line": 23,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/cors/CorsControllerTest.kt",
+      "line": 32,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/cors/CorsControllerTest.kt",
+      "line": 38,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/cors/CorsControllerTest.kt",
+      "line": 44,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/executeon/PersonController.kt",
+      "line": 4,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/executeon/PersonController.kt",
+      "line": 5,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/netty/websocket/ChatClientWebSocket.kt",
+      "line": 58,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/netty/websocket/ChatServerWebSocket.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/netty/websocket/ChatServerWebSocket.kt",
+      "line": 52,
+      "code": "K11003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/netty/websocket/Message.kt",
+      "line": 32,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/netty/websocket/PojoChatClientWebSocket.kt",
+      "line": 48,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/netty/websocket/ReactivePojoChatServerWebSocket.kt",
+      "line": 59,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/netty/websocket/ReactivePojoChatServerWebSocket.kt",
+      "line": 59,
+      "code": "K11003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/reactive/PersonController.kt",
+      "line": 4,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/reactive/PersonService.kt",
+      "line": 3,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/response/textplain/TextPlainController.kt",
+      "line": 51,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/response/textplain/TextPlainController.kt",
+      "line": 51,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/response/textplain/TextPlainController.kt",
+      "line": 51,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/response/textplain/TextPlainControllerTest.kt",
+      "line": 47,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/response/textplain/TextPlainControllerTest.kt",
+      "line": 47,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/response/textplain/TextPlainControllerTest.kt",
+      "line": 47,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/response/textplain/TextPlainControllerTest.kt",
+      "line": 53,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/response/textplain/TextPlainControllerTest.kt",
+      "line": 53,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/response/textplain/TextPlainControllerTest.kt",
+      "line": 53,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/secondary/SecondaryNettyServer.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/stream/StreamController.kt",
+      "line": 20,
+      "code": "K11003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/http/server/stream/StreamControllerSpec.kt",
+      "line": 43,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/httpclientexceptionbody/BooksController.kt",
+      "line": 38,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/inject/aliasfor/ComposedZipSpec.kt",
+      "line": 11,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/inject/aliasfor/ComposedZipSpec.kt",
+      "line": 20,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/inject/anninheritance/AnnotationInheritanceSpec.kt",
+      "line": 13,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/inject/anninheritance/AnnotationInheritanceSpec.kt",
+      "line": 13,
+      "code": "K11003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/inject/retainable/RetainableSpec.kt",
+      "line": 11,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/inject/retainable/RetainableSpec.kt",
+      "line": 27,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/injectionpoint/VehicleSpec.kt",
+      "line": 13,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/injectionpoint/VehicleSpec.kt",
+      "line": 14,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/injectionpoint/VehicleSpec.kt",
+      "line": 17,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/beans/IntrospectionSpec.kt",
+      "line": 38,
+      "code": "K06008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/beans/IntrospectionSpec.kt",
+      "line": 59,
+      "code": "K06008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/beans/IntrospectionSpec.kt",
+      "line": 78,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/beans/IntrospectionSpec.kt",
+      "line": 84,
+      "code": "K06008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/beans/IntrospectionSpec.kt",
+      "line": 91,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/AdditionalMappers.kt",
+      "line": 4,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/AdditionalMappers.kt",
+      "line": 5,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/AdditionalMappers.kt",
+      "line": 8,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/AdditionalMappers.kt",
+      "line": 9,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/AdditionalMappers.kt",
+      "line": 10,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/AdditionalMappers.kt",
+      "line": 18,
+      "code": "K06001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/AdditionalMappers.kt",
+      "line": 18,
+      "code": "K06001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/AdditionalMappers.kt",
+      "line": 18,
+      "code": "K06001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/AdditionalMappers.kt",
+      "line": 23,
+      "code": "K06001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/AdditionalMappers.kt",
+      "line": 23,
+      "code": "K06001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/AdditionalMappers.kt",
+      "line": 31,
+      "code": "K06001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/AdditionalMappers.kt",
+      "line": 31,
+      "code": "K06001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/AdditionalMappers.kt",
+      "line": 31,
+      "code": "K06001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/AdditionalMappers.kt",
+      "line": 35,
+      "code": "K06001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/ChristmasMappers.kt",
+      "line": 3,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/ChristmasMappers.kt",
+      "line": 4,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/ChristmasMappers.kt",
+      "line": 5,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/ChristmasMappers.kt",
+      "line": 7,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/ChristmasMappers.kt",
+      "line": 16,
+      "code": "K06001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/ChristmasMappers.kt",
+      "line": 16,
+      "code": "K06001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/ChristmasMappers.kt",
+      "line": 16,
+      "code": "K06001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/MappersSpec.kt",
+      "line": 10,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/MappersSpec.kt",
+      "line": 21,
+      "code": "K00029"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/MappersSpec.kt",
+      "line": 29,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/ProductMappers.kt",
+      "line": 5,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/ProductMappers.kt",
+      "line": 10,
+      "code": "K00029"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/mappers/SimpleMapperSpec.kt",
+      "line": 11,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/scopes/Driver.kt",
+      "line": 21,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/validation/custom/DurationPattern.kt",
+      "line": 20,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/validation/custom/DurationPatternValidator.kt",
+      "line": 28,
+      "code": "K09006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/validation/custom/DurationPatternValidator.kt",
+      "line": 30,
+      "code": "K00029"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/validation/custom/MyValidatorFactory.kt",
+      "line": 32,
+      "code": "K00029"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/validation/custom/TimeOff.kt",
+      "line": 19,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/validation/pojo/PersonService.kt",
+      "line": 19,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/validation/pojo/PersonServiceSpec.kt",
+      "line": 4,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/ioc/validation/pojo/PersonServiceSpec.kt",
+      "line": 42,
+      "code": "K06008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/lifecycle/Cache.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/lifecycle/Connection.kt",
+      "line": 26,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/lifecycle/PreDestroyBean.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/netty/LogbookNettyClientCustomizer.kt",
+      "line": 8,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/netty/LogbookNettyServerCustomizer.kt",
+      "line": 9,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/propagation/MdcServiceSpec.kt",
+      "line": 18,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/propagation/reactor/HelloController.kt",
+      "line": 23,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/propagation/reactor/PropagatedContextSpec.kt",
+      "line": 15,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/qualifiers/annotation/V8.kt",
+      "line": 21,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/qualifiers/any/Vehicle.kt",
+      "line": 3,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/qualifiers/any/VehicleSpec.kt",
+      "line": 3,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/qualifiers/replaces/defaultimpl/DefaultImplementationSpec.kt",
+      "line": 4,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/reactor/ReactorContextPropagationSpec.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/reactor/ReactorContextPropagationSpec.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/reactor/ReactorContextPropagationSpec.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/reactor/ReactorContextPropagationSpec.kt",
+      "line": 46,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/reactor/ReactorContextPropagationSpec.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/reactor/ReactorContextPropagationSpec.kt",
+      "line": 118,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/replaces/BookFactory.kt",
+      "line": 19,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/replaces/BookService.kt",
+      "line": 18,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/replaces/CustomBookFactory.kt",
+      "line": 20,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/replaces/JdbcBookService.kt",
+      "line": 19,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/replaces/JdbcBookService.kt",
+      "line": 34,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/replaces/JdbcBookService.kt",
+      "line": 39,
+      "code": "K19009"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/replaces/MockBookService.kt",
+      "line": 19,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/replaces/RequiresSpec.kt",
+      "line": 5,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/replaces/RequiresSpec.kt",
+      "line": 7,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/replaces/TextBook.kt",
+      "line": 18,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/requires/JdbcBookService.kt",
+      "line": 33,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/requires/JdbcBookService.kt",
+      "line": 38,
+      "code": "K19009"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/resources/ResourceLoaderTest.kt",
+      "line": 13,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/binding/BindingControllerTest.kt",
+      "line": 5,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/body/BodyLogController.kt",
+      "line": 19,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/body/BodyLogController.kt",
+      "line": 19,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/body/BodyLogFilter.kt",
+      "line": 24,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/body/MessageController.kt",
+      "line": 49,
+      "code": "K11003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/consumes/ConsumesControllerSpec.kt",
+      "line": 4,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/defaults/DefaultsController.kt",
+      "line": 33,
+      "code": "K11003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/defaults_intercepted/DefaultsInterceptedController.kt",
+      "line": 39,
+      "code": "K11003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/exception/ExceptionHandlerSpec.kt",
+      "line": 4,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/filters/SecurityHeaderPopulatorSpec.kt",
+      "line": 6,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/filters/TraceFilter.kt",
+      "line": 40,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/filters/TraceFilterSpec.kt",
+      "line": 6,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/filters/TraceService.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/filters/filtermethods/TraceFilterMethodsSpec.kt",
+      "line": 6,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/filters/filtermethods/TraceService.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/filters/filtermethods/continuations/TraceFilter.kt",
+      "line": 18,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/filters/filtermethods/continuations/TraceFilterContinuationSpec.kt",
+      "line": 6,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/form/FormController.kt",
+      "line": 60,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/form/FormController.kt",
+      "line": 81,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/form/FormController.kt",
+      "line": 92,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/form/FormController.kt",
+      "line": 93,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/form/FormController.kt",
+      "line": 93,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/form/FormController.kt",
+      "line": 95,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/form/FormController.kt",
+      "line": 104,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/form/FormController.kt",
+      "line": 104,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/form/FormController.kt",
+      "line": 105,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/form/PersonControllerTest.kt",
+      "line": 25,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/intro/Application.kt",
+      "line": 27,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/json/PersonController.kt",
+      "line": 100,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/json/PersonController.kt",
+      "line": 103,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/json/PersonController.kt",
+      "line": 119,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/json/PersonController.kt",
+      "line": 130,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/json/PersonControllerSpec.kt",
+      "line": 18,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/request/MessageController.kt",
+      "line": 49,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/request/MessageController.kt",
+      "line": 63,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/request_scope/TestControllerTest.kt",
+      "line": 20,
+      "code": "K04002"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/request_scope/TestControllerTest.kt",
+      "line": 26,
+      "code": "K04002"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/request_scope/TestControllerTest.kt",
+      "line": 31,
+      "code": "K04002"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/request_scope/TestControllerTest.kt",
+      "line": 36,
+      "code": "K04002"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/response/ProducesController.kt",
+      "line": 34,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/response/StatusController.kt",
+      "line": 48,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/routes/IssuesControllerTest.kt",
+      "line": 6,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/routing/BackwardCompatibleControllerSpec.kt",
+      "line": 37,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/routing/BackwardCompatibleControllerSpec.kt",
+      "line": 38,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/routing/BackwardCompatibleControllerSpec.kt",
+      "line": 42,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/routing/RouteConditionControllerSpec.kt",
+      "line": 37,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/routing/RouteConditionControllerSpec.kt",
+      "line": 38,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/routing/RouteConditionControllerSpec.kt",
+      "line": 44,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/routing/RouteConditionControllerSpec.kt",
+      "line": 45,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/routing/RouteConditionControllerSpec.kt",
+      "line": 51,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/routing/RouteConditionControllerSpec.kt",
+      "line": 52,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/sse/HeadlineController.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/MyContextInterceptorAnn.kt",
+      "line": 19,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/MyContextInterceptorAnn.kt",
+      "line": 20,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/MyContextInterceptorAnn.kt",
+      "line": 21,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/MyContextInterceptorAnn.kt",
+      "line": 22,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/MyContextInterceptorAnn.kt",
+      "line": 23,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/MyContextInterceptorAnn.kt",
+      "line": 24,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/ScopedValueCoroutineFailureTest.kt",
+      "line": 18,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/ScopedValueCoroutineFailureTest.kt",
+      "line": 32,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/ScopedValueCoroutineFailureTest.kt",
+      "line": 33,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/ScopedValueCoroutineFailureTest.kt",
+      "line": 33,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/ScopedValueCoroutineFailureTest.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/ScopedValueCoroutineFailureTest.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendController.kt",
+      "line": 77,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendController.kt",
+      "line": 158,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendController.kt",
+      "line": 161,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendController.kt",
+      "line": 162,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendController.kt",
+      "line": 167,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendControllerSpec.kt",
+      "line": 20,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendInterceptor.kt",
+      "line": 33,
+      "code": "K06005"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendInterceptor.kt",
+      "line": 46,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendRepositoryInterceptor.kt",
+      "line": 44,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendRepositorySpec.kt",
+      "line": 18,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendRepositorySpec.kt",
+      "line": 21,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendService.kt",
+      "line": 8,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendService.kt",
+      "line": 62,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendService.kt",
+      "line": 69,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendService.kt",
+      "line": 69,
+      "code": "K06005"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/multiple/MyRepositoryInterceptorImpl.kt",
+      "line": 43,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/multiple/MyService.kt",
+      "line": 5,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/multiple/Transaction1.kt",
+      "line": 19,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/multiple/Transaction1.kt",
+      "line": 20,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/multiple/Transaction1.kt",
+      "line": 21,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/multiple/Transaction1.kt",
+      "line": 22,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/multiple/Transaction1.kt",
+      "line": 23,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/multiple/Transaction1.kt",
+      "line": 24,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/multiple/Transaction1Interceptor.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/multiple/Transaction2.kt",
+      "line": 19,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/multiple/Transaction2.kt",
+      "line": 20,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/multiple/Transaction2.kt",
+      "line": 21,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/multiple/Transaction2.kt",
+      "line": 22,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/multiple/Transaction2.kt",
+      "line": 23,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/multiple/Transaction2.kt",
+      "line": 24,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/multiple/Transaction2Interceptor.kt",
+      "line": 48,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/upload/UploadController.kt",
+      "line": 44,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/upload/UploadController.kt",
+      "line": 58,
+      "code": "K10003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/upload/UploadControllerSpec.kt",
+      "line": 3,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/upload/WholeBodyUploadController.kt",
+      "line": 38,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/session/ShoppingController.kt",
+      "line": 47,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/session/ShoppingController.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/session/ShoppingController.kt",
+      "line": 60,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/sse/HeadlineClient.kt",
+      "line": 18,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/sse/HeadlineController.kt",
+      "line": 18,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/sse/HeadlineController.kt",
+      "line": 35,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/streaming/HeadlineController.kt",
+      "line": 27,
+      "code": "K03003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/streaming/HeadlineFlowController.kt",
+      "line": 41,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/streaming/HeadlineFlowController.kt",
+      "line": 54,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/streaming/HeadlineFlowControllerSpec.kt",
+      "line": 5,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/taskexecutors/TaskExecutorsBlockingTest.kt",
+      "line": 17,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/web/router/routematch/RouteMatchTest.kt",
+      "line": 21,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/writable/TemplateController.kt",
+      "line": 39,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/writable/TemplateController.kt",
+      "line": 39,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/writable/TemplateController.kt",
+      "line": 50,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/http/client/SuspendClientSpec.kt",
+      "line": 50,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/http/server/defaults/InterfaceDefaultArgumentsTest.kt",
+      "line": 54,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/http/server/executeon/SuspendExecuteOnTest.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/http/server/executeon/SuspendExecuteOnTest.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/http/server/executeon/SuspendResumptionTest.kt",
+      "line": 37,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/http/server/executeon/SuspendResumptionTest.kt",
+      "line": 38,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/http/server/executeon/SuspendResumptionTest.kt",
+      "line": 111,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/http/server/executeon/SuspendResumptionTest.kt",
+      "line": 111,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/http/server/executeon/SuspendThreadSelectionTest.kt",
+      "line": 61,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/http/server/executeon/SuspendThreadSelectionTest.kt",
+      "line": 64,
+      "code": "K19009"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/http/server/executeon/SuspendThreadSelectionTest.kt",
+      "line": 68,
+      "code": "K20001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/http/server/upload/KotlinUploadController.kt",
+      "line": 37,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/http/server/upload/KotlinUploadController.kt",
+      "line": 38,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/http/server/upload/KotlinUploadController.kt",
+      "line": 38,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/http/server/upload/KotlinUploadController.kt",
+      "line": 45,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/http/server/upload/KotlinUploadController.kt",
+      "line": 45,
+      "code": "K10006"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/property/MapFormatSpec.kt",
+      "line": 28,
+      "code": "K11003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/property/MapFormatSpec.kt",
+      "line": 29,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/property/MapFormatSpec.kt",
+      "line": 30,
+      "code": "K06008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/property/MapFormatSpec.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/property/MapFormatSpec.kt",
+      "line": 36,
+      "code": "K11003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/property/MapFormatSpec.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/property/MapFormatSpec.kt",
+      "line": 39,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/property/MapFormatSpec.kt",
+      "line": 44,
+      "code": "K11003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/property/MapFormatSpec.kt",
+      "line": 45,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/property/MapFormatSpec.kt",
+      "line": 46,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/property/MapFormatSpec.kt",
+      "line": 47,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/repeatable/RepeatableSpec.kt",
+      "line": 34,
+      "code": "K11003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/repeatable/RepeatableSpec.kt",
+      "line": 35,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/repeatable/RepeatableSpec.kt",
+      "line": 35,
+      "code": "K06008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/repeatable/RepeatableSpec.kt",
+      "line": 36,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/repeatable/RepeatableSpec.kt",
+      "line": 40,
+      "code": "K11003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/repeatable/RepeatableSpec.kt",
+      "line": 41,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/repeatable/RepeatableSpec.kt",
+      "line": 41,
+      "code": "K06008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/repeatable/RepeatableSpec.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/inject/visitor/beans/BeanIntrospectorSpec.kt",
+      "line": 17,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/retry/RetrySpec.kt",
+      "line": 10,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/retry/RetrySpec.kt",
+      "line": 19,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/retry/RetrySpec.kt",
+      "line": 36,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/retry/RetrySpec.kt",
+      "line": 52,
+      "code": "K06001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/scheduling/instrument/CoroutineController.kt",
+      "line": 12,
+      "code": "K03001"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/scheduling/instrument/CoroutineController.kt",
+      "line": 24,
+      "code": "K13003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/scheduling/instrument/CoroutineController.kt",
+      "line": 31,
+      "code": "K16007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/scheduling/instrument/CoroutineController.kt",
+      "line": 32,
+      "code": "K11003"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/scheduling/instrument/CoroutineController.kt",
+      "line": 38,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/scheduling/instrument/CoroutineController.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/validation/validator/ValidatorSpec.kt",
+      "line": 32,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/validation/validator/ValidatorSpec.kt",
+      "line": 32,
+      "code": "K06008"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/org/atinject/jakartatck/auto/Convertible.kt",
+      "line": 19,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/org/atinject/jakartatck/auto/Convertible.kt",
+      "line": 20,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/org/atinject/jakartatck/auto/DriversSeat.kt",
+      "line": 18,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/org/atinject/jakartatck/auto/Engine.kt",
+      "line": 18,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/org/atinject/jakartatck/auto/Seat.kt",
+      "line": 18,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/org/atinject/jakartatck/auto/Tire.kt",
+      "line": 18,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/org/atinject/jakartatck/auto/Tire.kt",
+      "line": 19,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/org/atinject/jakartatck/auto/Tire.kt",
+      "line": 105,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/org/atinject/jakartatck/auto/Tire.kt",
+      "line": 113,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/org/atinject/jakartatck/auto/V8Engine.kt",
+      "line": 18,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/org/atinject/jakartatck/auto/accessories/Cupholder.kt",
+      "line": 18,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/org/atinject/jakartatck/auto/accessories/SpareTire.kt",
+      "line": 18,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/org/atinject/jakartatck/auto/accessories/SpareTire.kt",
+      "line": 19,
+      "code": "K03007"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/org/atinject/javaxtck/auto/Tire.kt",
+      "line": 105,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite-kotlin/src/test/kotlin/org/atinject/javaxtck/auto/Tire.kt",
+      "line": 113,
+      "code": "K06004"
+    },
+    {
+      "file": "test-suite/src/main/java/example/micronaut/inject/visitor/AnnotatingVisitor.java",
+      "line": 36,
+      "code": "J10002"
+    },
+    {
+      "file": "test-suite/src/main/java/example/micronaut/inject/visitor/AnnotatingVisitor.java",
+      "line": 48,
+      "code": "J10002"
+    },
+    {
+      "file": "test-suite/src/main/java/example/micronaut/inject/visitor/AnnotatingVisitor.java",
+      "line": 54,
+      "code": "J10002"
+    },
+    {
+      "file": "test-suite/src/test/java/io/micronaut/docs/server/filters/TraceFilter.java",
+      "line": 40,
+      "code": "J08001"
+    },
+    {
+      "file": "test-suite/src/test/java/io/micronaut/docs/server/filters/TraceFilter.java",
+      "line": 44,
+      "code": "J06005"
+    },
+    {
+      "file": "test-suite/src/test/java/io/micronaut/test/lombok/FooBean.java",
+      "line": 9,
+      "code": "J15028"
+    }
+  ],
+  "excluded_paths": []
+}

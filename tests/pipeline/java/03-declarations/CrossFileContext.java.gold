@@ -1,0 +1,358 @@
+## Source
+// ===== file: lib/Value.kt =====
+package com.example.lib
+
+class Value(val n: Int)
+
+// ===== file: app/Main.java =====
+package com.example.app;
+
+class Main {
+    int sum(int a, int b) {
+        return a + b;
+    }
+
+    boolean isPositive(int n) {
+        return n > 0;
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer [lib/Value.kt]
+KT_PACKAGE_KW                7  "package"
+WHITESPACE                   1  " "
+IDENT                        3  "com"
+DOT                          1  "."
+IDENT                        7  "example"
+DOT                          1  "."
+IDENT                        3  "lib"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        5  "Value"
+L_PAREN                      1  "("
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "n"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+
+## CST [lib/Value.kt]
+KT_SOURCE_FILE
+  KT_PACKAGE_DIRECTIVE
+    KT_PACKAGE_KW "package"
+    KT_NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    KT_NAME_REF
+      IDENT "example"
+    DOT "."
+    KT_NAME_REF
+      IDENT "lib"
+  KT_CLASS_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Value"
+    KT_PRIMARY_CONSTRUCTOR
+      KT_CLASS_PARAM_LIST
+        L_PAREN "("
+        KT_CLASS_PARAM
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "n"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+        R_PAREN ")"
+  NEWLINE "\n"
+  NEWLINE "\n"
+
+## Lexer [app/Main.java]
+PACKAGE_KW                   7  "package"
+WHITESPACE                   1  " "
+IDENT                        3  "com"
+DOT                          1  "."
+IDENT                        7  "example"
+DOT                          1  "."
+IDENT                        3  "app"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        4  "Main"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        3  "sum"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+BOOLEAN_KW                   7  "boolean"
+WHITESPACE                   1  " "
+IDENT                       10  "isPositive"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "n"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "n"
+WHITESPACE                   1  " "
+GT                           1  ">"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST [app/Main.java]
+SOURCE_FILE
+  PACKAGE_DECL
+    PACKAGE_KW "package"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    DOT "."
+    NAME_REF
+      IDENT "app"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Main"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "sum"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "a"
+          COMMA ","
+          PARAM
+            PRIMITIVE_TYPE
+              WHITESPACE " "
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "b"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "a"
+              WHITESPACE " "
+              PLUS "+"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          BOOLEAN_KW "boolean"
+        NAME
+          WHITESPACE " "
+          IDENT "isPositive"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "n"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "n"
+              WHITESPACE " "
+              GT ">"
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "0"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (Main.sum)
+Body {
+  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "a" @Some(CstPtr { range: 51..56, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "b" @Some(CstPtr { range: 57..63, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 51..56, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 57..63, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 66..88, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 81..83, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 85..87, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Add, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 81..87, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Return(value: Idx::<Expr<'_>>(2), target: None) @Some(CstPtr { range: 66..88, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 64..94, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (Main.sum)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (Main.isPositive)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "n" @Some(CstPtr { range: 119..124, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 119..124, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 127..149, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["n"] }) @Some(CstPtr { range: 142..144, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 146..148, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Gt, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 142..148, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Return(value: Idx::<Expr<'_>>(2), target: None) @Some(CstPtr { range: 127..149, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 125..155, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (Main.isPositive)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: Main.sum
+  81..83      " a"                  Path                Int
+  85..87      " b"                  Path                Int
+  81..87      " a + b"              BinaryOp            Int
+  66..88      ""                    Return              Nothing
+  64..94      " {"                  Block               Unit
+
+## Inference: Main.isPositive
+  142..144    " n"                  Path                Int
+  146..148    " 0"                  Literal             Int
+  142..148    " n > 0"              BinaryOp            Boolean
+  127..149    ""                    Return              Nothing
+  125..155    " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: com.example.app
+
+explicit:
+
+on_demand:
+  Package(java.lang)

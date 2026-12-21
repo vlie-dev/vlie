@@ -1,0 +1,5888 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use smol_str::SmolStr;
+use vlie_hir::{Expr, ExprId, ScopeIdx};
+use vlie_resolve::{Namespace, ResolvedName, resolve_name_in_body, resolve_name_in_body_any};
+use vlie_salsa::{DeclOrigin, FqName, TypeId};
+use vlie_types::{CaptureSite, InferTy, Nullability, Type, TypeArg, TypeKind};
+
+use crate::context::{InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_type_params};
+
+use super::entry::object_type;
+
+// ── Path resolution ──────────────────────────────────────────────────────
+
+fn path_scope<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> ScopeIdx<'db> {
+    ctx.bwsm
+        .scopes
+        .expr_scopes
+        .get(&expr_id)
+        .copied()
+        .unwrap_or(ctx.bwsm.scopes.root)
+}
+
+fn path_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    resolve_name_in_body(
+        ctx.db,
+        ctx.fim(),
+        ctx.func,
+        &ctx.bwsm,
+        scope,
+        name,
+        Namespace::Value,
+        &crate::InferredSupertypes,
+    )
+}
+
+// JLS §6.5.6.1: a bare, uncalled identifier (this is `infer_path`, never
+// a call callee — a call's name lives directly on `Expr::Call::method_name`
+// and never routes through here) resolves in the *field* namespace, never
+// the method namespace, even when a same-named method is also a visible
+// candidate. `members_over_type_closure_impl` seeds `owner`'s own
+// declarations first, so an own-class method of the same name as an
+// *inherited* field sorted ahead of it here — typing the read as the
+// method (effectively `Object`/`Error`) instead of the field it
+// shadows. Preferring the first field/property/enum-constant candidate,
+// falling back to whatever else is present, fixes this without
+// narrowing what `resolve_name_in_body` returns for other callers.
+fn value_candidate<'db>(
+    ctx: &InferenceContext<'db>,
+    candidates: &[ResolvedName<'db>],
+) -> ResolvedName<'db> {
+    candidates
+        .iter()
+        .find(|c| match c {
+            ResolvedName::Member {
+                owner,
+                member_index,
+            }
+            | ResolvedName::Extension {
+                receiver: owner,
+                member_index,
+            } => member_is_value(ctx, *owner, *member_index),
+            _ => false,
+        })
+        .or_else(|| candidates.first())
+        .cloned()
+        .unwrap_or(ResolvedName::Error)
+}
+
+pub(super) fn resolve_value_path<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    name: &str,
+) -> ResolvedName<'db> {
+    value_candidate(ctx, &path_candidates(ctx, path_scope(ctx, expr_id), name))
+}
+
+pub(super) fn infer_path<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    segments: &[SmolStr],
+) -> InferTy<'db> {
+    if segments.is_empty() {
+        return ctx.error_ty();
+    }
+    let scope = path_scope(ctx, expr_id);
+    let name = &segments[0];
+    let candidates = vlie_common::alloc_stats::measure_allocs(
+        vlie_common::alloc_stats::Phase::ResolveNameInBody,
+        || path_candidates(ctx, scope, name),
+    );
+
+    // J06003: a simple name inherited from two unrelated supertypes (two
+    // interfaces each declaring `x`) resolves to two *field/constant*
+    // members with distinct owners — an ambiguous reference. Java-only.
+    //
+    // Restricted to field/property/enum-constant candidates: a bare
+    // identifier read (not a call) always resolves to a field when one is
+    // visible (JLS §6.5.6.1 — a field shadows a same-named method for
+    // simple-name value resolution), so a method reached alongside a field
+    // of the same name is never a real ambiguity. Before this filter, any
+    // inherited method whose *shape* (arity + param types) happened to
+    // differ from every other same-name candidate the shadowing walk had
+    // already claimed (e.g. `Traversable.map(Function)`, reached past a
+    // field also named `map`) counted as "a distinct owner" here just like
+    // a genuine diamond field would, misreporting an ordinary
+    // `this.map.someFieldMethod()`-style field access as ambiguous.
+    if matches!(ctx.fim().language, vlie_common::Language::Java) {
+        let mut owners = candidates.iter().filter_map(|c| match c {
+            ResolvedName::Member {
+                owner,
+                member_index,
+            } => {
+                let decl = ctx.type_decl(*owner);
+                let is_field_like = decl
+                    .members(ctx.db)
+                    .get(*member_index as usize)
+                    .is_some_and(|m| {
+                        matches!(
+                            m.kind,
+                            vlie_def::MemberDeclKind::Field { .. }
+                                | vlie_def::MemberDeclKind::Property { .. }
+                                | vlie_def::MemberDeclKind::EnumConstant { .. }
+                        )
+                    });
+                is_field_like.then_some(*owner)
+            }
+            _ => None,
+        });
+        if let Some(first) = owners.next()
+            && owners.any(|o| o != first)
+        {
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::new(
+                    vlie_common::DiagnosticKind::AmbiguousReference,
+                    ctx.expr_diagnostic_range(expr_id),
+                ));
+        }
+    }
+
+    // An unresolved single-segment base splits two ways: if it heads a dotted
+    // field-access chain it is a *qualifier* (J06001); otherwise it is a value
+    // name (J06004). Classifying the qualifier first keeps J06004 from
+    // mis-reporting a package/type qualifier segment (`com` in
+    // `com.nosuch.Pkg.field`) as an unknown value.
+    if candidates.is_empty()
+        && segments.len() == 1
+        && matches!(ctx.fim().language, vlie_common::Language::Java)
+    {
+        match classify_qualifier(ctx, expr_id) {
+            QualifierOutcome::UnresolvedSegment(seg, range) => {
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::UnresolvedQualifierSegment,
+                        range,
+                        [seg],
+                    ));
+            }
+            QualifierOutcome::UnresolvedValueQualifier(seg, range) => {
+                if !report_bare_name_inaccessible(ctx, scope, name, expr_id) {
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_common::Diagnostic::with_args(
+                            vlie_common::DiagnosticKind::UnresolvedQualifierSegment,
+                            range,
+                            [seg],
+                        ));
+                }
+            }
+            QualifierOutcome::Ambiguous(range) => {
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::new(
+                        vlie_common::DiagnosticKind::AmbiguousReference,
+                        range,
+                    ));
+            }
+            // The qualifier resolves (a prefix names a type or every segment is a
+            // real package) — nothing to report for the base here.
+            QualifierOutcome::Resolved => {}
+            // Not a qualifier → J06004, guarded like J06006 (only sound when the
+            // enclosing type's supertype chain is fully resolved, so the name is
+            // not an inherited member of a type we could not load).
+            QualifierOutcome::NotQualifier => {
+                if !name_resolves_as_type(ctx, name, ctx.expr_position(expr_id))
+                    && !file_declares_type_named(ctx, name.as_str())
+                    && !file_declares_enum_constant_named(ctx, name.as_str())
+                    && !super::entry::in_scope_type_param_names(ctx).contains(name.as_str())
+                    && enclosing_supertypes_fully_resolved(ctx)
+                    // Resolve-then-flag: `resolve_name_in_body` returned empty above,
+                    // but that also happens when a name exists and was filtered for
+                    // visibility. Check the unfiltered tower before concluding
+                    // "unresolved" — a name that exists but is inaccessible gets
+                    // J04001/J04006, never the misleading "cannot find symbol".
+                    && !report_bare_name_inaccessible(ctx, scope, name, expr_id)
+                {
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_common::Diagnostic::with_args(
+                            vlie_common::DiagnosticKind::UnresolvedName,
+                            ctx.expr_diagnostic_range(expr_id),
+                            [name.clone()],
+                        ));
+                }
+            }
+        }
+    }
+
+    // K06004 (bare-name category): a Kotlin bare reference that resolves to no
+    // value anywhere in the tower. The resolver already covers locals, implicit
+    // receivers, class members, extensions, top-level functions, and the import
+    // map; the guards below add the categories it does not surface as candidates
+    // (a same-file top-level property, an in-scope type or type parameter, a
+    // same-file/enum classifier) and, for a dotted receiver, defer to the
+    // qualifier walk so a package/type prefix is never mis-flagged.
+    if candidates.is_empty()
+        && segments.len() == 1
+        && matches!(
+            ctx.fim().language,
+            vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
+        )
+        // `it` is the implicit single parameter of an enclosing param-less lambda —
+        // a resolved binding, whether used bare or as a dotted receiver.
+        && !is_implicit_lambda_it(ctx, expr_id, name)
+        // A `context(...)` parameter of an enclosing function/property is a resolved
+        // binding the body resolver does not yet surface.
+        && !name_is_enclosing_context_parameter(ctx, expr_id)
+    {
+        match kotlin_classify_qualifier(ctx, expr_id) {
+            KtQualifier::UnresolvedSegment(seg, range) => {
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::KUnresolvedReference,
+                        range,
+                        [seg],
+                    ));
+            }
+            KtQualifier::Resolved => {}
+            KtQualifier::NotQualifier => {
+                if !name_resolves_as_type(ctx, name, ctx.expr_position(expr_id))
+                    && !file_declares_type_named(ctx, name.as_str())
+                    && !file_declares_enum_constant_named(ctx, name.as_str())
+                    && !file_declares_top_level_value_named(ctx, name.as_str())
+                    && !super::entry::in_scope_type_param_names(ctx).contains(name.as_str())
+                    && enclosing_supertypes_fully_resolved(ctx)
+                    // Resolve-then-flag: see the matching Java guard above.
+                    && !report_bare_name_inaccessible(ctx, scope, name, expr_id)
+                {
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_common::Diagnostic::with_args(
+                            vlie_common::DiagnosticKind::KUnresolvedReference,
+                            ctx.expr_diagnostic_range(expr_id),
+                            [name.clone()],
+                        ));
+                }
+            }
+        }
+    }
+
+    let mut resolved = value_candidate(ctx, &candidates);
+    // A bare, single-segment name that is not a value but names a *type* is a
+    // static-access receiver (`Outer.Inner`, `System.out`). Resolve it as a type
+    // so member and nested-type access on it reach a real owner — which is what
+    // lets static-member typing, J06006, and J04004 see through the receiver
+    // instead of poisoning it to `error`. The J06001/J06004 classification above
+    // has already run against the empty *value* candidate set, so this does not
+    // perturb "cannot find symbol".
+    // A package function sharing a classifier's name supplies no value for
+    // the left side of a qualified access or callable reference.
+    let function_qualifier = !super::flow::is_java(ctx)
+        && ctx.kotlin_sites().qualifier_names.contains(&expr_id)
+        && matches!(resolved, ResolvedName::Member { owner, member_index }
+            if ctx.type_decl(owner).is_kotlin_file_facade(ctx.db)
+                && ctx.type_decl(owner).member(ctx.db, member_index)
+                    .is_some_and(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. })));
+    if (matches!(resolved, ResolvedName::Error) || function_qualifier)
+        && segments.len() == 1
+        && let Some(tid) = resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
+    {
+        // J04006 / K04004: `resolve_type_ref_to_id` (unlike `resolve_name_in_body`)
+        // never filters by visibility — it is the general TypeRef resolver, shared
+        // with declaration positions where "found but inaccessible" is exactly what
+        // must be reported, not silently dropped. So a bare type reference here
+        // needs its own resolve-then-flag check; nothing downstream re-derives it.
+        let range = ctx.expr_diagnostic_range(expr_id);
+        report_inaccessible_type(ctx, tid, range);
+        resolved = ResolvedName::Type(tid);
+    }
+    ctx.in_progress
+        .path_resolutions
+        .insert(expr_id, resolved.clone());
+
+    match resolved {
+        ResolvedName::ScriptProperty { file, item_index } => {
+            let Some(sf) = ctx.db.lookup_file(file) else {
+                return ctx.error_ty();
+            };
+            let Some(vlie_def::Item::Property(property)) =
+                ctx.declarations(sf).items.get(item_index as usize)
+            else {
+                return ctx.error_ty();
+            };
+            property
+                .type_ref
+                .as_ref()
+                .map(|ty| InferTy::Resolved(resolve_type_ref_impl(ctx.db, ctx.fim(), ty)))
+                .unwrap_or_else(|| ctx.error_ty())
+        }
+        // A captured local is typed in the body that declares it, the method
+        // creating the anonymous class; its binding id means nothing here.
+        ResolvedName::Captured { owner, binding } => crate::inference_cyclic(ctx.db, owner)
+            .binding_types
+            .get(binding)
+            .copied()
+            .map(InferTy::Resolved)
+            .unwrap_or_else(|| ctx.error_ty()),
+        ResolvedName::Local(b) => {
+            let base = ctx
+                .binding_types
+                .get(&b)
+                .cloned()
+                .unwrap_or_else(|| ctx.error_ty());
+            // Apply active smart-cast narrowings — local references reach here
+            // as paths, so this is where narrowing takes effect on reads.
+            if let InferTy::Resolved(ty) = &base {
+                return InferTy::Resolved(local_smartcast(ctx, expr_id, b, *ty));
+            }
+            base
+        }
+        ResolvedName::Type(tid) => {
+            // K06005: a Kotlin classifier standing in bare value position (not the
+            // receiver of a dot access, the callee of a call, or the left side of a
+            // callable reference) is a wrong-kind reference — a value was required.
+            // Value-namespace resolution already failed above, so an `object` (a
+            // real value) never reaches here; only a plain classifier does.
+            if segments.len() == 1
+                && matches!(
+                    ctx.fim().language,
+                    vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
+                )
+                && classifier_is_not_a_value(ctx, tid)
+                && kotlin_classifier_in_value_position(ctx, expr_id)
+            {
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::KResolutionToClassifier,
+                        ctx.expr_diagnostic_range(expr_id),
+                        [name.clone()],
+                    ));
+            }
+            // A bare name resolving to a type is a static type reference — record
+            // it so a following `.Nested` access is seen as static, not instance
+            // (K06006).
+            ctx.in_progress.record_type_name(expr_id, tid);
+            // A class javac can't read from its class file completes as an
+            // erroneous symbol, so nothing selected from it reports again;
+            // its use is J06009 (`report_unreadable`).
+            if vlie_def::class_file_unreadable(ctx.db, tid, ctx.func.file(ctx.db)).is_some() {
+                return ctx.error_ty();
+            }
+            InferTy::Resolved(Type::new(
+                ctx.db,
+                TypeKind::Applied {
+                    base: tid,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            ))
+        }
+        ResolvedName::Extension {
+            receiver,
+            member_index,
+        } => {
+            let Some(ty) = super::receivers::extension_type(ctx, None) else {
+                return ctx.error_ty();
+            };
+            let base = member_type_from_index_via_receiver(ctx, receiver, member_index, ty);
+            member_smartcast(ctx, expr_id, name, receiver, member_index, base)
+        }
+        ResolvedName::Member {
+            owner,
+            member_index,
+        } => {
+            // Keep the selected field for recovery even if its implicit
+            // receiver lies across a static boundary.
+            if segments.len() == 1
+                && super::flow::is_java(ctx)
+                && is_instance_field(ctx, owner, member_index)
+                && member_scope_is_static_context(ctx, owner)
+            {
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::NonStaticReferenceFromStaticContext,
+                        ctx.expr_diagnostic_range(expr_id),
+                        [name.clone()],
+                    ));
+            }
+            // An unqualified reference to a field/property declared on a
+            // *superclass* of the enclosing type must substitute that
+            // superclass's own type parameters with the enclosing type's
+            // actual arguments (`class Grand<N> { N wrapped; }` inherited by
+            // `Leaf extends Grand<Concrete>` — inside `Leaf`, bare `wrapped`
+            // is `Concrete`, not the unsubstituted `N`). Without this, the
+            // field kept its raw type-parameter type, which later fell
+            // through to a same-named sibling method on the enclosing class
+            // during overload resolution instead of the real member on
+            // `Concrete`.
+            let base = member_type_from_index_via_receiver(
+                ctx,
+                owner,
+                member_index,
+                implicit_receiver_for_owner(ctx, owner),
+            );
+            // K17001 / member-property smart cast: an unqualified member property
+            // read under an active narrowing guard is narrowed when the property
+            // is stable, or reported as impossible when it is not.
+            if segments.len() == 1 {
+                member_smartcast(ctx, expr_id, name, owner, member_index, base)
+            } else {
+                base
+            }
+        }
+        _ => ctx.error_ty(),
+    }
+}
+
+/// Whether any enum in the file declares a constant named `name`. Enum-constant
+/// **case labels** (`case A ->`) lower to bare value paths that do not resolve
+/// through the ordinary scope chain (they resolve against the switch scrutinee's
+/// enum type), so `UnresolvedName` (J06004) must not fire on them.
+fn file_declares_enum_constant_named<'db>(ctx: &InferenceContext<'db>, name: &str) -> bool {
+    use vlie_def::{ClassItem, Item, MemberItem};
+
+    fn class_has_constant(cls: &ClassItem, name: &str) -> bool {
+        cls.members.iter().any(|m| match m {
+            MemberItem::EnumConstant(c) => c.name.as_str() == name,
+            MemberItem::Nested(nested) => class_has_constant(nested, name),
+            _ => false,
+        })
+    }
+
+    let Some(sf) = ctx.db.lookup_file(ctx.func.file(ctx.db)) else {
+        return false;
+    };
+    ctx.declarations(sf).items.iter().any(|it| match it {
+        Item::Class(cls) => class_has_constant(cls, name),
+        _ => false,
+    })
+}
+
+/// The `TypeId` a bare, unqualified `name` resolves to as a **type** (source or
+/// classpath), if any. A bare type name in value position is a static-access
+/// receiver (`System.out`, `Outer.Inner`), so resolving it lets member and
+/// nested-type access proceed on a real owner. Also the use-site fallback a
+/// bare Kotlin constructor-call callee (`Foo(...)`) needs: `resolve_name_in_body`
+/// never surfaces `ResolvedName::Type` for `Namespace::Value` (a class name is
+/// not itself a value), so `infer_call_combine` re-resolves the callee as a type
+/// once ordinary value resolution comes up empty (see its call site). `at`
+/// is where the name is written; see [`local_class_type_id`].
+pub(super) fn resolve_name_as_type_id<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &str,
+    at: Option<rowan::TextSize>,
+) -> Option<TypeId<'db>> {
+    match body_scope_type_name(ctx, name, at)? {
+        crate::context::BodyTypeName::Class(tid) => Some(tid),
+        crate::context::BodyTypeName::TypeVariable { .. } => None,
+    }
+}
+
+/// A simple type name in the signature of `ctx.func`, a member of a local
+/// or anonymous class, as the scopes around the class give it
+/// (`supertypes::body_class_signature_name`). jetty's `new Rule() { Handler
+/// matchAndApply(Handler input) }` names `Rule.Handler`, which the class
+/// inherits, over an imported `Handler`. Another local class of a declaring
+/// body is the one in scope where the class is declared, so of spring's
+/// `ExtendedBeanInfoTests`, which declares a `class C` in each of several
+/// blocks, each block's classes name its own `C`.
+pub(super) fn inner_signature_type_name<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &str,
+) -> Option<crate::context::BodyTypeName<'db>> {
+    innermost_class(ctx).and_then(|class| body_class_signature_type_name(ctx, class, name))
+}
+
+/// What the simple type name `name`, written in the body, names when no local
+/// class or type variable of the method does: javac's `Resolve.findType` walk
+/// over the classes around the body, innermost first, then the file's imports
+/// and package. In each class a member type it declares comes first, then its
+/// own type variable, then a member type it inherits, so `Item` inside
+/// `class Box<Item>` is the type variable beside a class `Item` the package
+/// or an import names (JLS 6.4.1). `at` is where the name is written; see
+/// [`local_class_type_id`].
+fn body_scope_type_name<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &str,
+    at: Option<rowan::TextSize>,
+) -> Option<crate::context::BodyTypeName<'db>> {
+    use crate::context::BodyTypeName;
+    // JLS §6.5.5/§6.4.1: a member type declared or inherited by the
+    // enclosing class shadows a same-package top-level type (and a
+    // single-type import) of the same simple name — one of the enclosing
+    // class's own nested types (declared directly, or inherited from a
+    // supertype) — `ClosedConnection` used unqualified inside
+    // `ProxyConnection`, which declares it — must be checked *before*
+    // ordinary import/package resolution, not only as a fallback once that
+    // finds nothing. Checked first here (previously last), this is what
+    // makes a bare `Item` inside `Queue`'s own body resolve to `Queue`'s own
+    // nested `class Item` rather than an unrelated same-package top-level
+    // `interface Item`, when both exist.
+    // Every class enclosing the code adds its member types to the scope,
+    // innermost first (JLS 6.4.1), so a member class's body sees a static
+    // member type of the class around it. The scopes a body adds come first,
+    // each local class and each class around the body in the order javac
+    // meets them: `Local.ONE` names a local enum's constant.
+    if let Some(found) =
+        crate::supertypes::body_scope_name(ctx.db, ctx.view, ctx.func, &ctx.bwsm.body, name, at)
+    {
+        return Some(found);
+    }
+    for class in vlie_resolve::enclosing_type_ids(ctx.db, ctx.func) {
+        if let Some(index) = vlie_hir::class_type_params(ctx.db, ctx.view, class)
+            .iter()
+            .position(|tp| tp.name.as_str() == name)
+        {
+            return match crate::supertypes::declared_nested_type_in(ctx.db, ctx.view, class, name) {
+                Some(tid) => Some(BodyTypeName::Class(tid)),
+                // A class file holds at most `u16::MAX` type parameters.
+                None => Some(BodyTypeName::TypeVariable {
+                    owner: class,
+                    index: u16::try_from(index).ok()?,
+                }),
+            };
+        }
+        if let Some(tid) = nested_type_in(ctx.db, ctx.view, class, name) {
+            return Some(BodyTypeName::Class(tid));
+        }
+    }
+    let type_ref = vlie_def::TypeRef::named([], vlie_def::Name::new(name));
+    vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), &type_ref).map(BodyTypeName::Class)
+}
+
+use crate::supertypes::nested_type_in;
+
+/// Whether `name` resolves to a **type** (source or classpath). A bare type name
+/// in value position is a static-access receiver (`System.out`, `Math.max`) or a
+/// misused type (`UnexpectedType`, J08006) — never `UnresolvedName`, so J06004
+/// must not fire on it. `at` is where the name is written; see
+/// [`local_class_type_id`].
+fn name_resolves_as_type<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &str,
+    at: Option<rowan::TextSize>,
+) -> bool {
+    resolve_name_as_type_id(ctx, name, at).is_some()
+}
+
+/// Whether the enclosing type's whole supertype chain resolves. A bare value
+/// name can be an inherited field, so [`UnresolvedName`] (J06004) is only sound
+/// when no enclosing supertype is unresolved — the same conservatism as
+/// [`UnresolvedField`] (J06006). A member class's body also sees what every
+/// class enclosing it inherits, so each one's chain must resolve. Returns
+/// `true` when there is no enclosing class (a top-level function has no
+/// inherited members to miss).
+fn enclosing_supertypes_fully_resolved<'db>(ctx: &InferenceContext<'db>) -> bool {
+    use vlie_def::Item;
+    let file_id = ctx.func.file(ctx.db);
+    let Some(sf) = ctx.db.lookup_file(file_id) else {
+        return false;
+    };
+    let tree = ctx.declarations(sf);
+    // The file's own scope sits in no class: no inherited members.
+    let Some(item_loc) = ctx.func.item_loc(ctx.db) else {
+        return true;
+    };
+    if !matches!(
+        tree.items.get(item_loc.top_level as usize),
+        Some(Item::Class(_))
+    ) {
+        return true; // top-level function: no inherited members
+    }
+    (0..=item_loc.nesting.len()).rev().all(|depth| {
+        let loc = vlie_def::ItemLoc {
+            top_level: item_loc.top_level,
+            nesting: item_loc.nesting[..depth].into(),
+        };
+        let fqn = vlie_def::compute_fqn(file_id, tree, &loc);
+        if fqn.class_path.is_empty() {
+            return false;
+        }
+        let tid = TypeId::new(ctx.db, DeclOrigin::Source(file_id), fqn);
+        let self_ty = Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: tid,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        supertypes_fully_resolved(ctx, self_ty)
+    })
+}
+
+/// A body class has its own receiver even when its creator is static. Read
+/// the member of this body before consulting the root item tree (JLS 8.1.3).
+fn body_is_static<'db>(ctx: &InferenceContext<'db>, func: vlie_hir::FunctionLoc<'db>) -> bool {
+    use vlie_def::{MemberItem, Modifiers};
+    if func.inner_step(ctx.db).is_some() {
+        return vlie_hir::is_static_inner_member(ctx.db, func)
+            || vlie_hir::anonymous_method_item(ctx.db, func)
+                .is_some_and(|m| m.modifiers.contains(Modifiers::STATIC));
+    }
+    let Some(sf) = ctx.db.lookup_file(func.file(ctx.db)) else {
+        return false;
+    };
+    match func.class_member(ctx.db, ctx.declarations(sf)) {
+        Some(MemberItem::Method(m)) => m.modifiers.contains(Modifiers::STATIC),
+        Some(MemberItem::Field(f)) => f.modifiers.contains(Modifiers::STATIC),
+        Some(MemberItem::Initializer(i)) => i.is_static,
+        _ => vlie_hir::is_enum_constant(ctx.db, func),
+    }
+}
+
+/// Lexical owners, innermost first, paired with whether a static boundary
+/// separates the use from that instance. A static class cuts off its outer
+/// instance only after its own members have been considered.
+pub(super) fn lexical_enclosing_classes<'db>(
+    ctx: &InferenceContext<'db>,
+) -> Vec<(TypeId<'db>, bool)> {
+    use vlie_hir::InnerClass;
+    let db = ctx.db;
+    let mut classes = Vec::new();
+    let mut crossed = false;
+    let mut func = ctx.func;
+    while let Some(class) = func.inner_class(db) {
+        crossed |= body_is_static(ctx, func);
+        func = func.parent(db);
+        let creator = vlie_hir::function_body(db, func);
+        for layer in vlie_resolve::resolve::class_layers(&creator.body, class) {
+            let tid = match layer {
+                InnerClass::Local(index) => {
+                    let Some(tid) = vlie_hir::local_class_type_id(db, &creator.body, func, index)
+                    else {
+                        continue;
+                    };
+                    tid
+                }
+                InnerClass::Anonymous(index) => vlie_hir::anonymous_class_type_id(db, func, index),
+            };
+            classes.push((tid, crossed));
+            crossed |= !vlie_hir::is_inner_body_class(db, tid);
+        }
+    }
+    crossed |= body_is_static(ctx, func);
+    for tid in vlie_resolve::enclosing_type_ids(db, func) {
+        classes.push((tid, crossed));
+        crossed |= !ctx.type_decl(tid).is_inner_class(db);
+    }
+    classes
+}
+
+pub(super) fn immediate_body_is_static<'db>(ctx: &InferenceContext<'db>) -> bool {
+    body_is_static(ctx, ctx.func)
+}
+
+/// A simple member name can use an instance that inherits the member.
+pub(super) fn member_scope_is_static_context<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+) -> bool {
+    super::flow::is_java(ctx)
+        && lexical_enclosing_classes(ctx)
+            .into_iter()
+            .find(|&(class, _)| declares_or_inherits(ctx, class, owner))
+            .is_some_and(|(_, crossed)| crossed)
+}
+
+/// J07001 for `Type.field` naming an instance field (JLS 15.11.1): a type
+/// name supplies no instance, so the access is a static context whatever
+/// code it sits in. Java only, where a type receiver is never a companion.
+fn report_instance_field_through_type<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver_expr: ExprId<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+    field_name: &str,
+) {
+    if matches!(ctx.fim().language, vlie_common::Language::Java)
+        && ctx.in_progress.is_type_name(receiver_expr)
+        && is_instance_field(ctx, owner, member_index)
+    {
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::NonStaticReferenceFromStaticContext,
+                ctx.expr_diagnostic_range(expr_id),
+                [SmolStr::new(field_name)],
+            ));
+    }
+}
+
+/// Whether `class` is `owner` or has it among its supertypes.
+fn declares_or_inherits<'db>(
+    ctx: &InferenceContext<'db>,
+    class: TypeId<'db>,
+    owner: TypeId<'db>,
+) -> bool {
+    let db = ctx.db;
+    let mut stack = vec![class];
+    let mut seen: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
+    while let Some(next) = stack.pop() {
+        if next == owner {
+            return true;
+        }
+        if !seen.insert(next) {
+            continue;
+        }
+        stack.extend(crate::direct_supertypes(db, ctx.view, next));
+    }
+    false
+}
+
+/// Whether the function currently under inference carries the `inline` modifier —
+/// covering both a top-level `inline fun` and an `inline` method of a top-level
+/// class. Not applicable to anonymous-class members.
+pub(super) fn enclosing_is_inline<'db>(ctx: &InferenceContext<'db>) -> bool {
+    if ctx.func.inner_class(ctx.db).is_some() {
+        return false;
+    }
+    let Some(sf) = ctx.db.lookup_file(ctx.func.file(ctx.db)) else {
+        return false;
+    };
+    let tree = ctx.declarations(sf);
+    ctx.func
+        .function_item(ctx.db, tree)
+        .is_some_and(|f| f.modifiers.is_inline())
+}
+
+/// The `context(...)` parameters (Kotlin 2.4+) declared directly on the
+/// function currently under inference — the nearest enclosing context-
+/// parameter scope for a call — covering both a top-level `fun` and a method
+/// of a top-level class. Conservatively empty for an anonymous-class member
+/// (no resolvable item-tree entry, matching `enclosing_is_inline`'s
+/// treatment) and for any declaration that carries no `context(...)` clause.
+///
+/// A lambda body shares its enclosing function's `Body`/`FunctionLoc` (Kotlin
+/// lambdas are not their own `FunctionLoc`), so a call inside a lambda already
+/// resolves against this same enclosing scope with no extra walking needed.
+pub(super) fn enclosing_context_params<'db>(
+    ctx: &InferenceContext<'db>,
+) -> Box<[vlie_def::ParamItem]> {
+    if ctx.func.inner_class(ctx.db).is_some() {
+        return Box::new([]);
+    }
+    let Some(sf) = ctx.db.lookup_file(ctx.func.file(ctx.db)) else {
+        return Box::new([]);
+    };
+    let tree = ctx.declarations(sf);
+    ctx.func
+        .function_item(ctx.db, tree)
+        .map(|f| f.context_params.clone())
+        .unwrap_or_default()
+}
+
+/// Whether member `member_index` of `owner` is `static` (or otherwise usable
+/// without an instance — enum constants). Returns `false` when the owner cannot
+/// be resolved from source, so a missing modifier never yields a false positive.
+/// Whether the member at `member_index` of `owner` is a **value** member — a
+/// property or field whose own type is the type of a bare reference to it — as
+/// opposed to a method (whose reference is a call). Used to decide whether a
+/// callee that resolved to a member is a value being invoked. A classpath owner
+/// (no source item tree) returns `false` (under-report).
+pub(super) fn member_is_value<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> bool {
+    use vlie_def::{MemberItem, class_item_for_fqn};
+    let owner_fqn = owner.fqn(ctx.db);
+    let DeclOrigin::Source(file_id) = owner.origin(ctx.db) else {
+        return false;
+    };
+    let Some(sf) = ctx.db.lookup_file(file_id) else {
+        return false;
+    };
+    let tree = ctx.declarations(sf);
+    let Some(cls) = class_item_for_fqn(tree, &owner_fqn) else {
+        return false;
+    };
+    matches!(
+        cls.members.get(member_index as usize),
+        Some(MemberItem::Property(_) | MemberItem::Field(_))
+    )
+}
+
+/// Only fields need an instance here. In particular a class file represents
+/// an enum constant by its own member kind (JLS 8.9.3).
+fn is_instance_field<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> bool {
+    use vlie_def::{MemberDeclKind, MemberItem, Modifiers};
+    if vlie_hir::is_local_or_anonymous(ctx.db, owner) {
+        let members = vlie_hir::local_or_anon_members(ctx.db, owner);
+        return matches!(
+            members.as_deref().and_then(|items| items.get(member_index as usize)),
+            Some(MemberItem::Field(f)) if !f.modifiers.contains(Modifiers::STATIC)
+        );
+    }
+    ctx.type_decl(owner)
+        .member(ctx.db, member_index)
+        .is_some_and(|m| {
+            matches!(
+                m.kind,
+                MemberDeclKind::Field { .. } | MemberDeclKind::Property { .. }
+            ) && !m.modifiers.contains(Modifiers::STATIC)
+        })
+}
+
+/// Whether a Java private declaration of `owner`'s is out of reach of the
+/// body under inference (JLS 6.6.1): it is accessible only inside the
+/// top-level class that encloses it, not anywhere in its file, which is
+/// Kotlin's rule for a private top-level declaration and the file-wide
+/// `visible_by_origin` check's.
+fn java_private_denied<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    visibility: vlie_def::Visibility,
+) -> bool {
+    matches!(ctx.fim().language, vlie_common::Language::Java)
+        && visibility == vlie_def::Visibility::Private
+        // Body-local owners are in the enclosing nest. Their synthetic
+        // names omit both the package and the top-level class (JLS 6.6.1).
+        && !vlie_hir::is_local_or_anonymous(ctx.db, owner)
+        && enclosing_owner_type_id(ctx).is_some_and(|from| {
+            let (from, owner) = (from.fqn(ctx.db), owner.fqn(ctx.db));
+            from.package != owner.package || from.class_path.first() != owner.class_path.first()
+        })
+}
+
+/// J04001 (Java) / K04002 (Kotlin) — flag an access to member `member_index`
+/// of `owner` whose visibility forbids it from the current file/package (JLS
+/// §6.6). The member is already resolved, so we report the access violation
+/// without poisoning the binding.
+///
+/// Reads visibility straight from the item tree at the resolved index (the same
+/// index space `field_resolutions`/`call_resolutions` store); `protected` is not
+/// flagged (its subclass rule is conservatively treated as always-visible,
+/// matching `vlie_resolve::is_visible`). This walk is shared across both
+/// languages — the emitted diagnostic code is picked by `ctx.fim().language`.
+fn member_visibility_and_name<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Option<(vlie_def::Visibility, SmolStr)> {
+    use vlie_def::{MemberItem, class_item_for_fqn};
+
+    let owner_fqn = owner.fqn(ctx.db);
+    match owner.origin(ctx.db) {
+        DeclOrigin::Source(decl_file_id) => {
+            let decl_sf = ctx.db.lookup_file(decl_file_id)?;
+            let tree = ctx.declarations(decl_sf);
+            class_item_for_fqn(tree, &owner_fqn).and_then(|cls| {
+                match cls.members.get(member_index as usize) {
+                    Some(MemberItem::Field(f)) => {
+                        Some((f.visibility, SmolStr::new(f.name.as_str())))
+                    }
+                    Some(MemberItem::Method(m)) => {
+                        Some((m.visibility, SmolStr::new(m.name.as_str())))
+                    }
+                    Some(MemberItem::Property(p)) => {
+                        Some((p.visibility, SmolStr::new(p.name.as_str())))
+                    }
+                    _ => None,
+                }
+            })
+        }
+        // A classpath member's access comes from its class file (REQ-9771).
+        // Kotlin reads a compiled class through its metadata view, which
+        // waits with Kotlin conformance, so only Java code is checked here.
+        DeclOrigin::Bytecode if matches!(ctx.fim().language, vlie_common::Language::Java) => ctx
+            .type_decl(owner)
+            .member(ctx.db, member_index)
+            .map(|m| (m.visibility, SmolStr::new(m.name.as_str()))),
+        _ => None,
+    }
+}
+
+pub(super) fn check_member_visible<'db>(
+    ctx: &mut InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+    expr_id: ExprId<'db>,
+) {
+    // A member of a Kotlin file's facade is a top-level declaration.
+    if let DeclOrigin::Source(decl_file_id) = owner.origin(ctx.db)
+        && ctx.type_decl(owner).is_kotlin_file_facade(ctx.db)
+    {
+        check_top_level_visible(ctx, decl_file_id, member_index, expr_id);
+        return;
+    }
+    let Some((visibility, member_name)) = member_visibility_and_name(ctx, owner, member_index)
+    else {
+        return;
+    };
+    if visibility == vlie_def::Visibility::Internal
+        && matches!(owner.origin(ctx.db), DeclOrigin::Source(_))
+        && !super::flow::is_java(ctx)
+        && matches!(
+            &ctx.bwsm.body.exprs[expr_id],
+            vlie_hir::Expr::FieldAccess { .. }
+        )
+    {
+        // The Kotlin visibility visitor places the diagnostic on the member name.
+        return;
+    }
+    let constructor = member_name == vlie_def::CONSTRUCTOR_NAME;
+    if !access_denied(ctx, owner, visibility, constructor) {
+        return;
+    }
+    report_inaccessible_member(ctx, expr_id, owner, visibility, member_name);
+}
+
+/// K04002 (Java: J04001) for a use of the Kotlin top-level function or
+/// property at `item_index` of `file` that its visibility hides from the
+/// code under inference. A private one is visible only in its own file
+/// (REQ-2527), so Java, which reaches it as a private static member of the
+/// file's facade, never sees it. Kotlin names the file the declaration is
+/// private in, and Java the facade class.
+pub(super) fn check_top_level_visible<'db>(
+    ctx: &mut InferenceContext<'db>,
+    file: vlie_common::FileId,
+    item_index: u32,
+    expr_id: ExprId<'db>,
+) {
+    let Some(source) = ctx.db.lookup_file(file) else {
+        return;
+    };
+    let (visibility, name) = match ctx.declarations(source).items.get(item_index as usize) {
+        Some(vlie_def::Item::Function(f)) => (f.visibility, SmolStr::new(f.name.as_str())),
+        Some(vlie_def::Item::Property(p)) => (p.visibility, SmolStr::new(p.name.as_str())),
+        _ => return,
+    };
+    if visibility != vlie_def::Visibility::Private || file == ctx.func.file(ctx.db) {
+        return;
+    }
+    let (kind, owner) = if super::flow::is_java(ctx) {
+        (
+            vlie_common::DiagnosticKind::InaccessibleMember,
+            vlie_def::source_facade_name(ctx.db, source).unwrap_or_default(),
+        )
+    } else {
+        (
+            vlie_common::DiagnosticKind::KInvisibleReference,
+            vlie_resolve::declaring_file_name(ctx.db, file),
+        )
+    };
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            kind,
+            ctx.expr_diagnostic_range(expr_id),
+            [name, SmolStr::new_static("private"), owner],
+        ));
+}
+
+/// Whether code in the function under inference may not use a member of
+/// `owner` declared with `visibility`, a constructor excepted, which
+/// [`constructor_access_denied`] decides.
+pub(super) fn member_access_denied<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    visibility: vlie_def::Visibility,
+) -> bool {
+    access_denied(ctx, owner, visibility, false)
+}
+
+/// Whether code in the function under inference may not call a constructor
+/// of `owner` declared with `visibility`. A protected constructor of another
+/// package is reached through `super(..)` or an anonymous class (JLS
+/// 6.6.2.2), which the caller decides from the creation's form, so the
+/// subclass rule of a protected member doesn't apply.
+pub(super) fn constructor_access_denied<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    visibility: vlie_def::Visibility,
+) -> bool {
+    access_denied(ctx, owner, visibility, true)
+}
+
+fn access_denied<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    visibility: vlie_def::Visibility,
+    constructor: bool,
+) -> bool {
+    let from_file = ctx.func.file(ctx.db);
+    let from_package: SmolStr = ctx
+        .fim()
+        .package
+        .as_ref()
+        .map(|p| {
+            p.segments()
+                .iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join(".")
+                .into()
+        })
+        .unwrap_or_default();
+    // Java private access is decided by the top-level class alone (JLS
+    // 6.6.1), never by file: a project with two source trees declaring the
+    // same class resolves a name to either copy.
+    if matches!(ctx.fim().language, vlie_common::Language::Java)
+        && visibility == vlie_def::Visibility::Private
+    {
+        return java_private_denied(ctx, owner, visibility);
+    }
+    // A protected member of another package is accessible only in a class
+    // that is a subclass of its owner (JLS 6.6.2), which the visibility of
+    // its origin can't tell, so AssertJ's protected `extracting(Function,
+    // AssertFactory)` is no candidate in a junit test.
+    if matches!(ctx.fim().language, vlie_common::Language::Java)
+        && !constructor
+        && visibility == vlie_def::Visibility::Protected
+        && owner.fqn(ctx.db).package.as_str() != from_package.as_str()
+    {
+        let owner_raw = Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: owner,
+                args: Box::new([]),
+                outer: None,
+            },
+            vlie_types::Nullability::NotNull,
+        );
+        let mut checker = crate::subtype_checker::SubtypeChecker::new(ctx.db, ctx.view);
+        return !implicit_receiver_candidates(ctx).into_iter().any(|class| {
+            matches!(class.kind(ctx.db), TypeKind::Applied { base, .. } if *base == owner)
+                || crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class)
+                    .iter()
+                    .any(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == owner))
+                || checker.is_subtype(class, owner_raw)
+        });
+    }
+    !vlie_resolve::visible_by_origin(ctx.db, owner, visibility, from_file, &from_package)
+}
+
+/// J04001 (Kotlin: its invisible-reference code) for `member_name` of
+/// `owner`, declared with `visibility`, used at `expr_id`.
+pub(super) fn report_inaccessible_member<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    owner: TypeId<'db>,
+    visibility: vlie_def::Visibility,
+    member_name: SmolStr,
+) {
+    use vlie_def::Visibility;
+    let owner_fqn = owner.fqn(ctx.db);
+    let visibility_word = match visibility {
+        Visibility::Private => "private",
+        Visibility::PackagePrivate => "package-private",
+        Visibility::Protected => "protected",
+        Visibility::Internal => "internal",
+        Visibility::Public => "public",
+    };
+    let owner_name = owner_fqn
+        .class_path
+        .last()
+        .map(|s| s.as_str())
+        .unwrap_or_default();
+    // Java and Kotlin carry fully separate diagnostic sets even for the same
+    // condition — this walk is shared, so the emitted code must still match
+    // the source file's language (previously always emitted the Java code).
+    let kind = if matches!(ctx.fim().language, vlie_common::Language::Java) {
+        vlie_common::DiagnosticKind::InaccessibleMember
+    } else {
+        vlie_common::DiagnosticKind::KInvisibleReference
+    };
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            kind,
+            ctx.expr_diagnostic_range(expr_id),
+            [
+                member_name,
+                SmolStr::new(visibility_word),
+                SmolStr::new(owner_name),
+            ],
+        ));
+}
+
+/// J04004: a static reference reaches a member *through* a nested type that is
+/// itself inaccessible from here (`Outer.Hidden.VALUE`, `Hidden` private to
+/// `Outer`). The member resolves, but the enclosing nested type's own visibility
+/// fails. Source-only and Java-only; `Protected`/`Internal` are over-approximated
+/// visible by `is_visible`, so this never yields a false positive.
+pub(super) fn report_inaccessible_enclosing_type<'db>(
+    ctx: &mut InferenceContext<'db>,
+    nested_tid: TypeId<'db>,
+    expr_id: ExprId<'db>,
+) {
+    if !matches!(ctx.fim().language, vlie_common::Language::Java) {
+        return;
+    }
+    let vis = ctx.type_decl(nested_tid).visibility(ctx.db);
+    let from_file = ctx.func.file(ctx.db);
+    let from_package: SmolStr = ctx
+        .fim()
+        .package
+        .as_ref()
+        .map(|p| {
+            p.segments()
+                .iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join(".")
+                .into()
+        })
+        .unwrap_or_default();
+
+    if vlie_resolve::visible_by_origin(ctx.db, nested_tid, vis, from_file, &from_package) {
+        return;
+    }
+
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::new(
+            vlie_common::DiagnosticKind::InaccessibleEnclosingType,
+            ctx.expr_diagnostic_range(expr_id),
+        ));
+}
+
+/// The access the type `type_id` declares when it forbids the body being
+/// typed to use the type, `None` when the body may use it (JLS 6.6.1). A
+/// classpath type is judged for Java code only; Kotlin's view of compiled
+/// classes waits with Kotlin conformance.
+pub(super) fn inaccessible_type_visibility<'db>(
+    ctx: &InferenceContext<'db>,
+    type_id: TypeId<'db>,
+) -> Option<vlie_def::Visibility> {
+    let java = matches!(ctx.fim().language, vlie_common::Language::Java);
+    match type_id.origin(ctx.db) {
+        DeclOrigin::Source(_) => {}
+        DeclOrigin::Bytecode if java => {}
+        _ => return None,
+    }
+    let visibility = ctx.type_decl(type_id).visibility(ctx.db);
+    let from_file = ctx.func.file(ctx.db);
+    let from_package: SmolStr = ctx
+        .fim()
+        .package
+        .as_ref()
+        .map(|p| {
+            p.segments()
+                .iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join(".")
+                .into()
+        })
+        .unwrap_or_default();
+    let visible = !java_private_denied(ctx, type_id, visibility)
+        && vlie_resolve::visible_by_origin(ctx.db, type_id, visibility, from_file, &from_package);
+    (!visible).then_some(visibility)
+}
+
+/// J04006 / K04004 — a bare or imported type reference resolves, but the
+/// type's own access modifier (not a member's) forbids use from here.
+/// Distinct from `InaccessibleEnclosingType` (J04004), which is about
+/// reaching a *member* through an inaccessible nested owner — this is the
+/// type itself, referenced directly, resolved but not accessible.
+///
+/// Called from [`infer_path`]'s bare-name-as-type fallback (`resolve_name_as_type_id`):
+/// that resolver goes through `resolve_type_ref_to_id`, which — unlike
+/// `resolve_name_in_body` — never filters by visibility (declaration positions
+/// need it unfiltered), so nothing upstream already knows whether `type_id` is
+/// actually accessible here. See the resolve-then-flag contract in the
+/// name resolution specification (`project/specs/SPC-0600-name-resolution.md`).
+pub(super) fn report_inaccessible_type<'db>(
+    ctx: &mut InferenceContext<'db>,
+    type_id: TypeId<'db>,
+    range: rowan::TextRange,
+) {
+    use vlie_def::Visibility;
+
+    let Some(visibility) = inaccessible_type_visibility(ctx, type_id) else {
+        return;
+    };
+    let fqn = type_id.fqn(ctx.db);
+    let visibility_word = match visibility {
+        Visibility::Private => "private",
+        Visibility::PackagePrivate => "package-private",
+        Visibility::Protected => "protected",
+        Visibility::Internal => "internal",
+        Visibility::Public => "public",
+    };
+    let type_name = fqn
+        .class_path
+        .last()
+        .map(|s| s.as_str())
+        .unwrap_or_default();
+    let kind = if matches!(ctx.fim().language, vlie_common::Language::Java) {
+        vlie_common::DiagnosticKind::InaccessibleType
+    } else {
+        vlie_common::DiagnosticKind::KInaccessibleType
+    };
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            kind,
+            range,
+            [SmolStr::new(type_name), SmolStr::new(visibility_word)],
+        ));
+}
+
+/// Whether `super.m(<arg_count args>)` can only resolve to an `abstract`
+/// declaration of `m` on `tid`. Used to flag `super.m()` calls that reach an
+/// unimplemented method.
+///
+/// JLS §15.12: `super.m(args)` picks its target via ordinary overload
+/// resolution among `m`'s overloads — by arity first, then by argument type
+/// — not by name alone. A same-named *sibling* overload's abstractness says
+/// nothing about the overload the call actually binds to:
+/// `MapperConfigBase` declares both an abstract `with(ContextAttributes)`
+/// and a concrete `with(DateFormat)`, and `super.with(df)` always resolves
+/// to the latter. This only narrows by arity (full type-based
+/// disambiguation is overload selection's job, not this abstractness
+/// pre-check's), so it flags a call only when *every* arity-compatible
+/// overload is abstract — the one case where the real target is provably
+/// abstract regardless of the finer disambiguation it skips.
+pub(super) fn method_is_abstract<'db>(
+    ctx: &InferenceContext<'db>,
+    tid: TypeId<'db>,
+    method_name: &str,
+    arg_count: usize,
+) -> bool {
+    use vlie_def::{MemberItem, Modifiers, class_item_for_fqn};
+    let DeclOrigin::Source(file_id) = tid.origin(ctx.db) else {
+        return false;
+    };
+    let Some(sf) = ctx.db.lookup_file(file_id) else {
+        return false;
+    };
+    let tree = ctx.declarations(sf);
+    let owner_fqn = tid.fqn(ctx.db);
+    let Some(cls) = class_item_for_fqn(tree, &owner_fqn) else {
+        return false;
+    };
+    let mut any_matching = false;
+    cls.members
+        .iter()
+        .filter_map(|member| {
+            let MemberItem::Method(m) = member else {
+                return None;
+            };
+            if m.name.as_str() != method_name {
+                return None;
+            }
+            let is_vararg = m
+                .params
+                .last()
+                .is_some_and(|p| p.modifiers.contains(Modifiers::VARARG));
+            let arity_matches =
+                m.params.len() == arg_count || (is_vararg && arg_count + 1 >= m.params.len());
+            arity_matches.then(|| m.modifiers.contains(Modifiers::ABSTRACT))
+        })
+        .inspect(|_| any_matching = true)
+        .all(|is_abstract| is_abstract)
+        && any_matching
+}
+
+/// Smart-cast stability of a member property: `Ok(())` when it can be narrowed,
+/// `Err(kind)` when it cannot (the specific `EK17xx` diagnostic to raise), or
+/// `None` when `(owner, member_index)` is not a property.
+fn member_property_stability<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Option<Result<(), vlie_common::DiagnosticKind>> {
+    use vlie_def::{MemberDeclKind, Modifiers};
+    let decl = ctx.type_decl(owner);
+    if !matches!(owner.origin(ctx.db), DeclOrigin::Source(_)) {
+        // A library val may be recompiled with a different getter.
+        return decl
+            .member_is_kotlin_property(ctx.db, member_index)
+            .then_some(Err(
+                vlie_common::DiagnosticKind::KCrossModulePropertySmartcastImpossible,
+            ));
+    }
+    let member = decl.member(ctx.db, member_index)?;
+    let MemberDeclKind::Property {
+        is_var,
+        has_custom_getter,
+        has_delegate,
+        ..
+    } = member.kind
+    else {
+        return None;
+    };
+    // A default getter, even an explicitly written one, still reads the field.
+    let kind = if is_var {
+        Some(vlie_common::DiagnosticKind::KMutablePropertySmartcastImpossible)
+    } else if has_custom_getter {
+        Some(vlie_common::DiagnosticKind::KCustomGetterSmartcastImpossible)
+    } else if has_delegate {
+        Some(vlie_common::DiagnosticKind::KDelegatedPropertySmartcastImpossible)
+    } else if member.modifiers.contains(Modifiers::OPEN)
+        || member.modifiers.contains(Modifiers::ABSTRACT)
+    {
+        Some(vlie_common::DiagnosticKind::KOpenPropertySmartcastImpossible)
+    } else {
+        None
+    };
+    Some(match kind {
+        Some(k) => Err(k),
+        None => Ok(()),
+    })
+}
+
+/// K17001–K17004: apply a smart cast to an unqualified member-property read, or
+/// report that it is impossible. Called for a `ResolvedName::Member`
+/// single-segment path whose base type is nullable and which has an active
+/// narrowing guard. When the property is stable the narrowed type is returned
+/// (the smart cast); when it is unstable the reason-specific `EK17xx` code is
+/// emitted and the narrowed type is still returned best-effort so downstream
+/// typing continues.
+fn member_smartcast<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    name: &SmolStr,
+    owner: TypeId<'db>,
+    member_index: u32,
+    base: InferTy<'db>,
+) -> InferTy<'db> {
+    if super::flow::is_java(ctx) {
+        return base;
+    }
+    let InferTy::Resolved(t) = base else {
+        return base;
+    };
+    // Only a nullable or platform-typed (`Unknown`) property is narrowed by the
+    // null-safety guards handled here — `strip_nullable` (`refinements.rs`)
+    // narrows both the same way. A source-declared Kotlin property is never
+    // `Unknown` (only an unannotated Java/bytecode type is), so this only
+    // matters for a cross-module bytecode-origin property, whose real
+    // nullability bytecode alone cannot recover (K17007).
+    if t.nullability(ctx.db) == Nullability::NotNull {
+        return base;
+    }
+    let Some(target) = super::resolve_narrow_target(ctx, expr_id) else {
+        return base;
+    };
+    if !ctx.refinements.has_narrowing(&target) {
+        return base;
+    }
+    let narrowed = ctx.refinements.narrowed_type_target(&target, t, ctx.db);
+    if narrowed == t {
+        return base;
+    }
+    if let Some(Err(kind)) = member_property_stability(ctx, owner, member_index) {
+        let display = ctx.type_printer().display_type(narrowed);
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                kind,
+                ctx.expr_diagnostic_range(expr_id),
+                [smol_str::SmolStr::new(&display), name.clone()],
+            ));
+    }
+    InferTy::Resolved(narrowed)
+}
+
+/// K17001–K17004: apply the same member-property smart cast as
+/// [`member_smartcast`] to an explicit `this.x` field-access read. A narrowing
+/// guard accepts `this.x` as a valid subject
+/// ([`super::resolve_narrow_target`]), so guard and read must select the same
+/// receiver, including when `this` has a label.
+fn explicit_this_smartcast<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver_expr: ExprId<'db>,
+    field_name: &str,
+    owner: TypeId<'db>,
+    member_index: u32,
+    base: Type<'db>,
+) -> Type<'db> {
+    if !matches!(ctx.bwsm.body.exprs[receiver_expr], Expr::This { .. }) {
+        return base;
+    }
+    let name = smol_str::SmolStr::new(field_name);
+    match member_smartcast(
+        ctx,
+        expr_id,
+        &name,
+        owner,
+        member_index,
+        InferTy::Resolved(base),
+    ) {
+        InferTy::Resolved(t) => t,
+        _ => base,
+    }
+}
+
+/// K17005: apply an active smart-cast narrowing to a local read, or report that
+/// it is impossible because the local is a captured-and-mutated `var`
+/// ([`InferenceContext::captured_mutable_locals`]). Shared by every ordinary
+/// local-read site (`Path` and `LocalRef` expressions); the implicit-invoke
+/// callee position has its own check (K17006, `check_unsafe_implicit_invoke`)
+/// since it does not evaluate the callee through either of those expression
+/// shapes. Returns `base` unchanged when there is no active narrowing.
+pub(super) fn local_smartcast<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    binding: vlie_hir::BindingId<'db>,
+    base: Type<'db>,
+) -> Type<'db> {
+    let narrowed = ctx.refinements.narrowed_type(binding, base, ctx.db);
+    if narrowed == base {
+        return base;
+    }
+    if ctx.captured_mutable_locals.contains(&binding) {
+        let display = ctx.type_printer().display_type(narrowed);
+        let name = ctx.bwsm.body.bindings[binding].name.clone();
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible,
+                ctx.expr_diagnostic_range(expr_id),
+                [smol_str::SmolStr::new(&display), name],
+            ));
+    }
+    narrowed
+}
+
+pub(super) fn member_type_from_index<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> InferTy<'db> {
+    use vlie_def::MemberItem;
+    let owner_fqn = owner.fqn(ctx.db);
+    let file_id = match owner.origin(ctx.db) {
+        DeclOrigin::Source(f) => f,
+        // A local or anonymous class has no declaration a `DeclProvider`
+        // serves; its member at the index name resolution gave is read off
+        // its own declaration, in the file that declares it, which is the
+        // calling body's (JLS 6.3).
+        _ if vlie_hir::is_local_or_anonymous(ctx.db, owner) => {
+            return local_or_anon_member_type(ctx, owner, member_index);
+        }
+        _ => {
+            // A class file's member typed by one of its class's type
+            // variables names that variable, as a source member's does.
+            let decl = ctx.type_decl(owner);
+            let kotlin = ctx.view.source_view() == vlie_def::SourceView::Declared;
+            let ty = kotlin
+                .then(|| decl.kotlin_return_type(member_index))
+                .flatten()
+                .or_else(|| decl.member_type_ref(ctx.db, member_index));
+            return match ty {
+                Some(type_ref) => InferTy::Resolved(crate::context::resolve_type_ref_with_owner(
+                    ctx.db,
+                    ctx.fim(),
+                    &type_ref,
+                    Some(owner),
+                )),
+                None => ctx.error_ty(),
+            };
+        }
+    };
+    let Some(sf) = ctx.db.lookup_file(file_id) else {
+        return ctx.error_ty();
+    };
+    let tree = ctx.declarations(sf);
+    // The member's own declared type must resolve against *its* file's
+    // imports, not the calling site's — a type imported (or, for a nested
+    // type, only reachable) in the declaring file alone would otherwise
+    // resolve to `Type::Error` from the caller's side, as a candidate's
+    // parameter types are read in their declaring file.
+    let owner_fim = vlie_resolve::file_import_map(ctx.db, sf);
+    // A member of a Kotlin source file's facade is a top-level declaration
+    // (ADR-0453).
+    if ctx.type_decl(owner).is_kotlin_file_facade(ctx.db) {
+        return match tree.items.get(member_index as usize) {
+            Some(vlie_def::Item::Property(p)) => InferTy::Resolved(
+                p.type_ref
+                    .as_ref()
+                    .map(|tr| resolve_member_type_ref(ctx, owner, &owner_fim, tr))
+                    .unwrap_or_else(|| Type::new_error(ctx.db)),
+            ),
+            Some(vlie_def::Item::Function(_)) => {
+                top_level_fn_return_type(ctx, file_id, member_index)
+            }
+            _ => ctx.error_ty(),
+        };
+    }
+    let Some(loc) = vlie_def::locate_class_path(tree, &owner_fqn.class_path) else {
+        return ctx.error_ty();
+    };
+    let Some(cls) = vlie_def::navigate_class_item(tree, &loc) else {
+        return ctx.error_ty();
+    };
+    if cls.members.len() <= member_index as usize {
+        return ctx.error_ty();
+    }
+    let member = &cls.members[member_index as usize];
+    match member {
+        MemberItem::Field(f) => {
+            InferTy::Resolved(resolve_member_type_ref(ctx, owner, &owner_fim, &f.type_ref))
+        }
+        MemberItem::Property(p) => {
+            let ty = p
+                .type_ref
+                .as_ref()
+                .map(|tr| resolve_member_type_ref(ctx, owner, &owner_fim, tr))
+                .unwrap_or_else(|| Type::new_error(ctx.db));
+            InferTy::Resolved(ty)
+        }
+        MemberItem::Method(m) => match &m.return_type {
+            Some(tr) => InferTy::Resolved(resolve_member_type_ref(ctx, owner, &owner_fim, tr)),
+            // A Kotlin expression-bodied method with no declared return type:
+            // infer it from the body tail via `fn_inferred_return_type`. One
+            // whose implicit type depends on itself has none (reported as
+            // K10001); a Java block-bodied `void` method keeps its `Unit`
+            // type.
+            None if m.has_expression_body => match ctx.inferred_return_type(sf, &loc, member_index)
+            {
+                Some(ty) => InferTy::Resolved(ty),
+                None => ctx.error_ty(),
+            },
+            None => InferTy::Resolved(Type::new_unit(ctx.db)),
+        },
+        // An enum constant is a `public static final` field of its enum's own
+        // type (JLS 8.9.3), with a class body or without one.
+        MemberItem::EnumConstant(_) => InferTy::Resolved(Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: owner,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        )),
+        _ => ctx.error_ty(),
+    }
+}
+
+/// The type of the member at `member_index` of `owner`, a local or an
+/// anonymous class, at the index name resolution reports it by: a method's
+/// return type, or a local class's field's type.
+fn local_or_anon_member_type<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> InferTy<'db> {
+    if let Some(m) = vlie_hir::local_or_anon_member_method(ctx.db, owner, member_index) {
+        return InferTy::Resolved(match &m.return_type {
+            Some(tr) => resolve_body_class_signature_type(ctx, owner, tr),
+            None => Type::new_unit(ctx.db),
+        });
+    }
+    match vlie_hir::local_or_anon_member_field(ctx.db, owner, member_index) {
+        Some(f) => InferTy::Resolved(resolve_body_class_signature_type(ctx, owner, &f.type_ref)),
+        None => ctx.error_ty(),
+    }
+}
+
+/// [`member_type_from_index`], substituting `owner`'s own class type
+/// parameters using `receiver_ty`'s actual applied arguments when `owner` is
+/// an ancestor of `receiver_ty` rather than `receiver_ty` itself.
+///
+/// `member_type_from_index` alone always returns the member's type with
+/// `owner`'s bare type parameters as unbound `TypeParam` placeholders — fine
+/// when calling/accessing a member declared directly on the receiver's own
+/// class, but wrong for an *inherited* generic member: `class Base<G> { G
+/// getGen() {...} }` called through `this` inside `class Mid extends
+/// Base<Holder<String>>` needs `G` resolved to `Holder<String>` via `Mid`'s
+/// own `extends` clause, not left as `Base`'s bare `G`. Without this, every
+/// call chained off an inherited generic accessor (`getSubjectGenerator().
+/// create(...)`, guava-testlib's own shape) reports the chained member as
+/// unresolved.
+pub(super) fn member_type_from_index_via_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+    receiver_ty: Type<'db>,
+) -> InferTy<'db> {
+    let raw = member_type_from_index(ctx, owner, member_index);
+    let InferTy::Resolved(raw_ty) = raw else {
+        return raw;
+    };
+    // A member typed by an enclosing class's parameter takes its argument
+    // from the receiver's enclosing type (`Outer<String>.Inner`'s `T`).
+    let raw_ty = match receiver_ty.kind(ctx.db) {
+        TypeKind::Applied { outer, .. } => {
+            crate::context::substitute_enclosing(ctx.db, *outer, raw_ty)
+        }
+        _ => raw_ty,
+    };
+    // Projected against the receiver's arguments as written: the capture below
+    // replaces a `?` before the supertype walk, and a bare placeholder kept
+    // for later substitution never sees the wildcard again.
+    let raw_ty = match receiver_args_for(ctx, owner, receiver_ty) {
+        Some(args) => project_wildcard_args(ctx, owner, raw_ty, &args),
+        None => raw_ty,
+    };
+    if let TypeKind::Applied { base, args, .. } = receiver_ty.kind(ctx.db)
+        && *base == owner
+    {
+        // A member declared directly on the receiver's own class keeps its
+        // bare `TypeParam` placeholders, which later substitution resolves
+        // against the receiver — except when the receiver's argument is a
+        // wildcard, where that fallback yields `Object` and throws the
+        // parameter's declared bound away. Capture-convert here so a
+        // `Builder<?, ?>`-typed receiver's `B`-returning method still answers
+        // with a `Builder`, keeping a self-typed builder chain resolvable.
+        if args.iter().any(|a| matches!(a, TypeArg::Star)) {
+            return InferTy::Resolved(substitute_receiver_args(ctx, owner, raw_ty, args));
+        }
+        return InferTy::Resolved(raw_ty);
+    }
+    // Capture at the receiver, before walking to the declaring supertype — see
+    // `capture_receiver`.
+    let supers = crate::supertypes::parameterized_supertypes(
+        ctx.db,
+        ctx.view,
+        capture_receiver(ctx, receiver_ty),
+    );
+    let Some((solved_args, super_outer)) = supers.iter().find_map(|s| match s.kind(ctx.db) {
+        TypeKind::Applied { base, args, outer } if *base == owner => Some((args, *outer)),
+        _ => None,
+    }) else {
+        return InferTy::Resolved(raw_ty);
+    };
+    // An inner supertype carries its own enclosing type, the one the clause
+    // naming it gives (`extends Out<Long>.A`), which the receiver's needn't.
+    let raw_ty = crate::context::substitute_enclosing(ctx.db, super_outer, raw_ty);
+    let solved = type_args_as_solved(ctx, owner, solved_args);
+    InferTy::Resolved(substitute_class_type_params(ctx, owner, raw_ty, &solved))
+}
+
+/// The enclosing type of `owner` as the supertype of `receiver` it is, when
+/// `owner` isn't `receiver`'s own class: the one the clause naming the inner
+/// supertype gives (`extends Out<Long>.A`), which a member typed by an
+/// enclosing class's parameter reads.
+pub(super) fn inherited_enclosing_type<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    receiver: Type<'db>,
+) -> Option<Type<'db>> {
+    match receiver.kind(ctx.db) {
+        TypeKind::Applied { base, .. } if *base != owner => {}
+        _ => return None,
+    }
+    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver)
+        .iter()
+        .find_map(|s| match s.kind(ctx.db) {
+            TypeKind::Applied { base, outer, .. } if *base == owner => Some(*outer),
+            _ => None,
+        })
+        .flatten()
+}
+
+/// `owner`'s type arguments as `receiver` gives them, wildcards kept: its own
+/// when it is an `owner`, else those of its supertype that is.
+fn receiver_args_for<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    receiver: Type<'db>,
+) -> Option<Box<[TypeArg<'db>]>> {
+    match receiver.kind(ctx.db) {
+        TypeKind::Applied { base, args, .. } if *base == owner => Some(args.clone()),
+        TypeKind::Applied { .. } => {
+            crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver)
+                .iter()
+                .find_map(|s| match s.kind(ctx.db) {
+                    TypeKind::Applied { base, args, .. } if *base == owner => Some(args.clone()),
+                    _ => None,
+                })
+        }
+        _ => None,
+    }
+}
+
+/// The upward projection (JLS 4.10.5) of `ty`, a member's type read through a
+/// receiver whose `owner` arguments `receiver_args` include wildcards, in its
+/// type-argument positions. Capture makes each such type parameter of
+/// `owner` a fresh variable, and a type argument that is the variable
+/// projects to a wildcard: `? super L` for a `? super L` receiver argument,
+/// else `? extends U` with `U` its upper bound, `?` for `Object`. A type
+/// argument that mentions the variable deeper projects to `? extends` its own
+/// projection, and a `? super` of the variable with no lower bound to `?`.
+/// So `BoundedLocalCache<?, ?>.removalListener()` is a
+/// `RemovalListener<?, ?>` and `Class<?>.getSuperclass()` a `Class<?>`,
+/// where substituting each variable's bound gave `RemovalListener<Object,
+/// Object>` and `Class<? super Object>`, types the member's value never has.
+/// A variable outside every type argument is left for the substitution that
+/// follows, which gives it its upper bound, its projection there.
+///
+/// It is Kotlin's approximation of a star-projected receiver. A Java
+/// receiver is captured before its members are read (ADR-0610), so its
+/// arguments are all its captures and this leaves its member's type alone;
+/// Java reaches the projection only where a diamond's selection reads a
+/// constructor with its class's type parameters as wildcards (ADR-0541).
+pub(super) fn project_wildcard_args<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    ty: Type<'db>,
+    receiver_args: &[TypeArg<'db>],
+) -> Type<'db> {
+    if receiver_args
+        .iter()
+        .all(|a| matches!(a, TypeArg::Invariant(_)))
+    {
+        return ty;
+    }
+    let solved = type_args_as_solved(ctx, owner, receiver_args);
+    project_type(ctx.db, owner, ty, receiver_args, &solved)
+}
+
+/// [`project_wildcard_args`] of one type.
+fn project_type<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    owner: TypeId<'db>,
+    ty: Type<'db>,
+    receiver_args: &[TypeArg<'db>],
+    solved: &[Type<'db>],
+) -> Type<'db> {
+    match ty.kind(db) {
+        TypeKind::Applied { base, args, outer } => {
+            let args: Box<[TypeArg<'db>]> = args
+                .iter()
+                .map(|a| project_arg(db, owner, a, receiver_args, solved))
+                .collect();
+            Type::new(
+                db,
+                TypeKind::Applied {
+                    base: *base,
+                    args,
+                    outer: *outer,
+                },
+                ty.nullability(db),
+            )
+        }
+        TypeKind::Array(elem) => Type::new(
+            db,
+            TypeKind::Array(project_type(db, owner, *elem, receiver_args, solved)),
+            ty.nullability(db),
+        ),
+        _ => ty,
+    }
+}
+
+/// [`project_wildcard_args`] of one type argument.
+fn project_arg<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    owner: TypeId<'db>,
+    arg: &TypeArg<'db>,
+    receiver_args: &[TypeArg<'db>],
+    solved: &[Type<'db>],
+) -> TypeArg<'db> {
+    // The wildcard receiver argument a type parameter of `owner` stands for,
+    // with the upper bound its capture has.
+    let wildcard = |t: &Type<'db>| match t.kind(db) {
+        TypeKind::TypeParam { owner: o, index } if *o == owner => {
+            let i = usize::from(*index);
+            match receiver_args.get(i) {
+                Some(TypeArg::Invariant(_)) | None => None,
+                Some(a) => Some((a.clone(), solved.get(i).copied())),
+            }
+        }
+        _ => None,
+    };
+    // `? extends U`, `?` when `U` is `Object` or unknown.
+    let extends = |upper: Option<Type<'db>>| match upper {
+        Some(u) if !u.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject) => {
+            TypeArg::Covariant(u)
+        }
+        _ => TypeArg::Star,
+    };
+    let mentions = |t: &Type<'db>| mentions_wildcard_param(db, owner, *t, receiver_args);
+    match arg {
+        TypeArg::Invariant(t) => match wildcard(t) {
+            Some((TypeArg::Contravariant(lower), _)) => TypeArg::Contravariant(lower),
+            Some((_, upper)) => extends(upper),
+            None if mentions(t) => {
+                TypeArg::Covariant(project_type(db, owner, *t, receiver_args, solved))
+            }
+            None => arg.clone(),
+        },
+        TypeArg::Covariant(t) => match wildcard(t) {
+            // A `? super L` capture's upper bound is its declared bound,
+            // which `solved` doesn't hold (it holds `L`), so `?` stands for it.
+            Some((TypeArg::Contravariant(_), _)) => TypeArg::Star,
+            Some((_, upper)) => extends(upper),
+            None => TypeArg::Covariant(project_type(db, owner, *t, receiver_args, solved)),
+        },
+        TypeArg::Contravariant(t) => match wildcard(t) {
+            Some((TypeArg::Contravariant(lower), _)) => TypeArg::Contravariant(lower),
+            Some(_) => TypeArg::Star,
+            None if mentions(t) => TypeArg::Star,
+            None => arg.clone(),
+        },
+        TypeArg::Star => TypeArg::Star,
+    }
+}
+
+/// Whether `ty` names a type parameter of `owner` that `receiver_args` gives
+/// as a wildcard.
+fn mentions_wildcard_param<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    owner: TypeId<'db>,
+    ty: Type<'db>,
+    receiver_args: &[TypeArg<'db>],
+) -> bool {
+    match ty.kind(db) {
+        TypeKind::TypeParam { owner: o, index } if *o == owner => !matches!(
+            receiver_args.get(usize::from(*index)),
+            Some(TypeArg::Invariant(_)) | None
+        ),
+        TypeKind::Applied { args, outer, .. } => {
+            outer.is_some_and(|o| mentions_wildcard_param(db, owner, o, receiver_args))
+                || args.iter().any(|a| match a {
+                    TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
+                        mentions_wildcard_param(db, owner, *t, receiver_args)
+                    }
+                    TypeArg::Star => false,
+                })
+        }
+        TypeKind::Array(elem) => mentions_wildcard_param(db, owner, *elem, receiver_args),
+        _ => false,
+    }
+}
+
+/// Resolve the return type of a Kotlin top-level function (`Item::Function` at
+/// `item_index` in `file`'s item tree).
+///
+/// A declared return type is resolved directly. A function with an omitted return
+/// type (a Kotlin expression body) is inferred from its body tail via
+/// [`fn_inferred_return_type`](crate::fn_inferred_return_type), which the body
+/// records as read; a function whose implicit type depends on itself has none
+/// (reported as K10001), and this returns `error` for the call.
+pub(super) fn top_level_fn_return_type<'db>(
+    ctx: &InferenceContext<'db>,
+    file: vlie_common::FileId,
+    item_index: u32,
+) -> InferTy<'db> {
+    use vlie_def::Item;
+    let Some(sf) = ctx.db.lookup_file(file) else {
+        return ctx.error_ty();
+    };
+    let tree = ctx.declarations(sf);
+    let Some(Item::Function(f)) = tree.items.get(item_index as usize) else {
+        return ctx.error_ty();
+    };
+    // The declared type resolves against the declaring file's imports, as a
+    // member's does (`member_type_from_index`), not the caller's.
+    let declaring = vlie_resolve::file_import_map(ctx.db, sf);
+    match &f.return_type {
+        Some(tr) => InferTy::Resolved(crate::context::canonicalize_type_in_view(
+            ctx.db,
+            ctx.view,
+            resolve_type_ref_impl(ctx.db, &declaring, tr),
+        )),
+        None if f.has_expression_body => {
+            let callee = vlie_hir::FunctionLoc::of_member(
+                ctx.db,
+                file,
+                vlie_def::ItemLoc::top_level(item_index),
+                0,
+            );
+            match ctx.implicit_return_type(callee) {
+                Some(ty) => InferTy::Resolved(crate::context::canonicalize_type_in_view(
+                    ctx.db, ctx.view, ty,
+                )),
+                None => ctx.error_ty(),
+            }
+        }
+        None => ctx.error_ty(),
+    }
+}
+
+// ── This / enclosing class ────────────────────────────────────────────────
+
+/// The innermost class around the body: the local or anonymous class whose
+/// method it is, or else the class declaring the function.
+fn innermost_class<'db>(ctx: &InferenceContext<'db>) -> Option<TypeId<'db>> {
+    match enclosing_class_type(ctx).kind(ctx.db) {
+        TypeKind::Applied { base, .. } => Some(*base),
+        _ => None,
+    }
+}
+
+/// Return the type of the enclosing class (for `this` expressions).
+pub(super) fn enclosing_class_type<'db>(ctx: &InferenceContext<'db>) -> Type<'db> {
+    if let Some(ty) = inner_class_type(ctx, ctx.func) {
+        return ty;
+    }
+    match enclosing_owner_type_id(ctx) {
+        Some(tid) => Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: tid,
+                args: Box::new([]),
+                outer: None,
+            },
+            vlie_types::Nullability::NotNull,
+        ),
+        None => object_type(ctx.db, ctx.view),
+    }
+}
+
+/// The type `this` has in `func` when `func` is a method of a local or an
+/// anonymous class: a local class applied to its own type parameters, never
+/// raw (JLS 8.1.2), minted from the declaring method's body the way its `new`
+/// is, or the anonymous class itself, which declares no type parameters.
+/// `None` for a method of a class the item tree declares.
+fn inner_class_type<'db>(
+    ctx: &InferenceContext<'db>,
+    func: vlie_hir::FunctionLoc<'db>,
+) -> Option<Type<'db>> {
+    let declaring_fn = vlie_hir::declaring_function(ctx.db, func);
+    let (tid, args): (TypeId<'db>, Box<[TypeArg<'db>]>) = match func.inner_class(ctx.db)? {
+        vlie_hir::InnerClass::Local(local_index) => {
+            let declaring = vlie_hir::function_body(ctx.db, declaring_fn);
+            let tid =
+                vlie_hir::local_class_type_id(ctx.db, &declaring.body, declaring_fn, local_index)?;
+            let args = (0..vlie_hir::class_type_params(ctx.db, ctx.view, tid).len() as u16)
+                .map(|index| {
+                    TypeArg::Invariant(Type::new(
+                        ctx.db,
+                        TypeKind::TypeParam { owner: tid, index },
+                        vlie_types::Nullability::Unknown,
+                    ))
+                })
+                .collect();
+            (tid, args)
+        }
+        vlie_hir::InnerClass::Anonymous(anon_idx) => (
+            vlie_hir::anonymous_class_type_id(ctx.db, declaring_fn, anon_idx),
+            Box::new([]),
+        ),
+    };
+    Some(Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: tid,
+            args,
+            outer: None,
+        },
+        vlie_types::Nullability::NotNull,
+    ))
+}
+
+/// Like [`enclosing_class_type`], but supplies the enclosing class's own
+/// declared type parameters as identity placeholders
+/// (`TypeParam { owner, index }`) instead of leaving them empty.
+///
+/// [`enclosing_class_type`]'s always-empty args are fine for `this`
+/// expression typing (a raw/erased "this" is an existing, accepted
+/// simplification), but wrong as input to `parameterized_supertypes`'s
+/// substitution walk: for a *generic* enclosing class, an empty arg list
+/// desyncs that walk's positional zip between the class's own type
+/// parameters and its arguments at the very first hop, degrading every
+/// substituted type downstream — even a supertype that itself declares no
+/// type parameters at all, breaking a bare reference to *any* inherited
+/// member from within a generic class regardless of whether that member's
+/// own type involves generics.
+pub(super) fn enclosing_class_type_with_identity_args<'db>(
+    ctx: &InferenceContext<'db>,
+) -> Type<'db> {
+    // Anonymous classes can't declare their own type parameters, so the plain
+    // (empty-args) enclosing type is already correct for them.
+    if ctx.func.inner_class(ctx.db).is_some() {
+        return enclosing_class_type(ctx);
+    }
+    let Some(tid) = enclosing_owner_type_id(ctx) else {
+        return enclosing_class_type(ctx);
+    };
+    identity_class_type(ctx, tid)
+}
+
+/// `tid` applied to its own type parameters, the type `this` has inside it.
+/// An inner class's enclosing type is the one its unqualified name has in its
+/// own body, so `this` in `Outer<T>.Inner` is that type and never the raw
+/// `Outer.Inner` (JLS 8.1.3).
+pub(super) fn identity_class_type<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> Type<'db> {
+    let type_param_count = vlie_hir::class_type_params(ctx.db, ctx.view, tid).len();
+    let args: Box<[TypeArg<'db>]> = (0..type_param_count as u16)
+        .map(|index| {
+            TypeArg::Invariant(Type::new(
+                ctx.db,
+                TypeKind::TypeParam { owner: tid, index },
+                vlie_types::Nullability::Unknown,
+            ))
+        })
+        .collect();
+    let outer = crate::context::enclosing_type_of(ctx.db, ctx.view, tid, None, Some(tid));
+    Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: tid,
+            args,
+            outer,
+        },
+        vlie_types::Nullability::NotNull,
+    )
+}
+
+/// JLS §15.12.1: an unqualified method invocation is invoked on `this`, so a
+/// member `owner` declares reaches the enclosing type's own class type
+/// parameters only after being reparameterized along the path from the
+/// enclosing type down to `owner` — never as `owner`'s bare, declared
+/// placeholders. `owner`'s own type arguments *as seen from* the enclosing
+/// type (found by walking [`parameterized_supertypes`] from the enclosing
+/// type's identity instantiation), or `None` when `owner` declares no type
+/// parameters of its own (nothing to substitute) or the enclosing type's own
+/// identity args aren't available (a static context, or no enclosing type at
+/// all).
+///
+/// This is vavr's `HashMap<K, V>` calling its own inherited
+/// `Value<T>.toJavaMap(...)`: `owner` is `Value`, and `T` is `Value`'s own
+/// placeholder — but reached from `HashMap<K, V>`, `T` is actually
+/// `Tuple2<K, V>`, several interfaces up the chain
+/// (`HashMap<K,V> -> ... -> Traversable<Tuple2<K,V>> -> Value<T>`). Every
+/// caller that resolves an implicit-self member call's own parameter or
+/// return types needs this same substitution, or `owner`'s class type
+/// parameters stay unbound placeholders through overload applicability,
+/// disambiguation, and invocation typing alike.
+pub(super) fn implicit_self_type_args_for_owner<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+) -> Option<Vec<Type<'db>>> {
+    if vlie_hir::class_type_params(ctx.db, ctx.view, owner).is_empty() {
+        return None;
+    }
+    // The innermost enclosing class of which the method is a member is the
+    // one searched (JLS 15.12.1), so an anonymous or inner class calling a
+    // method its enclosing class inherits reads that class's arguments.
+    implicit_receiver_candidates(ctx)
+        .into_iter()
+        .find_map(|self_ty| owner_args_seen_from(ctx, self_ty, owner))
+}
+
+/// The type an unqualified access to a member of `owner` is made on (JLS
+/// 15.12.1, 15.11): the innermost enclosing class that is `owner` or has it
+/// among its supertypes, applied to its own type parameters, or the class
+/// enclosing `ctx.func` when none is.
+pub(super) fn implicit_receiver_for_owner<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+) -> Type<'db> {
+    let candidates = implicit_receiver_candidates(ctx);
+    let innermost = candidates[0];
+    candidates
+        .into_iter()
+        .find(|self_ty| {
+            let TypeKind::Applied { base, .. } = self_ty.kind(ctx.db) else {
+                return false;
+            };
+            *base == owner
+                || crate::supertypes::parameterized_supertypes(ctx.db, ctx.view,*self_ty)
+                    .iter()
+                    .any(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == owner))
+        })
+        .unwrap_or(innermost)
+}
+
+/// `owner`'s type arguments as `self_ty`, or one of its supertypes, gives
+/// them.
+pub(super) fn owner_args_seen_from<'db>(
+    ctx: &InferenceContext<'db>,
+    self_ty: Type<'db>,
+    owner: TypeId<'db>,
+) -> Option<Vec<Type<'db>>> {
+    let TypeKind::Applied {
+        base: self_tid,
+        args,
+        ..
+    } = self_ty.kind(ctx.db)
+    else {
+        return None;
+    };
+    if *self_tid == owner {
+        return Some(type_args_as_solved(ctx, owner, args));
+    }
+    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, capture_receiver(ctx, self_ty))
+        .iter()
+        .find_map(|super_ty| match super_ty.kind(ctx.db) {
+            TypeKind::Applied { base, args, .. } if *base == owner => {
+                Some(type_args_as_solved(ctx, owner, args))
+            }
+            _ => None,
+        })
+}
+
+/// The types an unqualified call may be invoked on, innermost first: the
+/// class enclosing `ctx.func`, then each local or anonymous class whose
+/// method declares the one before, then each lexically enclosing class
+/// applied to its own type parameters. guava's `successors(..)` in an
+/// anonymous `AbstractSet` inside an anonymous `AbstractGraph<N>` is invoked
+/// on that `AbstractGraph<N>`.
+pub(super) fn implicit_receiver_candidates<'db>(ctx: &InferenceContext<'db>) -> Vec<Type<'db>> {
+    let mut candidates = vec![enclosing_class_type_with_identity_args(ctx)];
+    let mut func = ctx.func;
+    while func.inner_class(ctx.db).is_some() {
+        func = vlie_hir::declaring_function(ctx.db, func);
+        if let Some(ty) = inner_class_type(ctx, func) {
+            candidates.push(ty);
+        }
+    }
+    let Some(declared) = enclosing_owner_type_id(ctx) else {
+        return candidates;
+    };
+    let fqn = declared.fqn(ctx.db);
+    let DeclOrigin::Source(file) = declared.origin(ctx.db) else {
+        return candidates;
+    };
+    // Outside an inner method, `declared` is already the first candidate.
+    let skip = usize::from(ctx.func.inner_class(ctx.db).is_none());
+    for len in (1..=fqn.class_path.len()).rev().skip(skip) {
+        let prefix = FqName::new(
+            fqn.package.clone(),
+            fqn.class_path[..len].to_vec().into_boxed_slice(),
+        );
+        let tid = TypeId::new(ctx.db, DeclOrigin::Source(file), prefix);
+        candidates.push(identity_class_type(ctx, tid));
+    }
+    candidates
+}
+
+/// The [`TypeId`] of the class directly enclosing `ctx.func` — respecting
+/// its *full* nesting path, not just its top-level ancestor (a `this`
+/// expression, or a bare reference to an enclosing class's own nested type,
+/// inside a method of a nested class must resolve to that nested class
+/// itself, not the file's outermost one).
+pub(super) fn enclosing_owner_type_id<'db>(ctx: &InferenceContext<'db>) -> Option<TypeId<'db>> {
+    let file_id = ctx.func.file(ctx.db);
+    let sf = ctx.db.lookup_file(file_id)?;
+    let tree = ctx.declarations(sf);
+    let fqn = vlie_def::compute_fqn(file_id, tree, ctx.func.item_loc(ctx.db)?);
+    if fqn.class_path.is_empty() {
+        return None;
+    }
+    Some(TypeId::new(ctx.db, DeclOrigin::Source(file_id), fqn))
+}
+
+/// The [`TypeId`] of a named local class (`class Foo { ... }` declared
+/// inside `ctx.func`'s own body) matching `name`, if any. Local classes are
+/// items, not expressions (see `vlie_hir::LocalClassInfo`); they carry no
+/// `TypeId` of their own until minted here, on first reference — a bare
+/// `new Foo()` inside the same method that just declared it otherwise reads
+/// as an unresolvable type.
+///
+/// `at` is where the body writes the name: a local class is in scope from
+/// its declaration to the end of the block or switch group declaring it
+/// (JLS 6.3), so a use before the declaration or past its block names no
+/// local class. `None` only for a name no source position holds, a
+/// synthetic expression's, which takes the body's first class of the name.
+///
+/// A member of an anonymous or local class sees the local classes of the
+/// body that declares its class too (JLS 6.3), and of each body around that
+/// one, after its own, which shadow them.
+pub(super) fn local_class_type_id<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &str,
+    at: Option<rowan::TextSize>,
+) -> Option<TypeId<'db>> {
+    match crate::supertypes::body_scope_name(ctx.db, ctx.view, ctx.func, &ctx.bwsm.body, name, at)?
+    {
+        crate::context::BodyTypeName::Class(tid) => Some(tid),
+        crate::context::BodyTypeName::TypeVariable { .. } => None,
+    }
+}
+
+/// The type the `new` expression `expr_id` creates. `args` are the
+/// constructor's already-inferred arguments, and `diamond` says the type
+/// arguments are `<>`: a diamond's class type arguments are inferred from the
+/// arguments and the target (JLS §15.9.3, see
+/// `resolve_diamond_constructor_type_args`), while a creation that names none
+/// without a diamond is raw.
+pub(super) fn resolve_new_expr_type<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    type_ref: &vlie_def::TypeRef,
+    args: &[ExprId<'db>],
+    outer_ty: Option<Type<'db>>,
+    diamond: bool,
+) -> Type<'db> {
+    let ty = resolve_new_class_type(ctx, type_ref, outer_ty, ctx.expr_position(expr_id));
+    if diamond
+        && let TypeKind::Applied {
+            base,
+            args: targs,
+            outer,
+        } = ty.kind(ctx.db)
+        && targs.is_empty()
+        && let Some(solved) =
+            super::call::resolve_diamond_constructor_type_args(ctx, expr_id, *base, args)
+    {
+        let outer = if outer_ty.is_some() {
+            *outer
+        } else {
+            crate::context::enclosing_type_of(ctx.db, ctx.view, *base, None, innermost_class(ctx))
+        };
+        return Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: *base,
+                args: solved,
+                outer,
+            },
+            Nullability::NotNull,
+        );
+    }
+    ty
+}
+
+/// `tid`, named by its simple name without arguments in the body, as a type:
+/// an inner class takes its enclosing type from the class around the body
+/// that has it as a member (see [`crate::context::enclosing_type_of`]), the
+/// local or anonymous class whose method the body is first.
+fn bare_class_type_in_body<'db>(
+    ctx: &InferenceContext<'db>,
+    tid: TypeId<'db>,
+    nullability: Nullability,
+) -> Type<'db> {
+    // JLS 4.8: a generic inner class named raw (without type arguments) has an
+    // erased enclosing type (`Outer.Inner`), whereas a non-generic inner class
+    // of a generic outer keeps its parameterized enclosing type (`Outer<E>.Inner`).
+    let is_raw_generic = !vlie_hir::class_type_params(ctx.db, ctx.view, tid).is_empty();
+    let outer = if is_raw_generic {
+        crate::supertypes::erased_enclosing(ctx.db, ctx.view, tid)
+    } else {
+        crate::context::enclosing_type_of(ctx.db, ctx.view, tid, None, innermost_class(ctx))
+    };
+    Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: tid,
+            args: Box::new([]),
+            outer,
+        },
+        nullability,
+    )
+}
+
+/// Resolve a `new` expression's own type reference, preferring a named local
+/// class of the enclosing method (see `local_class_type_id`) before falling
+/// back to ordinary import-based resolution. `at` is where the creation
+/// stands; see [`local_class_type_id`].
+fn resolve_new_class_type<'db>(
+    ctx: &mut InferenceContext<'db>,
+    type_ref: &vlie_def::TypeRef,
+    outer_ty: Option<Type<'db>>,
+    at: Option<rowan::TextSize>,
+) -> Type<'db> {
+    // JLS §15.9.1: a *qualified* creation (`outer.new Inner()`) names a member
+    // type of the outer expression's compile-time type — the only scope the
+    // name is looked up in. Nothing else can find it: `Inner` is typically
+    // declared in another file and never imported, so ordinary resolution
+    // below reports it unresolved and types the whole creation as `Error`.
+    if let Some(outer_ty) = outer_ty
+        && let vlie_def::TypeRef::Named {
+            qualifier,
+            name,
+            type_args,
+            ..
+        } = type_ref
+        && qualifier.is_empty()
+        && let TypeKind::Applied { base, .. } = outer_ty.kind(ctx.db)
+        && let Some(tid) = nested_type_in(ctx.db, ctx.view, *base, name.as_str())
+    {
+        return Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: tid,
+                args: type_args
+                    .iter()
+                    .map(|arg| resolve_type_arg_in_body_scope(ctx, arg, at))
+                    .collect(),
+                outer: crate::context::enclosing_type_of(
+                    ctx.db,
+                    ctx.view,
+                    tid,
+                    Some(outer_ty),
+                    None,
+                ),
+            },
+            Nullability::NotNull,
+        );
+    }
+    // A local class of the current method (JLS §14.3) shadows an enclosing
+    // class's own nested type of the same name, so it takes priority; a bare
+    // `new Counts()` for an enclosing class's own nested type (declared
+    // directly, or *inherited* from a superclass) must fall back to the same
+    // resolution `report_unresolved_type_ref` already trusts to suppress this
+    // exact shape's own diagnostic (see `resolve_name_as_type_id`) — without
+    // it, the type stayed `Type::Error` underneath that suppression, and the
+    // constructed value's own type — not just a following member call on it
+    // — was simply wrong. Restricted to bare (no type-argument) references:
+    // `resolve_name_as_type_id` has no notion of the caller's own explicit
+    // type arguments, so taking it for `new Container<String>()` would
+    // silently discard them and report the raw type instead.
+    //
+    // Note this fallback is not restricted to genuinely "special" cases —
+    // `resolve_name_as_type_id` tries ordinary import-based resolution
+    // first, so it fires for any bare simple name, including an ordinary
+    // top-level imported class (`new TreeSet<>(...)`). That is fine as long
+    // as its result feeds into the *same* diamond-constructor solving step
+    // in `resolve_new_expr_type` as the ordinary `resolve_type_ref_impl`
+    // path.
+    if let vlie_def::TypeRef::Named {
+        qualifier,
+        name,
+        type_args,
+        ..
+    } = type_ref
+        && qualifier.is_empty()
+        && type_args.is_empty()
+        && let Some(tid) = local_class_type_id(ctx, name.as_str(), at)
+            .or_else(|| resolve_name_as_type_id(ctx, name.as_str(), at))
+    {
+        bare_class_type_in_body(ctx, tid, Nullability::NotNull)
+    } else {
+        // The enclosing method's type parameters and local classes shadow
+        // enclosing/imported types (JLS 6.4.1): `new Builder<E>()` and
+        // `new ArrayList<LocalRecord>()` resolve through method+local scope.
+        let in_method = resolve_in_method_scope(ctx, type_ref, true, at);
+        if matches!(in_method.kind(ctx.db), TypeKind::Error) {
+            crate::context::resolve_type_ref_with_owner(
+                ctx.db,
+                ctx.fim(),
+                type_ref,
+                enclosing_owner_type_id(ctx),
+            )
+        } else {
+            in_method
+        }
+    }
+}
+
+/// Resolve a `TypeRef` against the enclosing method's own type parameters
+/// (plus the enclosing class's, for a nested reference inside a type
+/// argument), recursing into nested type arguments — not just a bare
+/// top-level name. Returns `Type::Error` if the method has no type
+/// parameters or the ref doesn't resolve through this scope at all.
+///
+/// A local variable's declared type is frequently *itself* generic over the
+/// method's own type parameters nested inside another type's arguments
+/// (`Tuple2<Iterator<T1>, Iterator<T2>>` where `T1`/`T2` are the enclosing
+/// method's own `<T1, T2>`, vavr's `HashSet.unzip` shape) — the previous
+/// bare-name-only check bailed to `Error` the moment `type_args` was
+/// non-empty, so every such nested reference resolved to `Error` and the
+/// local's declared type became e.g. `Tuple2<Iterator<Error>,
+/// Iterator<Error>>`, permanently mismatching its (correctly inferred)
+/// initializer.
+fn resolve_via_method_type_param_scope<'db>(
+    ctx: &InferenceContext<'db>,
+    type_ref: &vlie_def::TypeRef,
+) -> Type<'db> {
+    resolve_in_method_scope(ctx, type_ref, false, None)
+}
+
+/// [`resolve_via_method_type_param_scope`], with the body's local classes in
+/// scope at `at` too when `with_locals` (JLS 6.3) at any depth of
+/// `type_ref`, so `TypeToken<TwoTypeArgs<?, ?>>` names the local
+/// `TwoTypeArgs`. With them, a method without type parameters still
+/// resolves here.
+fn resolve_in_method_scope<'db>(
+    ctx: &InferenceContext<'db>,
+    type_ref: &vlie_def::TypeRef,
+    with_locals: bool,
+    at: Option<rowan::TextSize>,
+) -> Type<'db> {
+    use vlie_def::{Item, MemberItem};
+
+    let file_id = ctx.func.file(ctx.db);
+    let Some(sf) = ctx.db.lookup_file(file_id) else {
+        return Type::new_error(ctx.db);
+    };
+    let tree = ctx.declarations(sf);
+    let owner = enclosing_owner_type_id(ctx);
+
+    let method: Option<(&[vlie_def::TypeParam], &str)> = if let Some(item_loc) =
+        ctx.func.item_loc(ctx.db)
+        && item_loc.nesting.is_empty()
+        && let Some(Item::Function(f)) = tree.items.get(item_loc.top_level as usize)
+    {
+        Some((&f.type_params, f.name.as_str()))
+    } else {
+        ctx.func.class_member(ctx.db, tree).and_then(|member| {
+            let type_params = match member {
+                MemberItem::Method(m) => m.type_params.as_ref(),
+                MemberItem::Constructor(c) => c.type_params.as_ref(),
+                _ => return None,
+            };
+            Some((type_params, member.type_param_owner_name()?))
+        })
+    };
+    let Some((type_params, method_name)) = method else {
+        return Type::new_error(ctx.db);
+    };
+    if type_params.is_empty() && !with_locals {
+        return Type::new_error(ctx.db);
+    }
+
+    let method_tp_names: Vec<(&str, u16)> = type_params
+        .iter()
+        .enumerate()
+        .map(|(i, tp)| (tp.name.as_str(), i as u16))
+        .collect();
+    // `item_loc` and `member` name the declaring method even when the
+    // body walked is an anonymous or local class's method, so these are the
+    // declaring method's type parameters, with the owner a captured parameter
+    // of that method carries. The synthetic owner `own_type_param_owner` keeps
+    // for an inner method's own type parameters gave `I r = element` two
+    // different `I`s.
+    let method_owner = declaring_method_type_param_owner(ctx, method_name);
+    let cls_tp_arc = owner
+        .map(|o| vlie_hir::class_type_params(ctx.db, ctx.view, o))
+        .unwrap_or_default();
+    let cls_tp_names_owned: Vec<(String, u16)> = cls_tp_arc
+        .iter()
+        .enumerate()
+        .map(|(i, tp)| (tp.name.to_string(), i as u16))
+        .collect();
+    let cls_tp_names: Vec<(&str, u16)> = cls_tp_names_owned
+        .iter()
+        .map(|(s, i)| (s.as_str(), *i))
+        .collect();
+    let enclosing: crate::context::EnclosingTypeParams<'_, 'db> =
+        owner.map(|o| (cls_tp_names.as_slice(), o));
+
+    let local_lookup =
+        |name: &str| local_class_type_id(ctx, name, at).map(crate::context::BodyTypeName::Class);
+    crate::context::resolve_type_ref_with_type_params_scoped(
+        ctx.db,
+        ctx.fim(),
+        type_ref,
+        &method_tp_names,
+        method_owner,
+        enclosing,
+        with_locals
+            .then_some(&local_lookup as &dyn Fn(&str) -> Option<crate::context::BodyTypeName<'db>>),
+    )
+}
+
+/// Whether `type_ref` names, as a simple name at any depth, a name `is_name`
+/// accepts.
+fn type_ref_mentions_name(type_ref: &vlie_def::TypeRef, is_name: &dyn Fn(&str) -> bool) -> bool {
+    use vlie_def::TypeRef;
+    match type_ref {
+        TypeRef::Named {
+            qualifier,
+            name,
+            type_args,
+            ..
+        } => {
+            (qualifier.is_empty() && is_name(name.as_str()))
+                || type_args.iter().any(|a| type_ref_mentions_name(a, is_name))
+        }
+        TypeRef::Array { element } => type_ref_mentions_name(element, is_name),
+        TypeRef::Wildcard { bound } => bound
+            .as_ref()
+            .is_some_and(|(_, b)| type_ref_mentions_name(b, is_name)),
+        TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => {
+            type_ref_mentions_name(inner, is_name)
+        }
+        TypeRef::Intersection(parts) => parts.iter().any(|p| type_ref_mentions_name(p, is_name)),
+        _ => false,
+    }
+}
+
+/// Whether `type_ref`, written at `at`, names one of the body's local
+/// classes in scope there at any depth.
+fn mentions_local_class<'db>(
+    ctx: &InferenceContext<'db>,
+    type_ref: &vlie_def::TypeRef,
+    at: Option<rowan::TextSize>,
+) -> bool {
+    use vlie_def::TypeRef;
+    match type_ref {
+        TypeRef::Named {
+            qualifier,
+            name,
+            type_args,
+            ..
+        } => {
+            (qualifier.is_empty() && local_class_type_id(ctx, name.as_str(), at).is_some())
+                || type_args.iter().any(|a| mentions_local_class(ctx, a, at))
+        }
+        TypeRef::Array { element } => mentions_local_class(ctx, element, at),
+        TypeRef::Wildcard { bound } => bound
+            .as_ref()
+            .is_some_and(|(_, b)| mentions_local_class(ctx, b, at)),
+        TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => {
+            mentions_local_class(ctx, inner, at)
+        }
+        TypeRef::Intersection(parts) => parts.iter().any(|p| mentions_local_class(ctx, p, at)),
+        _ => false,
+    }
+}
+
+/// Resolve a `TypeRef` *written in the body* — a local variable's declared
+/// type (`Stmt::Let`), a call's explicit type argument
+/// (`Collections.<Marker>emptyList()`), a cast's target, a class literal's
+/// type or an `instanceof` test — through the scope the author wrote it
+/// in: a named local class of the enclosing method, one of the enclosing
+/// class's own nested types (declared directly, or *inherited* from a
+/// superclass — see `resolve_name_as_type_id`), the enclosing method's own type
+/// parameters, the enclosing class's, and only then the file's imports.
+///
+/// Without this, `final Counts c = new Counts();` where `Counts` is a nested
+/// type of the enclosing class resolved `c` to `Type::Error`, even though no
+/// diagnostic fired for the type reference itself — every member access on `c`
+/// then read as unresolved.
+///
+/// `at` is where the body writes the type, the start of the expression,
+/// statement or pattern holding it: a local class names a type only from
+/// its declaration to the end of its block (JLS 6.3); see
+/// [`local_class_type_id`].
+pub(super) fn resolve_type_ref_in_body_scope<'db>(
+    ctx: &InferenceContext<'db>,
+    type_ref: &vlie_def::TypeRef,
+    at: Option<rowan::TextSize>,
+) -> Type<'db> {
+    // A generic method of an anonymous or local class declares type
+    // parameters that shadow every outer one of their names (JLS 6.4.1), so
+    // a type its body names with one of them is that method's type variable,
+    // read in the scopes its signature is read in.
+    if let Some(vlie_def::MemberItem::Method(inner)) = vlie_hir::inner_member_item(ctx.db, ctx.func)
+        && type_ref_mentions_name(type_ref, &|name| {
+            inner.type_params.iter().any(|tp| tp.name.as_str() == name)
+        })
+    {
+        let names: Vec<(&str, u16)> = inner
+            .type_params
+            .iter()
+            .enumerate()
+            .map(|(i, tp)| (tp.name.as_str(), i as u16))
+            .collect();
+        let owner = own_type_param_owner(ctx, inner.name.as_str());
+        return super::entry::resolve_inner_signature_type(ctx, Some((&names, owner)), type_ref);
+    }
+    // A class declared in a generic method of an anonymous or local class
+    // has that method's type parameters in scope too (JLS 6.3), so spring's
+    // `(T) new Bar()` in a `new Converter<>() { ... }` inside an anonymous
+    // `ConverterFactory`'s `<T extends Bar> getConverter` names its `T`.
+    let mut outer = ctx.func;
+    while outer.inner_step(ctx.db).is_some() {
+        outer = outer.parent(ctx.db);
+        let Some(vlie_def::MemberItem::Method(method)) = vlie_hir::inner_member_item(ctx.db, outer)
+        else {
+            continue;
+        };
+        if !type_ref_mentions_name(type_ref, &|name| {
+            method.type_params.iter().any(|tp| tp.name.as_str() == name)
+        }) {
+            continue;
+        }
+        let Some((class, member_index)) = vlie_hir::inner_method_member(ctx.db, outer) else {
+            break;
+        };
+        let names: Vec<(&str, u16)> = method
+            .type_params
+            .iter()
+            .enumerate()
+            .map(|(i, tp)| (tp.name.as_str(), i as u16))
+            .collect();
+        let owner = vlie_def::method_type_param_owner(
+            ctx.db,
+            ctx.file,
+            class,
+            member_index,
+            method.name.as_str(),
+        );
+        return super::entry::resolve_inner_signature_type(ctx, Some((&names, owner)), type_ref);
+    }
+    if let vlie_def::TypeRef::Named {
+        qualifier,
+        name,
+        type_args,
+        nullable,
+        ..
+    } = type_ref
+        && qualifier.is_empty()
+        && type_args.is_empty()
+    {
+        // A local class is declared in a block inside the method, so it
+        // shadows the method's type parameters; they in turn shadow every
+        // class the enclosing classes, the imports and the package name
+        // (JLS 6.4.1), so `<Item> Item first()` reads `Item` as its type
+        // variable beside a class `Item`.
+        if let Some(tid) = local_class_type_id(ctx, name.as_str(), at) {
+            return bare_class_type_in_body(ctx, tid, *nullable);
+        }
+        let method_type_param = resolve_via_method_type_param_scope(ctx, type_ref);
+        if let TypeKind::TypeParam { owner, .. } = method_type_param.kind(ctx.db)
+            && Some(*owner) != enclosing_owner_type_id(ctx)
+        {
+            return method_type_param;
+        }
+        match body_scope_type_name(ctx, name.as_str(), at) {
+            Some(crate::context::BodyTypeName::Class(tid)) => {
+                return bare_class_type_in_body(ctx, tid, *nullable);
+            }
+            Some(crate::context::BodyTypeName::TypeVariable { owner, index }) => {
+                return Type::new(ctx.db, TypeKind::TypeParam { owner, index }, *nullable);
+            }
+            None => {}
+        }
+    }
+    // A qualified name's head is a simple type name, read in the body's
+    // scope (JLS 6.5.5.2): a local class (`Outer.Sub` with `Outer` declared
+    // in the method), or a member type a class around the body declares or
+    // inherits, an anonymous class's from its supertype among them
+    // (byte-buddy's `new Cancelable.ForFuture(...)` in an anonymous
+    // `ResubmissionScheduler`, which inherits `Cancelable`).
+    if let vlie_def::TypeRef::Named {
+        qualifier,
+        name,
+        type_args,
+        nullable,
+        ..
+    } = type_ref
+        && let [first, rest @ ..] = &qualifier[..]
+        && let Some(head) = local_class_type_id(ctx, first.as_str(), at).or_else(|| {
+            match body_scope_type_name(ctx, first.as_str(), at) {
+                Some(crate::context::BodyTypeName::Class(tid)) => Some(tid),
+                _ => None,
+            }
+        })
+        && let Some(tid) = rest
+            .iter()
+            .map(|s| s.as_str())
+            .chain(std::iter::once(name.as_str()))
+            .try_fold(head, |owner, segment| {
+                nested_type_in(ctx.db, ctx.view, owner, segment)
+            })
+    {
+        // The qualifier gives an inner member class its enclosing type, as a
+        // local class that inherits it from a generic superclass does.
+        let outer = crate::context::enclosing_type_of_ref(
+            ctx.db,
+            ctx.view,
+            tid,
+            type_ref,
+            innermost_class(ctx),
+            &|qualifier| resolve_type_ref_in_body_scope(ctx, qualifier, at),
+        );
+        let args = type_args
+            .iter()
+            .map(|arg| resolve_type_arg_in_body_scope(ctx, arg, at))
+            .collect();
+        return Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: tid,
+                args,
+                outer,
+            },
+            *nullable,
+        );
+    }
+    // A local class named inside type arguments is in scope as much as a bare
+    // one (JLS 6.3).
+    if mentions_local_class(ctx, type_ref, at) {
+        let resolved = resolve_in_method_scope(ctx, type_ref, true, at);
+        if !matches!(resolved.kind(ctx.db), TypeKind::Error) {
+            return resolved;
+        }
+    }
+    // Try method-level type parameters first, then fall back to class-level.
+    let resolved = resolve_via_method_type_param_scope(ctx, type_ref);
+    if !matches!(resolved.kind(ctx.db), TypeKind::Error) {
+        return resolved;
+    }
+    crate::context::resolve_type_ref_with_owner(
+        ctx.db,
+        ctx.fim(),
+        type_ref,
+        enclosing_owner_type_id(ctx),
+    )
+}
+
+/// A type written in the signature of a member of `class`, a local or
+/// anonymous class, read at a use of that member in `ctx`'s body, in the
+/// scopes the class's signatures see (`supertypes::body_class_signature_name`):
+/// the class's own scope and those of the classes and the body around it
+/// first, so a type variable of the method that declares the class comes
+/// before a class of the same name (JLS 6.4.1). The file's imports alone
+/// would read `T get()` of a local class in `<T> T local()` as a class `T`
+/// of the package.
+pub(super) fn resolve_body_class_signature_type<'db>(
+    ctx: &InferenceContext<'db>,
+    class: TypeId<'db>,
+    type_ref: &vlie_def::TypeRef,
+) -> Type<'db> {
+    let scope = |name: &str| body_class_signature_type_name(ctx, class, name);
+    crate::context::resolve_type_ref_with_type_params_scoped(
+        ctx.db,
+        ctx.fim(),
+        type_ref,
+        &[],
+        class,
+        None,
+        Some(&scope),
+    )
+}
+
+/// The simple type name `name` in the signature of a member of `class`, a
+/// local or anonymous class, as [`resolve_body_class_signature_type`] reads
+/// it; `None` when nothing names it.
+pub(super) fn body_class_signature_type_name<'db>(
+    ctx: &InferenceContext<'db>,
+    class: TypeId<'db>,
+    name: &str,
+) -> Option<crate::context::BodyTypeName<'db>> {
+    crate::supertypes::body_class_signature_name(
+        ctx.db,
+        ctx.view,
+        ctx.fim(),
+        class,
+        crate::supertypes::SignatureScope::Members,
+        name,
+    )
+    .map(crate::supertypes::SignatureTypeName::body_type_name)
+}
+
+/// A type argument written in the body, resolved through the scope
+/// [`resolve_type_ref_in_body_scope`] reads at `at`, its wildcard kept.
+fn resolve_type_arg_in_body_scope<'db>(
+    ctx: &InferenceContext<'db>,
+    arg: &vlie_def::TypeRef,
+    at: Option<rowan::TextSize>,
+) -> TypeArg<'db> {
+    use vlie_def::{TypeRef, WildcardBound};
+    match arg {
+        TypeRef::Wildcard { bound: None } => TypeArg::Star,
+        TypeRef::Wildcard {
+            bound: Some((WildcardBound::Extends, t)),
+        } => TypeArg::Covariant(resolve_type_ref_in_body_scope(ctx, t, at)),
+        TypeRef::Wildcard {
+            bound: Some((WildcardBound::Super, t)),
+        } => TypeArg::Contravariant(resolve_type_ref_in_body_scope(ctx, t, at)),
+        other => TypeArg::Invariant(resolve_type_ref_in_body_scope(ctx, other, at)),
+    }
+}
+
+/// Resolve a `catch` clause's declared exception type, preferring one of the
+/// enclosing class's own nested types (declared directly, or *inherited*
+/// from a superclass in another file — see `resolve_name_as_type_id`) before
+/// falling back to ordinary import-based resolution. Without this, a bare
+/// reference to an inherited nested exception type (`catch
+/// (ConnectionSetupException e)`, where the exception is declared in a
+/// superclass) type-checked its own diagnostic-suppression fallback
+/// correctly (no false `UnresolvedTypeRef`) but never fed that same
+/// resolution into the catch binding's actual type — `e` itself stayed
+/// `Type::Error`, so every member access on it read as unresolved. `at` is
+/// where the clause stands; see [`local_class_type_id`].
+pub(super) fn resolve_catch_type_ref<'db>(
+    ctx: &InferenceContext<'db>,
+    type_ref: &vlie_def::TypeRef,
+    at: Option<rowan::TextSize>,
+) -> Type<'db> {
+    if let vlie_def::TypeRef::Named {
+        qualifier, name, ..
+    } = type_ref
+        && qualifier.is_empty()
+        && let Some(tid) = resolve_name_as_type_id(ctx, name.as_str(), at)
+    {
+        return Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: tid,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+    }
+    crate::context::resolve_type_ref_with_owner(
+        ctx.db,
+        ctx.fim(),
+        type_ref,
+        enclosing_owner_type_id(ctx),
+    )
+}
+
+/// Return the declared superclass type for `super` expressions.
+///
+/// Reads `ClassItem.superclass` TypeRef from the item tree and resolves it.
+/// Falls back to `Object` when the superclass is absent or cannot be resolved.
+pub(super) fn enclosing_superclass_type<'db>(
+    ctx: &InferenceContext<'db>,
+    qualifier: Option<&str>,
+) -> Type<'db> {
+    // `I.super` names the direct superinterface `I` of the enclosing class,
+    // and `Outer.super` the superclass of the enclosing class `Outer`
+    // (JLS 15.11.2, 15.12.1).
+    if let Some(name) = qualifier.map(|q| q.rsplit('.').next().unwrap_or(q)) {
+        let this_ty = enclosing_class_type_with_identity_args(ctx);
+        let named = |t: &Type<'db>| match t.kind(ctx.db) {
+            TypeKind::Applied { base, .. } => base
+                .fqn(ctx.db)
+                .class_path
+                .last()
+                .is_some_and(|s| s.as_str() == name),
+            _ => false,
+        };
+        if let Some(interface) =
+            crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, this_ty)
+                .iter()
+                .find(|s| named(s))
+        {
+            return *interface;
+        }
+        for f in std::iter::successors(Some(ctx.func), |f| {
+            f.inner_class(ctx.db).map(|_| f.parent(ctx.db))
+        })
+        .take_while(|f| f.inner_class(ctx.db).is_some())
+        {
+            if matches!(f.inner_class(ctx.db), Some(vlie_hir::InnerClass::Local(_)))
+                && let Some(ty) = inner_class_type(ctx, f)
+                && named(&ty)
+            {
+                return first_superclass(ctx, ty);
+            }
+        }
+        let outer = std::iter::successors(enclosing_owner_type_id(ctx), |c| {
+            vlie_def::enclosing_class_type_id(ctx.db, *c)
+        })
+        .find(|c| {
+            c.fqn(ctx.db)
+                .class_path
+                .last()
+                .is_some_and(|s| s.as_str() == name)
+        });
+        if let Some(outer) = outer {
+            let outer_ty = Type::new(
+                ctx.db,
+                TypeKind::Applied {
+                    base: outer,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                vlie_types::Nullability::NotNull,
+            );
+            return first_superclass(ctx, outer_ty);
+        }
+    }
+    // A method of an anonymous or local class: `super` is that class's own
+    // superclass, `Object` for an anonymous class of an interface.
+    if ctx.func.inner_class(ctx.db).is_some() {
+        return first_superclass(ctx, enclosing_class_type(ctx));
+    }
+    enclosing_named_superclass_type(ctx)
+}
+
+/// J07006 for `I.super` in a named class or interface where another direct
+/// supertype `J` is a subtype of the interface `I` (JLS 15.12.3): `J` may
+/// override what `I.super` would reach, so javac rejects the qualifier
+/// whatever member follows it. Java only; a method of an anonymous or local
+/// class is skipped, because its own supertypes aren't the named class's.
+pub(super) fn report_redundant_super_interface<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    super_ty: Type<'db>,
+) {
+    if ctx.fim().language != vlie_common::Language::Java || ctx.func.inner_class(ctx.db).is_some() {
+        return;
+    }
+    let TypeKind::Applied { base: iface, .. } = super_ty.kind(ctx.db) else {
+        return;
+    };
+    let iface = *iface;
+    if !ctx.type_decl(iface).kind(ctx.db).is_interface_like() {
+        return;
+    }
+    let Some(owner) = enclosing_owner_type_id(ctx) else {
+        return;
+    };
+    let decl = ctx.type_decl(owner);
+    let direct: Vec<TypeId<'db>> = decl
+        .superclass(ctx.db)
+        .into_iter()
+        .chain(decl.interfaces(ctx.db).iter().copied())
+        .collect();
+    if !direct.contains(&iface) {
+        return;
+    }
+    let Some(redundant_with) = direct
+        .iter()
+        .copied()
+        .find(|s| *s != iface && type_id_extends(ctx, *s, iface))
+    else {
+        return;
+    };
+    let simple = |t: TypeId<'db>| t.fqn(ctx.db).class_path.last().cloned().unwrap_or_default();
+    let args = [simple(iface), simple(redundant_with)];
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            vlie_common::DiagnosticKind::RedundantSuperInterfaceQualifier,
+            ctx.expr_diagnostic_range(expr_id),
+            args,
+        ));
+}
+
+/// The first type of `start`'s supertype closure, `start` itself first, that
+/// declares an instance method `name` of `arity` parameters, with that
+/// method's parameter types.
+fn declaring_type_of<'db>(
+    ctx: &InferenceContext<'db>,
+    start: TypeId<'db>,
+    name: &str,
+    arity: usize,
+) -> Option<(TypeId<'db>, Box<[vlie_def::TypeRef]>)> {
+    let mut seen: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
+    let mut queue = std::collections::VecDeque::from([start]);
+    while let Some(t) = queue.pop_front() {
+        if !seen.insert(t) {
+            continue;
+        }
+        let decl = ctx.type_decl(t);
+        if let Some(params) = declared_instance_method(ctx, t, name, arity) {
+            return Some((t, params));
+        }
+        queue.extend(
+            decl.superclass(ctx.db)
+                .into_iter()
+                .chain(decl.interfaces(ctx.db).iter().copied()),
+        );
+    }
+    None
+}
+
+/// The parameter types of the instance method `name` of `arity` parameters
+/// that `t` itself declares, if it declares one.
+fn declared_instance_method<'db>(
+    ctx: &InferenceContext<'db>,
+    t: TypeId<'db>,
+    name: &str,
+    arity: usize,
+) -> Option<Box<[vlie_def::TypeRef]>> {
+    let decl = ctx.type_decl(t);
+    decl.members(ctx.db).iter().find_map(|m| {
+        if m.name.as_str() != name
+            || !matches!(m.kind, vlie_def::MemberDeclKind::Method { .. })
+            || m.modifiers.contains(vlie_def::Modifiers::STATIC)
+        {
+            return None;
+        }
+        let params = decl.member_param_type_refs(ctx.db, m.member_index);
+        (params.len() == arity).then_some(params)
+    })
+}
+
+/// J07019 for `K.super.m()` in a class or interface where another direct
+/// supertype `J` inherits the method `K.super` reaches and overrides it
+/// (JLS 15.12.3): the call would skip the override `J` gives, so javac
+/// rejects it. Java only, and a method of an anonymous or local class is
+/// skipped, as J07006 skips it. The override is matched by name and
+/// parameter types as written.
+pub(super) fn report_overridden_default_super_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    super_ty: Type<'db>,
+    method_name: &str,
+    arity: usize,
+) {
+    if ctx.fim().language != vlie_common::Language::Java || ctx.func.inner_class(ctx.db).is_some() {
+        return;
+    }
+    let TypeKind::Applied { base: iface, .. } = super_ty.kind(ctx.db) else {
+        return;
+    };
+    let iface = *iface;
+    if !ctx.type_decl(iface).kind(ctx.db).is_interface_like() {
+        return;
+    }
+    let Some(owner) = enclosing_owner_type_id(ctx) else {
+        return;
+    };
+    let decl = ctx.type_decl(owner);
+    let direct: Vec<TypeId<'db>> = decl
+        .superclass(ctx.db)
+        .into_iter()
+        .chain(decl.interfaces(ctx.db).iter().copied())
+        .collect();
+    // An interface another direct supertype extends is J07006's.
+    if !direct.contains(&iface)
+        || direct
+            .iter()
+            .any(|s| *s != iface && type_id_extends(ctx, *s, iface))
+    {
+        return;
+    }
+    let Some((declaring, params)) = declaring_type_of(ctx, iface, method_name, arity) else {
+        return;
+    };
+    for other in direct.iter().copied().filter(|s| *s != iface) {
+        let mut seen: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
+        let mut queue = vec![other];
+        while let Some(t) = queue.pop() {
+            if !seen.insert(t) || t == declaring {
+                continue;
+            }
+            if type_id_extends(ctx, t, declaring)
+                && declared_instance_method(ctx, t, method_name, arity)
+                    .is_some_and(|p| *p == *params)
+            {
+                let simple =
+                    |t: TypeId<'db>| t.fqn(ctx.db).class_path.last().cloned().unwrap_or_default();
+                let args = [
+                    simple(iface),
+                    smol_str::SmolStr::new(method_name),
+                    simple(t),
+                ];
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::OverriddenDefaultSuperCall,
+                        ctx.expr_diagnostic_range(expr_id),
+                        args,
+                    ));
+                return;
+            }
+            let d = ctx.type_decl(t);
+            queue.extend(
+                d.superclass(ctx.db)
+                    .into_iter()
+                    .chain(d.interfaces(ctx.db).iter().copied()),
+            );
+        }
+    }
+}
+
+/// Whether `sub` has `sup` among its proper supertypes, walking the declared
+/// superclass and interface chain.
+fn type_id_extends<'db>(ctx: &InferenceContext<'db>, sub: TypeId<'db>, sup: TypeId<'db>) -> bool {
+    let mut seen: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
+    let mut queue = vec![sub];
+    while let Some(t) = queue.pop() {
+        let decl = ctx.type_decl(t);
+        for s in decl
+            .superclass(ctx.db)
+            .into_iter()
+            .chain(decl.interfaces(ctx.db).iter().copied())
+        {
+            if s == sup {
+                return true;
+            }
+            if seen.insert(s) {
+                queue.push(s);
+            }
+        }
+    }
+    false
+}
+
+/// The superclass among `ty`'s supertypes, `Object` when it names none.
+fn first_superclass<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
+    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, ty)
+        .iter()
+        .find(|s| match s.kind(ctx.db) {
+            TypeKind::Applied { base, .. } => matches!(
+                ctx.type_decl(*base).kind(ctx.db),
+                vlie_def::DeclKind::Class
+                    | vlie_def::DeclKind::ValueClass
+                    | vlie_def::DeclKind::Enum
+                    | vlie_def::DeclKind::Record
+            ),
+            _ => false,
+        })
+        .copied()
+        .unwrap_or_else(|| object_type(ctx.db, ctx.view))
+}
+
+/// The superclass a named class's own `extends` clause gives it, as the
+/// class's own type sees it: `super` in `SwitchImpl<T, S> extends
+/// ExprImpl<T>` is an `ExprImpl<T>` whose `T` is `SwitchImpl`'s, which the
+/// clause names but the file's imports alone can't resolve. The class is
+/// the one the class's declaration resolves its clause to, in the scope the
+/// clause is written in, where a member type of an enclosing class shadows
+/// the package's type of the name (JLS 6.4.1): `Impl extends Base<String>`
+/// nested in `Defs` beside a `Base` of the package extends `Defs.Base`. A
+/// clause whose class the supertypes don't reach keeps the type the clause
+/// resolves to.
+fn enclosing_named_superclass_type<'db>(ctx: &InferenceContext<'db>) -> Type<'db> {
+    let file_id = ctx.func.file(ctx.db);
+    let Some(sf) = ctx.db.lookup_file(file_id) else {
+        return object_type(ctx.db, ctx.view);
+    };
+    let tree = ctx.declarations(sf);
+    let Some(written) = ctx
+        .func
+        .item_loc(ctx.db)
+        .and_then(|loc| vlie_def::navigate_class_item(tree, loc))
+        .and_then(|cls| cls.superclass.as_ref())
+        .map(|tr| resolve_type_ref_impl(ctx.db, ctx.fim(), tr))
+    else {
+        // The declaration also supplies implicit superclasses, including
+        // Enum<E> for an enum E without an extends clause (JLS 8.9).
+        return first_superclass(ctx, enclosing_class_type_with_identity_args(ctx));
+    };
+    let TypeKind::Applied {
+        base: written_base, ..
+    } = written.kind(ctx.db)
+    else {
+        return written;
+    };
+    let base = enclosing_owner_type_id(ctx)
+        .and_then(|owner| ctx.type_decl(owner).superclass(ctx.db))
+        .unwrap_or(*written_base);
+    crate::supertypes::parameterized_supertypes(
+        ctx.db,
+        ctx.view,
+        enclosing_class_type_with_identity_args(ctx),
+    )
+    .iter()
+    .find(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base: b, .. } if *b == base))
+    // `super` is never null, as the clause's own type says.
+    .map(|s| Type::new(ctx.db, s.kind(ctx.db).clone(), written.nullability(ctx.db)))
+    .unwrap_or(written)
+}
+
+// ── Field access ──────────────────────────────────────────────────────────
+
+/// Resolve a member's own declared `TypeRef` (a field/property's type, or a
+/// method's return type), preferring a nested type of its declaring class
+/// `owner` (JLS §6.5.5: every nested type of an enclosing class is in scope,
+/// unqualified, throughout that class's whole body — a member's own declared
+/// type is exactly such a use) — including one used as a *type argument*
+/// (`List<Worker> field`'s `Worker`) — before falling back to ordinary
+/// import-based resolution. Without this, `Delegate field;` inside the same
+/// class that declares `interface Delegate { ... }` (a common
+/// private-nested-interface-as-field-type pattern) resolved to nothing:
+/// `Delegate` is neither same-package nor imported anywhere, since nothing
+/// needs to import a type it can already see.
+///
+/// The type reads as this compilation reads it, with the platform classes it
+/// reads in place of another compilation's workspace names.
+fn resolve_member_type_ref<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    owner_fim: &vlie_resolve::FileImportMap<'db>,
+    type_ref: &vlie_def::TypeRef,
+) -> Type<'db> {
+    let declared =
+        crate::context::resolve_type_ref_with_owner(ctx.db, owner_fim, type_ref, Some(owner));
+    let read = consumer_visible_type(ctx, owner_fim.file, declared);
+    crate::context::canonicalize_type_in_view(ctx.db, ctx.view, read)
+}
+
+/// `ty`, a type a Java member declared in `declaring_file` names in its
+/// signature, as the file under inference sees it. The declaration's imports
+/// determine the binary name, but a consuming compilation can supply its own
+/// definition of that class (a versioned source overlay), and reading the
+/// member's descriptor there selects that definition. So when several
+/// compilations define the named top-level class, the one visible to the
+/// consuming file takes its place, with the same type arguments and
+/// nullness, before any member is looked up on it.
+pub(super) fn consumer_visible_type<'db>(
+    ctx: &InferenceContext<'db>,
+    declaring_file: vlie_salsa::FileId,
+    ty: Type<'db>,
+) -> Type<'db> {
+    let db = ctx.db;
+    let TypeKind::Applied {
+        base,
+        args,
+        outer: None,
+    } = ty.kind(db)
+    else {
+        return ty;
+    };
+    if !super::flow::is_java(ctx)
+        || declaring_file == ctx.file
+        || !matches!(base.origin(db), DeclOrigin::Source(_))
+    {
+        return ty;
+    }
+    let fqn = base.fqn(db);
+    if let [name] = &fqn.class_path[..]
+        && vlie_def::workspace_type_index(db)
+            .lookup(&fqn.package, name)
+            .len()
+            > 1
+        && let Some(visible) = vlie_def::resolve_type_id_from(db, ctx.file, &fqn.package, name)
+        && visible != *base
+    {
+        return Type::new(
+            db,
+            TypeKind::Applied {
+                base: visible,
+                args: args.clone(),
+                outer: None,
+            },
+            ty.nullability(db),
+        );
+    }
+    ty
+}
+
+/// Look up a field/property by name directly in a `TypeId`'s class tree
+/// (one level only — does not walk supertypes).
+///
+/// Returns the resolved field type if found among the class's direct
+/// members.
+fn lookup_field_in_type<'db>(
+    ctx: &InferenceContext<'db>,
+    tid: TypeId<'db>,
+    field_name: &str,
+) -> Option<(Type<'db>, u32)> {
+    use vlie_def::{MemberItem, class_item_for_fqn};
+
+    let file_id = match tid.origin(ctx.db) {
+        DeclOrigin::Source(f) => f,
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => {
+            // `type_decl` has no members for a local or an anonymous class,
+            // so its field is read from its declaration, at the member index
+            // name resolution reports it by. Its type is resolved in the
+            // class's own naming scope, not just the file's imports: it may
+            // name a member type of that same class (`class Outer { Inner f;
+            // class Inner {} }`) or a type variable of the method that
+            // declares it.
+            let members = vlie_hir::local_or_anon_members(ctx.db, tid)?;
+            let (index, type_ref) = members.iter().enumerate().find_map(|(i, m)| match m {
+                MemberItem::Field(f) if f.name.as_str() == field_name => {
+                    Some((i as u32, f.type_ref.clone()))
+                }
+                MemberItem::Property(p) if p.name.as_str() == field_name => {
+                    Some((i as u32, p.type_ref.clone()?))
+                }
+                _ => None,
+            })?;
+            let ty = resolve_body_class_signature_type(ctx, tid, &type_ref);
+            return Some((ty, index));
+        }
+        _ => {
+            // A method is no field: a Kotlin read `al.isEmpty` of a classpath
+            // `isEmpty()` is a getter read, which `java_getter_as_property`
+            // decides by kotlinc's rules (REQ-9917).
+            let decl = ctx.type_decl(tid);
+            return decl
+                .members(ctx.db)
+                .iter()
+                .find(|m| {
+                    m.name.as_str() == field_name
+                        && !matches!(
+                            m.kind,
+                            vlie_def::MemberDeclKind::Method { .. }
+                                | vlie_def::MemberDeclKind::Constructor { .. }
+                        )
+                })
+                .and_then(|m| {
+                    // A class file's field typed by one of its class's type
+                    // variables (AssertJ's `protected final ACTUAL actual`)
+                    // names that variable, which the receiver's arguments
+                    // then substitute, as a source field's does.
+                    let type_ref = decl.member_type_ref(ctx.db, m.member_index)?;
+                    Some((
+                        crate::context::resolve_type_ref_with_owner(
+                            ctx.db,
+                            ctx.fim(),
+                            &type_ref,
+                            Some(tid),
+                        ),
+                        m.member_index,
+                    ))
+                });
+        }
+    };
+    let sf = ctx.db.lookup_file(file_id)?;
+    let tree = ctx.declarations(sf);
+    let owner_fqn = tid.fqn(ctx.db);
+    // A field's own declared type must resolve against *its* file's imports,
+    // not the accessing site's (see `member_type_from_index`, hit by the same
+    // bug for call-target member types).
+    let owner_fim = vlie_resolve::file_import_map(ctx.db, sf);
+    let cls = class_item_for_fqn(tree, &owner_fqn)?;
+
+    for (idx, member) in cls.members.iter().enumerate() {
+        // A Kotlin property with no declared type (`val n = 1`) is still a
+        // member of this type — its type is simply not known here, since
+        // inferring it from the initializer is a separate piece of work. It
+        // answers `Error`, a missing fact, rather than "no such member": the
+        // latter is a wrong fact, and the caller reports it as an unresolved
+        // reference (K06004).
+        let (name, ty) = match member {
+            MemberItem::Field(f) => (&f.name, Some(&f.type_ref)),
+            MemberItem::Property(p) => (&p.name, p.type_ref.as_ref()),
+            MemberItem::EnumConstant(ec) => {
+                if ec.name.as_str() == field_name {
+                    let enum_ty = Type::new(
+                        ctx.db,
+                        TypeKind::Applied {
+                            base: tid,
+                            args: Box::new([]),
+                            outer: None,
+                        },
+                        Nullability::NotNull,
+                    );
+                    return Some((enum_ty, idx as u32));
+                }
+                continue;
+            }
+            _ => continue,
+        };
+        if name.as_str() == field_name {
+            let resolved_ty = match ty {
+                Some(tr) => resolve_member_type_ref(ctx, tid, &owner_fim, tr),
+                None => Type::new_error(ctx.db),
+            };
+            return Some((resolved_ty, idx as u32));
+        }
+    }
+    // Found the class but not the field at this level.
+    None
+}
+
+/// Infer the type of `receiver.field_name`.
+///
+/// Looks up the named field/property in the receiver's class by scanning the
+/// item tree. If not found among direct members, walks the supertype chain
+/// (via `parameterized_supertypes`) looking for an inherited field/property.
+/// Falls back to Object for types we can't resolve statically or when the
+/// field isn't found anywhere in the chain.
+/// Reconstruct a dotted package/qualifier prefix (`"io.vavr.collection"`)
+/// from an already-lowered receiver expression, when it is nothing but a
+/// chain of bare-name segments — a `Path` (single identifier) or nested
+/// `FieldAccess` nodes wrapping one, exactly the shape a source-level
+/// `io.vavr.collection` qualifier (with no method calls, indexing, or any
+/// other real expression in the chain) lowers to. Returns `None` the moment
+/// any link isn't a bare segment (a real receiver value, e.g. `foo().bar`),
+/// since that can never be a package/type qualifier.
+fn qualifier_prefix_package<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Option<String> {
+    match &ctx.bwsm.body.exprs[expr] {
+        Expr::Path(p) => match p.segments.as_ref() {
+            [seg] => Some(seg.to_string()),
+            _ => None,
+        },
+        Expr::FieldAccess { receiver, name } => {
+            let prefix = qualifier_prefix_package(ctx, *receiver)?;
+            Some(format!("{prefix}.{name}"))
+        }
+        _ => None,
+    }
+}
+
+/// A field a Java lookup met in a supertype, and whether the access may use
+/// it.
+#[derive(Clone, Copy)]
+struct InheritedField<'db> {
+    owner: TypeId<'db>,
+    accessible: bool,
+}
+
+/// The supertype of `class` whose field `field_name` a Java access through a
+/// `class` receiver selects, when `class` declares none itself.
+///
+/// The lookup follows JLS 8.3 as javac reads it: each direct supertype,
+/// superclass first, is searched for the name, and a search stops at the
+/// first supertype that declares it, so a field hidden by a nearer one is
+/// never reached, even when the nearer one is inaccessible. An inaccessible
+/// hit, a `private` field or a package-private one of another package
+/// (JLS 8.2) or one access control denies, yields only to an accessible hit
+/// found through another direct supertype, such as an interface constant.
+/// It is still the selection when nothing beats it, so the access reports
+/// J04001 rather than an unresolved name.
+fn java_inherited_field_owner<'db>(
+    ctx: &InferenceContext<'db>,
+    class: TypeId<'db>,
+    field_name: &str,
+) -> Option<TypeId<'db>> {
+    let access_pkg = class.fqn(ctx.db).package;
+    let mut visited = rustc_hash::FxHashSet::default();
+    visited.insert(class);
+    java_field_in_supertypes(ctx, class, field_name, &access_pkg, &mut visited).map(|hit| hit.owner)
+}
+
+/// The best field named `field_name` over `class`'s direct supertypes: the
+/// first accessible hit, else the first inaccessible one.
+fn java_field_in_supertypes<'db>(
+    ctx: &InferenceContext<'db>,
+    class: TypeId<'db>,
+    field_name: &str,
+    access_pkg: &SmolStr,
+    visited: &mut rustc_hash::FxHashSet<TypeId<'db>>,
+) -> Option<InheritedField<'db>> {
+    let mut best: Option<InheritedField<'db>> = None;
+    for super_tid in crate::supertypes::direct_supertypes(ctx.db, ctx.view, class) {
+        if !visited.insert(super_tid) {
+            continue;
+        }
+        let hit = match lookup_field_in_type(ctx, super_tid, field_name) {
+            Some((_, member_idx)) => Some(InheritedField {
+                owner: super_tid,
+                accessible: inherited_field_accessible(ctx, super_tid, member_idx, access_pkg),
+            }),
+            None => java_field_in_supertypes(ctx, super_tid, field_name, access_pkg, visited),
+        };
+        best = match (best, hit) {
+            (None, hit) => hit,
+            (Some(current), Some(hit)) if !current.accessible && hit.accessible => Some(hit),
+            (current, _) => current,
+        };
+        if best.is_some_and(|hit| hit.accessible) {
+            break;
+        }
+    }
+    best
+}
+
+/// Whether a subtype in `access_pkg` inherits field `member_idx` of `owner`
+/// (JLS 8.2) and the function under inference may access it.
+fn inherited_field_accessible<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_idx: u32,
+    access_pkg: &SmolStr,
+) -> bool {
+    let Some((vis, _)) = member_visibility_and_name(ctx, owner, member_idx) else {
+        return true;
+    };
+    let not_inherited = vis == vlie_def::Visibility::Private
+        || (vis == vlie_def::Visibility::PackagePrivate
+            && owner.fqn(ctx.db).package != *access_pkg);
+    !not_inherited && !member_access_denied(ctx, owner, vis)
+}
+
+pub(super) fn infer_field_access<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver_expr: ExprId<'db>,
+    receiver_ty: &InferTy<'db>,
+    field_name: &str,
+) -> InferTy<'db> {
+    // A selection with no name, which the parser reported, names no member,
+    // and its failed lookup reports nothing more.
+    if field_name == vlie_hir::MISSING_NAME {
+        return ctx.error_ty();
+    }
+    let receiver_t = match receiver_ty {
+        InferTy::Resolved(t) => *t,
+        _ => return InferTy::Resolved(object_type(ctx.db, ctx.view)),
+    };
+    // A capture's fields are its upper bound's, read through that bound's own
+    // capture (`Attr.visitSelect` selects in `capture(site.getUpperBound())`).
+    let receiver_t = match receiver_t.kind(ctx.db) {
+        TypeKind::Captured { .. } if super::flow::is_java(ctx) => {
+            super::capture_at_expression(ctx, receiver_expr, receiver_t.capture_upper_bound(ctx.db))
+        }
+        _ => receiver_t,
+    };
+    // A type variable's fields are its bounds' (JLS 4.4, 4.9), so spring's
+    // `entity.createdDate` with `entity` an `E extends Entity` is `Entity`'s
+    // `Instant` field, as a method call on it is `Entity`'s method.
+    if super::flow::is_java(ctx)
+        && let TypeKind::TypeParam { owner, index } = receiver_t.kind(ctx.db)
+    {
+        for bound in super::call::type_param_member_bounds(ctx, *owner, *index) {
+            let before = ctx.in_progress.diagnostics.len();
+            let ty = infer_field_access(
+                ctx,
+                expr_id,
+                receiver_expr,
+                &InferTy::Resolved(bound),
+                field_name,
+            );
+            if matches!(
+                ctx.in_progress.field_resolutions.get(expr_id),
+                Some(Some(_))
+            ) {
+                return ty;
+            }
+            ctx.in_progress.diagnostics.truncate(before);
+        }
+    }
+    // J08003: a `.member` selection on a primitive value has no member table to
+    // consult. Flag it and poison the access so sibling typing continues.
+    if let TypeKind::Primitive(_) = receiver_t.kind(ctx.db) {
+        let label = ctx.type_printer().display_type(receiver_t);
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::CannotDereference,
+                ctx.expr_diagnostic_range(expr_id),
+                [SmolStr::new(&label)],
+            ));
+        return ctx.error_ty();
+    }
+    // A Java array's `.length` is a pseudo-field the language itself
+    // synthesizes — never a real declared member, so it has no `Applied`
+    // owner to look up a field on at all. Left unhandled, every array
+    // `.length` access typed as the generic `Object` fallback below, which
+    // then broke any subsequent use expecting `int` (an array-typed
+    // parameter position, an arithmetic operand, …).
+    if let TypeKind::Array(element) = receiver_t.kind(ctx.db)
+        && field_name == "length"
+    {
+        // J04004: the array's class is a member of its element class, so an
+        // element class inaccessible here makes `length` inaccessible too
+        // (JLS 10.7, 6.6.1).
+        let mut element = *element;
+        while let TypeKind::Array(inner) = element.kind(ctx.db) {
+            element = *inner;
+        }
+        if let TypeKind::Applied { base, .. } = element.kind(ctx.db)
+            && matches!(base.origin(ctx.db), DeclOrigin::Source(_))
+        {
+            report_inaccessible_enclosing_type(ctx, *base, expr_id);
+        }
+        return InferTy::Resolved(Type::new_primitive(ctx.db, vlie_types::PrimitiveType::Int));
+    }
+    let TypeKind::Applied {
+        base: owner_tid, ..
+    } = receiver_t.kind(ctx.db)
+    else {
+        // A package-qualified static access (`io.vavr.collection.List.of(...)`,
+        // `a.Bag.CONST`) never resolves as an ordinary value: each leading
+        // segment (`io`, `io.vavr`, `io.vavr.collection`, …) is a package, not
+        // a value or a type, so `receiver_expr`'s own inferred type is `Error`
+        // here — the package prefix has nothing to *be* — and this whole
+        // access looked like a field selection on garbage. Reconstruct the
+        // qualifier chain directly from the (already-lowered) receiver
+        // expression's own structure — a `Path`/`FieldAccess` nest mirrors the
+        // source's dotted segments exactly — and try it as
+        // `<qualifier-so-far>.field_name`; a real package + top-level type
+        // resolves it to that type, exactly as if `field_name` had been
+        // written as a bare, imported reference. Every other consumer of this
+        // return value (a following `.member`/`.method(...)`) already handles
+        // an `Applied` receiver normally; unresolved anywhere means the
+        // receiver truly is not a qualifier prefix, so the pre-existing
+        // `Object` fallback stays exactly as it always has. Accessibility
+        // is *not* re-checked/reported here: `infer_path`'s own
+        // single-segment fallback (`classify_qualifier`, triggered for
+        // this same chain's innermost leaf segment, evaluated first in
+        // the bottom-up walk) already walks and flags an inaccessible
+        // type once — reporting it again here would double the
+        // diagnostic for the identical root cause.
+        if let Some(pkg) = qualifier_prefix_package(ctx, receiver_expr)
+            && let Some(tid) =
+                vlie_def::resolve_type_id_from(ctx.db, ctx.fim().file, &pkg, field_name)
+        {
+            ctx.in_progress.record_type_name(expr_id, tid);
+            return InferTy::Resolved(Type::new(
+                ctx.db,
+                TypeKind::Applied {
+                    base: tid,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            ));
+        }
+        // A receiver that is itself `Error` — an unresolved name already
+        // reported (J06001/J06004) — knows nothing about `field_name`, so
+        // the access is unknown too. `Object` would be an invented fact,
+        // and inventing it makes every use of the value contradict its
+        // real context: byte-buddy's Android module reads `R.id.…` from an
+        // aapt-generated class that is absent here, and each read drew a
+        // second report ("requires 'int' but 'Object' was passed") beside
+        // the unresolved-qualifier one it already had. Every other
+        // non-`Applied` receiver keeps the `Object` fallback.
+        if matches!(receiver_t.kind(ctx.db), TypeKind::Error) {
+            return ctx.error_ty();
+        }
+        return InferTy::Resolved(object_type(ctx.db, ctx.view));
+    };
+
+    // Java reads a field of a Kotlin multi-file facade on whichever part
+    // declares it.
+    let direct = vlie_def::source_facade_parts(ctx.db, *owner_tid)
+        .into_iter()
+        .find_map(|part| {
+            lookup_field_in_type(ctx, part, field_name).map(|(ty, index)| (part, ty, index))
+        });
+    if let Some((declaring, resolved_ty, member_idx)) = direct {
+        let owner_tid = &declaring;
+        // Record the field resolution for LSP (owner type, member index).
+        ctx.in_progress
+            .field_resolutions
+            .insert(expr_id, Some((*owner_tid, member_idx)));
+        check_member_visible(ctx, *owner_tid, member_idx, expr_id);
+        report_instance_field_through_type(
+            ctx,
+            expr_id,
+            receiver_expr,
+            *owner_tid,
+            member_idx,
+            field_name,
+        );
+        // A field declared with the class's own bare type parameter (`A first;`
+        // in `Pair<A, B>`) resolves to `TypeParam { owner: owner_tid, .. }` (see
+        // `resolve_type_ref_with_owner`) — substitute it with the receiver's
+        // actual type argument (`Box` in `Pair<Box, Box> p; p.first`).
+        let resolved_ty = field_type_through_receiver(
+            ctx,
+            *owner_tid,
+            member_idx,
+            resolved_ty,
+            receiver_t,
+            receiver_t,
+        );
+        let resolved_ty = explicit_this_smartcast(
+            ctx,
+            expr_id,
+            receiver_expr,
+            field_name,
+            *owner_tid,
+            member_idx,
+            resolved_ty,
+        );
+        return InferTy::Resolved(resolved_ty);
+    }
+
+    // Not found among direct members — walk the supertypes. A Java access
+    // selects the field `java_inherited_field_owner` names; Kotlin takes the
+    // first declaring supertype in the walk's order.
+    let is_java = matches!(ctx.fim().language, vlie_common::Language::Java);
+    let java_owner = if is_java {
+        java_inherited_field_owner(ctx, *owner_tid, field_name)
+    } else {
+        None
+    };
+    let mut selected_super: Option<(Type<'db>, TypeId<'db>, Type<'db>, u32)> = None;
+    for super_ty in crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t)
+        .iter()
+        .copied()
+    {
+        let TypeKind::Applied {
+            base: super_tid, ..
+        } = super_ty.kind(ctx.db)
+        else {
+            continue;
+        };
+        if is_java && java_owner != Some(*super_tid) {
+            continue;
+        }
+        let Some((resolved_ty, member_idx)) = lookup_field_in_type(ctx, *super_tid, field_name)
+        else {
+            continue;
+        };
+        selected_super = Some((super_ty, *super_tid, resolved_ty, member_idx));
+        break;
+    }
+    if let Some((super_ty, super_tid, resolved_ty, member_idx)) = selected_super {
+        ctx.in_progress
+            .field_resolutions
+            .insert(expr_id, Some((super_tid, member_idx)));
+        check_member_visible(ctx, super_tid, member_idx, expr_id);
+        report_instance_field_through_type(
+            ctx,
+            expr_id,
+            receiver_expr,
+            super_tid,
+            member_idx,
+            field_name,
+        );
+        let resolved_ty = field_type_through_receiver(
+            ctx,
+            super_tid,
+            member_idx,
+            resolved_ty,
+            receiver_t,
+            super_ty,
+        );
+        let resolved_ty = explicit_this_smartcast(
+            ctx,
+            expr_id,
+            receiver_expr,
+            field_name,
+            super_tid,
+            member_idx,
+            resolved_ty,
+        );
+        return InferTy::Resolved(resolved_ty);
+    }
+
+    // A `.Name` selection where `Name` is a *nested type* of the owner is a
+    // static type reference (`Outer.Inner`), not a field. Type it as the nested
+    // type so a following static-member access (`Outer.Inner.VALUE`) resolves,
+    // and check the nested type's own accessibility (J04004). This must precede
+    // the J06006 report, which would otherwise mis-flag the nested-type segment
+    // as an unresolved field.
+    if let Some(nested_tid) =
+        vlie_def::resolve_nested_type_in(ctx.db, ctx.view, *owner_tid, field_name).type_id()
+    {
+        report_inaccessible_enclosing_type(ctx, nested_tid, expr_id);
+        // K06006: a nested class reached through an *instance* receiver
+        // (`o.Nested`) rather than the enclosing class name (`Outer.Nested`). The
+        // receiver is a static qualifier exactly when it is itself a type
+        // reference (a bare classifier name, or a nested-type access such as the
+        // inner `Outer.Inner` in `Outer.Inner.Nested`); every other receiver — a
+        // local, parameter, `this`, property, or call result — is an instance
+        // value. So the access is instance-based iff the receiver is not a
+        // recorded static type reference.
+        if matches!(
+            ctx.fim().language,
+            vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
+        ) && !ctx.in_progress.is_type_name(receiver_expr)
+        {
+            let owner_label = ctx.type_printer().display_type(receiver_t);
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::KNestedClassViaInstance,
+                    ctx.expr_diagnostic_range(expr_id),
+                    [
+                        SmolStr::new(field_name),
+                        SmolStr::new(format!("{owner_label}.{field_name}")),
+                    ],
+                ));
+        }
+        // This access is itself a static type reference (`Outer.Inner`), so record
+        // it for an outer `.Nested` in a longer chain.
+        ctx.in_progress.record_type_name(expr_id, nested_tid);
+        return InferTy::Resolved(Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: nested_tid,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        ));
+    }
+
+    // Kotlin reads a Java instance getter as a property: `file.name` is
+    // `file.getName()` (REQ-9917). A type-qualified `J.name` reads none,
+    // because kotlinc makes no property of a static method.
+    if matches!(
+        ctx.fim().language,
+        vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
+    ) && !ctx.in_progress.is_type_name(receiver_expr)
+        && let Some(ty) = super::call::java_getter_as_property(ctx, expr_id, receiver_t, field_name)
+    {
+        return ty;
+    }
+
+    // A `.Name` selection where `Name` is an **enum constant** of the owner enum
+    // (`E.A`) resolves to that constant, typed as the enum. Enum entries are static
+    // members that `lookup_field_in_type` does not surface, so this must precede the
+    // unresolved report.
+    if let Some(index) = enum_constant_member(ctx, *owner_tid, field_name) {
+        // The constant is a member like a field, so the checks that read a
+        // field access's resolution, a static one reached through a value
+        // (J07007) among them, see it.
+        ctx.in_progress
+            .field_resolutions
+            .insert(expr_id, Some((*owner_tid, index)));
+        return InferTy::Resolved(Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: *owner_tid,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        ));
+    }
+
+    // A `.name` selection against a class name (`Config.default`) resolves through
+    // the class's companion object; type it as the companion member.
+    if ctx.in_progress.is_type_name(receiver_expr)
+        && let Some(member_ty) = lookup_companion_member(ctx, *owner_tid, field_name)
+    {
+        return InferTy::Resolved(member_ty);
+    }
+
+    // A fully-qualified type reference used in expression position
+    // (`java.util.UUID.randomUUID()`) is lexically identical to a chain of
+    // field accesses at parse time — `java`/`java.util` are not real types,
+    // just package prefixes, so every level up to here resolved through the
+    // ordinary (failing) field-access path above. Recognize it only as a
+    // last resort, once no real member matched (must precede the J06006
+    // report right below, which would otherwise mis-flag this exact shape as
+    // an unresolved field): if the *whole* dotted chain ending at this
+    // access is a real `package.Name`, this access denotes that type, not a
+    // field.
+    if let Some(tid) = qualified_package_type_id(ctx, expr_id) {
+        ctx.in_progress.record_type_name(expr_id, tid);
+        return InferTy::Resolved(Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: tid,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        ));
+    }
+
+    // J06006: the field is absent from the receiver and every *resolved*
+    // supertype. Only report when the owner is a fully-known source or class
+    // file type whose supertype chain is itself fully resolved — otherwise the
+    // field might be inherited from a type we could not load, and flagging it
+    // would be a false positive. Error, local and anonymous owners are
+    // skipped.
+    if matches!(ctx.fim().language, vlie_common::Language::Java)
+        && matches!(
+            owner_tid.origin(ctx.db),
+            DeclOrigin::Source(_) | DeclOrigin::Bytecode
+        )
+        && supertypes_fully_resolved(ctx, receiver_t)
+    {
+        let recv_label = ctx.type_printer().display_type(receiver_t);
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::UnresolvedField,
+                ctx.expr_diagnostic_range(expr_id),
+                [SmolStr::new(field_name), SmolStr::new(&recv_label)],
+            ));
+        return ctx.error_ty();
+    }
+
+    // K06004 (property/field category): a Kotlin `recv.member` absent from the
+    // receiver's source class and every resolved supertype. Guarded exactly like
+    // the Java field report — only a source owner with a fully-known supertype
+    // chain (so a builtin/opaque receiver, whose member table the harness does not
+    // carry, never flags) — plus a guard for an in-scope extension property/function
+    // of that name, which resolves on the receiver without being a class member.
+    // `A.member` where `A` is a class name with no companion object in its
+    // known closure reaches only `A`'s static scope, which holds no `member`,
+    // so kotlinc reports an unresolved reference (REQ-9948). No extension on
+    // an instance of `A` applies to the name itself, so none is looked for.
+    if matches!(
+        ctx.fim().language,
+        vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
+    ) && ctx.in_progress.is_type_name(receiver_expr)
+        && matches!(owner_tid.origin(ctx.db), DeclOrigin::Source(_))
+        && matches!(
+            ctx.type_decl(*owner_tid).kind(ctx.db),
+            vlie_def::DeclKind::Class
+                | vlie_def::DeclKind::ValueClass
+                | vlie_def::DeclKind::Interface
+                | vlie_def::DeclKind::FunInterface
+        )
+        && no_companion_in_closure(ctx, receiver_t)
+    {
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KUnresolvedReference,
+                ctx.expr_diagnostic_range(expr_id),
+                [SmolStr::new(field_name)],
+            ));
+        return ctx.error_ty();
+    }
+
+    if matches!(
+        ctx.fim().language,
+        vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
+    ) && matches!(owner_tid.origin(ctx.db), DeclOrigin::Source(_))
+        && supertypes_fully_resolved(ctx, receiver_t)
+    {
+        match classify_extension_receiver(ctx, field_name, receiver_t) {
+            // An applicable extension resolves the access — report nothing.
+            ExtensionMatch::Matches => {}
+            // K06011: the name exists only as an extension on an incompatible
+            // receiver type.
+            ExtensionMatch::WrongReceiver => {
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::KUnresolvedReferenceWrongReceiver,
+                        ctx.expr_diagnostic_range(expr_id),
+                        [SmolStr::new(field_name)],
+                    ));
+                return ctx.error_ty();
+            }
+            // K06004: the member is absent everywhere.
+            ExtensionMatch::None => {
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::KUnresolvedReference,
+                        ctx.expr_diagnostic_range(expr_id),
+                        [SmolStr::new(field_name)],
+                    ));
+                return ctx.error_ty();
+            }
+        }
+    }
+
+    // The field was not found on the receiver, any resolved supertype, or any
+    // of the paths above, and none of the reports fired — which means something
+    // in the chain is unknown (a bytecode owner, or a supertype that did not
+    // resolve and might well declare it). The *value* is therefore unknown too.
+    //
+    // Typing it `Object` instead invented a fact: `int pS = source.get().sourceStart;`
+    // in lombok, whose receiver is an unbounded type parameter bound to an
+    // off-classpath `org.eclipse.jdt` type, became "'Object' cannot be converted to 'int'"
+    // — a type error naming a type nobody wrote, for a field nobody could find.
+    // `Error` is absorbing, so the checks downstream skip it and the real
+    // root cause (the unresolved supertype or classpath entry) is what gets
+    // reported.
+    //
+    // Java only, and the restriction is a deferral rather than a judgment:
+    // `Object` is just as invented in Kotlin, but returning `Error` there makes
+    // every call on the result take Kotlin's scope tower (implicit receivers,
+    // extension candidates, star imports) instead of a member lookup on
+    // `Object` — spring-framework went from 3m11s to not finishing in two hours,
+    // pinned to `resolve_name_in_body_impl` under `resolve_callee_in_body`. The
+    // cost is the tower's, not this line's, so it needs its own fix before
+    // Kotlin can follow; see #327.
+    if matches!(ctx.fim().language, vlie_common::Language::Java) {
+        return ctx.error_ty();
+    }
+    InferTy::Resolved(object_type(ctx.db, ctx.view))
+}
+
+/// The `TypeId` of the fully-qualified `package.Name` a `FIELD_ACCESS_EXPR`
+/// chain (or a bare `NAME_EXPR`) spells out, if every segment's `IDENT`
+/// token collected in document order forms a real package followed by a
+/// real type declared in it. `None` for anything else — including a chain
+/// that is a genuine field access, since a real field/package/class name
+/// collision is vanishingly rare and this must never misfire on one.
+fn qualified_package_type_id<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+) -> Option<TypeId<'db>> {
+    let idents = ctx.java_sites().qualified_name(&ctx.bwsm.body, expr_id)?;
+    let (name, pkg_segs) = idents.split_last()?;
+    if pkg_segs.is_empty() {
+        return None;
+    }
+    let pkg = pkg_segs
+        .iter()
+        .map(|s| s.as_str())
+        .collect::<Vec<_>>()
+        .join(".");
+    if !vlie_def::package_exists(ctx.db, &pkg) {
+        return None;
+    }
+    vlie_def::resolve_type_id_from(ctx.db, ctx.fim().file, &pkg, name.as_str())
+}
+
+/// J06007: report a `Named` type reference (in a cast, `new`, or `instanceof`
+/// position) that resolves to no source **or classpath** type and is not an
+/// in-scope type parameter. Sound now that the JDK is on the classpath — stdlib
+/// types resolve, so a name that still resolves nowhere is genuinely unknown
+/// rather than an unloaded standard-library type. Java-only. Emitted at a
+/// creation's class type, where javac reports it, and at the enclosing
+/// expression of any other type, whose HIR reference carries no finer span.
+pub(super) fn report_unresolved_type_ref<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    type_ref: &vlie_def::TypeRef,
+) {
+    use vlie_def::TypeRef;
+    if !matches!(ctx.fim().language, vlie_common::Language::Java) {
+        return;
+    }
+    let TypeRef::Named {
+        qualifier, name, ..
+    } = type_ref
+    else {
+        return;
+    };
+    let name_str = name.as_str();
+    if name_str.is_empty() {
+        return;
+    }
+    // A bare in-scope type parameter (`new T[]`, `(T) x`) is not an unknown type.
+    if qualifier.is_empty() && super::entry::in_scope_type_param_names(ctx).contains(name_str) {
+        return;
+    }
+    // Resolves in workspace source or on the classpath → not unresolved.
+    if vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), type_ref).is_some() {
+        return;
+    }
+    // A simple name that matches a type declared **anywhere in this file**
+    // (including a nested type) is not unknown — it is merely not resolvable by
+    // the current resolver, which does not yet bind nested-type segments. Firing
+    // there (`new Inner()`, `this.new S()`) would be a false positive.
+    if qualifier.is_empty() && file_declares_type_named(ctx, name_str) {
+        return;
+    }
+    // A bare reference to one of the enclosing class's own nested types —
+    // declared directly, or *inherited* from a superclass in another file
+    // entirely (`new ConnectionSetupException(...)` inside `HikariPool`,
+    // where that nested class is declared in `PoolBase`) — is likewise not
+    // unknown; `resolve_type_ref_to_id` carries no enclosing-class context
+    // to find it (see `resolve_name_as_type_id`'s matching fallback, this
+    // check's counterpart for a bare name in *value* position).
+    let at = ctx.expr_position(expr_id);
+    if qualifier.is_empty() && resolve_name_as_type_id(ctx, name_str, at).is_some() {
+        return;
+    }
+    // A named local class declared earlier in this same method (`class Foo
+    // { ... } new Foo();`) — see `local_class_type_id`.
+    if qualifier.is_empty() && local_class_type_id(ctx, name_str, at).is_some() {
+        return;
+    }
+    // A *qualified* name whose qualifier is itself only reachable through the
+    // enclosing-class chain (`(Builder.StateImpl) x` inside `JsonMapper`,
+    // where `Builder` is a member type of the enclosing class) or through a
+    // local class (`Outer.Sub.class`, `Outer` declared in the method). The
+    // body scope inference types the expression in resolves both; asking the
+    // same question here keeps the diagnostic from contradicting the type the
+    // expression was actually given.
+    // A simple name the body scope resolves, a type variable of a local or
+    // anonymous class around the body or of a generic method one of them
+    // declares among them (`(This) this` in a field of a local `class
+    // B<This extends B<This>>`), is no unknown type either.
+    if !matches!(
+        resolve_type_ref_in_body_scope(ctx, type_ref, at).kind(ctx.db),
+        TypeKind::Error
+    ) {
+        return;
+    }
+    // A creation's class type is where javac reports the type it names; a
+    // cast's or a pattern's type has no site of its own, so it is reported
+    // at its expression.
+    let site = ctx
+        .java_sites()
+        .creations
+        .get(&expr_id)
+        .and_then(|creation| creation.class_type);
+    let range = site.map_or_else(|| ctx.expr_diagnostic_range(expr_id), |s| s.range);
+    // A simple name nothing in the body's scope names gets the code a
+    // signature's would (JLS 7.5.2, ADR-0570).
+    if qualifier.is_empty() {
+        let names = [name_str];
+        let segments = [range];
+        let written = vlie_resolve::WrittenTypeName {
+            names: &names,
+            segments: &segments,
+            dots: &[],
+        };
+        let diagnostic = vlie_resolve::unresolved_type_name(ctx.db, ctx.fim(), written, false);
+        ctx.in_progress.diagnostics.extend(diagnostic);
+        return;
+    }
+    let full_name = qualifier
+        .iter()
+        .map(|n| n.as_str())
+        .chain(std::iter::once(name_str))
+        .collect::<Vec<_>>()
+        .join(".");
+    // ADR-0570: javac reads the name's class from a source path file that
+    // doesn't declare it.
+    let diagnostic =
+        match vlie_resolve::source_path::file_without_class(ctx.db, ctx.fim().file, &full_name) {
+            Some(source) => vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::SourceFileWithoutClass,
+                range,
+                [SmolStr::new(&full_name), source],
+            ),
+            None => vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::UnresolvedTypeRef,
+                range,
+                [SmolStr::new(full_name)],
+            ),
+        };
+    // javac's tree for a qualified name stands at the `.` before its last
+    // name.
+    ctx.in_progress.diagnostics.push(match site {
+        Some(site) if site.at != range.start() => diagnostic.with_reported_at(site.at),
+        _ => diagnostic,
+    });
+}
+
+/// Resolve-then-flag bridge for [`infer_path`]'s bare-name fallback, for the
+/// `Namespace::Value` case — a bare name resolving to a *type* is handled
+/// separately at the `resolve_name_as_type_id` call site above, since that
+/// path does not go through `resolve_name_in_body`/`Namespace::Value` at all.
+///
+/// `resolve_name_in_body` already returned no `Namespace::Value` candidate for
+/// `name` at `scope` (the caller's precondition) — but that also happens when a
+/// declaration exists and was filtered out for visibility, which
+/// `resolve_name_in_body` cannot distinguish from a true miss (an invisible
+/// candidate at one step falls through to later steps exactly like nothing was
+/// found there). [`resolve_name_in_body_any`] runs the same tower without the
+/// visibility filter: a hit there over an empty filtered result means "found,
+/// but access is denied", not "does not exist" — flag the specific access
+/// violation and tell the caller to skip its own "unresolved" diagnostic, so
+/// each condition produces exactly one diagnostic, never both.
+fn report_bare_name_inaccessible<'db>(
+    ctx: &mut InferenceContext<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    expr_id: ExprId<'db>,
+) -> bool {
+    let unfiltered = resolve_name_in_body_any(
+        ctx.db,
+        ctx.fim(),
+        ctx.func,
+        &ctx.bwsm,
+        scope,
+        name,
+        Namespace::Value,
+        &crate::InferredSupertypes,
+    );
+    let Some(candidate) = unfiltered.first() else {
+        return false;
+    };
+    match *candidate {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => check_member_visible(ctx, owner, member_index, expr_id),
+        ResolvedName::TopLevelFn { file, item_index } => {
+            check_top_level_visible(ctx, file, item_index, expr_id);
+        }
+        // `Namespace::Value` never yields `Type`/`Package` — see the doc comment.
+        _ => {}
+    }
+    true
+}
+
+/// Outcome of classifying an unresolved base name that heads a `field-access`
+/// chain (a possible qualified reference like `com.nosuch.Pkg.field`).
+enum QualifierOutcome {
+    /// The base is not the receiver of a field-access chain — an ordinary value
+    /// name; the caller should apply the [`UnresolvedName`] (J06004) path.
+    NotQualifier,
+    /// The qualifier resolves (a prefix names a type, or every qualifier segment
+    /// is a real package): not an error here — suppress J06004/J06001.
+    Resolved,
+    /// A qualifier segment resolves to neither a type nor a package. Its name and
+    /// source range are carried for [`UnresolvedQualifierSegment`] (J06001).
+    UnresolvedSegment(SmolStr, rowan::TextRange),
+    /// The base is the whole qualifier of a value or method selection
+    /// (`LOG.debug()`), and names neither a type nor a package. javac's
+    /// `Attr.visitSelect` reads such a qualifier as a variable or a type,
+    /// never a package, so `Resolve.findIdentInternal` keeps the access
+    /// error a field of the name the code can't access yields: the caller
+    /// reports that field as inaccessible (J04001), and J06001 with the
+    /// carried name and range only when no field of the name exists.
+    UnresolvedValueQualifier(SmolStr, rowan::TextRange),
+    /// The leading segment names two types that on-demand imports make
+    /// visible: [`AmbiguousReference`] (J06003) at its range.
+    Ambiguous(rowan::TextRange),
+}
+
+/// J10001: a diamond `<>` used on a **non-generic** type — `new Foo<>()` where
+/// `Foo` declares no type parameters, so there is nothing for the diamond to
+/// infer. `ty` is the creation's type and `diamond` the creation's own flag;
+/// non-genericity is read from the resolved type's declared type parameters.
+/// A diamond on a *generic* type is the ordinary, valid case and is never
+/// flagged. Java-only.
+pub(super) fn report_diamond_on_non_generic<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    ty: Type<'db>,
+    diamond: bool,
+) {
+    if !diamond || !matches!(ctx.fim().language, vlie_common::Language::Java) {
+        return;
+    }
+    // The type must resolve to a real (non-error) class that declares no type
+    // parameters. A generic type's diamond is valid; an unresolved type is a
+    // different diagnostic.
+    let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
+        return;
+    };
+    if matches!(base.origin(ctx.db), vlie_salsa::DeclOrigin::Error) {
+        return;
+    }
+    if !vlie_hir::class_type_params(ctx.db, ctx.view, *base).is_empty() {
+        return; // generic type — diamond is valid
+    }
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::new(
+            vlie_common::DiagnosticKind::DiamondInferenceFailure,
+            ctx.expr_diagnostic_range(expr_id),
+        ));
+}
+
+/// Whether a classifier `tid` referenced in value position is *not* itself a
+/// value — i.e. it is a class, interface, or enum rather than an `object`. Such a
+/// reference is a `ResolutionToClassifier` error; an `object` / `companion object`
+/// is a legitimate value and is excluded.
+///
+/// Decided precisely per origin:
+/// - **Source**: the item tree gives the exact [`DeclKind`], so an `object` /
+///   `companion object` is excluded and every other classifier flagged.
+/// - **Builtin**: the builtin table models every core type as a `Class` /
+///   `Interface`. Among them exactly one — `kotlin.Unit` — is declared `object` in
+///   the standard library and is a valid value; it is excluded. Every other
+///   builtin (`String`, `Int`, `Nothing`, `List`, …) is a genuine classifier.
+/// - **Other classpath**: the stub reader records real Kotlin metadata, so its
+///   [`DeclKind`] distinguishes objects; non-objects are flagged.
+fn classifier_is_not_a_value<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> bool {
+    // `kotlin.Unit` is the sole builtin declared `object`; a bare `Unit` is the
+    // object value, not a classifier. Identify it by fully-qualified name so the
+    // builtin table's coarse `Class` kind does not misclassify it.
+    if tid.is(ctx.db, vlie_salsa::WellKnownType::KotlinUnit) {
+        return false;
+    }
+    !matches!(
+        ctx.type_decl(tid).kind(ctx.db),
+        vlie_def::DeclKind::Object | vlie_def::DeclKind::CompanionObject
+    )
+}
+
+/// True when the Kotlin classifier path `expr` stands in **bare value
+/// position** — not the receiver of a dot access, the callee of a call, or the
+/// left side of a callable reference. Those three are the only qualifier uses
+/// of a classifier name (`Foo.bar`, `Foo()`, `Foo::bar`); anywhere else a
+/// classifier name is a value use, which for a plain class is illegal. A path
+/// with no syntax of its own stands nowhere.
+fn kotlin_classifier_in_value_position<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> bool {
+    let written = ctx
+        .bwsm
+        .source_map
+        .expr_map_back
+        .get(expr)
+        .is_some_and(Option::is_some);
+    written && !ctx.kotlin_sites().qualifier_names.contains(&expr)
+}
+
+/// Classify an unresolved base name that may head a dotted qualifier
+/// (`com.nosuch.Pkg.field`). Walks the enclosing `FIELD_ACCESS_EXPR` chain from
+/// the base's CST node, reconstructing the qualifier segments, then resolves them
+/// left-to-right: a prefix that names a **type** ends the qualifier (the rest are
+/// members); a segment that names a real **package** (`vlie_def::package_exists`)
+/// extends the prefix; the first segment that is neither is the unresolved
+/// qualifier segment (J06001). Sound against valid fully-qualified references
+/// (`com.sun.Foo.bar`) — those find a type before any segment fails.
+fn classify_qualifier<'db>(
+    ctx: &mut InferenceContext<'db>,
+    base_expr: ExprId<'db>,
+) -> QualifierOutcome {
+    // The base must be the receiver of a field access to be a qualifier.
+    // Segment 0 is the base name; each enclosing field access adds its
+    // member name. The outermost member is the accessed value, not a qualifier.
+    let sites = std::sync::Arc::clone(ctx.sites());
+    let Some(segments) = sites.java.dotted_names.get(&base_expr) else {
+        return QualifierOutcome::NotQualifier;
+    };
+    // Walk the qualifier (all but the final member segment).
+    if segments.len() < 2 {
+        return QualifierOutcome::NotQualifier;
+    }
+    let type_params = super::entry::in_scope_type_param_names(ctx);
+    let mut pkg = String::new();
+    let mut previous_end = None;
+    for (seg, range) in &segments[..segments.len() - 1] {
+        // The selection of `seg`, from the `.` after the previous segment
+        // through `seg`; the diagnostic layer trims the trivia before the `.`.
+        let selection = previous_end.map_or(*range, |end| rowan::TextRange::new(end, range.end()));
+        previous_end = Some(range.end());
+        if pkg.is_empty() {
+            // The leading segment is resolved through the file's imports (so a
+            // `java.lang` type like `System`/`Math` used as a static receiver, or
+            // an imported/same-package type, counts), and an in-scope type
+            // parameter used as a receiver (`T.value`) is likewise not an unknown
+            // qualifier. It is exactly the single-segment name `infer_path` is
+            // classifying, so visibility is left to that caller's own
+            // `resolve_name_as_type_id`/`report_inaccessible_type` fallback rather
+            // than reported here too — reporting it here as well would double the
+            // diagnostic for the same root cause.
+            if type_params.contains(seg.as_str())
+                || name_resolves_as_type(ctx, seg, Some(range.start()))
+            {
+                return QualifierOutcome::Resolved;
+            }
+            // Two on-demand imports making two types visible under the name
+            // leave it ambiguous, not missing (JLS 7.5.2): `List.of()` with
+            // `java.util.*` and `java.awt.*`.
+            if vlie_resolve::on_demand_types(ctx.db, ctx.fim(), seg.as_str()).len() > 1 {
+                return QualifierOutcome::Ambiguous(*range);
+            }
+        } else if let Some(tid) =
+            vlie_def::resolve_type_id_from(ctx.db, ctx.fim().file, &pkg, seg.as_str())
+        {
+            // J04006: unlike the leading segment above, a *non-leading* qualifier
+            // segment is never independently classified by `infer_path` — this is
+            // the only place it is ever resolved, so an inaccessible type here
+            // needs its own resolve-then-flag check or it resolves silently with
+            // no diagnostic at all. javac reports it at the selecting `.`.
+            report_inaccessible_type(ctx, tid, selection);
+            return QualifierOutcome::Resolved; // a type — the rest are members
+        }
+        let joined = if pkg.is_empty() {
+            seg.to_string()
+        } else {
+            format!("{pkg}.{seg}")
+        };
+        if vlie_def::package_exists(ctx.db, &joined) {
+            pkg = joined;
+            continue;
+        }
+        // javac reads every qualifier segment but the last as a package and
+        // reports at the `.` selecting the last, so the range runs from the
+        // unresolved segment through it (ADR-0531).
+        let last = segments[segments.len() - 2].1;
+        let range = rowan::TextRange::new(range.start(), last.end());
+        if segments.len() == 2 {
+            // In `x.m()`, javac looks for a variable once `x` fails type
+            // lookup (JLS 15.12.1). Reuse the simple-name checks, including
+            // visibility and the enclosing hierarchy's completeness.
+            if ctx.call_receivers.contains(&base_expr) {
+                return QualifierOutcome::NotQualifier;
+            }
+            return QualifierOutcome::UnresolvedValueQualifier(seg.clone(), range);
+        }
+        return QualifierOutcome::UnresolvedSegment(seg.clone(), range);
+    }
+    QualifierOutcome::Resolved
+}
+
+/// Whether any type — top-level or nested at any depth — declared in the file
+/// under inference has the simple name `name`. Used to keep
+/// [`report_unresolved_type_ref`] sound against the not-yet-implemented
+/// nested-type resolver: a name that names a real (if unresolvable) nested type
+/// must not be reported unknown.
+fn file_declares_type_named<'db>(ctx: &InferenceContext<'db>, name: &str) -> bool {
+    use vlie_def::{ClassItem, Item, MemberItem};
+
+    fn class_matches(cls: &ClassItem, name: &str) -> bool {
+        if cls.name.as_ref().is_some_and(|n| n.as_str() == name) {
+            return true;
+        }
+        cls.members.iter().any(|m| match m {
+            MemberItem::Nested(nested) => class_matches(nested, name),
+            _ => false,
+        })
+    }
+
+    let Some(sf) = ctx.db.lookup_file(ctx.func.file(ctx.db)) else {
+        return false;
+    };
+    ctx.declarations(sf).items.iter().any(|it| match it {
+        Item::Class(cls) => class_matches(cls, name),
+        _ => false,
+    })
+}
+
+/// Resolve `A.name` against `A`'s **companion object** members, returning the
+/// type of a companion property or field named `name` (a static-like access).
+///
+/// A companion's members are reachable through the containing class's name but
+/// are declared on the companion type itself, so this hops to that type
+/// ([`vlie_def::companion_type_id`]) and then performs an ordinary member
+/// lookup — which is what makes it work for a *bytecode* companion as much as
+/// a source one. Reading the source item tree's nested `CompanionObject`
+/// members directly, as this used to, could only ever answer for a source
+/// class.
+fn lookup_companion_member<'db>(
+    ctx: &InferenceContext<'db>,
+    owner_tid: TypeId<'db>,
+    name: &str,
+) -> Option<Type<'db>> {
+    let companion = vlie_def::companion_type_id(ctx.db, owner_tid)?;
+    lookup_field_in_type(ctx, companion, name).map(|(ty, _)| ty)
+}
+
+/// Whether the **source** class `tid` declares a companion object directly in its
+/// body (a nested member whose kind is `CompanionObject`).
+fn source_type_declares_companion<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> bool {
+    use vlie_def::{ClassKind, MemberItem, class_item_for_fqn};
+    let DeclOrigin::Source(file_id) = tid.origin(ctx.db) else {
+        return false;
+    };
+    let Some(sf) = ctx.db.lookup_file(file_id) else {
+        return false;
+    };
+    let owner_fqn = tid.fqn(ctx.db);
+    let Some(cls) = class_item_for_fqn(ctx.declarations(sf), &owner_fqn) else {
+        return false;
+    };
+    cls.members.iter().any(
+        |m| matches!(m, MemberItem::Nested(nested) if nested.kind == ClassKind::CompanionObject),
+    )
+}
+
+/// Whether `receiver_t` and its whole known supertype closure declare **no**
+/// companion object — so `Receiver.member` cannot resolve through a companion.
+/// `true` only when the closure is fully known (every ancestor is a source type or
+/// a builtin, which carry no companion) and none declares one; an opaque classpath
+/// ancestor could hide a companion, so the walk returns `false` (do not flag).
+fn no_companion_in_closure<'db>(ctx: &InferenceContext<'db>, receiver_t: Type<'db>) -> bool {
+    if !member_closure_complete(ctx, receiver_t) {
+        return false;
+    }
+    let mut chain = vec![receiver_t];
+    chain.extend(
+        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t)
+            .iter()
+            .copied(),
+    );
+    for ty in chain {
+        if let TypeKind::Applied { base, .. } = ty.kind(ctx.db)
+            && source_type_declares_companion(ctx, *base)
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether the type `tid` declares an enum constant named `name` (so `Type.name`
+/// is a valid enum-entry access, not an unresolved member).
+pub(super) fn type_declares_enum_constant<'db>(
+    ctx: &InferenceContext<'db>,
+    tid: TypeId<'db>,
+    name: &str,
+) -> bool {
+    enum_constant_member(ctx, tid, name).is_some()
+}
+
+/// The member index of the enum constant `name` that the type `tid`
+/// declares, if it declares one.
+fn enum_constant_member<'db>(
+    ctx: &InferenceContext<'db>,
+    tid: TypeId<'db>,
+    name: &str,
+) -> Option<u32> {
+    // A local enum has no entry in the declaration index; its constants are
+    // in its own item.
+    if matches!(tid.origin(ctx.db), DeclOrigin::Local { .. }) {
+        return vlie_hir::local_class_item(ctx.db, tid).and_then(|item| {
+            item.members
+                .iter()
+                .position(
+                    |m| matches!(m, vlie_def::MemberItem::EnumConstant(c) if c.name.as_str() == name),
+                )
+                .map(|i| i as u32)
+        });
+    }
+    ctx.type_decl(tid)
+        .members_by_name(ctx.db, &vlie_def::Name::new(name))
+        .iter()
+        .find(|m| matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant { .. }))
+        .map(|m| m.member_index)
+}
+
+/// Whether `candidate_tid` is a singleton `object` that is one of `sealed_tid`'s
+/// **direct** permitted subtypes — the sealed-hierarchy analogue of
+/// [`type_declares_enum_constant`]. `vlie_def::DeclProvider::permits` is a dead
+/// stub nothing in this codebase populates, so this answers the question via the
+/// reverse relationship instead: `sealed_tid` must actually carry
+/// `Modifiers::SEALED`, `candidate_tid` must be a `DeclKind::Object`, and
+/// `candidate_tid` must directly extend `sealed_tid` (a sealed class's permitted
+/// subtypes) or directly implement it (a sealed interface's permitted subtypes).
+/// This only sees **direct** extension/implementation — an intermediate sealed
+/// subclass's own further-permitted leaves are not reached transitively, matching
+/// the narrower, sound subset documented on the K06016 card.
+fn type_declares_sealed_object_leaf<'db>(
+    ctx: &InferenceContext<'db>,
+    sealed_tid: TypeId<'db>,
+    candidate_tid: TypeId<'db>,
+) -> bool {
+    let sealed_decl = ctx.type_decl(sealed_tid);
+    if !sealed_decl
+        .modifiers(ctx.db)
+        .contains(vlie_def::Modifiers::SEALED)
+    {
+        return false;
+    }
+    let candidate_decl = ctx.type_decl(candidate_tid);
+    if candidate_decl.kind(ctx.db) != vlie_def::DeclKind::Object {
+        return false;
+    }
+    if candidate_decl.superclass(ctx.db) == Some(sealed_tid) {
+        return true;
+    }
+    candidate_decl.interfaces(ctx.db).contains(&sealed_tid)
+}
+
+/// K06016: K2 context-sensitive resolution ambiguity. A `when` arm's bare
+/// condition (`when (e) { A -> ... }`) lowers to a single-segment `Expr::Path`
+/// pattern (`Pat::Literal`), typed against the scrutinee's expected type. It is
+/// a genuine expected-type-driven shorthand candidate in one of two ways:
+///
+/// - the name matches an enum constant declared on the **scrutinee's own enum
+///   type** ([`type_declares_enum_constant`]) — unlike
+///   [`file_declares_enum_constant_named`], which only asks whether *any* enum
+///   anywhere in the file declares that name, this checks the specific type K2
+///   expects here; or
+/// - the scrutinee's type is `sealed` and the name resolves (in the type
+///   namespace) to one of its permitted-subtype singleton `object`s
+///   ([`type_declares_sealed_object_leaf`]).
+///
+/// When that shorthand candidate also resolves through ordinary scope (a
+/// same-named local, top-level property, or import — [`resolve_name_in_body`]
+/// returns a non-empty set) the two candidates conflict: Kotlin does not
+/// silently prefer one over the other. Kotlin/KotlinScript only; Java `case`
+/// labels are an unrelated, long-standing JLS mechanism, not K2 shorthand
+/// resolution.
+pub(super) fn check_when_shorthand_ambiguity<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    scrutinee_ty: &InferTy<'db>,
+) {
+    if !matches!(
+        ctx.fim().language,
+        vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
+    ) {
+        return;
+    }
+    let vlie_hir::Expr::Path(path) = &ctx.bwsm.body.exprs[expr_id] else {
+        return;
+    };
+    let [name] = path.segments.as_ref() else {
+        return;
+    };
+    let InferTy::Resolved(ty) = scrutinee_ty else {
+        return;
+    };
+    let TypeKind::Applied {
+        base: scrutinee_tid,
+        ..
+    } = ty.kind(ctx.db)
+    else {
+        return;
+    };
+    let is_shorthand_candidate = type_declares_enum_constant(ctx, *scrutinee_tid, name.as_str())
+        || resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
+            .is_some_and(|tid| type_declares_sealed_object_leaf(ctx, *scrutinee_tid, tid));
+    if !is_shorthand_candidate {
+        return;
+    }
+
+    let scope = ctx
+        .bwsm
+        .scopes
+        .expr_scopes
+        .get(&expr_id)
+        .copied()
+        .unwrap_or(ctx.bwsm.scopes.root);
+    let ordinary_candidates = resolve_name_in_body(
+        ctx.db,
+        ctx.fim(),
+        ctx.func,
+        &ctx.bwsm,
+        scope,
+        name.as_str(),
+        Namespace::Value,
+        &crate::InferredSupertypes,
+    );
+    if ordinary_candidates.is_empty() {
+        return;
+    }
+
+    let scrutinee_name = scrutinee_tid
+        .fqn(ctx.db)
+        .class_path
+        .last()
+        .map(|s| SmolStr::new(s.as_str()))
+        .unwrap_or_else(|| SmolStr::new("?"));
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            vlie_common::DiagnosticKind::KContextSensitiveResolutionAmbiguity,
+            ctx.expr_diagnostic_range(expr_id),
+            [scrutinee_name, name.clone()],
+        ));
+}
+
+/// The receiver types of every **extension** member — a top-level or nested
+/// `fun`/`var` with a receiver type — named `name` declared in the file under
+/// inference. Such a member resolves on a receiver of the matching type without
+/// being a class member of it.
+pub(super) fn file_extension_receivers_named<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &str,
+) -> Vec<vlie_def::TypeRef> {
+    use vlie_def::{ClassItem, Item, MemberItem};
+
+    fn collect_class(cls: &ClassItem, name: &str, out: &mut Vec<vlie_def::TypeRef>) {
+        for m in cls.members.iter() {
+            match m {
+                MemberItem::Method(f) if f.name.as_str() == name => {
+                    out.extend(f.receiver_type.clone());
+                }
+                MemberItem::Property(p) if p.name.as_str() == name => {
+                    out.extend(p.receiver_type.clone());
+                }
+                MemberItem::Nested(nested) => collect_class(nested, name, out),
+                _ => {}
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    let Some(sf) = ctx.db.lookup_file(ctx.func.file(ctx.db)) else {
+        return out;
+    };
+    for it in ctx.declarations(sf).items.iter() {
+        match it {
+            Item::Function(f) if f.name.as_str() == name => out.extend(f.receiver_type.clone()),
+            Item::Property(p) if p.name.as_str() == name => out.extend(p.receiver_type.clone()),
+            Item::Class(cls) => collect_class(cls, name, &mut out),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// How an in-scope same-file extension named `name` relates to the actual
+/// receiver type at a member access.
+enum ExtensionMatch {
+    /// An extension whose receiver the actual receiver satisfies exists — the
+    /// access resolves, so nothing is reported.
+    Matches,
+    /// Extensions of that name exist but every one has a receiver type the actual
+    /// receiver does not satisfy — the member exists only on a wrong receiver.
+    WrongReceiver,
+    /// No same-file extension of that name exists.
+    None,
+}
+
+/// Classify a member access `receiver.name` against the same-file extensions named
+/// `name`: the actual receiver satisfies one (resolved), satisfies none of several
+/// (wrong receiver), or there are none. When any extension receiver cannot be
+/// resolved the result is `Matches` (conservative — never a false wrong-receiver).
+fn classify_extension_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &str,
+    receiver_t: Type<'db>,
+) -> ExtensionMatch {
+    let receivers = file_extension_receivers_named(ctx, name);
+    if receivers.is_empty() {
+        return ExtensionMatch::None;
+    }
+    // Cannot decide the receiver's nominal base → assume a match (do not misreport).
+    if !matches!(receiver_t.kind(ctx.db), TypeKind::Applied { .. }) {
+        return ExtensionMatch::Matches;
+    }
+    let import_map = ctx.fim();
+    let mut any_unresolved = false;
+    for ext_recv in &receivers {
+        match vlie_resolve::resolve_type_ref_to_id(ctx.db, import_map, ext_recv) {
+            Some(ext_tid) => {
+                let ext_ty = Type::new(
+                    ctx.db,
+                    TypeKind::Applied {
+                        base: ext_tid,
+                        args: Box::new([]),
+                        outer: None,
+                    },
+                    Nullability::NotNull,
+                );
+                if crate::subtype_checker::SubtypeChecker::new(ctx.db, ctx.view)
+                    .is_subtype(receiver_t, ext_ty)
+                {
+                    return ExtensionMatch::Matches;
+                }
+            }
+            None => any_unresolved = true,
+        }
+    }
+    if any_unresolved {
+        ExtensionMatch::Matches
+    } else {
+        ExtensionMatch::WrongReceiver
+    }
+}
+
+/// Whether the file under inference declares a top-level **value** — a `val`/`var`
+/// property or a `fun` — named `name`. The body resolver surfaces a Kotlin
+/// file's own top-level functions and properties, but not a top-level
+/// extension property, which a bare name reaches through an implicit
+/// receiver, nor a script's declarations, so the unresolved-reference report
+/// treats any same-file top-level value as a resolved binding and leaves it
+/// alone.
+fn file_declares_top_level_value_named<'db>(ctx: &InferenceContext<'db>, name: &str) -> bool {
+    use vlie_def::Item;
+    let Some(sf) = ctx.db.lookup_file(ctx.func.file(ctx.db)) else {
+        return false;
+    };
+    ctx.declarations(sf).items.iter().any(|it| match it {
+        Item::Property(p) => p.name.as_str() == name,
+        Item::Function(f) => f.name.as_str() == name,
+        _ => false,
+    })
+}
+
+/// Whether the bare name `it` at `node` is the **implicit single parameter** of an
+/// enclosing lambda, and therefore a resolved binding. Kotlin makes `it` available
+/// only inside a lambda that declares no explicit parameter list; the nearest
+/// enclosing lambda decides — one with an explicit parameter list (`{ x -> … }`)
+/// does not provide `it`, so a bare `it` there is genuinely unresolved.
+fn is_implicit_lambda_it<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    name: &str,
+) -> bool {
+    name == "it" && ctx.kotlin_sites().implicit_it.contains(&expr_id)
+}
+
+/// Whether the simple name `expr_id` names a `context(...)` parameter of an
+/// enclosing function or property. Context parameters (Kotlin 2.4) are
+/// resolved bindings that the body resolver does not yet surface, so a bare
+/// reference to one must not be reported unresolved.
+fn name_is_enclosing_context_parameter<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+) -> bool {
+    ctx.kotlin_sites()
+        .context_parameter_names
+        .contains(&expr_id)
+}
+
+/// The outcome of classifying a bare Kotlin name that heads a dotted access.
+enum KtQualifier {
+    /// The name (or a longer prefix) is a valid package/type qualifier — not an
+    /// unresolved reference.
+    Resolved,
+    /// The name stands alone (not a dotted-access receiver) — apply the
+    /// bare-name guards to decide whether it is unresolved.
+    NotQualifier,
+    /// A leading qualifier segment resolves to neither a package nor a type — a
+    /// genuinely unresolved reference at that segment.
+    UnresolvedSegment(SmolStr, rowan::TextRange),
+}
+
+/// Classify a bare Kotlin name that resolved to nothing and heads a dotted access
+/// (`com.example.Foo`, `nonexistent.member`). Reconstructs the dotted-qualifier
+/// segments from the CST and resolves the prefix left-to-right: a leading segment
+/// that names an in-scope type or type parameter, or a prefix that names a real
+/// package or type, makes the whole qualifier resolved; the first segment that is
+/// neither a package nor a type is a genuinely unresolved reference. A name that is
+/// not a dotted-access receiver is `NotQualifier`.
+fn kotlin_classify_qualifier<'db>(
+    ctx: &mut InferenceContext<'db>,
+    base_expr: ExprId<'db>,
+) -> KtQualifier {
+    // The base must be the receiver of a dot access to be a qualifier.
+    let Some(segments) = ctx.kotlin_sites().dotted_names.get(&base_expr).cloned() else {
+        return KtQualifier::NotQualifier;
+    };
+    if segments.len() < 2 {
+        return KtQualifier::NotQualifier;
+    }
+    let type_params = super::entry::in_scope_type_param_names(ctx);
+    let mut pkg = String::new();
+    for (seg, range) in &segments[..segments.len() - 1] {
+        if pkg.is_empty() {
+            // The leading segment is exactly the single-segment name `infer_path`
+            // is classifying, so visibility is left to that caller's own
+            // `resolve_name_as_type_id`/`report_inaccessible_type` fallback rather
+            // than reported here too — reporting it here as well would double the
+            // diagnostic for the same root cause.
+            if type_params.contains(seg.as_str())
+                || name_resolves_as_type(ctx, seg, Some(range.start()))
+            {
+                return KtQualifier::Resolved;
+            }
+        } else if let Some(tid) =
+            vlie_def::resolve_type_id_from(ctx.db, ctx.fim().file, &pkg, seg.as_str())
+        {
+            // K04004: unlike the leading segment above, a *non-leading* qualifier
+            // segment is never independently classified by `infer_path` — this is
+            // the only place it is ever resolved, so an inaccessible type here
+            // needs its own resolve-then-flag check or it resolves silently with
+            // no diagnostic at all.
+            report_inaccessible_type(ctx, tid, *range);
+            return KtQualifier::Resolved;
+        }
+        let joined = if pkg.is_empty() {
+            seg.to_string()
+        } else {
+            format!("{pkg}.{seg}")
+        };
+        if vlie_def::package_exists(ctx.db, &joined) {
+            pkg = joined;
+            continue;
+        }
+        return KtQualifier::UnresolvedSegment(seg.clone(), *range);
+    }
+    KtQualifier::Resolved
+}
+
+/// Whether `receiver_t` and its whole resolved supertype chain declare **no**
+/// supertype that fails to resolve. When true, a field absent from the walked
+/// members is genuinely absent (it cannot be inherited from a type we could not
+/// load), so [`infer_field_access`] may safely report J06006.
+/// Like [`supertypes_fully_resolved`], but a **Kotlin builtin** ancestor (`Int`,
+/// `String`, `Any`, …) counts as fully known rather than an opaque gap — its stub
+/// metadata is loaded from `.kotlin_builtins`, so its member table (and hence any
+/// `invoke` operator) is completely readable. Used by callability analysis, where
+/// the builtin value types are exactly the common non-source callees. Any other
+/// classpath (bytecode) ancestor remains an unknown gap.
+pub(super) fn member_closure_complete<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver_t: Type<'db>,
+) -> bool {
+    let mut chain = vec![receiver_t];
+    chain.extend(
+        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t)
+            .iter()
+            .copied(),
+    );
+
+    for ty in chain {
+        let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
+            // A non-nominal ancestor (type parameter, intersection, …) cannot be
+            // inspected for members here — treat as an unknown gap.
+            return false;
+        };
+        let DeclOrigin::Source(file_id) = base.origin(ctx.db) else {
+            // A builtin's member table is complete; any other bytecode ancestor
+            // is an unknown gap.
+            let fqn = base.fqn(ctx.db);
+            let simple = fqn.class_path.last().map(|s| s.as_str()).unwrap_or("");
+            if vlie_def::is_kotlin_builtin(simple) {
+                continue;
+            }
+            return false;
+        };
+        let Some(sf) = ctx.db.lookup_file(file_id) else {
+            return false;
+        };
+        let owner_fqn = base.fqn(ctx.db);
+        let fim = vlie_resolve::file_import_map(ctx.db, sf);
+        let tree = ctx.declarations(sf);
+        let Some(cls) = vlie_def::class_item_for_fqn(tree, &owner_fqn) else {
+            return false;
+        };
+        for r in cls.interfaces.iter().chain(cls.superclass.as_ref()) {
+            if vlie_resolve::resolve_type_ref_to_id(ctx.db, &fim, r).is_none() {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+pub(super) fn supertypes_fully_resolved<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver_t: Type<'db>,
+) -> bool {
+    // Every type on the receiver's resolved supertype chain, plus the receiver.
+    let mut chain = vec![receiver_t];
+    chain.extend(
+        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t)
+            .iter()
+            .copied(),
+    );
+
+    for ty in chain {
+        let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
+            continue;
+        };
+        let DeclOrigin::Source(file_id) = base.origin(ctx.db) else {
+            // A bytecode ancestor's member table comes straight from its
+            // real, already-parsed classfile — complete by construction,
+            // not an unknown gap. (Its own superclass/interface chain is
+            // already walked transitively by `parameterized_supertypes`,
+            // which built `chain` in the first place — including it via
+            // `DeclProvider::superclass`/`interfaces` for both `Source` and
+            // `Bytecode` origins alike — so reaching a bytecode ancestor
+            // here is not itself missing information.) Treating every
+            // bytecode ancestor as an unconditional gap made this return
+            // `false` for nearly all real Java code once a class's implicit
+            // `java.lang.Object` superclass started resolving to a real
+            // bytecode `TypeId` — silently disabling `UnresolvedName`
+            // (J06004) almost everywhere a JDK classpath is configured.
+            continue;
+        };
+        let Some(sf) = ctx.db.lookup_file(file_id) else {
+            return false;
+        };
+        // A Kotlin file's facade names no supertype.
+        if ctx.type_decl(*base).is_kotlin_file_facade(ctx.db) {
+            continue;
+        }
+        let owner_fqn = base.fqn(ctx.db);
+        let fim = vlie_resolve::file_import_map(ctx.db, sf);
+        let tree = ctx.declarations(sf);
+        let Some(cls) = vlie_def::class_item_for_fqn(tree, &owner_fqn) else {
+            return false;
+        };
+        let refs = cls.interfaces.iter().chain(cls.superclass.as_ref());
+        for r in refs {
+            if vlie_resolve::resolve_type_ref_to_id(ctx.db, &fim, r).is_none() {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+// ── Index expression ──────────────────────────────────────────────────────
+
+/// Infer the element type of `base[index]`.
+///
+/// For arrays, returns the element type. For `Applied` types (e.g. `List<T>`),
+/// looks up the `get` operator method on the receiver class and substitutes the
+/// receiver's actual type arguments for the class's type parameters in the
+/// method's return type, so `List<String>[0]` correctly infers `String`.
+///
+/// Index-write (`base[index] = value` → `base.set(index, value)`) is not yet
+/// implemented; that requires identifying the `Index` expression as an
+/// assignment target and dispatching to a `set` operator lookup (#255).
+pub(super) fn infer_index<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    base_ty: &InferTy<'db>,
+) -> InferTy<'db> {
+    let &InferTy::Resolved(t) = base_ty else {
+        return InferTy::Resolved(object_type(ctx.db, ctx.view));
+    };
+    match t.kind(ctx.db) {
+        TypeKind::Array(elem) => InferTy::Resolved(*elem),
+        // An already-poisoned base absorbs the index silently.
+        TypeKind::Error => ctx.error_ty(),
+        _ => {
+            // In Java the only indexable type is an array. In Kotlin, `base[i]`
+            // is sugar for the `get` operator, legal on any type declaring one —
+            // so only flag J08004 for Java and keep the Kotlin operator path.
+            if matches!(ctx.fim().language, vlie_common::Language::Java) {
+                let label = ctx.type_printer().display_type(t);
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::ArrayRequired,
+                        ctx.expr_diagnostic_range(expr_id),
+                        [SmolStr::new(&label)],
+                    ));
+                return ctx.error_ty();
+            }
+            if let TypeKind::Applied {
+                base: tid, args, ..
+            } = t.kind(ctx.db)
+                && let Some(elem_ty) = lookup_get_return_type(ctx, *tid, args)
+            {
+                return InferTy::Resolved(elem_ty);
+            }
+            InferTy::Resolved(object_type(ctx.db, ctx.view))
+        }
+    }
+}
+
+/// Look up the `get` operator method on `tid` and return its return type with
+/// the class's type parameters substituted by `receiver_args`.
+///
+/// Returns `None` if no `get` method is found or the owner cannot be resolved
+/// from source — callers fall back to `Object` in that case.
+fn lookup_get_return_type<'db>(
+    ctx: &InferenceContext<'db>,
+    tid: TypeId<'db>,
+    receiver_args: &[TypeArg<'db>],
+) -> Option<Type<'db>> {
+    use vlie_def::{MemberItem, class_item_for_fqn};
+
+    let DeclOrigin::Source(file_id) = tid.origin(ctx.db) else {
+        return None;
+    };
+    let sf = ctx.db.lookup_file(file_id)?;
+    let tree = ctx.declarations(sf);
+    let owner_fqn = tid.fqn(ctx.db);
+
+    'scan: {
+        let Some(cls) = class_item_for_fqn(tree, &owner_fqn) else {
+            break 'scan;
+        };
+        let Some(cls_name) = &cls.name else {
+            break 'scan;
+        };
+
+        // Collect class type-param names in declaration order.
+        let param_names: Vec<(&str, u16)> = cls
+            .type_params
+            .iter()
+            .enumerate()
+            .map(|(i, tp)| (tp.name.as_str(), i as u16))
+            .collect();
+
+        // Build a synthetic owner for type-param placeholders. Include the class name so
+        // two classes in the same package get distinct TypeIds (Salsa interns by FqName).
+        let synthetic_owner = TypeId::new(
+            ctx.db,
+            DeclOrigin::Error,
+            vlie_salsa::FqName::from_segments(
+                "<index-get>",
+                &[owner_fqn.package.as_str(), cls_name.as_str()],
+            ),
+        );
+
+        for member in cls.members.iter() {
+            let MemberItem::Method(m) = member else {
+                continue;
+            };
+            if m.name.as_str() != "get" {
+                continue;
+            }
+            let Some(ret_ref) = &m.return_type else {
+                continue;
+            };
+
+            // Resolve the return type with class type params as TypeParam placeholders.
+            let fim = vlie_resolve::file_import_map(ctx.db, sf);
+            let ret_with_params = if param_names.is_empty() {
+                resolve_type_ref_impl(ctx.db, &fim, ret_ref)
+            } else {
+                resolve_type_ref_with_type_params(
+                    ctx.db,
+                    &fim,
+                    ret_ref,
+                    &param_names,
+                    synthetic_owner,
+                    None,
+                )
+            };
+            let ret_with_params =
+                crate::context::canonicalize_type_in_view(ctx.db, ctx.view, ret_with_params);
+
+            // Substitute the solved type args for the placeholders.
+            let solved: Vec<Type<'db>> = receiver_args
+                .iter()
+                .map(|a| match a {
+                    TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => *t,
+                    TypeArg::Star => object_type(ctx.db, ctx.view),
+                })
+                .collect();
+
+            let ret_ty =
+                substitute_class_type_params(ctx, synthetic_owner, ret_with_params, &solved);
+            return Some(ret_ty);
+        }
+        return None; // Class found, no `get` method.
+    }
+
+    // Not in direct class — walk supertype chain.
+    let receiver_ty = Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: tid,
+            args: receiver_args.into(),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    for super_ty in
+        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_ty).iter()
+    {
+        if let TypeKind::Applied {
+            base: super_tid,
+            args: super_args,
+            ..
+        } = super_ty.kind(ctx.db)
+            && let Some(ty) = lookup_get_return_type(ctx, *super_tid, super_args)
+        {
+            return Some(ty);
+        }
+    }
+
+    None
+}
+
+/// The owners of the type variables rigid inside the function under
+/// inference, which no call or method reference in it can instantiate
+/// (JLS 4.10.2, 15.12.2.1): its own method or constructor's type
+/// parameters' owner, the owner of the method that declares its local or
+/// anonymous class when it is a member of one, each local class it sits in,
+/// and every named enclosing class, a class owning its own type parameters.
+/// Computed once per context.
+pub(super) fn rigid_type_param_owners<'a, 'db>(
+    ctx: &'a InferenceContext<'db>,
+) -> &'a std::sync::Arc<rustc_hash::FxHashSet<TypeId<'db>>> {
+    ctx.rigid_owners
+        .get_or_init(|| std::sync::Arc::new(collect_rigid_type_param_owners(ctx)))
+}
+
+fn collect_rigid_type_param_owners<'db>(
+    ctx: &InferenceContext<'db>,
+) -> rustc_hash::FxHashSet<TypeId<'db>> {
+    let mut out: rustc_hash::FxHashSet<TypeId<'db>> =
+        vlie_resolve::enclosing_type_ids(ctx.db, ctx.func)
+            .into_iter()
+            .collect();
+    // A body in the file's own scope sits in no class or function.
+    let Some(sf) = ctx.db.lookup_file(ctx.func.file(ctx.db)) else {
+        return out;
+    };
+    let tree = ctx.declarations(sf);
+    let declaring_name: Option<SmolStr> = match ctx.func.class_member(ctx.db, tree) {
+        Some(member) => member.type_param_owner_name().map(SmolStr::new),
+        None => ctx
+            .func
+            .function_item(ctx.db, tree)
+            .map(|f| SmolStr::new(f.name.as_str())),
+    };
+    if let Some(name) = declaring_name {
+        out.insert(declaring_method_type_param_owner(ctx, &name));
+    }
+    if ctx.func.inner_class(ctx.db).is_some()
+        && let Some(member) = vlie_hir::inner_member_item(ctx.db, ctx.func)
+        && let Some(name) = member.type_param_owner_name()
+    {
+        out.insert(own_type_param_owner(ctx, name));
+    }
+    // Each local class on the chain of inner classes `ctx.func` sits in,
+    // and each inner method or constructor on it that declares one.
+    let chain = std::iter::successors(Some(ctx.func), |f| {
+        f.inner_class(ctx.db).map(|_| f.parent(ctx.db))
+    });
+    for f in chain.take_while(|f| f.inner_class(ctx.db).is_some()) {
+        let parent = f.parent(ctx.db);
+        if parent.inner_class(ctx.db).is_some()
+            && let Some(member) = vlie_hir::inner_member_item(ctx.db, parent)
+            && let Some(name) = member.type_param_owner_name()
+            && let Some((class, index)) = vlie_hir::inner_method_member(ctx.db, parent)
+        {
+            out.insert(vlie_def::method_type_param_owner(
+                ctx.db, ctx.file, class, index, name,
+            ));
+        }
+        if let Some(vlie_hir::InnerClass::Local(idx)) = f.inner_class(ctx.db) {
+            let decl = vlie_hir::declaring_function(ctx.db, f);
+            let body = &vlie_hir::function_body(ctx.db, decl).body;
+            out.extend(vlie_hir::local_class_type_id(ctx.db, body, decl, idx));
+        }
+    }
+    out
+}
+
+/// The owner of the type parameters of the function `ctx.func` is, named
+/// `function_name`: for a method of a local or anonymous class the one every
+/// caller of the method names too (`vlie_def::method_type_param_owner`,
+/// ADR-0651). A member of a class with no readable member list, a Kotlin
+/// object expression's, keeps an `Error`-origin owner.
+pub(super) fn own_type_param_owner<'db>(
+    ctx: &InferenceContext<'db>,
+    function_name: &str,
+) -> TypeId<'db> {
+    if ctx.func.inner_class(ctx.db).is_none() {
+        return declaring_method_type_param_owner(ctx, function_name);
+    }
+    match vlie_hir::inner_method_member(ctx.db, ctx.func) {
+        Some((class, member_index)) => {
+            vlie_def::method_type_param_owner(ctx.db, ctx.file, class, member_index, function_name)
+        }
+        None => TypeId::new(
+            ctx.db,
+            vlie_salsa::DeclOrigin::Error,
+            vlie_salsa::FqName::from_segments("<method-type-param>", &[function_name]),
+        ),
+    }
+}
+
+/// The owner of the type parameters of the method `ctx.func`'s body sits in,
+/// the method that declares an inner method's class when `ctx.func` is one,
+/// named `function_name`. A body of no method, a default constructor or an
+/// annotation body, declares no type parameters, so its owner is an
+/// `Error`-origin one, as for a class with no readable member list.
+pub(super) fn declaring_method_type_param_owner<'db>(
+    ctx: &InferenceContext<'db>,
+    function_name: &str,
+) -> TypeId<'db> {
+    let fqn = vlie_salsa::FqName::from_segments("<method-type-param>", &[function_name]);
+    let origin = match (ctx.func.item_loc(ctx.db), ctx.func.member(ctx.db)) {
+        (Some(item_loc), Some(member_index)) => vlie_salsa::DeclOrigin::MethodTypeParams {
+            file: ctx.func.file(ctx.db),
+            top_level: item_loc.top_level,
+            nesting: item_loc.nesting.clone(),
+            member_index,
+        },
+        _ => vlie_salsa::DeclOrigin::Error,
+    };
+    TypeId::new(ctx.db, origin, fqn)
+}
+
+/// Convert a class's actual type arguments (`Applied { args, .. }`) into the
+/// `solved` slice `substitute_class_type_params` expects, capture-converting a
+/// wildcard (`Star`) argument to the corresponding type parameter's own
+/// declared bound (JLS §5.1.10).
+///
+/// A `?` used to become plain `Object`, which erases the one thing a bounded
+/// parameter guarantees. Self-typed builders are where that hurts:
+/// `MapperBuilder<M extends ObjectMapper, B extends MapperBuilder<M, B>>`
+/// reached through a `MapperBuilder<?, ?>` returned `Object` from every
+/// `B`-returning step, so the whole chain
+/// (`newMapperBuilder().disable(f).build()`) lost its receiver type and each
+/// following call reported J06005.
+pub(super) fn type_args_as_solved<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    args: &[TypeArg<'db>],
+) -> Vec<Type<'db>> {
+    args.iter()
+        .enumerate()
+        .map(|(i, a)| match a {
+            TypeArg::Invariant(t) | TypeArg::Contravariant(t) => *t,
+            // `? extends B` captures to a variable bounded by B met with the
+            // parameter's declared bound (JLS 5.1.10): `G<? extends Runnable>`
+            // of `G<T extends Number>` reaches `Number & Runnable`.
+            TypeArg::Covariant(t) => meet_with_declared_bound(
+                ctx,
+                owner,
+                *t,
+                star_capture_bound(ctx, owner, i as u16, args),
+            ),
+            TypeArg::Star => star_capture_bound(ctx, owner, i as u16, args),
+        })
+        .collect()
+}
+
+/// JLS §4.10.2 capture conversion at the receiver of a member access, followed
+/// immediately by upward projection (`SPC-0580`, "Capture conversion").
+///
+/// Each top-level `?` argument of `receiver` becomes the corresponding type
+/// parameter's declared bound. This has to happen *before* the supertype walk:
+/// the wildcard belongs to the receiver's own class, so the bound that applies
+/// is the receiver's (`EnumSet<E extends Enum<E>>`), not that of whichever
+/// ancestor declares the member (`AbstractCollection<E>`, unbounded). Capturing
+/// after the walk made `EnumSet<?>.iterator()` an `Iterator<Object>`.
+///
+/// An unbounded parameter captures to `Object`, which is exactly what the
+/// substitution after the walk produced, so only bounded parameters change.
+/// `? extends X` and `? super X` are left as written; that substitution already
+/// takes their `X`.
+pub(super) fn capture_receiver<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>) -> Type<'db> {
+    let TypeKind::Applied { base, args, outer } = receiver.kind(ctx.db) else {
+        return receiver;
+    };
+    if !args.iter().any(|a| matches!(a, TypeArg::Star)) {
+        return receiver;
+    }
+    let captured: Box<[TypeArg<'db>]> = args
+        .iter()
+        .enumerate()
+        .map(|(i, a)| match a {
+            TypeArg::Star => TypeArg::Invariant(star_capture_bound(ctx, *base, i as u16, args)),
+            other => other.clone(),
+        })
+        .collect();
+    Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: *base,
+            args: captured,
+            outer: *outer,
+        },
+        receiver.nullability(ctx.db),
+    )
+}
+
+/// `owner`'s type arguments as a Java call through `receiver` sees them in its
+/// candidates' parameter types: the receiver capture-converted (JLS 5.1.10),
+/// then walked to `owner`. `None` when the receiver doesn't reach `owner` as a
+/// parameterized type, a raw receiver among them, so the parameters stay as
+/// declared.
+///
+/// The capture happens before the walk because a wildcard belongs to the
+/// receiver's own class, whose declared bound is the one met with it.
+pub(super) fn java_captured_type_args<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    receiver: Type<'db>,
+) -> Option<Vec<Type<'db>>> {
+    if vlie_hir::class_type_params(ctx.db, ctx.view, owner).is_empty() {
+        return None;
+    }
+    let captured = capture_java_type(ctx, receiver, CaptureSite::Receiver);
+    let args = match captured.kind(ctx.db) {
+        TypeKind::Applied { base, args, .. } if *base == owner => args.clone(),
+        TypeKind::Applied { .. } | TypeKind::Intersection(_) => {
+            crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, captured)
+                .iter()
+                .find_map(|s| match s.kind(ctx.db) {
+                    TypeKind::Applied { base, args, .. } if *base == owner => Some(args.clone()),
+                    _ => None,
+                })?
+        }
+        _ => return None,
+    };
+    if args.is_empty() {
+        return None;
+    }
+    Some(type_args_as_solved(ctx, owner, &args))
+}
+
+/// JLS 5.1.10 capture conversion of a Java type's own top-level wildcard
+/// arguments: `? extends B` becomes a captured variable bounded above by `B`
+/// met with the parameter's declared bound, `? super B` one bounded below by
+/// `B` and above by the declared bound, and `?` one bounded by the declared
+/// bound alone. A receiver is captured before its members are looked up, and
+/// an argument before it constrains a call's inference variables (JLS
+/// 15.12.2.2, 18.5.1). Each capture is fresh, so `site` tells this one from
+/// any other capture in the same invocation (ADR-0541).
+pub(super) fn capture_java_type<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: Type<'db>,
+    site: CaptureSite,
+) -> Type<'db> {
+    let TypeKind::Applied { base, args, outer } = receiver.kind(ctx.db) else {
+        return receiver;
+    };
+    if args.iter().all(|a| matches!(a, TypeArg::Invariant(_))) {
+        return receiver;
+    }
+    // JLS 5.1.10 puts all fresh captures simultaneously into every declared
+    // bound: `DatabaseProvider<?, ?, ?>` for `<G extends GlobalState<O, ?, C>,
+    // O extends ..., C extends ...>` captures `G` below `GlobalState<CAP_O, ?,
+    // CAP_C>` even though `O` and `C` are declared after `G`. Pass 1 seeds
+    // every wildcard slot with a self-placeholder so forward references don't
+    // fall back to `?`; pass 2 resolves cross-parameter placeholders (`j != i`)
+    // to their finalized captures while keeping `i`'s own placeholder intact so
+    // F-bounds stay acyclic.
+    let placeholders: Vec<Option<Type<'db>>> = args
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            (!matches!(a, TypeArg::Invariant(_)))
+                .then(|| Type::capture_self_placeholder(ctx.db, *base, i as u16))
+        })
+        .collect();
+    let mut captured: Vec<TypeArg<'db>> = args
+        .iter()
+        .enumerate()
+        .map(|(i, a)| match placeholders[i] {
+            Some(ph) => TypeArg::Invariant(ph),
+            None => a.clone(),
+        })
+        .collect();
+    let wildcard_count = placeholders.iter().filter(|p| p.is_some()).count();
+    for (i, a) in args.iter().enumerate() {
+        let index = i as u16;
+        let (upper, lower) = match a {
+            TypeArg::Invariant(_) => continue,
+            TypeArg::Covariant(t) => (
+                meet_with_declared_bound(
+                    ctx,
+                    *base,
+                    *t,
+                    star_capture_bound(ctx, *base, index, &captured),
+                ),
+                None,
+            ),
+            TypeArg::Contravariant(t) => {
+                (star_capture_bound(ctx, *base, index, &captured), Some(*t))
+            }
+            TypeArg::Star => (star_capture_bound(ctx, *base, index, &captured), None),
+        };
+        // A capture whose bounds are one type is that type, as javac's
+        // `Types.capture` makes it: `List<? super Object>` captures to
+        // `List<Object>`, which a `List<Object>` takes.
+        if let Some(lower) = lower
+            && lower.with_platform_nullability(ctx.db) == upper.with_platform_nullability(ctx.db)
+        {
+            captured[i] = TypeArg::Invariant(upper);
+            continue;
+        }
+        // A Java capture's bounds are types, and a nullness annotation is no
+        // part of a Java type (JLS 4.11), so `? super @NonNull T` admits a
+        // `T` however its declaration annotates it.
+        captured[i] = TypeArg::Invariant(Type::new(
+            ctx.db,
+            TypeKind::Captured {
+                owner: *base,
+                index,
+                upper: upper.with_platform_nullability(ctx.db),
+                lower: lower.map(|l| l.with_platform_nullability(ctx.db)),
+                site,
+            },
+            Nullability::Unknown,
+        ));
+    }
+    if wildcard_count >= 2 {
+        // Pass 2 reads every capture as pass 1 left it, so it resolves one
+        // level: a capture's bound takes another's pass-1 capture, whose
+        // own bound still holds the placeholders pass 1 gave it.
+        let finalized: Vec<Option<Type<'db>>> = captured
+            .iter()
+            .zip(&placeholders)
+            .map(|(a, ph)| match (a, ph) {
+                (TypeArg::Invariant(t), Some(_)) => Some(*t),
+                _ => None,
+            })
+            .collect();
+        for (i, slot) in captured.iter_mut().enumerate() {
+            let TypeArg::Invariant(cap_ty) = *slot else {
+                continue;
+            };
+            if placeholders[i].is_none() {
+                continue;
+            }
+            let others = |j: u16| {
+                (j as usize != i)
+                    .then(|| finalized.get(j as usize).copied().flatten())
+                    .flatten()
+            };
+            let replace = |t: Type<'db>| t.replace_capture_placeholders(ctx.db, *base, &others);
+            let resolved = match cap_ty.kind(ctx.db) {
+                // The capture's own bounds: its placeholder stays, standing
+                // for the capture itself.
+                TypeKind::Captured {
+                    owner,
+                    index,
+                    upper,
+                    lower,
+                    site: cap_site,
+                } if *owner == *base => Type::new(
+                    ctx.db,
+                    TypeKind::Captured {
+                        owner: *owner,
+                        index: *index,
+                        upper: replace(*upper),
+                        lower: lower.map(replace),
+                        site: *cap_site,
+                    },
+                    cap_ty.nullability(ctx.db),
+                ),
+                // A capture whose bounds were one type became that type.
+                _ => replace(cap_ty),
+            };
+            *slot = TypeArg::Invariant(resolved);
+        }
+    }
+    let captured: Box<[TypeArg<'db>]> = captured.into_boxed_slice();
+    Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: *base,
+            args: captured,
+            outer: *outer,
+        },
+        receiver.nullability(ctx.db),
+    )
+}
+
+/// The greatest lower bound of a wildcard's bound and the declared bound of
+/// the parameter of `owner` it stands for (JLS 5.1.10): the narrower of the
+/// two when one is a subtype of the other, and their intersection otherwise.
+///
+/// Every type variable either bound names is one known type here: the
+/// caller's own variables are in scope, and the capture's self placeholder
+/// (owned by `owner`) stands for the capture being made. So the comparison
+/// holds them rigid. A variable doesn't widen to the declared bound its own
+/// bound happens to reach (`? extends B` for an unbounded `B` against `Node`
+/// is `B & Node`), and a recursive declared bound keeps its placeholder
+/// (`? extends BaseStream<T, ?>` against `BaseStream<T, CAP>` is the latter).
+fn meet_with_declared_bound<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    bound: Type<'db>,
+    declared: Type<'db>,
+) -> Type<'db> {
+    if declared.is_bare(ctx.db, vlie_salsa::WellKnownType::JavaLangObject)
+        || matches!(bound.kind(ctx.db), TypeKind::Error)
+    {
+        return bound;
+    }
+    let owners = rigid_type_param_owners(ctx);
+    let rigid = if owners.contains(&owner) {
+        owners.clone()
+    } else {
+        let mut with_owner = rustc_hash::FxHashSet::clone(owners);
+        with_owner.insert(owner);
+        std::sync::Arc::new(with_owner)
+    };
+    let mut checker = crate::subtype_checker::SubtypeChecker::with_rigid(ctx.db, ctx.view, rigid);
+    // A Java type has no nullness (JLS 4.1), so which bound is the narrower
+    // is decided on the types alone: `? extends T` for `<T extends Node>`
+    // against a declared `Node` is `T`, whatever nullness either spells.
+    let (platform_bound, platform_declared) = (
+        bound.with_platform_nullability(ctx.db),
+        declared.with_platform_nullability(ctx.db),
+    );
+    if checker.is_subtype(platform_bound, platform_declared) {
+        bound
+    } else if checker.is_subtype(platform_declared, platform_bound) {
+        declared
+    } else {
+        Type::new(
+            ctx.db,
+            TypeKind::Intersection(Box::new([bound, declared])),
+            Nullability::NotNull,
+        )
+    }
+}
+
+/// The upward projection of `ty` with respect to every capture it mentions
+/// (JLS 4.10.5), the type a Java `var` declares (JLS 14.4.1): a capture
+/// becomes its upper bound's projection; a type argument that is a capture
+/// becomes `? super L` for a capture with the lower bound `L`, `?` for one
+/// bounded by `Object` and `? extends` its upper bound's projection
+/// otherwise; and a type argument that mentions a capture deeper becomes `?
+/// extends` its own projection, or `?` in a `? super` position.
+pub(super) fn upward_projection<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Type<'db> {
+    if !mentions_capture(db, ty) {
+        return ty;
+    }
+    match ty.kind(db) {
+        TypeKind::Captured { upper, .. } => upward_projection(db, *upper),
+        TypeKind::Applied { base, args, outer } => {
+            let args: Box<[TypeArg<'db>]> = args
+                .iter()
+                .map(|a| match a {
+                    TypeArg::Invariant(t) => match t.kind(db) {
+                        TypeKind::Captured {
+                            lower: Some(lower), ..
+                        } => TypeArg::Contravariant(*lower),
+                        TypeKind::Captured { upper, .. }
+                            if upper.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject) =>
+                        {
+                            TypeArg::Star
+                        }
+                        _ if mentions_capture(db, *t) => {
+                            TypeArg::Covariant(upward_projection(db, *t))
+                        }
+                        _ => a.clone(),
+                    },
+                    TypeArg::Covariant(t) => TypeArg::Covariant(upward_projection(db, *t)),
+                    TypeArg::Contravariant(t) if mentions_capture(db, *t) => TypeArg::Star,
+                    TypeArg::Contravariant(_) | TypeArg::Star => a.clone(),
+                })
+                .collect();
+            Type::new(
+                db,
+                TypeKind::Applied {
+                    base: *base,
+                    args,
+                    outer: outer.map(|o| upward_projection(db, o)),
+                },
+                ty.nullability(db),
+            )
+        }
+        TypeKind::Array(elem) => Type::new(
+            db,
+            TypeKind::Array(upward_projection(db, *elem)),
+            ty.nullability(db),
+        ),
+        TypeKind::Intersection(parts) => Type::new(
+            db,
+            TypeKind::Intersection(parts.iter().map(|p| upward_projection(db, *p)).collect()),
+            ty.nullability(db),
+        ),
+        _ => ty,
+    }
+}
+
+/// Whether `ty` mentions a capture at any depth.
+fn mentions_capture<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
+    match ty.kind(db) {
+        TypeKind::Captured { .. } => true,
+        TypeKind::Applied { args, outer, .. } => {
+            outer.is_some_and(|o| mentions_capture(db, o))
+                || args.iter().any(|a| match a {
+                    TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
+                        mentions_capture(db, *t)
+                    }
+                    TypeArg::Star => false,
+                })
+        }
+        TypeKind::Array(elem) => mentions_capture(db, *elem),
+        TypeKind::Intersection(parts) => parts.iter().any(|p| mentions_capture(db, *p)),
+        _ => false,
+    }
+}
+
+/// The upper bound a wildcard argument in `owner`'s `index`-th type-parameter
+/// position captures to: *every* declared bound, or `Object` when it has
+/// none.
+///
+/// JLS §5.1.10 gives the fresh capture variable the parameter's whole
+/// declared bound, and a variable is a subtype of each member of an
+/// intersection (§4.9) — so `K extends Comparable<K> & Cloneable` captures
+/// to both, and assigning it to either is legal. Keeping only the first
+/// bound rejected the other (mockito's `ReturnsGenericDeepStubsTest`,
+/// J08001). A single bound stays a plain `Applied`: a one-element
+/// intersection would perturb printing and equality everywhere for nothing.
+///
+/// The bound is applied with wildcard arguments of its own rather than being
+/// substituted recursively — an F-bounded parameter names itself
+/// (`B extends MapperBuilder<M, B>`), so recursing would not terminate, and
+/// one level (`MapperBuilder<?, ?>`) is what the following call in a builder
+/// chain actually needs: its own wildcards capture again on the next step.
+fn star_capture_bound<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+    args: &[TypeArg<'db>],
+) -> Type<'db> {
+    // JLS 5.1.10: the capture of the `index`-th argument is bounded by the
+    // parameter's declared bound with the receiver's own arguments put in
+    // for `owner`'s parameters, so `CollAssert<?, Collection<? extends E>,
+    // E>`'s `SELF` reaches a `CollAssert<?, Collection<? extends E>, E>`
+    // whose `ELEMENT` is `E`. A bound written raw stays raw, so the capture
+    // of `?` for `<T extends Collection>` converts to a `Collection<String>`
+    // unchecked (spring's `Jaxb2CollectionHttpMessageConverter<?>`); one known
+    // only by its class keeps `?` for each argument.
+    let written = super::call::type_param_bound_types_as_written(ctx, owner, index);
+    let known_raw = written.is_some();
+    let applied: Vec<Type<'db>> = written
+        .unwrap_or_else(|| super::call::resolve_type_param_bound_types(ctx, owner, index))
+        .into_iter()
+        .filter_map(|bound| match bound.kind(ctx.db) {
+            TypeKind::Applied { .. }
+                if known_raw && crate::supertypes::is_raw_class_type(ctx.db, ctx.view, bound) =>
+            {
+                Some(bound)
+            }
+            TypeKind::Applied {
+                base,
+                args: bound_args,
+                ..
+            } if bound_args.is_empty() => {
+                let arity = vlie_hir::class_type_params(ctx.db, ctx.view, *base).len();
+                Some(Type::new(
+                    ctx.db,
+                    TypeKind::Applied {
+                        base: *base,
+                        args: std::iter::repeat_n(TypeArg::Star, arity).collect(),
+                        outer: None,
+                    },
+                    Nullability::NotNull,
+                ))
+            }
+            TypeKind::Applied { .. } => Some(substitute_capture_args(ctx, bound, owner, args)),
+            _ => None,
+        })
+        .collect();
+    match applied.len() {
+        0 => object_type(ctx.db, ctx.view),
+        1 => applied[0],
+        _ => Type::new(
+            ctx.db,
+            TypeKind::Intersection(applied.into_boxed_slice()),
+            Nullability::NotNull,
+        ),
+    }
+}
+
+/// `ty` with each placeholder of `owner`'s type parameters replaced by the
+/// receiver's argument at that index. A wildcard argument takes a type
+/// argument position as itself (`? extends ?` being `?`), and a top-level
+/// position as its upper bound, `Object` for `?` and `? super`. A
+/// placeholder with no argument, which a raw receiver leaves, becomes `?`.
+fn substitute_capture_args<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: Type<'db>,
+    owner: TypeId<'db>,
+    args: &[TypeArg<'db>],
+) -> Type<'db> {
+    let db = ctx.db;
+    let arg_of = |index: u16| {
+        args.get(usize::from(index))
+            .cloned()
+            .unwrap_or(TypeArg::Star)
+    };
+    match ty.kind(db) {
+        TypeKind::TypeParam { owner: o, index } if *o == owner => match arg_of(*index) {
+            TypeArg::Invariant(t) | TypeArg::Covariant(t) => t,
+            TypeArg::Contravariant(_) | TypeArg::Star => object_type(db, ctx.view),
+        },
+        TypeKind::Applied {
+            base,
+            args: inner,
+            outer,
+        } => {
+            let inner: Box<[TypeArg<'db>]> = inner
+                .iter()
+                .map(|a| substitute_capture_arg(ctx, a, owner, args))
+                .collect();
+            let outer = outer.map(|o| substitute_capture_args(ctx, o, owner, args));
+            Type::new(
+                db,
+                TypeKind::Applied {
+                    base: *base,
+                    args: inner,
+                    outer,
+                },
+                ty.nullability(db),
+            )
+        }
+        TypeKind::Array(elem) => Type::new(
+            db,
+            TypeKind::Array(substitute_capture_args(ctx, *elem, owner, args)),
+            ty.nullability(db),
+        ),
+        TypeKind::Intersection(parts) => Type::new(
+            db,
+            TypeKind::Intersection(
+                parts
+                    .iter()
+                    .map(|p| substitute_capture_args(ctx, *p, owner, args))
+                    .collect(),
+            ),
+            ty.nullability(db),
+        ),
+        _ => ty,
+    }
+}
+
+/// One type argument of a bound under [`substitute_capture_args`].
+fn substitute_capture_arg<'db>(
+    ctx: &InferenceContext<'db>,
+    arg: &TypeArg<'db>,
+    owner: TypeId<'db>,
+    args: &[TypeArg<'db>],
+) -> TypeArg<'db> {
+    let placeholder = |t: &Type<'db>| match t.kind(ctx.db) {
+        TypeKind::TypeParam { owner: o, index } if *o == owner => Some(
+            args.get(usize::from(*index))
+                .cloned()
+                .unwrap_or(TypeArg::Star),
+        ),
+        _ => None,
+    };
+    match arg {
+        TypeArg::Invariant(t) => placeholder(t)
+            .unwrap_or_else(|| TypeArg::Invariant(substitute_capture_args(ctx, *t, owner, args))),
+        TypeArg::Covariant(t) => match placeholder(t) {
+            Some(TypeArg::Invariant(x) | TypeArg::Covariant(x)) => TypeArg::Covariant(x),
+            Some(_) => TypeArg::Star,
+            None => TypeArg::Covariant(substitute_capture_args(ctx, *t, owner, args)),
+        },
+        TypeArg::Contravariant(t) => match placeholder(t) {
+            Some(TypeArg::Invariant(x) | TypeArg::Contravariant(x)) => TypeArg::Contravariant(x),
+            Some(_) => TypeArg::Star,
+            None => TypeArg::Contravariant(substitute_capture_args(ctx, *t, owner, args)),
+        },
+        TypeArg::Star => TypeArg::Star,
+    }
+}
+
+/// Substitute `TypeKind::TypeParam { owner, index }` placeholders in `ty`
+/// with entries from `solved`.
+///
+/// A placeholder with no solved entry becomes `Object`: these are *class*
+/// type parameters, where a gap means the owner was used raw, not that
+/// anything failed.
+/// The component types of the record a record pattern names (JLS 14.30.1),
+/// in declaration order, with the record's type arguments substituted from
+/// the pattern's own type or, for a raw pattern, from the matched value's
+/// type. A class-file record answers from its `Record` attribute. `None` for
+/// a generic record no type argument reaches, so its component patterns stay
+/// untyped. `at` is where the pattern stands; see [`local_class_type_id`].
+pub(super) fn record_component_types<'db>(
+    ctx: &InferenceContext<'db>,
+    pattern_type: &vlie_def::TypeRef,
+    matched: &InferTy<'db>,
+    at: Option<rowan::TextSize>,
+) -> Option<Vec<Type<'db>>> {
+    let record = resolve_type_ref_in_body_scope(ctx, pattern_type, at);
+    let TypeKind::Applied { base, args, .. } = record.kind(ctx.db) else {
+        return None;
+    };
+    let declared: Vec<Type<'db>> = match base.origin(ctx.db) {
+        DeclOrigin::Source(file) => {
+            let sf = ctx.db.lookup_file(file)?;
+            let tree = ctx.declarations(sf);
+            let class = vlie_def::class_item_for_fqn(tree, &base.fqn(ctx.db))?;
+            if class.kind != vlie_def::ClassKind::Record {
+                return None;
+            }
+            let owner_fim = vlie_resolve::file_import_map(ctx.db, sf);
+            class
+                .record_components
+                .iter()
+                .map(|c| resolve_member_type_ref(ctx, *base, &owner_fim, &c.type_ref))
+                .collect()
+        }
+        _ => ctx
+            .type_decl(*base)
+            .record_component_type_refs(ctx.db)?
+            .iter()
+            .map(|t| crate::context::resolve_type_ref_with_owner(ctx.db, ctx.fim(), t, Some(*base)))
+            .collect(),
+    };
+    if vlie_hir::class_type_params(ctx.db, ctx.view, *base).is_empty() {
+        return Some(declared);
+    }
+    let type_args: &[TypeArg<'db>] = if !args.is_empty() {
+        args
+    } else {
+        match matched {
+            InferTy::Resolved(t) => match t.kind(ctx.db) {
+                TypeKind::Applied {
+                    base: matched_base,
+                    args,
+                    ..
+                } if matched_base == base && !args.is_empty() => args,
+                _ => return None,
+            },
+            _ => return None,
+        }
+    };
+    let solved = type_args_as_solved(ctx, *base, type_args);
+    Some(
+        declared
+            .into_iter()
+            .map(|t| substitute_class_type_params(ctx, *base, t, &solved))
+            .collect(),
+    )
+}
+
+/// The type of `owner`'s field `member_idx`, declared `ty`, read through the
+/// receiver type `site`, which sees `owner` as `owner_ty`: `owner`'s own
+/// parameters take `owner_ty`'s arguments, and an enclosing class's take the
+/// arguments of `owner_ty`'s enclosing type, so `Outer<String>.Inner`'s
+/// `T val` is a `String`. An instance field of a raw type has its erased
+/// type (JLS 4.8): a raw `Settings`'s `Class<T> type` is a raw `Class`, not
+/// `Class<Object>`, and so does one `site` reaches through a raw supertype. A
+/// static field is no member of any parameterization, so it keeps its
+/// declared type.
+fn field_type_through_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_idx: u32,
+    ty: Type<'db>,
+    site: Type<'db>,
+    owner_ty: Type<'db>,
+) -> Type<'db> {
+    let (receiver_args, outer): (&[TypeArg<'db>], _) = match owner_ty.kind(ctx.db) {
+        TypeKind::Applied { args, outer, .. } => (args, *outer),
+        _ => (&[], None),
+    };
+    let decl = ctx.type_decl(owner);
+    // An interface's fields are implicitly static (JLS 9.3).
+    let is_static = matches!(
+        decl.kind(ctx.db),
+        vlie_def::DeclKind::Interface
+            | vlie_def::DeclKind::FunInterface
+            | vlie_def::DeclKind::AnnotationDecl
+    ) || decl
+        .member(ctx.db, member_idx)
+        .is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC));
+    if !is_static
+        && super::flow::is_java(ctx)
+        && super::overload::member_of_raw_type(ctx, owner, site)
+    {
+        return super::overload::erasure(ctx, ty);
+    }
+    let ty = crate::context::substitute_enclosing(ctx.db, outer, ty);
+    substitute_receiver_args(ctx, owner, ty, receiver_args)
+}
+
+/// `ty`, a member type `owner` declares, as a receiver whose `owner` type
+/// arguments are `receiver_args` sees it: captured and projected upward, so
+/// a wildcard argument takes its bound and a `? super` of it widens to `?`
+/// (see [`widen_super_of_wildcard_args`]).
+pub(super) fn substitute_receiver_args<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    ty: Type<'db>,
+    receiver_args: &[TypeArg<'db>],
+) -> Type<'db> {
+    let ty = project_wildcard_args(ctx, owner, ty, receiver_args);
+    substitute_class_type_params(
+        ctx,
+        owner,
+        ty,
+        &type_args_as_solved(ctx, owner, receiver_args),
+    )
+}
+
+fn substitute_class_type_params<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    ty: Type<'db>,
+    solved: &[Type<'db>],
+) -> Type<'db> {
+    crate::context::substitute_owner_type_params(
+        ctx.db,
+        owner,
+        ty,
+        solved,
+        Some(object_type(ctx.db, ctx.view)),
+    )
+}

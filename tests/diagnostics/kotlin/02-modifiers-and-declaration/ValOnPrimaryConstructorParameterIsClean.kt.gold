@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+class C(val x: Int)
+
+## Diagnostics
+  (count: 0)

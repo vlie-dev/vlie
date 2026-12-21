@@ -1,0 +1,56 @@
+## Source
+class Foo : Bar()
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Bar' in type position. Import the type, add the dependency, or correct the name.  1:13..1:16    "Bar"
+
+## Lexer
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        3  "Foo"
+WHITESPACE                   1  " "
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Bar"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    KT_SUPER_TYPE_LIST
+      WHITESPACE " "
+      COLON ":"
+      KT_DELEGATION_SPECIFIER
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Bar"
+        KT_VALUE_ARG_LIST
+          L_PAREN "("
+          R_PAREN ")"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

@@ -1,0 +1,11 @@
+## Source
+interface Bar
+
+fun make() {
+    val x = Bar()
+         // ^^^^^ K14035
+}
+
+## Diagnostics
+  (count: 1)
+K14035    KObjectOrInterfaceInstantiated       An 'object' or 'interface' cannot be instantiated with a call. Remove the call, or reference the 'Bar' directly.  4:13..4:18    "Bar()"

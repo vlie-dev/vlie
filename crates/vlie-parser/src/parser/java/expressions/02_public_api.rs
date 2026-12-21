@@ -1,0 +1,433 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+pub(super) use super::*;
+
+use crate::parser::diagnostic::DiagnosticKind;
+
+// === Public API ===
+
+/// Parse an expression (top-level entry point).
+pub(crate) fn parse_expr(p: &mut Parser) {
+    expr_bp(p, 0);
+}
+
+/// Parse a variable initializer after `=` in a field, local variable, `for`
+/// header, or `try`-with-resources declarator.
+///
+/// Parses `{...}` array initializers via [`parse_array_init_expr`], emits
+/// [`DiagnosticKind::JExpectedExpr`] wrapped in an empty `SyntaxKind::ERROR`
+/// node without consuming closing delimiters (`;`, `,`, `)`, `}`, or EOF) when
+/// the initializer is absent, and emits
+/// [`DiagnosticKind::JUnexpectedInExpression`] when a non-delimiter token
+/// cannot start an expression.
+pub(crate) fn parse_variable_initializer(p: &mut Parser) {
+    if p.at(SyntaxKind::L_BRACE) {
+        parse_array_init_expr(p);
+    } else if matches!(
+        p.current(),
+        SyntaxKind::SEMICOLON | SyntaxKind::COMMA | SyntaxKind::R_PAREN | SyntaxKind::R_BRACE
+    ) || p.at_end()
+    {
+        let em = p.start();
+        p.error_diagnostic(DiagnosticKind::JExpectedExpr);
+        em.complete(p, SyntaxKind::ERROR);
+    } else if expr_bp(p, 0).is_none()
+        && !parse_operand_of_stray_operator(p, DiagnosticKind::JUnexpectedInExpression)
+        && !p.at_end()
+        && !matches!(
+            p.current(),
+            SyntaxKind::SEMICOLON | SyntaxKind::COMMA | SyntaxKind::R_PAREN | SyntaxKind::R_BRACE
+        )
+    {
+        p.error_and_bump_diagnostic(DiagnosticKind::JUnexpectedInExpression);
+    }
+}
+
+/// At an infix or assignment operator where an expression should start, as
+/// `>> 5` or `= 5`, report `kind` at the operator and read the operator with
+/// its right operand as one erroneous expression, the way javac's parser
+/// reads it: one fault, and the operand no fault of its own. Returns `false`,
+/// consuming nothing, at any other token.
+pub(crate) fn parse_operand_of_stray_operator(p: &mut Parser, kind: DiagnosticKind) -> bool {
+    if !(is_infix_op(p.current()) || is_assignment_op(p.current())) || is_expr_start(p.current()) {
+        return false;
+    }
+    let m = p.start();
+    p.error_diagnostic(kind);
+    p.bump();
+    expr_bp(p, 0);
+    m.complete(p, SyntaxKind::ERROR);
+    true
+}
+
+/// Return whether the current token starts `@A Type::method`.
+///
+/// Type-use annotations are legal before method-reference receiver types, but
+/// ordinary annotations are not standalone expressions.
+pub(crate) fn starts_annotated_method_ref(p: &mut Parser) -> bool {
+    if !p.at(SyntaxKind::AT) {
+        return false;
+    }
+    let checkpoint = p.checkpoint();
+    let result = types::parse_type(p).is_some() && p.at(SyntaxKind::COLON_COLON);
+    p.rollback(checkpoint);
+    result
+}
+
+/// Parse an expression with minimum binding power.
+/// Returns the completed marker if an expression was parsed.
+pub(crate) fn expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
+    // One level of the thread's recursion budget per nested expression
+    // (REQ-9889); a left-associative chain stays in the loop below and costs
+    // one level, whatever its length.
+    let Some(_depth) = vlie_common::depth::enter() else {
+        p.depth_exceeded(DiagnosticKind::JInternalLimit);
+        return None;
+    };
+    let mut lhs = parse_prefix(p)?;
+
+    loop {
+        lhs = match parse_postfix_or_infix(p, lhs, min_bp) {
+            PostfixResult::Continue(cm) => cm,
+            PostfixResult::Done(cm) => return Some(cm),
+        };
+    }
+}
+
+/// Whether the `.` just read follows a name, `a` or `a.b.c`: the only
+/// expression a `this` after it can be qualified by (JLS 15.8.4). The
+/// tokens are read back one `a .` pair at a time, so a long chain costs no
+/// recursion.
+fn after_name(p: &Parser) -> bool {
+    let mut back = 2;
+    while p.nth_back(back) == SyntaxKind::IDENT {
+        if p.nth_back(back + 1) != SyntaxKind::DOT {
+            return true;
+        }
+        back += 2;
+    }
+    false
+}
+
+pub(crate) enum PostfixResult {
+    Continue(CompletedMarker),
+    Done(CompletedMarker),
+}
+
+pub(crate) fn parse_postfix_or_infix(
+    p: &mut Parser,
+    lhs: CompletedMarker,
+    min_bp: u8,
+) -> PostfixResult {
+    // Postfix: ++, --
+    if matches!(p.current(), SyntaxKind::PLUS_PLUS | SyntaxKind::MINUS_MINUS) {
+        let (l_bp, _) = (29u8, 0u8);
+        if l_bp < min_bp {
+            return PostfixResult::Done(lhs);
+        }
+        let m = lhs.precede(p);
+        p.bump();
+        return PostfixResult::Continue(m.complete(p, SyntaxKind::POSTFIX_EXPR));
+    }
+
+    // Primary: method call (args), field access (.), array access ([]), method ref (::)
+    match p.current() {
+        SyntaxKind::DOT if 31 >= min_bp => {
+            let m = lhs.precede(p);
+            p.bump(); // .
+            // Could be `class` literal: `int.class`, `Foo.class`
+            if p.at(SyntaxKind::CLASS_KW) {
+                p.bump();
+                return PostfixResult::Continue(m.complete(p, SyntaxKind::CLASS_LITERAL_EXPR));
+            }
+            // Could be `this` or `super` qualified: `Outer.this`, `Outer.super`.
+            // Only a name qualifies `this` (JLS 15.8.4); after any other
+            // expression `this` is read below as the selected name.
+            if p.at(SyntaxKind::THIS_KW) && after_name(p) {
+                p.bump();
+                return PostfixResult::Continue(m.complete(p, SyntaxKind::THIS_EXPR));
+            }
+            if p.at(SyntaxKind::SUPER_KW) {
+                p.bump();
+                return PostfixResult::Continue(m.complete(p, SyntaxKind::SUPER_EXPR));
+            }
+            // Could be `new` qualified: `outer.new Inner()`
+            if p.at(SyntaxKind::NEW_KW) {
+                parse_new_after_dot(p);
+                return PostfixResult::Continue(m.complete(p, SyntaxKind::NEW_EXPR));
+            }
+            // Type args before method name: obj.<T>method(...) or obj.<T>super(...)
+            let mut had_type_args = false;
+            if p.at(SyntaxKind::LT) && types::try_type_arguments(p) {
+                types::parse_type_arg_list(p);
+                had_type_args = true;
+            }
+            // After type args (or none), could be super/this call
+            if p.at(SyntaxKind::SUPER_KW) {
+                p.bump();
+                if p.at(SyntaxKind::L_PAREN) {
+                    parse_arg_list(p);
+                    return PostfixResult::Continue(m.complete(p, SyntaxKind::CALL_EXPR));
+                }
+                return PostfixResult::Continue(m.complete(p, SyntaxKind::SUPER_EXPR));
+            }
+            if had_type_args && p.at(SyntaxKind::THIS_KW) {
+                p.bump();
+                if p.at(SyntaxKind::L_PAREN) {
+                    parse_arg_list(p);
+                    return PostfixResult::Continue(m.complete(p, SyntaxKind::CALL_EXPR));
+                }
+                return PostfixResult::Continue(m.complete(p, SyntaxKind::THIS_EXPR));
+            }
+            // Skip annotations in qualified names: `pkg.@Anno Class`
+            while p.at(SyntaxKind::AT) {
+                crate::parser::java::declarations::parse_annotation(p);
+            }
+            if p.at(SyntaxKind::THIS_KW) {
+                // `getTimer().this`: javac reads `this` as the selected
+                // member's name and reports it there, so the expression
+                // before the `.` stays the receiver of a member access, as
+                // an incomplete `getTimer().` on the line before `this.x`.
+                p.error_beside_frontier(DiagnosticKind::JThisAsIdentifier);
+                let name = p.start();
+                p.bump();
+                name.complete(p, SyntaxKind::NAME_REF);
+            } else {
+                crate::parser::java::declarations::parse_name_ref(
+                    p,
+                    DiagnosticKind::JExpectedIdent,
+                );
+            }
+            // `receiver.name` is always a FieldAccessExpr (ungrammar:
+            // `FieldAccessExpr = receiver:Expr '.' NameRef`).  When a `(` follows it
+            // becomes the receiver of a CallExpr (`CallExpr = receiver:Expr ArgList`),
+            // so nest the FieldAccessExpr inside the CallExpr instead of emitting a flat
+            // `CALL_EXPR { receiver, '.', name, ArgList }`.  This keeps a qualified call's
+            // callee structurally identical to the same qualified name read as a value.
+            //
+            // Exception: an explicit method type-argument list (`obj.<T>m(...)`) lives
+            // between the dot and the name and belongs to the call, not a field access —
+            // keep the flat form there so the TYPE_ARG_LIST is not nested under a FA node.
+            if p.at(SyntaxKind::L_PAREN) {
+                if had_type_args {
+                    parse_arg_list(p);
+                    return PostfixResult::Continue(m.complete(p, SyntaxKind::CALL_EXPR));
+                }
+                let fa = m.complete(p, SyntaxKind::FIELD_ACCESS_EXPR);
+                let call = fa.precede(p);
+                parse_arg_list(p);
+                return PostfixResult::Continue(call.complete(p, SyntaxKind::CALL_EXPR));
+            }
+            return PostfixResult::Continue(m.complete(p, SyntaxKind::FIELD_ACCESS_EXPR));
+        }
+        SyntaxKind::L_BRACKET if 31 >= min_bp => {
+            // An empty `[]` after a name makes the name an array type, as
+            // javac's parser reads it: `String[]::new`, and `String[] + 3`,
+            // where the syntax analysis reports the `.class` javac expected
+            // after the type. Re-classify `lhs` as CLASS_TYPE, wrap in ARRAY_TYPE.
+            if p.nth(1) == SyntaxKind::R_BRACKET
+                && (matches!(p.nth(2), SyntaxKind::COLON_COLON | SyntaxKind::L_BRACKET)
+                    || matches!(
+                        lhs.kind(),
+                        SyntaxKind::NAME_EXPR | SyntaxKind::FIELD_ACCESS_EXPR
+                    ))
+            {
+                let lhs = lhs.change_kind(p, SyntaxKind::CLASS_TYPE);
+                let array_m = lhs.precede(p);
+                p.bump(); // [
+                p.bump(); // ]
+                let mut lhs = array_m.complete(p, SyntaxKind::ARRAY_TYPE);
+                // Consume any additional `[]` dimensions
+                while p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET {
+                    let outer = lhs.precede(p);
+                    p.bump(); // [
+                    p.bump(); // ]
+                    lhs = outer.complete(p, SyntaxKind::ARRAY_TYPE);
+                }
+                // Anywhere but before `::` the type stands as a value, which
+                // the expression keeps as a name expression around the type,
+                // as it keeps `int[]` and an annotated type there.
+                if !p.at(SyntaxKind::COLON_COLON) {
+                    let m = lhs.precede(p);
+                    lhs = m.complete(p, SyntaxKind::NAME_EXPR);
+                }
+                return PostfixResult::Continue(lhs);
+            }
+            let m = lhs.precede(p);
+            p.bump(); // [
+            parse_expr(p);
+            p.expect_diagnostic(SyntaxKind::R_BRACKET, DiagnosticKind::JExpectedRBracket);
+            return PostfixResult::Continue(m.complete(p, SyntaxKind::ARRAY_ACCESS_EXPR));
+        }
+        SyntaxKind::L_PAREN if 31 >= min_bp => {
+            // Method call on a name expression
+            let m = lhs.precede(p);
+            parse_arg_list(p);
+            return PostfixResult::Continue(m.complete(p, SyntaxKind::CALL_EXPR));
+        }
+        SyntaxKind::COLON_COLON if 31 >= min_bp => {
+            let m = lhs.precede(p);
+            p.bump(); // ::
+            // Optional type args
+            if p.at(SyntaxKind::LT) && types::try_type_arguments(p) {
+                types::parse_type_arg_list(p);
+            }
+            // `new` or identifier
+            if p.at(SyntaxKind::NEW_KW) {
+                p.bump();
+            } else if p.at(SyntaxKind::IDENT) {
+                crate::parser::java::declarations::parse_name_ref(
+                    p,
+                    DiagnosticKind::JExpectedIdent,
+                );
+            } else {
+                // Invalid token after method reference
+                p.error_diagnostic(DiagnosticKind::JUnexpectedAfterMethodRef);
+                // Don't consume statement terminators — leave them for the enclosing parser
+                if !p.at_end()
+                    && !p.at(SyntaxKind::SEMICOLON)
+                    && !p.at(SyntaxKind::R_BRACE)
+                    && !p.at(SyntaxKind::R_PAREN)
+                {
+                    p.bump_any();
+                }
+            }
+            return PostfixResult::Continue(m.complete(p, SyntaxKind::METHOD_REF_EXPR));
+        }
+        _ => {}
+    }
+
+    // Type args followed by `::` — method reference on parameterized type: `Foo<T>::new`
+    // Also handles `Foo<T>[]::new` (array type method reference)
+    if p.at(SyntaxKind::LT) && types::try_type_arguments(p) {
+        // Check if followed by `::` or `[]::` (array type method ref)
+        if types::try_type_arguments_followed_by(p, SyntaxKind::COLON_COLON)
+            || types::try_type_arguments_followed_by(p, SyntaxKind::L_BRACKET)
+        {
+            let m = lhs.precede(p);
+            types::parse_type_arg_list(p);
+            // Optional array dimensions
+            while p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET {
+                p.bump(); // [
+                p.bump(); // ]
+            }
+            if p.at(SyntaxKind::COLON_COLON) {
+                p.bump(); // ::
+                if p.at(SyntaxKind::LT) && types::try_type_arguments(p) {
+                    types::parse_type_arg_list(p);
+                }
+                if p.at(SyntaxKind::NEW_KW) {
+                    p.bump();
+                } else {
+                    crate::parser::java::declarations::parse_name_ref(
+                        p,
+                        DiagnosticKind::JExpectedIdent,
+                    );
+                }
+                return PostfixResult::Continue(m.complete(p, SyntaxKind::METHOD_REF_EXPR));
+            }
+            // Shouldn't happen if try_type_arguments_followed_by was correct
+            m.abandon(p);
+        }
+    }
+
+    // Infix operators
+    let Some((l_bp, r_bp)) = infix_binding_power(p.current()) else {
+        return PostfixResult::Done(lhs);
+    };
+    if l_bp < min_bp {
+        return PostfixResult::Done(lhs);
+    }
+
+    // Special: ternary
+    if p.at(SyntaxKind::QUESTION) {
+        let m = lhs.precede(p);
+        p.bump(); // ?
+        // javac reads an annotation here as the start of a type and reports
+        // the expression it expected at the token after it.
+        if p.at(SyntaxKind::AT) && !starts_annotated_method_ref(p) {
+            let start = p.current_token_start();
+            let em = p.start();
+            crate::parser::java::declarations::parse_annotation(p);
+            p.error_before_current(DiagnosticKind::JUnexpectedInTernaryExpression, start);
+            em.complete(p, SyntaxKind::ERROR);
+        } else if expr_bp(p, 0).is_none() && !p.at_end() {
+            p.error_diagnostic(DiagnosticKind::JUnexpectedInTernaryExpression);
+            p.bump_any();
+        }
+        p.expect_diagnostic(SyntaxKind::COLON, DiagnosticKind::JExpectedColon);
+        if p.at(SyntaxKind::AT) && !starts_annotated_method_ref(p) {
+            let start = p.current_token_start();
+            let em = p.start();
+            crate::parser::java::declarations::parse_annotation(p);
+            p.error_before_current(DiagnosticKind::JUnexpectedInTernaryExpression, start);
+            em.complete(p, SyntaxKind::ERROR);
+        } else {
+            expr_bp(p, r_bp);
+        }
+        return PostfixResult::Continue(m.complete(p, SyntaxKind::TERNARY_EXPR));
+    }
+
+    // Special: instanceof (right side is type/pattern, not expression)
+    if p.at(SyntaxKind::INSTANCEOF_KW) {
+        let m = lhs.precede(p);
+        p.bump(); // instanceof
+        crate::parser::java::patterns::parse_pattern(p);
+        return PostfixResult::Continue(m.complete(p, SyntaxKind::INSTANCEOF_EXPR));
+    }
+
+    // Assignment operators
+    if is_assignment_op(p.current()) {
+        let m = lhs.precede(p);
+        p.bump();
+        parse_operand(p, r_bp);
+        return PostfixResult::Continue(m.complete(p, SyntaxKind::ASSIGN_EXPR));
+    }
+
+    // Generic binary expression
+    let m = lhs.precede(p);
+    p.bump(); // operator
+    parse_operand(p, r_bp);
+    PostfixResult::Continue(m.complete(p, SyntaxKind::BINARY_EXPR))
+}
+
+/// Parse the operand an operator requires after it, reporting a missing one
+/// where javac's `term3` finds a token that starts no expression: J01008 at
+/// a token that ends an expression, J01029 at any other.
+pub(crate) fn parse_operand(p: &mut Parser, min_bp: u8) {
+    if expr_bp(p, min_bp).is_none() && !p.at_end() {
+        let em = p.start();
+        if matches!(
+            p.current(),
+            SyntaxKind::SEMICOLON | SyntaxKind::R_PAREN | SyntaxKind::R_BRACE | SyntaxKind::COMMA
+        ) {
+            p.error_diagnostic(DiagnosticKind::JExpectedExpr);
+        } else {
+            p.error_diagnostic(DiagnosticKind::JUnexpectedInExpression);
+        }
+        em.complete(p, SyntaxKind::ERROR);
+    }
+}
+
+pub(crate) fn is_assignment_op(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::EQ
+            | SyntaxKind::PLUS_EQ
+            | SyntaxKind::MINUS_EQ
+            | SyntaxKind::STAR_EQ
+            | SyntaxKind::SLASH_EQ
+            | SyntaxKind::PERCENT_EQ
+            | SyntaxKind::AMP_EQ
+            | SyntaxKind::PIPE_EQ
+            | SyntaxKind::CARET_EQ
+            | SyntaxKind::LT_LT_EQ
+            | SyntaxKind::GT_GT_EQ
+            | SyntaxKind::GT_GT_GT_EQ
+    )
+}
+
+pub(crate) fn is_infix_op(kind: SyntaxKind) -> bool {
+    infix_binding_power(kind).is_some()
+}

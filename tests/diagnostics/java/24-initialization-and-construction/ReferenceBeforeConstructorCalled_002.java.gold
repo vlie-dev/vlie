@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8074fba012325a36 compiler.err.cant.ref.before.ctor.called@2:39 compiler.err.cant.ref.before.ctor.called@2:43
+class B { int f; int g; B() { int t = f + g; super(); } }
+                                   // ^ J24002 field-read-before-super
+                                       // ^ J24002 field-read-before-super
+
+## Diagnostics
+  (count: 2)
+J24002    ReferenceBeforeConstructorCalled     'f' may only be referenced after an explicit constructor invocation. Move the read after the 'super()'/'this()' call.  2:39..2:40    "f"
+J24002    ReferenceBeforeConstructorCalled     'g' may only be referenced after an explicit constructor invocation. Move the read after the 'super()'/'this()' call.  2:43..2:44    "g"

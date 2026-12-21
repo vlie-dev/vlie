@@ -1,0 +1,12 @@
+## Source
+//! tests: J01019 type-before-body
+//! verdict: javac 25.0.5 reject h=d80374cce6f70295 compiler.err.expected@5:10
+enum Color {
+    RED;
+    Color {}
+//       ^ J01019 type-before-body
+}
+
+## Diagnostics
+  (count: 1)
+J01019    JExpectedMemberName                  A member name is required here after '.'. Provide a valid field or method name.  5:10..5:10    ""

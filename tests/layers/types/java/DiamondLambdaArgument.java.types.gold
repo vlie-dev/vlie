@@ -1,0 +1,75 @@
+## Source
+import java.util.function.BiFunction;
+import java.util.function.Function;
+
+class DiamondLambdaArgument {
+    void register(Registry registry) {
+        registry.add(Bar.class, new Reader<>(Bar.class, (p, context) -> Bar.of(p.text())));
+        registry.add(Bar.class, new Reader<>(Bar.class, s -> Bar.of(s.trim())));
+    }
+}
+
+class Bar {
+    static Bar of(String s) { return null; }
+}
+
+class Parser {
+    String text() { return null; }
+}
+
+class Context {}
+
+abstract class Deserializer<T> {}
+
+class Reader<T> extends Deserializer<T> {
+    Reader(Class<T> type, BiFunction<Parser, Context, T> function) {}
+    Reader(Class<T> type, Function<String, T> function) {}
+}
+
+class Registry {
+    <T> void add(Class<T> type, Deserializer<? extends T> deserializer) {}
+}
+
+## Inference: DiamondLambdaArgument.register
+  143..160    ""                    Path                Registry!
+  165..174    "Bar.class"           ClassLiteral        Class<Bar!>
+  189..198    "Bar.class"           ClassLiteral        Class<Bar!>
+  215..219    " Bar"                Path                Bar
+  223..224    "p"                   Path                Parser!
+  223..231    "p.text()"            Call                String!
+  215..232    " Bar.of(p.text())"   Call                Bar!
+  199..232    " (p, context) -> Bar.of(p.text())"  Lambda              BiFunction<Parser!, Context!, Bar!>!
+  175..233    " new Reader<>(Bar.class, (p, context) -> Bar.of(p.text()))"  New                 Reader<Bar!>
+  143..234    ""                    Call                Unit
+  235..252    ""                    Path                Registry!
+  257..266    "Bar.class"           ClassLiteral        Class<Bar!>
+  281..290    "Bar.class"           ClassLiteral        Class<Bar!>
+  296..300    " Bar"                Path                Bar
+  304..305    "s"                   Path                String!
+  304..312    "s.trim()"            Call                String!
+  296..313    " Bar.of(s.trim())"   Call                Bar!
+  291..313    " s -> Bar.of(s.trim())"  Lambda              Function<String!, Bar!>!
+  267..314    " new Reader<>(Bar.class, s -> Bar.of(s.trim()))"  New                 Reader<Bar!>
+  235..315    ""                    Call                Unit
+  141..322    " {"                  Block               Unit
+
+## Inference: Bar.of
+  374..379    " null"               Literal             Nothing!
+  367..380    " return null;"       Return              Nothing
+  365..382    " { return null; }"   Block               Unit
+
+## Inference: Parser.text
+  427..432    " null"               Literal             Nothing!
+  420..433    " return null;"       Return              Nothing
+  418..435    " { return null; }"   Block               Unit
+
+## Inference: Reader.<init>
+  600..603    " {}"                 Block               Unit
+  <no range>  <?>                   Call                Unit
+
+## Inference: Reader.<init>
+  659..662    " {}"                 Block               Unit
+  <no range>  <?>                   Call                Unit
+
+## Inference: Registry.add
+  754..757    " {}"                 Block               Unit

@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=a64053fcd83735af compiler.err.enum.cant.be.generic@3:16
+class Colors {
+    enum Shade<T> { LIGHT, DARK }
+//~^ J14028 enum-with-type-parameters
+}
+
+## Diagnostics
+  (count: 1)
+J14028    GenericEnum                          An enum cannot be generic. Remove the type parameters.  3:15..3:18    "<T>"

@@ -1,0 +1,713 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Target language version types shared by the project model, the Salsa
+//! database, and the syntax analysis's version-gating checks.
+//!
+//! See `project/specs/SPC-0180-target-language-versions.md` for the version
+//! catalog and the rationale behind the floor each type enforces.
+
+use crate::KotlinFeatures;
+
+/// A Java language version (e.g. `8`, `11`, `17`, `21`).
+///
+/// `vlie` supports Java 8 as its floor — the lowest version still common in
+/// real-world projects and libraries — through `LATEST`, the newest version
+/// the parser/syntax analysis are written against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct JavaVersion(pub u8);
+
+impl JavaVersion {
+    pub const MIN: JavaVersion = JavaVersion(8);
+    pub const V14: JavaVersion = JavaVersion(14);
+    pub const V15: JavaVersion = JavaVersion(15);
+    pub const V16: JavaVersion = JavaVersion(16);
+    pub const V17: JavaVersion = JavaVersion(17);
+    pub const V19: JavaVersion = JavaVersion(19);
+    pub const V21: JavaVersion = JavaVersion(21);
+    /// Java 25 — introduces `import module M;` as a final feature (JEP 511).
+    pub const V25: JavaVersion = JavaVersion(25);
+    /// Latest LTS release (25, September 2025) — the default target.
+    pub const LATEST: JavaVersion = JavaVersion(25);
+
+    /// Whether this release restricts `text` as a type identifier (JLS 3.9),
+    /// so that it names no type. Below the release that restricted it, the
+    /// name is an ordinary identifier: `var` there names a type like any
+    /// other, rather than declaring a local whose type is inferred.
+    pub fn restricts_type_name(self, text: &str) -> bool {
+        RESTRICTED_TYPE_NAMES
+            .iter()
+            .any(|(name, from)| *name == text && self >= *from)
+    }
+}
+
+/// The type identifiers JLS 3.9 restricts, each with the release that
+/// restricted it. Below it the name is an ordinary identifier, on which javac
+/// only warns.
+const RESTRICTED_TYPE_NAMES: &[(&str, JavaVersion)] = &[
+    ("var", JavaVersion(10)),
+    ("yield", JavaVersion(14)),
+    ("record", JavaVersion(16)),
+    ("sealed", JavaVersion(17)),
+    ("permits", JavaVersion(17)),
+];
+
+impl Default for JavaVersion {
+    fn default() -> Self {
+        Self::LATEST
+    }
+}
+
+/// A Java language feature whose legality a release decides, as javac's
+/// `Source.Feature` lists them (ADR-0392). Every Java gate reads
+/// [`JavaFeature::status`], so a release number is written only in
+/// [`JAVA_FEATURES`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum JavaFeature {
+    SwitchExpressions,
+    TextBlocks,
+    PatternMatchingInstanceof,
+    Records,
+    SealedClasses,
+    PatternMatchingSwitch,
+    RecordPatterns,
+    UnnamedVariables,
+    ModuleImports,
+    CompactSourceFiles,
+    /// Primitive types in patterns, `instanceof` and `switch` (JEP 507), a
+    /// preview through Java 25.
+    PrimitivePatterns,
+    /// Private methods in an interface (JEP 213).
+    PrivateInterfaceMethods,
+    /// `@SafeVarargs` on a private instance method (JEP 213).
+    PrivateSafeVarargs,
+    /// A diamond on an anonymous class creation (JEP 213).
+    DiamondWithAnonymousClass,
+    /// An effectively final variable as a `try` resource (JEP 213).
+    TryResourceVariables,
+    /// A module declaration (JEP 261).
+    Modules,
+    /// No deprecation warning for the type an import names (JEP 211); javac's
+    /// `DEPRECATION_ON_IMPORT` holds below it. No source uses this feature,
+    /// so it reports nothing; it only marks the release.
+    ImportDeprecationElided,
+    /// `var` on implicitly typed lambda parameters (JEP 323).
+    VarLambdaParameters,
+    /// Several labels in one `case` (JEP 361).
+    SwitchMultipleCaseLabels,
+    /// A switch rule, `case L ->` (JEP 361).
+    SwitchRules,
+    /// A local enum, record or interface (JEP 395).
+    LocalTypeDeclarations,
+    /// A static member of an inner class (JEP 395).
+    StaticMembersOfInnerClasses,
+    /// A type in `instanceof` that isn't reifiable, which a cast to it
+    /// checks safely (JEP 394).
+    ReifiableTypesInstanceof,
+    /// `case null` (JEP 441).
+    CaseNull,
+    /// An unconditional pattern in `instanceof` (JEP 441).
+    UnconditionalInstanceofPattern,
+    /// Statements before an explicit constructor invocation (JEP 513).
+    FlexibleConstructorBodies,
+    /// `requires transitive java.base` (JEP 511).
+    JavaBaseTransitive,
+}
+
+/// One row of the feature table: the release that finalized the feature, the
+/// releases in which it was a preview, and the code a use below it reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JavaFeatureRow {
+    pub feature: JavaFeature,
+    /// The release that made the feature final.
+    pub release: JavaVersion,
+    /// The releases in which the feature was a preview.
+    pub preview: &'static [u8],
+    /// The code a use in a release without the feature reports.
+    pub code: crate::DiagnosticKind,
+    /// The feature as a diagnostic names it, for a code that names its
+    /// feature, `JFeatureBelowMinVersion`.
+    pub name: &'static str,
+    /// Whether javac reports every use of the feature, as it does for one it
+    /// checks while attributing each declaration, rather than only the first
+    /// use in a file.
+    pub every_use: bool,
+}
+
+/// How a release treats a feature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeatureStatus {
+    /// The feature is final in the release.
+    Final,
+    /// The feature is a preview in the release, legal only with preview on.
+    Preview,
+    /// The release doesn't have the feature.
+    Absent,
+}
+
+/// The Java feature table, one row per feature, from javac's
+/// `Source.Feature` and the JEPs that finalized each feature.
+pub const JAVA_FEATURES: &[JavaFeatureRow] = &[
+    JavaFeatureRow {
+        feature: JavaFeature::SwitchExpressions,
+        release: JavaVersion(14),
+        preview: &[12, 13],
+        code: crate::DiagnosticKind::JSwitchExpressionBelowMinVersion,
+        name: "a switch expression",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::TextBlocks,
+        release: JavaVersion(15),
+        preview: &[13, 14],
+        code: crate::DiagnosticKind::JTextBlockBelowMinVersion,
+        name: "a text block",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::PatternMatchingInstanceof,
+        release: JavaVersion(16),
+        preview: &[14, 15],
+        code: crate::DiagnosticKind::JPatternMatchingInstanceofBelowMinVersion,
+        name: "a pattern in instanceof",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::Records,
+        release: JavaVersion(16),
+        preview: &[14, 15],
+        code: crate::DiagnosticKind::JRecordBelowMinVersion,
+        name: "a record",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::SealedClasses,
+        release: JavaVersion(17),
+        preview: &[15, 16],
+        code: crate::DiagnosticKind::JSealedClassBelowMinVersion,
+        name: "a sealed class",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::PatternMatchingSwitch,
+        release: JavaVersion(21),
+        preview: &[17, 18, 19, 20],
+        code: crate::DiagnosticKind::JPatternMatchingSwitchBelowMinVersion,
+        name: "a pattern in switch",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::RecordPatterns,
+        release: JavaVersion(21),
+        preview: &[19, 20],
+        code: crate::DiagnosticKind::JRecordPatternsBelowMinVersion,
+        name: "a record pattern",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::UnnamedVariables,
+        release: JavaVersion(22),
+        preview: &[21],
+        code: crate::DiagnosticKind::JUnderscoreAsIdentifier,
+        name: "an unnamed variable",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::ModuleImports,
+        release: JavaVersion(25),
+        preview: &[23, 24],
+        code: crate::DiagnosticKind::JModuleImportsBelowMinVersion,
+        name: "a module import",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::CompactSourceFiles,
+        release: JavaVersion(25),
+        preview: &[21, 22, 23, 24],
+        code: crate::DiagnosticKind::JCompactSourceFileBelowMinVersion,
+        name: "a compact source file",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::PrimitivePatterns,
+        // Not final in any release Vlie supports.
+        release: JavaVersion(u8::MAX),
+        preview: &[23, 24, 25],
+        code: crate::DiagnosticKind::JPrimitivePatternsUnsupported,
+        name: "a primitive type in a pattern",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::PrivateInterfaceMethods,
+        release: JavaVersion(9),
+        preview: &[],
+        code: crate::DiagnosticKind::JFeatureBelowMinVersion,
+        name: "A private interface method",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::PrivateSafeVarargs,
+        release: JavaVersion(9),
+        preview: &[],
+        code: crate::DiagnosticKind::JFeatureBelowMinVersion,
+        name: "@SafeVarargs on a private method",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::DiamondWithAnonymousClass,
+        release: JavaVersion(9),
+        preview: &[],
+        code: crate::DiagnosticKind::JFeatureBelowMinVersion,
+        name: "A diamond on an anonymous class",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::TryResourceVariables,
+        release: JavaVersion(9),
+        preview: &[],
+        code: crate::DiagnosticKind::JFeatureBelowMinVersion,
+        name: "A variable as a try resource",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::Modules,
+        release: JavaVersion(9),
+        preview: &[],
+        code: crate::DiagnosticKind::JFeatureBelowMinVersion,
+        name: "A module declaration",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::ImportDeprecationElided,
+        release: JavaVersion(9),
+        preview: &[],
+        code: crate::DiagnosticKind::JFeatureBelowMinVersion,
+        name: "An import without deprecation warnings",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::VarLambdaParameters,
+        release: JavaVersion(11),
+        preview: &[],
+        code: crate::DiagnosticKind::JFeatureBelowMinVersion,
+        name: "'var' on a lambda parameter",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::SwitchMultipleCaseLabels,
+        release: JavaVersion(14),
+        preview: &[12, 13],
+        code: crate::DiagnosticKind::JFeatureBelowMinVersion,
+        name: "Several labels in one case",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::SwitchRules,
+        release: JavaVersion(14),
+        preview: &[12, 13],
+        code: crate::DiagnosticKind::JFeatureBelowMinVersion,
+        name: "A switch rule",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::LocalTypeDeclarations,
+        release: JavaVersion(16),
+        preview: &[15],
+        code: crate::DiagnosticKind::JFeatureBelowMinVersion,
+        name: "A local enum, record or interface",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::StaticMembersOfInnerClasses,
+        release: JavaVersion(16),
+        preview: &[15],
+        code: crate::DiagnosticKind::JFeatureBelowMinVersion,
+        name: "A static member of an inner class",
+        every_use: true,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::ReifiableTypesInstanceof,
+        release: JavaVersion(16),
+        preview: &[14, 15],
+        code: crate::DiagnosticKind::JFeatureBelowMinVersion,
+        name: "A non-reifiable type in instanceof",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::CaseNull,
+        release: JavaVersion(21),
+        preview: &[17, 18, 19, 20],
+        code: crate::DiagnosticKind::JFeatureBelowMinVersion,
+        name: "'case null'",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::UnconditionalInstanceofPattern,
+        release: JavaVersion(21),
+        preview: &[],
+        code: crate::DiagnosticKind::JFeatureBelowMinVersion,
+        name: "An unconditional pattern in instanceof",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::FlexibleConstructorBodies,
+        release: JavaVersion(25),
+        preview: &[22, 23, 24],
+        code: crate::DiagnosticKind::JFeatureBelowMinVersion,
+        name: "A statement before super() or this()",
+        every_use: false,
+    },
+    JavaFeatureRow {
+        feature: JavaFeature::JavaBaseTransitive,
+        release: JavaVersion(25),
+        preview: &[24],
+        code: crate::DiagnosticKind::JFeatureBelowMinVersion,
+        name: "'requires transitive java.base'",
+        every_use: false,
+    },
+];
+
+impl JavaFeature {
+    /// The feature's row of [`JAVA_FEATURES`].
+    pub fn row(self) -> &'static JavaFeatureRow {
+        JAVA_FEATURES
+            .iter()
+            .find(|row| row.feature == self)
+            .expect("every Java feature has a row")
+    }
+
+    /// How `versions` treat the feature: as [`status`](Self::status) says,
+    /// except that `-XDforcePreview` makes a feature the release has a
+    /// preview, as javac's `Preview.isPreview` does for every feature it
+    /// checks.
+    pub fn status_in(self, versions: &TargetVersions) -> FeatureStatus {
+        match self.status(versions.java) {
+            FeatureStatus::Final if versions.java_force_preview => FeatureStatus::Preview,
+            status => status,
+        }
+    }
+
+    /// Whether source compiled under `versions` may use the feature: its
+    /// release has it, and `-XDforcePreview` with preview off doesn't make it
+    /// a disabled preview, as javac's `Attr` reads `allowPatternSwitch`.
+    pub fn allowed_in(self, versions: &TargetVersions) -> bool {
+        self.status(versions.java) == FeatureStatus::Final
+            && (!versions.java_force_preview || versions.java_preview)
+    }
+
+    /// How `release` treats the feature.
+    pub fn status(self, release: JavaVersion) -> FeatureStatus {
+        let row = self.row();
+        if release >= row.release {
+            FeatureStatus::Final
+        } else if row.preview.contains(&release.0) {
+            FeatureStatus::Preview
+        } else {
+            FeatureStatus::Absent
+        }
+    }
+}
+
+/// A Kotlin language version (e.g. `1.1`, `1.3`, `2.1`).
+///
+/// Floor is 1.0 — Kotlin's first stable release — through `LATEST`, the
+/// newest version the parser/syntax analysis are written against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct KotlinVersion {
+    pub major: u8,
+    pub minor: u8,
+}
+
+impl KotlinVersion {
+    pub const fn new(major: u8, minor: u8) -> Self {
+        Self { major, minor }
+    }
+
+    pub const MIN: KotlinVersion = KotlinVersion::new(1, 0);
+    pub const V1_3: KotlinVersion = KotlinVersion::new(1, 3);
+    pub const V1_4: KotlinVersion = KotlinVersion::new(1, 4);
+    pub const V1_5: KotlinVersion = KotlinVersion::new(1, 5);
+    pub const V1_7: KotlinVersion = KotlinVersion::new(1, 7);
+    pub const V1_8: KotlinVersion = KotlinVersion::new(1, 8);
+    pub const V1_9: KotlinVersion = KotlinVersion::new(1, 9);
+    pub const V2_2: KotlinVersion = KotlinVersion::new(2, 2);
+    pub const V2_3: KotlinVersion = KotlinVersion::new(2, 3);
+    pub const V2_4: KotlinVersion = KotlinVersion::new(2, 4);
+    /// Latest stable release (2.4, June 2026) — the default target.
+    pub const LATEST: KotlinVersion = Self::V2_4;
+}
+
+impl Default for KotlinVersion {
+    fn default() -> Self {
+        Self::LATEST
+    }
+}
+
+/// Error parsing a `"major.minor"` Kotlin version string (e.g. from
+/// `.vlie.toml`'s `[project].kotlin_version`).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("invalid Kotlin version {0:?}, expected \"major.minor\" (e.g. \"2.0\")")]
+pub struct ParseKotlinVersionError(String);
+
+impl std::str::FromStr for KotlinVersion {
+    type Err = ParseKotlinVersionError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let (major, minor) = s
+            .split_once('.')
+            .ok_or_else(|| ParseKotlinVersionError(s.to_string()))?;
+        let major: u8 = major
+            .parse()
+            .map_err(|_| ParseKotlinVersionError(s.to_string()))?;
+        let minor: u8 = minor
+            .parse()
+            .map_err(|_| ParseKotlinVersionError(s.to_string()))?;
+        Ok(KotlinVersion::new(major, minor))
+    }
+}
+
+impl KotlinVersion {
+    /// The language version of a Kotlin release as a build states it, such as
+    /// `"2.1.20"`, `"1.9.0-RC"` or `"2.0"`: its major and minor numbers.
+    /// Accepts two or three numeric components and an optional release suffix.
+    pub fn of_release(s: &str) -> Option<Self> {
+        let version = s.split_once('-').map_or(s, |(version, _)| version);
+        let mut parts = version.split('.');
+        let major = parts.next()?;
+        let minor = parts.next()?;
+        if let Some(patch) = parts.next()
+            && (patch.is_empty()
+                || !patch.bytes().all(|b| b.is_ascii_digit())
+                || parts.next().is_some())
+        {
+            return None;
+        }
+        Some(Self::new(major.parse().ok()?, minor.parse().ok()?))
+    }
+
+    /// The language version kotlinc's arguments `args` select through
+    /// `-language-version <ver>` or `-language-version=<ver>`, the last valid
+    /// setting winning.
+    pub fn from_compiler_args<S: AsRef<str>>(args: &[S]) -> Option<Self> {
+        let mut version = None;
+        let mut iter = args.iter();
+        while let Some(arg) = iter.next() {
+            let arg = arg.as_ref();
+            let raw = if let Some(val) = arg.strip_prefix("-language-version=") {
+                Some(val)
+            } else if arg == "-language-version" {
+                iter.next().map(AsRef::as_ref)
+            } else {
+                None
+            };
+            if let Some(parsed) = raw.and_then(Self::of_release) {
+                version = Some(parsed);
+            }
+        }
+        version
+    }
+}
+
+/// The resolved Java/Kotlin target versions for a workspace.
+///
+/// Defaults to [`JavaVersion::LATEST`]/[`KotlinVersion::LATEST`] when no
+/// project-model detection result is available, so checks never gate against
+/// an unintentionally low floor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TargetVersions {
+    pub java: JavaVersion,
+    pub kotlin: KotlinVersion,
+    /// Whether the module compiles Java with `--enable-preview`, which
+    /// accepts the preview features of the compiler's latest release
+    /// (ADR-0392).
+    pub java_preview: bool,
+    /// Whether the module compiles Java with `-XDforcePreview`, which makes
+    /// every feature javac checks a preview feature (`Preview.isPreview`,
+    /// ADR-0550).
+    pub java_force_preview: bool,
+    /// Whether `java` is the `--release` the build compiles with, which
+    /// also selects the JDK classes the code sees (REQ-9773). A source level
+    /// alone, as `-source 11` on a newer JDK, leaves every JDK class visible,
+    /// as javac does.
+    pub java_release: bool,
+    /// The feature version of the Java Development Kit whose javac compiles
+    /// the code: the build's toolchain JDK, or else the detected one. It
+    /// decides only which class-file versions the code reads (REQ-9472,
+    /// ADR-0793); every language rule follows `java`.
+    pub java_compiler: JavaVersion,
+    /// The Kotlin language features the module's compiler arguments turn on
+    /// or off by name, which decide the level of a diagnostic whose level
+    /// depends on one (REQ-3418).
+    pub kotlin_features: KotlinFeatures,
+}
+
+impl TargetVersions {
+    /// Whether the Kotlin language feature `feature` is enabled for code
+    /// compiled under these versions.
+    pub fn kotlin_feature_enabled(&self, feature: &str) -> bool {
+        self.kotlin_features.enabled(feature, self.kotlin)
+    }
+    /// The newest class-file major version the compiling JDK's javac reads
+    /// without a warning, its `ClassFile.Version.MAX`: release N writes
+    /// major version N + 44 (JVM Spec 4.1).
+    pub fn max_class_major(&self) -> u16 {
+        u16::from(self.java_compiler.0) + 44
+    }
+}
+
+/// The feature version of the JDK installed at `home`, from the
+/// `JAVA_VERSION` of its `release` file: `21` for `"21.0.2"` and `8` for
+/// `"1.8.0_402"`, as Java itself numbers them. `None` without a readable
+/// `release` file.
+pub fn jdk_feature_version(home: &std::path::Path) -> Option<u32> {
+    let release = std::fs::read_to_string(home.join("release")).ok()?;
+    let version = release
+        .lines()
+        .find_map(|l| l.strip_prefix("JAVA_VERSION="))?
+        .trim_matches('"');
+    let version = version.strip_prefix("1.").unwrap_or(version);
+    version.split(['.', '+', '-', '_']).next()?.parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn java_version_ordering() {
+        assert!(JavaVersion::MIN < JavaVersion::V17);
+        assert!(JavaVersion::V17 < JavaVersion::V19);
+        assert!(JavaVersion::V19 < JavaVersion::LATEST);
+    }
+
+    #[test]
+    fn java_version_default_is_latest() {
+        assert_eq!(JavaVersion::default(), JavaVersion::LATEST);
+    }
+
+    /// ADR-0392 outcome 4: the six gates that existed before the table keep
+    /// their release and code.
+    #[test]
+    fn feature_table_keeps_the_existing_gates() {
+        use crate::DiagnosticKind as K;
+        for (feature, release, code) in [
+            (
+                JavaFeature::SwitchExpressions,
+                14,
+                K::JSwitchExpressionBelowMinVersion,
+            ),
+            (JavaFeature::TextBlocks, 15, K::JTextBlockBelowMinVersion),
+            (
+                JavaFeature::PatternMatchingInstanceof,
+                16,
+                K::JPatternMatchingInstanceofBelowMinVersion,
+            ),
+            (JavaFeature::Records, 16, K::JRecordBelowMinVersion),
+            (
+                JavaFeature::SealedClasses,
+                17,
+                K::JSealedClassBelowMinVersion,
+            ),
+            (
+                JavaFeature::PatternMatchingSwitch,
+                21,
+                K::JPatternMatchingSwitchBelowMinVersion,
+            ),
+        ] {
+            let row = feature.row();
+            assert_eq!(row.release, JavaVersion(release), "{feature:?}");
+            assert_eq!(row.code, code, "{feature:?}");
+            assert_eq!(feature.status(JavaVersion(release)), FeatureStatus::Final);
+            assert_ne!(
+                feature.status(JavaVersion(release - 1)),
+                FeatureStatus::Final
+            );
+        }
+        assert_eq!(
+            JavaFeature::UnnamedVariables.status(JavaVersion(21)),
+            FeatureStatus::Preview
+        );
+        assert_eq!(
+            JavaFeature::ModuleImports.status(JavaVersion(17)),
+            FeatureStatus::Absent
+        );
+    }
+
+    #[test]
+    fn kotlin_version_ordering() {
+        assert!(KotlinVersion::MIN < KotlinVersion::V1_3);
+        assert!(KotlinVersion::V1_3 < KotlinVersion::LATEST);
+        assert!(KotlinVersion::new(1, 2) < KotlinVersion::V1_3);
+        assert!(KotlinVersion::new(2, 0) > KotlinVersion::V1_3);
+    }
+
+    #[test]
+    fn kotlin_version_default_is_latest() {
+        assert_eq!(KotlinVersion::default(), KotlinVersion::LATEST);
+    }
+
+    #[test]
+    fn kotlin_version_parses_major_minor() {
+        assert_eq!("2.0".parse::<KotlinVersion>(), Ok(KotlinVersion::new(2, 0)));
+        assert_eq!("1.9".parse::<KotlinVersion>(), Ok(KotlinVersion::V1_9));
+    }
+
+    #[test]
+    fn kotlin_version_rejects_malformed_input() {
+        assert!("2".parse::<KotlinVersion>().is_err());
+        assert!("2.x".parse::<KotlinVersion>().is_err());
+        assert!("".parse::<KotlinVersion>().is_err());
+        assert!("2.0.1".parse::<KotlinVersion>().is_err());
+    }
+
+    #[test]
+    fn target_versions_default() {
+        let versions = TargetVersions::default();
+        assert_eq!(versions.java, JavaVersion::LATEST);
+        assert_eq!(versions.kotlin, KotlinVersion::LATEST);
+        assert!(!versions.kotlin_feature_enabled("ForbidParenthesizedLhsInAssignments"));
+    }
+
+    #[test]
+    fn a_kotlin_release_gives_its_language_version() {
+        assert_eq!(
+            KotlinVersion::of_release("2.1.20"),
+            Some(KotlinVersion::new(2, 1))
+        );
+        assert_eq!(
+            KotlinVersion::of_release("1.9.0-RC"),
+            Some(KotlinVersion::V1_9)
+        );
+        assert_eq!(
+            KotlinVersion::of_release("2.0"),
+            Some(KotlinVersion::new(2, 0))
+        );
+        assert_eq!(KotlinVersion::of_release("2"), None);
+        assert_eq!(KotlinVersion::of_release("latest"), None);
+        for invalid in ["1-9", "2.4.", "2.4.bad", "2.4.0.1"] {
+            assert_eq!(KotlinVersion::of_release(invalid), None, "{invalid}");
+        }
+    }
+
+    #[test]
+    fn compiler_arguments_select_kotlin_language_version() {
+        assert_eq!(
+            KotlinVersion::from_compiler_args(&["-language-version", "1.9"]),
+            Some(KotlinVersion::V1_9)
+        );
+        assert_eq!(
+            KotlinVersion::from_compiler_args(&[
+                "-language-version=1.9",
+                "-language-version",
+                "2.1.20"
+            ]),
+            Some(KotlinVersion::new(2, 1))
+        );
+        assert_eq!(
+            KotlinVersion::from_compiler_args(&[
+                "-XXLanguage:+ForbidParenthesizedLhsInAssignments"
+            ]),
+            None
+        );
+    }
+}

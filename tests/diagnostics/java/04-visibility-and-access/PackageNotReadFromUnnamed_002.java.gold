@@ -1,0 +1,19 @@
+## Source
+//! options: --limit-modules java.base
+//! verdict: javac 25.0.5 reject h=6bab4ee98f024af1 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read.from.unnamed,-)@3:12 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read.from.unnamed,-)@5:12 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read.from.unnamed,-)@10:22
+import java.sql.Connection;
+//~^ J04009 platform-module-not-read
+import java.sql.*;
+//~^ J04009 platform-module-not-read
+
+class PackageNotReadFromUnnamed_002 {
+    Connection c;
+    Class<?> k = java.sql.Connection.class;
+    //~^ J04009 platform-module-not-read
+}
+
+## Diagnostics
+  (count: 3)
+J04009    PackageNotReadFromUnnamed            Package 'java.sql' is not visible: it belongs to module 'java.sql' on the module path, which the unnamed module doesn't read. Pass '--add-modules java.sql' to the compiler.  3:1..3:28     "import java.sql.Connection;"
+J04009    PackageNotReadFromUnnamed            Package 'java.sql' is not visible: it belongs to module 'java.sql' on the module path, which the unnamed module doesn't read. Pass '--add-modules java.sql' to the compiler.  5:1..5:19     "import java.sql.*;"
+J04009    PackageNotReadFromUnnamed            Package 'java.sql' is not visible: it belongs to module 'java.sql' on the module path, which the unnamed module doesn't read. Pass '--add-modules java.sql' to the compiler.  10:18..10:43  "java.sql.Connection.class"

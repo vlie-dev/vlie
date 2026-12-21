@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=bee5be5ab606f07c compiler.err.does.not.override.abstract@2:1 compiler.err.illegal.combination.of.modifiers@2:33
+class Bar { abstract native int compute(); }
+                  // ^^^^^^ J02012 abstract-native-method
+//~^^ J13008
+
+## Diagnostics
+  (count: 2)
+J13008    AbstractMethodNotImplemented         'Bar' is not abstract and does not override abstract method 'compute' in 'Bar'. Implement 'compute', or declare 'Bar' abstract.  2:1..2:10     "class Bar"
+J02012    JAbstractNative                      A method cannot be both 'abstract' (no body) and 'native' (body supplied by JNI). Remove one of the modifiers.  2:22..2:28    "native"
+          reported  2:33

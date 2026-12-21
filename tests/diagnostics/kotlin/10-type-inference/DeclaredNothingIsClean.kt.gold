@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+fun rethrow(e: RuntimeException): Nothing = throw e
+
+## Diagnostics
+  (count: 0)

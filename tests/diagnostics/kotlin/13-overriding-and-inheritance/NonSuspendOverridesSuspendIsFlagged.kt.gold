@@ -1,0 +1,13 @@
+## Source
+interface Worker {
+    suspend fun run()
+}
+
+abstract class SyncWorker : Worker {
+    abstract override fun run()
+                       // ^^^ K13010
+}
+
+## Diagnostics
+  (count: 1)
+K13010    KSuspendOverrideMismatch             'suspend' modifier of override 'run' does not match the overridden member. Match the overridden member's 'suspend' modifier.  6:27..6:30    "run"

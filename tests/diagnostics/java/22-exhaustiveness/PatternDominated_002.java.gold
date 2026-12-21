@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8e54c60a87ccf202 compiler.err.pattern.dominated@3:64 compiler.err.unconditional.pattern.and.default@3:80
+class Base {} class Derived extends Base {}
+class T { void g(Base b) { switch (b) { case Base x -> {} case Derived d -> {} default -> {} } } }
+                                                            // ^^^^^^^^^ J22003 supertype-pattern-first
+                                                                            // ^^^^^^^ J22007 default-after-unconditional-pattern
+
+## Diagnostics
+  (count: 2)
+J22003    PatternDominated                     This case label is dominated by an earlier case and can never match. Reorder the cases, most specific first.  3:64..3:73    "Derived d"
+J22007    UnconditionalPatternAndDefault       This switch has both a 'default' and a pattern that matches every value of the selector, so one of them never matches. Remove one of them.  3:80..3:87    "default"

@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=ed12136003a17452 compiler.err.improperly.formed.type.inner.raw.param@3:22
+class Outer<T> { class Inner<U> {} static class SNest<W> {} }
+class C { Outer.Inner<String> bad; Outer.SNest<String> ok; }
+       // ^^^^^^^^^^^^^^^^^^^ J09008 generic-inner-of-raw-outer
+
+## Diagnostics
+  (count: 1)
+J09008    ImproperlyFormedType                 Improperly formed type: type arguments cannot be given on a member of a raw type, and inner parameters cannot be omitted. Parameterize the outer type, or drop the inner arguments.  3:11..3:30    "Outer.Inner<String>"

@@ -1,0 +1,34 @@
+## Source
+//! tests: J08016 pattern-type-not-a-record
+//! tests: J08017 pattern-type-written-var
+//! tests: J08018 too-few-nested-patterns
+//! tests: J08018 too-many-nested-patterns
+//! verdict: javac 25.0.5 reject h=65393a4035c6446b compiler.err.deconstruction.pattern.only.records@11:26 compiler.err.deconstruction.pattern.var.not.allowed@15:31 compiler.err.incorrect.number.of.nested.patterns@19:26 compiler.err.incorrect.number.of.nested.patterns@23:29
+class Shapes {
+    record Point(int x, int y) {}
+    record Line(Point from, Point to) {}
+
+    boolean test(Object o) {
+        if (o instanceof String(var content)) {
+//~^ J08016 pattern-type-not-a-record
+            return true;
+        }
+        if (o instanceof Line(var(var x, var y), var to)) {
+//~^ J08017 pattern-type-written-var
+            return true;
+        }
+        if (o instanceof Point(var x)) {
+//~^ J08018 too-few-nested-patterns
+            return true;
+        }
+        return o instanceof Point(var x, var y, var z);
+//~^ J08018 too-many-nested-patterns
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J08016    DeconstructionPatternOnlyRecords     Only a record can be deconstructed, and 'String' isn't one. Use a type pattern, or a record type.  11:26..11:45  "String(var content)"
+J08017    DeconstructionPatternVarNotAllowed   A record pattern can't name its type 'var'. Name the record type.  15:31..15:48  "var(var x, var y)"
+J08018    IncorrectNumberOfNestedPatterns      This record pattern needs one nested pattern per component (int, int), but has 1. Match each component once.  19:26..19:38  "Point(var x)"
+J08018    IncorrectNumberOfNestedPatterns      This record pattern needs one nested pattern per component (int, int), but has 3. Match each component once.  23:29..23:55  "Point(var x, var y, var z)"

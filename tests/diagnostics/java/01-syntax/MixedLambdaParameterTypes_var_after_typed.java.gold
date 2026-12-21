@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3f4837ffca770e74 compiler.err.invalid.lambda.parameter.declaration(compiler.misc.var.and.explicit.not.allowed,-)@2:82 compiler.err.cant.infer.local.var.type(compiler.misc.local.self.ref,-)@2:94
+import java.util.function.*; class Foo { BiFunction<Integer,Integer,Integer> f = (int x, var y) -> x + y; }
+//~^ J02002 var-lambda-parameter-after-a-typed-one
+//~^^ J01066 var-with-explicit
+
+## Diagnostics
+  (count: 2)
+J01066    JMixedLambdaParameterTypes           A lambda parameter list cannot mix typed and untyped parameters. Either provide types for all parameters or omit types for all.  2:82..2:96    "(int x, var y)"
+J02002    JVarWithoutInitializer               'var' needs an initializer to infer the type from. Add '= <expression>', or replace 'var' with an explicit type.  2:94..2:95    "y"

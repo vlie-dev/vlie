@@ -1,0 +1,13 @@
+## Source
+class Counter {
+    var value: Int = 0
+    operator fun plusAssign(n: Int): Int {
+                                  // ^^^ K18001
+        value += n
+        return value
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K18001    KAssignmentOperatorReturnsUnit       Assignment operator 'plusAssign' must return 'Unit', not 'Int'. Change the declared return type to 'Unit'.  3:38..3:41    "Int"

@@ -1,0 +1,13 @@
+## Source
+//! tests: J33024 no-plugin-on-the-class-path
+//! options: -Xplugin:MissingPlugin
+//! compilation: J33024
+//! verdict: javac 25.0.5 reject h=75eada10e34feb15 compiler.err.plugin.not.found@0:0
+class MissingPluginUse {
+}
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33024 The compiler option '-Xplugin:MissingPlugin' names a plugin, and no javac plugin on this compilation's class path has that name. Put the plugin on the class path, correct the name, or drop the option.

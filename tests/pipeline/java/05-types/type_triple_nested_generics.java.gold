@@ -1,0 +1,192 @@
+## Source
+class C<X> {
+    A<B<C<D>>> v;
+
+    static class A<T> {}
+    static class B<T> {}
+    static class D {}
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "C"
+LT                           1  "<"
+IDENT                        1  "X"
+GT                           1  ">"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        1  "A"
+LT                           1  "<"
+IDENT                        1  "B"
+LT                           1  "<"
+IDENT                        1  "C"
+LT                           1  "<"
+IDENT                        1  "D"
+GT_GT_GT                     3  ">>>"
+WHITESPACE                   1  " "
+IDENT                        1  "v"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+STATIC_KW                    6  "static"
+WHITESPACE                   1  " "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "A"
+LT                           1  "<"
+IDENT                        1  "T"
+GT                           1  ">"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+STATIC_KW                    6  "static"
+WHITESPACE                   1  " "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "B"
+LT                           1  "<"
+IDENT                        1  "T"
+GT                           1  ">"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+STATIC_KW                    6  "static"
+WHITESPACE                   1  " "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "D"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    TYPE_PARAM_LIST
+      LT "<"
+      TYPE_PARAM
+        NAME
+          IDENT "X"
+      GT ">"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "A"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "B"
+                TYPE_ARG_LIST
+                  LT "<"
+                  TYPE_ARG
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "C"
+                      TYPE_ARG_LIST
+                        LT "<"
+                        TYPE_ARG
+                          CLASS_TYPE
+                            NAME_REF
+                              IDENT "D"
+                        GT ">"
+                  GT ">"
+            GT ">"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "v"
+        SEMICOLON ";"
+      CLASS_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          STATIC_KW "static"
+        WHITESPACE " "
+        CLASS_KW "class"
+        NAME
+          WHITESPACE " "
+          IDENT "A"
+        TYPE_PARAM_LIST
+          LT "<"
+          TYPE_PARAM
+            NAME
+              IDENT "T"
+          GT ">"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      CLASS_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          STATIC_KW "static"
+        WHITESPACE " "
+        CLASS_KW "class"
+        NAME
+          WHITESPACE " "
+          IDENT "B"
+        TYPE_PARAM_LIST
+          LT "<"
+          TYPE_PARAM
+            NAME
+              IDENT "T"
+          GT ">"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      CLASS_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          STATIC_KW "static"
+        WHITESPACE " "
+        CLASS_KW "class"
+        NAME
+          WHITESPACE " "
+          IDENT "D"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

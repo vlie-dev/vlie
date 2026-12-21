@@ -1,0 +1,153 @@
+## Source
+import java.io.Serializable;
+
+class C {
+    <T extends Serializable & Comparable<T>> void v() {}
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IMPORT_KW                    6  "import"
+WHITESPACE                   1  " "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        2  "io"
+DOT                          1  "."
+IDENT                       12  "Serializable"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "C"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+LT                           1  "<"
+IDENT                        1  "T"
+WHITESPACE                   1  " "
+EXTENDS_KW                   7  "extends"
+WHITESPACE                   1  " "
+IDENT                       12  "Serializable"
+WHITESPACE                   1  " "
+AMP                          1  "&"
+WHITESPACE                   1  " "
+IDENT                       10  "Comparable"
+LT                           1  "<"
+IDENT                        1  "T"
+GT_GT                        2  ">>"
+WHITESPACE                   1  " "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "v"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "io"
+    DOT "."
+    NAME_REF
+      IDENT "Serializable"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        TYPE_PARAM_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          LT "<"
+          TYPE_PARAM
+            NAME
+              IDENT "T"
+            TYPE_BOUND
+              WHITESPACE " "
+              EXTENDS_KW "extends"
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "Serializable"
+              WHITESPACE " "
+              AMP "&"
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "Comparable"
+                TYPE_ARG_LIST
+                  LT "<"
+                  TYPE_ARG
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "T"
+                  GT ">"
+          GT ">"
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "v"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (C.v)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 93..96, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (C.v)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: C.v
+  93..96      " {}"                 Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+  Serializable -> Type(<resolved>)
+
+on_demand:
+  Package(java.lang)

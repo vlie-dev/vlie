@@ -1,0 +1,9 @@
+## Source
+class Consumer<in T>
+
+fun f(): Consumer<in String>? = null
+               // ^^^^^^^^^ K09018
+
+## Diagnostics
+  (count: 1)
+K09018    KRedundantProjection                 Projection 'in' is redundant: type parameter 'T' is already declared 'in'. Remove the projection.  3:19..3:28    "in String"

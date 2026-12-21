@@ -1,0 +1,15 @@
+## Source
+//! options: -XXLanguage:+ForbidParenthesizedLhsInAssignments
+fun f() {
+    var x = 1
+    (x) = 2
+//  ^^^ K01066
+    // noinspection K01066
+    (x) = 3
+//  ^^^ K01066
+}
+
+## Diagnostics
+  (count: 2)
+K01066    KWrappedLhsInAssignment              The left-hand side of an assignment cannot be parenthesized. Remove the parentheses.  4:5..4:8      "(x)"
+K01066    KWrappedLhsInAssignment              The left-hand side of an assignment cannot be parenthesized. Remove the parentheses.  7:5..7:8      "(x)"

@@ -1,0 +1,65 @@
+## Source
+val x by lazy { 42 }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+IDENT                        2  "by"
+WHITESPACE                   1  " "
+IDENT                        4  "lazy"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "42"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "x"
+    KT_PROPERTY_DELEGATE
+      WHITESPACE " "
+      IDENT "by"
+      KT_CALL_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "lazy"
+        KT_LAMBDA_EXPR
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_BLOCK
+            KT_LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "42"
+          WHITESPACE " "
+          R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

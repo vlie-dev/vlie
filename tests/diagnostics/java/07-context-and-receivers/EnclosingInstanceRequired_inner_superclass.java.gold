@@ -1,0 +1,24 @@
+## Source
+//! verdict: javac 25.0.5 reject h=1d19be8189a6c96c compiler.err.encl.class.required@6:1 compiler.err.encl.class.required@10:23 compiler.err.encl.class.required@15:19
+class Base {
+    class Nested { }
+}
+
+class Plain extends Base.Nested { }
+//~^ J07002 inner-superclass-without-enclosing-instance
+
+class WithConstructor extends Base.Nested {
+    WithConstructor() { }
+//~^ J07002 inner-superclass-explicit-constructor
+}
+
+class Unrelated {
+    Object part = new Base.Nested() { };
+//~^ J07002 inner-class-created-without-enclosing-instance
+}
+
+## Diagnostics
+  (count: 3)
+J07002    EnclosingInstanceRequired            'Base.Nested' is an inner class, and no instance of its outer class is available here to enclose a new one. Supply one with 'outer.new' or 'outer.super()', or make 'Base.Nested' static.  6:1..6:6      "class"
+J07002    EnclosingInstanceRequired            'Base.Nested' is an inner class, and no instance of its outer class is available here to enclose a new one. Supply one with 'outer.new' or 'outer.super()', or make 'Base.Nested' static.  10:23..10:24  "{"
+J07002    EnclosingInstanceRequired            'Base.Nested' is an inner class, and no instance of its outer class is available here to enclose a new one. Supply one with 'outer.new' or 'outer.super()', or make 'Base.Nested' static.  15:19..15:22  "new"

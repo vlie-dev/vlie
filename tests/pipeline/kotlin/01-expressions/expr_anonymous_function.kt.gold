@@ -1,0 +1,159 @@
+## Source
+fun f() {
+    val v = fun(x: Int): Int { return x }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "v"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+KT_FUN_KW                    3  "fun"
+L_PAREN                      1  "("
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "v"
+        WHITESPACE " "
+        EQ "="
+        KT_ANONYMOUS_FUN_EXPR
+          WHITESPACE " "
+          KT_FUN_KW "fun"
+          KT_PARAM_LIST
+            L_PAREN "("
+            KT_PARAM
+              KT_NAME
+                IDENT "x"
+              COLON ":"
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "Int"
+            R_PAREN ")"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+          KT_BLOCK
+            WHITESPACE " "
+            L_BRACE "{"
+            KT_JUMP_EXPR
+              WHITESPACE " "
+              KT_RETURN_KW "return"
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "x"
+            WHITESPACE " "
+            R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 26..32, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "v" @Some(CstPtr { range: 9..51, kind: KT_PROPERTY_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 26..32, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 9..51, kind: KT_PROPERTY_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(3)), mut: false) @Some(CstPtr { range: 9..51, kind: KT_PROPERTY_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 47..49, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 40..49, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(1)), ) @Some(CstPtr { range: 38..51, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 21..51, kind: KT_ANONYMOUS_FUN_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..53, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
+}
+
+## Inference: f
+  47..49      " x"                  Path                Int
+  40..49      " return x"           Return              Nothing
+  38..51      " { return x }"       Block               Nothing
+  21..51      " fun(x: Int): Int { return x }"  Lambda              (Int) -> Int
+  7..53       " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

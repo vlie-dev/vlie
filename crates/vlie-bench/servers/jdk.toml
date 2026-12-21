@@ -1,0 +1,29 @@
+# The one JDK every JVM-hosted server in `bench servers` runs on (ADR-0486,
+# REQ-3974). The URLs and SHA-256 values are the Adoptium API's answer for
+# the latest Temurin 25 GA build, and each SHA-256 was checked against the
+# downloaded archive on 2026-11-28.
+vendor = "Eclipse Temurin"
+release = "jdk-25.0.5.1+2"
+source = "https://api.adoptium.net/v3/assets/latest/25/hotspot"
+
+[platforms.macos-aarch64]
+url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5.1_2.tar.gz"
+sha256 = "248353ea41be39d5d2c1c67c7ce0ae4d1668966aacd0c5308464bc1be42f677b"
+strip = 1
+home = "Contents/Home"
+
+[platforms.macos-x64]
+url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_mac_hotspot_25.0.5.1_2.tar.gz"
+sha256 = "b4b96fb7b9babd1b4faab1238e1835d0d7dd77b0690d220643c749a9ac00db36"
+strip = 1
+home = "Contents/Home"
+
+[platforms.linux-x64]
+url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz"
+sha256 = "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0"
+strip = 1
+
+[platforms.linux-aarch64]
+url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_aarch64_linux_hotspot_25.0.5.1_2.tar.gz"
+sha256 = "c37879e0d08eeb1baa69fcbb7758cd455b7b1c0ceab1e2a136ccb1713c530984"
+strip = 1

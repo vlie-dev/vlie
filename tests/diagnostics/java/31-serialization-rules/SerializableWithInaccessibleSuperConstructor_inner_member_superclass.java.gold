@@ -1,0 +1,28 @@
+## Source
+//! tests: J31013 inner-member-superclass
+//! xlint: serial
+//! verdict: javac 25.0.5 accept h=6ad6223e1e1e97f6 compiler.warn.serializable.missing.access.no.arg.ctor@13:5 compiler.warn.serializable.missing.access.no.arg.ctor@18:5
+import java.io.Serializable;
+
+class Outer {
+    class Inner {
+        public Inner() {}
+    }
+
+    class Implicit {}
+
+    class FromInner extends Inner implements Serializable {
+//  ^ J31013 inner-member-superclass
+        private static final long serialVersionUID = 1L;
+    }
+
+    class FromImplicit extends Implicit implements Serializable {
+//  ^ J31013 inner-member-superclass
+        private static final long serialVersionUID = 1L;
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J31013    SerializableWithInaccessibleSuperConstructor  Deserializing 'FromInner' needs a no-argument constructor of 'Inner' it can access, and there is none. Add one that isn't private.  13:5..13:20   "class FromInner"
+J31013    SerializableWithInaccessibleSuperConstructor  Deserializing 'FromImplicit' needs a no-argument constructor of 'Implicit' it can access, and there is none. Add one that isn't private.  18:5..18:23   "class FromImplicit"

@@ -1,0 +1,28 @@
+## Source
+// K10007: the multi-lambda restriction also applies to a generic method
+// (not just a top-level generic function) with two builder-shaped lambda
+// parameters for its own type parameter.
+class Box<T> {
+    fun set(item: T) {}
+}
+
+class Assembler {
+    fun <T> assemble(first: Box<T>.() -> Unit, second: Box<T>.() -> Unit): Box<T> {
+        val b = Box<T>()
+        b.first()
+        b.second()
+        return b
+    }
+}
+
+fun use() {
+    val a = Assembler()
+    val x = a.assemble({ }, { })
+         // ^^^^^^^^^^^^^^^^^^^^ K10003
+                         // ^^^ K10007
+}
+
+## Diagnostics
+  (count: 2)
+K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'T'. Specify it explicitly with a type argument.  19:13..19:33  "a.assemble({ }, { })"
+K10007    KBuilderInferenceMultiLambdaRestriction  Builder inference allows only one builder lambda argument per call. Add an explicit type argument, or restructure the call to use a single builder lambda.  19:29..19:32  "{ }"

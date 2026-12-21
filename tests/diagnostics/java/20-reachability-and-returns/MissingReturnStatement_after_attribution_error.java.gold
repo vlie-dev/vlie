@@ -1,0 +1,16 @@
+## Source
+//! tests: J20003 flow-after-attribution-error
+//! verdict: javac 25.0.5 reject h=a07b854b522727c6 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@5:17 compiler.err.missing.ret.stmt@8:5
+class T {
+    int f(String s) {
+        int x = s;
+//              ^ J08001 local-initializer
+        if (x > 0) return 1;
+    }
+//~^ J20003
+}
+
+## Diagnostics
+  (count: 2)
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  5:17..5:18    "s"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  8:5..8:6      "}"

@@ -1,0 +1,9 @@
+## Source
+// ===== file: retry.kts =====
+fun retry() {
+    val retries: Int = "three" //~ K08001 script-initializer
+}
+
+## Diagnostics
+  (count: 1)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  3:24..3:31    ""three""

@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+class Point(val x: Int, val y: Int) {
+    fun sum(): Int = x + y
+}
+
+## Diagnostics
+  (count: 0)

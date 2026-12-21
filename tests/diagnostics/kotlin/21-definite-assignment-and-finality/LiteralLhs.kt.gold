@@ -1,0 +1,9 @@
+## Source
+fun f() {
+    1 = 2
+ // ^ K21003
+}
+
+## Diagnostics
+  (count: 1)
+K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  2:5..2:6      "1"

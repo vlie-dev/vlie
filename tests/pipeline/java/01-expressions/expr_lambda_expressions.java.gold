@@ -1,0 +1,571 @@
+## Source
+class Lambdas {
+    void method() {
+        Runnable r = () -> {};
+        Runnable r2 = () -> System.out.println("hi");
+        java.util.function.Function<String, Integer> f = s -> s.length();
+        java.util.function.BiFunction<Integer, Integer, Integer> g = (a, b) -> a + b;
+        java.util.function.Consumer<String> c = x -> {
+            System.out.println(x);
+        };
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        7  "Lambdas"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        6  "method"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        8  "Runnable"
+WHITESPACE                   1  " "
+IDENT                        1  "r"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        8  "Runnable"
+WHITESPACE                   1  " "
+IDENT                        2  "r2"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        6  "System"
+DOT                          1  "."
+IDENT                        3  "out"
+DOT                          1  "."
+IDENT                        7  "println"
+L_PAREN                      1  "("
+STRING_LITERAL               4  ""hi""
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        8  "function"
+DOT                          1  "."
+IDENT                        8  "Function"
+LT                           1  "<"
+IDENT                        6  "String"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        7  "Integer"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        1  "s"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        1  "s"
+DOT                          1  "."
+IDENT                        6  "length"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        8  "function"
+DOT                          1  "."
+IDENT                       10  "BiFunction"
+LT                           1  "<"
+IDENT                        7  "Integer"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        7  "Integer"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        7  "Integer"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        1  "g"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "a"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        8  "function"
+DOT                          1  "."
+IDENT                        8  "Consumer"
+LT                           1  "<"
+IDENT                        6  "String"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        1  "c"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+IDENT                        6  "System"
+DOT                          1  "."
+IDENT                        3  "out"
+DOT                          1  "."
+IDENT                        7  "println"
+L_PAREN                      1  "("
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Lambdas"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "method"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Runnable"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "r"
+              WHITESPACE " "
+              EQ "="
+              LAMBDA_EXPR
+                PARAM_LIST
+                  WHITESPACE " "
+                  L_PAREN "("
+                  R_PAREN ")"
+                WHITESPACE " "
+                ARROW "->"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  R_BRACE "}"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Runnable"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "r2"
+              WHITESPACE " "
+              EQ "="
+              LAMBDA_EXPR
+                PARAM_LIST
+                  WHITESPACE " "
+                  L_PAREN "("
+                  R_PAREN ")"
+                WHITESPACE " "
+                ARROW "->"
+                CALL_EXPR
+                  FIELD_ACCESS_EXPR
+                    FIELD_ACCESS_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "System"
+                      DOT "."
+                      NAME_REF
+                        IDENT "out"
+                    DOT "."
+                    NAME_REF
+                      IDENT "println"
+                  ARG_LIST
+                    L_PAREN "("
+                    LITERAL_EXPR
+                      STRING_LITERAL "\"hi\""
+                    R_PAREN ")"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "java"
+              DOT "."
+              NAME_REF
+                IDENT "util"
+              DOT "."
+              NAME_REF
+                IDENT "function"
+              DOT "."
+              NAME_REF
+                IDENT "Function"
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "String"
+                COMMA ","
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "Integer"
+                GT ">"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "f"
+              WHITESPACE " "
+              EQ "="
+              LAMBDA_EXPR
+                PARAM_LIST
+                  PARAM
+                    NAME
+                      WHITESPACE " "
+                      IDENT "s"
+                WHITESPACE " "
+                ARROW "->"
+                CALL_EXPR
+                  FIELD_ACCESS_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "s"
+                    DOT "."
+                    NAME_REF
+                      IDENT "length"
+                  ARG_LIST
+                    L_PAREN "("
+                    R_PAREN ")"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "java"
+              DOT "."
+              NAME_REF
+                IDENT "util"
+              DOT "."
+              NAME_REF
+                IDENT "function"
+              DOT "."
+              NAME_REF
+                IDENT "BiFunction"
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "Integer"
+                COMMA ","
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "Integer"
+                COMMA ","
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "Integer"
+                GT ">"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "g"
+              WHITESPACE " "
+              EQ "="
+              LAMBDA_EXPR
+                PARAM_LIST
+                  WHITESPACE " "
+                  L_PAREN "("
+                  PARAM
+                    NAME
+                      IDENT "a"
+                  COMMA ","
+                  PARAM
+                    NAME
+                      WHITESPACE " "
+                      IDENT "b"
+                  R_PAREN ")"
+                WHITESPACE " "
+                ARROW "->"
+                BINARY_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "a"
+                  WHITESPACE " "
+                  PLUS "+"
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "b"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "java"
+              DOT "."
+              NAME_REF
+                IDENT "util"
+              DOT "."
+              NAME_REF
+                IDENT "function"
+              DOT "."
+              NAME_REF
+                IDENT "Consumer"
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "String"
+                GT ">"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "c"
+              WHITESPACE " "
+              EQ "="
+              LAMBDA_EXPR
+                PARAM_LIST
+                  PARAM
+                    NAME
+                      WHITESPACE " "
+                      IDENT "x"
+                WHITESPACE " "
+                ARROW "->"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  EXPR_STMT
+                    CALL_EXPR
+                      FIELD_ACCESS_EXPR
+                        FIELD_ACCESS_EXPR
+                          NAME_EXPR
+                            NAME_REF
+                              NEWLINE "\n"
+                              WHITESPACE "            "
+                              IDENT "System"
+                          DOT "."
+                          NAME_REF
+                            IDENT "out"
+                        DOT "."
+                        NAME_REF
+                          IDENT "println"
+                      ARG_LIST
+                        L_PAREN "("
+                        NAME_EXPR
+                          NAME_REF
+                            IDENT "x"
+                        R_PAREN ")"
+                    SEMICOLON ";"
+                  NEWLINE "\n"
+                  WHITESPACE "        "
+                  R_BRACE "}"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (Lambdas.method)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "r" @Some(CstPtr { range: 52..65, kind: DECLARATOR })
+    Idx::<Binding<'_>>(1) = "r2" @Some(CstPtr { range: 83..119, kind: DECLARATOR })
+    Idx::<Binding<'_>>(2) = "s" @Some(CstPtr { range: 177..179, kind: PARAM })
+    Idx::<Binding<'_>>(3) = "f" @Some(CstPtr { range: 173..193, kind: DECLARATOR })
+    Idx::<Binding<'_>>(4) = "a" @Some(CstPtr { range: 265..266, kind: PARAM })
+    Idx::<Binding<'_>>(5) = "b" @Some(CstPtr { range: 267..269, kind: PARAM })
+    Idx::<Binding<'_>>(6) = "g" @Some(CstPtr { range: 259..279, kind: DECLARATOR })
+    Idx::<Binding<'_>>(7) = "x" @Some(CstPtr { range: 328..330, kind: PARAM })
+    Idx::<Binding<'_>>(8) = "c" @Some(CstPtr { range: 324..380, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 52..65, kind: DECLARATOR })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 83..119, kind: DECLARATOR })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 177..179, kind: PARAM })
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 173..193, kind: DECLARATOR })
+    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 265..266, kind: PARAM })
+    Idx::<Pat<'_>>(5) = Pat::Bind(Idx::<Binding<'_>>(5)) @Some(CstPtr { range: 267..269, kind: PARAM })
+    Idx::<Pat<'_>>(6) = Pat::Bind(Idx::<Binding<'_>>(6)) @Some(CstPtr { range: 259..279, kind: DECLARATOR })
+    Idx::<Pat<'_>>(7) = Pat::Bind(Idx::<Binding<'_>>(7)) @Some(CstPtr { range: 328..330, kind: PARAM })
+    Idx::<Pat<'_>>(8) = Pat::Bind(Idx::<Binding<'_>>(8)) @Some(CstPtr { range: 324..380, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [], name: Name("Runnable"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(1)), mut: true) @Some(CstPtr { range: 52..65, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Named { qualifier: [], name: Name("Runnable"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(6)), mut: true) @Some(CstPtr { range: 83..119, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(3), type_ref: Named { qualifier: [Name("java"), Name("util"), Name("function")], name: Name("Function"), type_args: [Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }, Named { qualifier: [], name: Name("Integer"), type_args: [], qualifier_args: [], nullable: Unknown }], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(9)), mut: true) @Some(CstPtr { range: 173..193, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(6), type_ref: Named { qualifier: [Name("java"), Name("util"), Name("function")], name: Name("BiFunction"), type_args: [Named { qualifier: [], name: Name("Integer"), type_args: [], qualifier_args: [], nullable: Unknown }, Named { qualifier: [], name: Name("Integer"), type_args: [], qualifier_args: [], nullable: Unknown }, Named { qualifier: [], name: Name("Integer"), type_args: [], qualifier_args: [], nullable: Unknown }], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(13)), mut: true) @Some(CstPtr { range: 259..279, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(17)) @Some(CstPtr { range: 335..370, kind: EXPR_STMT })
+    Idx::<Stmt<'_>>(5) = Stmt::Let(pat: Idx::<Pat<'_>>(8), type_ref: Named { qualifier: [Name("java"), Name("util"), Name("function")], name: Name("Consumer"), type_args: [Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(19)), mut: true) @Some(CstPtr { range: 324..380, kind: DECLARATOR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 62..65, kind: BLOCK })
+    Idx::<Expr<'_>>(1) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 56..65, kind: LAMBDA_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["System"] }) @Some(CstPtr { range: 94..101, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::FieldAccess(Idx::<Expr<'_>>(2), "out") @Some(CstPtr { range: 94..105, kind: FIELD_ACCESS_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: String("hi") }) @Some(CstPtr { range: 114..118, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Call(recv: Idx::<Expr<'_>>(3), method: "println", args: [Idx::<Expr<'_>>(4)], type_args: []) @Some(CstPtr { range: 94..119, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 88..119, kind: LAMBDA_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 182..184, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Call(recv: Idx::<Expr<'_>>(7), method: "length", args: [], type_args: []) @Some(CstPtr { range: 182..193, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Lambda(params: [Idx::<Pat<'_>>(2)], param_types: [None], return_type: None, body: Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 177..193, kind: LAMBDA_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 273..275, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 277..279, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::BinaryOp(Idx::<Expr<'_>>(10), Add, Idx::<Expr<'_>>(11)) @Some(CstPtr { range: 273..279, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(13) = Expr::Lambda(params: [Idx::<Pat<'_>>(4), Idx::<Pat<'_>>(5)], param_types: [None, None], return_type: None, body: Idx::<Expr<'_>>(12)) @Some(CstPtr { range: 263..279, kind: LAMBDA_EXPR })
+    Idx::<Expr<'_>>(14) = Expr::Path(Path { segments: ["System"] }) @Some(CstPtr { range: 335..354, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(15) = Expr::FieldAccess(Idx::<Expr<'_>>(14), "out") @Some(CstPtr { range: 335..358, kind: FIELD_ACCESS_EXPR })
+    Idx::<Expr<'_>>(16) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 367..368, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(17) = Expr::Call(recv: Idx::<Expr<'_>>(15), method: "println", args: [Idx::<Expr<'_>>(16)], type_args: []) @Some(CstPtr { range: 335..369, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(18) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4)], tail: None, ) @Some(CstPtr { range: 333..380, kind: BLOCK })
+    Idx::<Expr<'_>>(19) = Expr::Lambda(params: [Idx::<Pat<'_>>(7)], param_types: [None], return_type: None, body: Idx::<Expr<'_>>(18)) @Some(CstPtr { range: 328..380, kind: LAMBDA_EXPR })
+    Idx::<Expr<'_>>(20) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 33..387, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(20))
+}
+
+## Scopes (Lambdas.method)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(3) = Lambda (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(4) = Block (parent: Idx::<ScopeData<'_>>(3), bindings: [])
+  Idx::<ScopeData<'_>>(5) = Declaration (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(6) = Lambda (parent: Idx::<ScopeData<'_>>(5), bindings: [])
+  Idx::<ScopeData<'_>>(7) = Declaration (parent: Idx::<ScopeData<'_>>(5), bindings: [Idx::<Binding<'_>>(3)])
+  Idx::<ScopeData<'_>>(8) = Lambda (parent: Idx::<ScopeData<'_>>(7), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(9) = Declaration (parent: Idx::<ScopeData<'_>>(7), bindings: [Idx::<Binding<'_>>(6)])
+  Idx::<ScopeData<'_>>(10) = Lambda (parent: Idx::<ScopeData<'_>>(9), bindings: [Idx::<Binding<'_>>(4), Idx::<Binding<'_>>(5)])
+  Idx::<ScopeData<'_>>(11) = Declaration (parent: Idx::<ScopeData<'_>>(9), bindings: [Idx::<Binding<'_>>(8)])
+  Idx::<ScopeData<'_>>(12) = Lambda (parent: Idx::<ScopeData<'_>>(11), bindings: [Idx::<Binding<'_>>(7)])
+  Idx::<ScopeData<'_>>(13) = Block (parent: Idx::<ScopeData<'_>>(12), bindings: [])
+}
+
+## Inference: Lambdas.method
+  62..65      " {}"                 Block               Unit
+  56..65      " () -> {}"           Lambda              () -> Unit
+  94..101     " System"             Path                System
+  94..105     " System.out"         FieldAccess         PrintStream!
+  114..118    "\"hi\""              Literal             String
+  94..119     " System.out.println(\"hi\")"  Call                Unit
+  88..119     " () -> System.out.println(\"hi\")"  Lambda              () -> Unit
+  182..184    " s"                  Path                String!
+  182..193    " s.length()"         Call                Int
+  177..193    " s -> s.length()"    Lambda              Function<String!, Integer!>!
+  273..275    " a"                  Path                Integer!
+  277..279    " b"                  Path                Integer!
+  273..279    " a + b"              BinaryOp            Int
+  263..279    " (a, b) -> a + b"    Lambda              BiFunction<Integer!, Integer!, Integer!>!
+  335..354    ""                    Path                System
+  335..358    ""                    FieldAccess         PrintStream!
+  367..368    "x"                   Path                String!
+  335..369    ""                    Call                Unit
+  333..380    " {"                  Block               Unit
+  328..380    " x -> {"             Lambda              Consumer<String!>!
+  33..387     " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

@@ -1,0 +1,168 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The allocator hook a long-running process calls to give memory back.
+//!
+//! The binary owns the global allocator, so it registers how to purge it at
+//! startup, and the language server calls [`purge`] after it drops memos,
+//! without depending on the allocator (ADR-0871).
+
+use std::sync::OnceLock;
+
+static PURGE: OnceLock<fn()> = OnceLock::new();
+
+/// Register `purge`, which returns the allocator's free pages to the
+/// operating system. The first registration wins, because the process has
+/// one global allocator.
+pub fn set_purge(purge: fn()) {
+    let _ = PURGE.set(purge);
+}
+
+/// Return the allocator's free pages to the operating system, or do nothing
+/// when no purge is registered, as in a test binary on the system allocator.
+pub fn purge() {
+    if let Some(purge) = PURGE.get() {
+        purge();
+    }
+}
+
+/// Resident process memory in bytes where the platform exposes it.
+pub use sys::{current_rss, peak_rss, private_rss};
+
+mod sys {
+    /// This process's peak resident memory in bytes.
+    #[cfg(not(unix))]
+    pub fn peak_rss() -> Option<u64> {
+        None
+    }
+
+    /// This process's peak resident memory in bytes.
+    #[cfg(unix)]
+    pub fn peak_rss() -> Option<u64> {
+        // SAFETY: `getrusage` writes one `rusage` into the zeroed value it's given
+        // and reads nothing else.
+        let usage = unsafe {
+            let mut usage: libc::rusage = std::mem::zeroed();
+            if libc::getrusage(libc::RUSAGE_SELF, &mut usage) != 0 {
+                return None;
+            }
+            usage
+        };
+        let max = u64::try_from(usage.ru_maxrss).ok()?;
+        // macOS reports bytes, Linux kibibytes.
+        if cfg!(target_os = "macos") {
+            Some(max)
+        } else {
+            Some(max * 1024)
+        }
+    }
+
+    /// This process's resident memory now, in bytes.
+    #[cfg(target_os = "macos")]
+    pub fn current_rss() -> Option<u64> {
+        // SAFETY: `proc_pid_rusage` writes one `rusage_info_v0` for this process
+        // into the zeroed value it's given, which has that type's size.
+        unsafe {
+            let mut info: libc::rusage_info_v0 = std::mem::zeroed();
+            let rc = libc::proc_pid_rusage(
+                libc::getpid(),
+                libc::RUSAGE_INFO_V0,
+                (&raw mut info).cast::<libc::rusage_info_t>(),
+            );
+            (rc == 0).then_some(info.ri_resident_size)
+        }
+    }
+
+    /// This process's resident memory now, in bytes.
+    #[cfg(target_os = "linux")]
+    pub fn current_rss() -> Option<u64> {
+        let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
+        let pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
+        // SAFETY: `sysconf` reads a configuration value and has no preconditions.
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        Some(pages * u64::try_from(page).ok()?)
+    }
+
+    /// This process's resident memory now, in bytes.
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    pub fn current_rss() -> Option<u64> {
+        None
+    }
+
+    /// The memory this process alone holds now, in bytes: its resident
+    /// memory less the file-backed pages, such as a memory-mapped store's,
+    /// which the kernel can drop and read back from the file.
+    #[cfg(target_os = "macos")]
+    pub fn private_rss() -> Option<u64> {
+        // SAFETY: `proc_pid_rusage` writes one `rusage_info_v0` for this process
+        // into the zeroed value it's given, which has that type's size.
+        unsafe {
+            let mut info: libc::rusage_info_v0 = std::mem::zeroed();
+            let rc = libc::proc_pid_rusage(
+                libc::getpid(),
+                libc::RUSAGE_INFO_V0,
+                (&raw mut info).cast::<libc::rusage_info_t>(),
+            );
+            (rc == 0).then_some(info.ri_phys_footprint)
+        }
+    }
+
+    /// The memory this process alone holds now, in bytes: its resident
+    /// memory less the file-backed pages, such as a memory-mapped store's,
+    /// which the kernel can drop and read back from the file.
+    #[cfg(target_os = "linux")]
+    pub fn private_rss() -> Option<u64> {
+        let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
+        let mut fields = statm.split_whitespace().skip(1);
+        let resident: u64 = fields.next()?.parse().ok()?;
+        let shared: u64 = fields.next()?.parse().ok()?;
+        // SAFETY: `sysconf` reads a configuration value and has no preconditions.
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        Some(resident.saturating_sub(shared) * u64::try_from(page).ok()?)
+    }
+
+    /// The memory this process alone holds now, in bytes.
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    pub fn private_rss() -> Option<u64> {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// File-backed pages a process maps and reads count toward its resident
+    /// memory but not toward its private memory.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mapped_file_pages_are_not_private() {
+        use std::io::Write;
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&vec![1u8; 64 << 20]).unwrap();
+        let (Some(rss), Some(private)) = (super::current_rss(), super::private_rss()) else {
+            return;
+        };
+        // SAFETY: the mapping is private to this test, read-only and
+        // unmapped before the file closes.
+        let total = unsafe {
+            let length = 64 << 20;
+            let map = libc::mmap(
+                std::ptr::null_mut(),
+                length,
+                libc::PROT_READ,
+                libc::MAP_SHARED,
+                std::os::fd::AsRawFd::as_raw_fd(&file),
+                0,
+            );
+            assert_ne!(map, libc::MAP_FAILED);
+            let bytes = std::slice::from_raw_parts(map.cast::<u8>(), length);
+            let total: u64 = bytes.iter().step_by(4096).map(|&b| u64::from(b)).sum();
+            let grown = super::current_rss().unwrap() - rss;
+            let private_grown = super::private_rss().unwrap().saturating_sub(private);
+            libc::munmap(map, length);
+            assert!(grown >= 48 << 20, "resident grew by {grown}");
+            assert!(private_grown < 16 << 20, "private grew by {private_grown}");
+            total
+        };
+        assert_eq!(total, 16384);
+    }
+}

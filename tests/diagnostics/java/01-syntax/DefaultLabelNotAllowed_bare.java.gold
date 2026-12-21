@@ -1,0 +1,21 @@
+## Source
+//! verdict: javac 25.0.5 reject h=9ef2587ba7d14c0e compiler.err.default.label.not.allowed@5:18 compiler.err.default.label.not.allowed@11:18
+class T {
+    void a(Object o) {
+        switch (o) {
+            case default: break;
+//               ^^^^^^^ J01081 bare-case-default
+        }
+    }
+    void b(Object o) {
+        switch (o) {
+            case default -> {}
+//               ^^^^^^^ J01081 bare-case-default
+        }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J01081    JDefaultLabelNotAllowed              'default' cannot appear in a list of case labels. Give it its own label, or write 'case null, default'.  5:18..5:25    "default"
+J01081    JDefaultLabelNotAllowed              'default' cannot appear in a list of case labels. Give it its own label, or write 'case null, default'.  11:18..11:25  "default"

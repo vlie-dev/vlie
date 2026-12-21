@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=a1619a8425fc96a4 compiler.err.illegal.unicode.esc@2:26
+class A { String s = "\u1"; }
+                   //    ^ J00027 one-hex-digit
+
+## Diagnostics
+  (count: 1)
+J00027    JLexerInvalidHexDigits               A Unicode escape \u needs exactly four hex digits, but fewer were found. Pad with leading zeros, e.g. \u000A.  2:26..2:27    """

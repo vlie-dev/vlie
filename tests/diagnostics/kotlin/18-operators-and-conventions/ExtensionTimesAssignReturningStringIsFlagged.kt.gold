@@ -1,0 +1,14 @@
+## Source
+class Counter {
+    var value: Int = 0
+}
+
+operator fun Counter.timesAssign(n: Int): Boolean {
+                                       // ^^^^^^^ K18001
+    value *= n
+    return true
+}
+
+## Diagnostics
+  (count: 1)
+K18001    KAssignmentOperatorReturnsUnit       Assignment operator 'timesAssign' must return 'Unit', not 'Boolean'. Change the declared return type to 'Unit'.  5:43..5:50    "Boolean"

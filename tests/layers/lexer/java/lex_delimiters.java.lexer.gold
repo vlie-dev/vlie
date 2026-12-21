@@ -1,0 +1,15 @@
+## Source
+(){}[].,;:
+
+## Lexer
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+DOT                          1  "."
+COMMA                        1  ","
+SEMICOLON                    1  ";"
+COLON                        1  ":"
+NEWLINE                      1  "\n"

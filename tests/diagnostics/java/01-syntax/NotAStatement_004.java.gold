@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=1a38049356da0976 compiler.err.not.stmt@2:29
+class Foo { void f(int x) { x; } }
+//                          ^^ J01073 name
+
+## Diagnostics
+  (count: 1)
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  2:29..2:30    "x"

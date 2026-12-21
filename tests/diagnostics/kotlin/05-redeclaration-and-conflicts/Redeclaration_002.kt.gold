@@ -1,0 +1,10 @@
+## Source
+class C {
+    val x = 1
+    val x = 2
+     // ^ K05001
+}
+
+## Diagnostics
+  (count: 1)
+K05001    KRedeclaration                       Conflicting declarations: 'x' is declared more than once in this scope. Rename or remove one declaration.  3:9..3:10     "x"

@@ -1,0 +1,13 @@
+## Source
+//! tests: J13003 same-arguments-spelled-twice
+//! verdict: javac 25.0.5 reject h=ec376f2aa09580a7 compiler.err.repeated.interface@3:56
+class Spelled implements Comparable<String>, Comparable<java.lang.String> {
+//                                                     ^^^^^^^^^^^^^^^^^^ J13003 same-arguments-spelled-twice
+    public int compareTo(String other) {
+        return 0;
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J13003    RepeatedInterface                    Interface 'Comparable' is listed more than once. Remove the duplicate.  3:56..3:74    "<java.lang.String>"

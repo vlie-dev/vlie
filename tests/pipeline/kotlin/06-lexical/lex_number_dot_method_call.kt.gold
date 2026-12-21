@@ -1,0 +1,52 @@
+## Source
+1.div(2)
+
+## Diagnostics
+  (count: 6)
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:1..1:2      "1"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:2..1:3      "."
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:3..1:6      "div"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:6..1:7      "("
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:7..1:8      "2"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:8..1:9      ")"
+
+## Lexer
+INT_LITERAL                  1  "1"
+DOT                          1  "."
+IDENT                        3  "div"
+L_PAREN                      1  "("
+INT_LITERAL                  1  "2"
+R_PAREN                      1  ")"
+
+## CST
+KT_SOURCE_FILE
+  ERROR
+    INT_LITERAL "1"
+  ERROR
+    DOT "."
+  ERROR
+    IDENT "div"
+  ERROR
+    L_PAREN "("
+  ERROR
+    INT_LITERAL "2"
+  ERROR
+    R_PAREN ")"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

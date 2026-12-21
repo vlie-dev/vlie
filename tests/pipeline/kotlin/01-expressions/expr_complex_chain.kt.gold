@@ -1,0 +1,199 @@
+## Source
+fun f() {
+    val v = list.filter { it > 0 }.map { it * 2 }
+}
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'list'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:13..2:17    "list"
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "v"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        4  "list"
+DOT                          1  "."
+IDENT                        6  "filter"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        2  "it"
+WHITESPACE                   1  " "
+GT                           1  ">"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+DOT                          1  "."
+IDENT                        3  "map"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        2  "it"
+WHITESPACE                   1  " "
+STAR                         1  "*"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "2"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "v"
+        WHITESPACE " "
+        EQ "="
+        KT_CALL_EXPR
+          KT_DOT_EXPR
+            KT_CALL_EXPR
+              KT_DOT_EXPR
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "list"
+                DOT "."
+                KT_NAME_REF
+                  IDENT "filter"
+              KT_LAMBDA_EXPR
+                WHITESPACE " "
+                L_BRACE "{"
+                KT_BLOCK
+                  KT_BINARY_EXPR
+                    KT_NAME_EXPR
+                      KT_NAME_REF
+                        WHITESPACE " "
+                        IDENT "it"
+                    WHITESPACE " "
+                    GT ">"
+                    KT_LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "0"
+                WHITESPACE " "
+                R_BRACE "}"
+            DOT "."
+            KT_NAME_REF
+              IDENT "map"
+          KT_LAMBDA_EXPR
+            WHITESPACE " "
+            L_BRACE "{"
+            KT_BLOCK
+              KT_BINARY_EXPR
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "it"
+                WHITESPACE " "
+                STAR "*"
+                KT_LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "2"
+            WHITESPACE " "
+            R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "v" @Some(CstPtr { range: 9..59, kind: KT_PROPERTY_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..59, kind: KT_PROPERTY_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(12)), mut: false) @Some(CstPtr { range: 9..59, kind: KT_PROPERTY_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["list"] }) @Some(CstPtr { range: 21..26, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["it"] }) @Some(CstPtr { range: 35..38, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 40..42, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::BinaryOp(Idx::<Expr<'_>>(1), Gt, Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 35..42, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(3)), ) @Some(CstPtr { range: 35..42, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(5) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 33..44, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "filter", args: [Idx::<Expr<'_>>(5)], type_args: []) @Some(CstPtr { range: 21..44, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Path(Path { segments: ["it"] }) @Some(CstPtr { range: 50..53, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 55..57, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::BinaryOp(Idx::<Expr<'_>>(7), Mul, Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 50..57, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(9)), ) @Some(CstPtr { range: 50..57, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(11) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(10)) @Some(CstPtr { range: 48..59, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::Call(recv: Idx::<Expr<'_>>(6), method: "map", args: [Idx::<Expr<'_>>(11)], type_args: []) @Some(CstPtr { range: 21..59, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(13) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..61, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(13))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## Inference: f
+  21..26      " list"               Path                <error>
+  35..38      " it"                 Path                <error>
+  40..42      " 0"                  Literal             Int
+  35..42      " it > 0"             BinaryOp            Boolean
+  35..42      " it > 0"             Block               Boolean
+  33..44      " { it > 0 }"         Lambda              () -> Boolean
+  21..44      " list.filter { it > 0 }"  Call                List<<error>>
+  50..53      " it"                 Path                <error>
+  55..57      " 2"                  Literal             Int
+  50..57      " it * 2"             BinaryOp            <error>
+  50..57      " it * 2"             Block               <error>
+  48..59      " { it * 2 }"         Lambda              () -> <error>
+  21..59      " list.filter { it > 0 }.map { it * 2 }"  Call                List<<error>>
+  7..61       " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

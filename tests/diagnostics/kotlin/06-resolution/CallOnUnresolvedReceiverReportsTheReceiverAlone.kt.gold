@@ -1,0 +1,17 @@
+## Source
+//! tests: K06004 call-on-unresolved-receiver
+// A call on a receiver that didn't resolve reports the receiver alone, as
+// kotlinc does: its unknown type can't show that the callee is missing.
+fun chain() {
+    val x = missing()
+//          ^^^^^^^ K06004
+    x.foo()
+    x.foo().bar()
+    Nope.baz()
+//  ^^^^ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  5:13..5:22    "missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'Nope'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  9:5..9:9      "Nope"

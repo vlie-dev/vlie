@@ -1,0 +1,7 @@
+## Source
+//! expect: none
+annotation class Tag {
+}
+
+## Diagnostics
+  (count: 0)

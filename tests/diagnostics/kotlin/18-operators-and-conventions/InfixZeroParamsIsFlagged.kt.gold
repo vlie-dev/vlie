@@ -1,0 +1,9 @@
+## Source
+class C {
+    infix fun bar(): Int = 1
+              // ^^ K18004
+}
+
+## Diagnostics
+  (count: 1)
+K18004    KInapplicableInfixModifier           'infix' function 'bar' must be a member or extension function that takes a single value parameter.  2:18..2:20    "()"

@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=775f84aab953046f compiler.err.expected@2:25
+class Foo { void foo(int >>) { } }
+                      // ^^ J01045 operator-as-parameter-name
+
+## Diagnostics
+  (count: 1)
+J01045    JUnexpectedInParameterList           This token cannot appear in a parameter list. Provide valid parameter declarations.  2:26..2:28    ">>"
+          reported  2:25

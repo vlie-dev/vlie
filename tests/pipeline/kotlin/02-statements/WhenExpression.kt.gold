@@ -1,0 +1,225 @@
+## Source
+fun describe(x: Int): String {
+    return when (x) {
+        1 -> "one"
+        2 -> "two"
+        else -> "many"
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        8  "describe"
+L_PAREN                      1  "("
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+KT_WHEN_KW                   4  "when"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+INT_LITERAL                  1  "1"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         3  "one"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+INT_LITERAL                  1  "2"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         3  "two"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+KT_ELSE_KW                   4  "else"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         4  "many"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "describe"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "x"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "String"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_WHEN_EXPR
+          WHITESPACE " "
+          KT_WHEN_KW "when"
+          KT_WHEN_SUBJECT
+            WHITESPACE " "
+            L_PAREN "("
+            KT_NAME_EXPR
+              KT_NAME_REF
+                IDENT "x"
+            R_PAREN ")"
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_WHEN_ENTRY
+            KT_WHEN_CONDITION
+              KT_LITERAL_EXPR
+                NEWLINE "\n"
+                WHITESPACE "        "
+                INT_LITERAL "1"
+            WHITESPACE " "
+            ARROW "->"
+            KT_STRING_TEMPLATE_EXPR
+              WHITESPACE " "
+              STRING_TEMPLATE_START "\""
+              STRING_TEMPLATE_PART "one"
+              STRING_TEMPLATE_END "\""
+          KT_WHEN_ENTRY
+            KT_WHEN_CONDITION
+              KT_LITERAL_EXPR
+                NEWLINE "\n"
+                WHITESPACE "        "
+                INT_LITERAL "2"
+            WHITESPACE " "
+            ARROW "->"
+            KT_STRING_TEMPLATE_EXPR
+              WHITESPACE " "
+              STRING_TEMPLATE_START "\""
+              STRING_TEMPLATE_PART "two"
+              STRING_TEMPLATE_END "\""
+          KT_WHEN_ENTRY
+            NEWLINE "\n"
+            WHITESPACE "        "
+            KT_ELSE_KW "else"
+            WHITESPACE " "
+            ARROW "->"
+            KT_STRING_TEMPLATE_EXPR
+              WHITESPACE " "
+              STRING_TEMPLATE_START "\""
+              STRING_TEMPLATE_PART "many"
+              STRING_TEMPLATE_END "\""
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (describe)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 13..19, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 13..19, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(1)) @None
+    Idx::<Pat<'_>>(2) = Pat::Literal(Idx::<Expr<'_>>(4)) @None
+    Idx::<Pat<'_>>(3) = Pat::Wild @None
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 48..49, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 52..62, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: String("one") }) @None
+    Idx::<Expr<'_>>(3) = Expr::StringConcat([Idx::<Expr<'_>>(2)]) @Some(CstPtr { range: 65..71, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 71..81, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: String("two") }) @None
+    Idx::<Expr<'_>>(6) = Expr::StringConcat([Idx::<Expr<'_>>(5)]) @Some(CstPtr { range: 84..90, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Literal(Literal { kind: String("many") }) @None
+    Idx::<Expr<'_>>(8) = Expr::StringConcat([Idx::<Expr<'_>>(7)]) @Some(CstPtr { range: 106..113, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(3), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(6), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(8), falls_through: false }]) @Some(CstPtr { range: 41..119, kind: KT_WHEN_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::Return(value: Idx::<Expr<'_>>(9), target: None) @Some(CstPtr { range: 30..119, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(10)), ) @Some(CstPtr { range: 28..121, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(11))
+}
+
+## Scopes (describe)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = When (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: describe
+  48..49      "x"                   Path                Int
+  52..62      ""                    Literal             Int
+  <no range>  <?>                   Literal             String
+  65..71      " \"one\""            StringConcat        String
+  71..81      ""                    Literal             Int
+  <no range>  <?>                   Literal             String
+  84..90      " \"two\""            StringConcat        String
+  <no range>  <?>                   Literal             String
+  106..113    " \"many\""           StringConcat        String
+  41..119     " when (x) {"         Match               String
+  30..119     ""                    Return              Nothing
+  28..121     " {"                  Block               Nothing
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

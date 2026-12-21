@@ -1,0 +1,15 @@
+## Source
+//! xlint: deprecation
+//! verdict: javac 25.0.5 accept h=d0b9b18725d1d2f0 compiler.warn.has.been.deprecated.module@8:14
+// ===== file: old/module-info.java =====
+@Deprecated
+module old {}
+// ===== file: app/module-info.java =====
+module app {
+    requires old;
+    //~^ J25040 requires-deprecated-module
+}
+
+## Diagnostics
+  (count: 1)
+J25040    RequiresDeprecatedModule             Module 'old' is deprecated. Require a replacement, if it names one.  8:14..8:17    "old"

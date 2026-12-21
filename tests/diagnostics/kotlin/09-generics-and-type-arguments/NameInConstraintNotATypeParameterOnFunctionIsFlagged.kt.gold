@@ -1,0 +1,7 @@
+## Source
+fun <T> f() where X : Number = Unit
+               // ^ K09010
+
+## Diagnostics
+  (count: 1)
+K09010    KNameInConstraintIsNotATypeParameter  'X' in the where-clause constraint is not a type parameter of this declaration. Use a declared type parameter name.  1:19..1:20    "X"

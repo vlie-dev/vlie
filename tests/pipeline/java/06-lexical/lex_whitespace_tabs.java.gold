@@ -1,0 +1,23 @@
+## Source
+		
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+WHITESPACE                   2  "\t\t"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  WHITESPACE "\t\t"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

@@ -1,0 +1,44 @@
+## Source
+true false null
+
+## Diagnostics
+  (count: 3)
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:1..1:5      "true"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:6..1:11     "false"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:12..1:16    "null"
+
+## Lexer
+KT_TRUE_KW                   4  "true"
+WHITESPACE                   1  " "
+KT_FALSE_KW                  5  "false"
+WHITESPACE                   1  " "
+KT_NULL_KW                   4  "null"
+
+## CST
+KT_SOURCE_FILE
+  ERROR
+    KT_TRUE_KW "true"
+  ERROR
+    WHITESPACE " "
+    KT_FALSE_KW "false"
+  ERROR
+    WHITESPACE " "
+    KT_NULL_KW "null"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

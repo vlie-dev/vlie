@@ -1,0 +1,89 @@
+## Source
+var x: Int
+  set(value) { field = value }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_VAR_KW                    3  "var"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+NEWLINE                      1  "\n"
+WHITESPACE                   2  "  "
+IDENT                        3  "set"
+L_PAREN                      1  "("
+IDENT                        5  "value"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        5  "field"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        5  "value"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAR_KW "var"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "x"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    KT_SETTER
+      NEWLINE "\n"
+      WHITESPACE "  "
+      IDENT "set"
+      KT_PARAM_LIST
+        L_PAREN "("
+        KT_PARAM
+          KT_NAME
+            IDENT "value"
+        R_PAREN ")"
+      KT_BLOCK
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_BINARY_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "field"
+          WHITESPACE " "
+          EQ "="
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "value"
+        WHITESPACE " "
+        R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

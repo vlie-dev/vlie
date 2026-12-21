@@ -1,0 +1,24 @@
+## Source
+//! tests: J32004 resource-never-referenced
+//! xlint: try
+//! verdict: javac 25.0.5 accept h=545b8ae2a58e4b85 compiler.warn.try.resource.not.referenced@10:21 compiler.warn.try.resource.not.referenced@13:57
+import java.io.IOException;
+import java.io.Reader;
+import java.io.StringReader;
+
+class Files {
+    void run() throws IOException {
+        try (Reader idle = new StringReader("")) {
+        //~^ J32004 resource-never-referenced
+        }
+        try (Reader used = new StringReader(""); Reader spare = new StringReader("")) {
+        //~^ J32004 resource-never-referenced
+            used.read();
+        }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J32004    UnusedTryResource                    Resource 'idle' is never referenced in its try-with-resources. Use it, or name it '_'.  10:21..10:25  "idle"
+J32004    UnusedTryResource                    Resource 'spare' is never referenced in its try-with-resources. Use it, or name it '_'.  13:57..13:62  "spare"

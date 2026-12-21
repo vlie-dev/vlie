@@ -1,0 +1,524 @@
+## Source
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Target;
+
+class AnnotatedPrimitiveCast {
+    void m(Object o, double d) {
+        int x = (@NonNull int) d;
+        int[] a = (int @A []) o;
+        long[][] b = (long @A [] @B []) o;
+    }
+}
+
+@Target(ElementType.TYPE_USE) @interface NonNull {}
+@Target(ElementType.TYPE_USE) @interface A {}
+@Target(ElementType.TYPE_USE) @interface B {}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IMPORT_KW                    6  "import"
+WHITESPACE                   1  " "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "lang"
+DOT                          1  "."
+IDENT                       10  "annotation"
+DOT                          1  "."
+IDENT                       11  "ElementType"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+IMPORT_KW                    6  "import"
+WHITESPACE                   1  " "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "lang"
+DOT                          1  "."
+IDENT                       10  "annotation"
+DOT                          1  "."
+IDENT                        6  "Target"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       22  "AnnotatedPrimitiveCast"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "m"
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+DOUBLE_KW                    6  "double"
+WHITESPACE                   1  " "
+IDENT                        1  "d"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+AT                           1  "@"
+IDENT                        7  "NonNull"
+WHITESPACE                   1  " "
+INT_KW                       3  "int"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+IDENT                        1  "d"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+INT_KW                       3  "int"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+AT                           1  "@"
+IDENT                        1  "A"
+WHITESPACE                   1  " "
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+LONG_KW                      4  "long"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+LONG_KW                      4  "long"
+WHITESPACE                   1  " "
+AT                           1  "@"
+IDENT                        1  "A"
+WHITESPACE                   1  " "
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+WHITESPACE                   1  " "
+AT                           1  "@"
+IDENT                        1  "B"
+WHITESPACE                   1  " "
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+AT                           1  "@"
+IDENT                        6  "Target"
+L_PAREN                      1  "("
+IDENT                       11  "ElementType"
+DOT                          1  "."
+IDENT                        8  "TYPE_USE"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+AT                           1  "@"
+INTERFACE_KW                 9  "interface"
+WHITESPACE                   1  " "
+IDENT                        7  "NonNull"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+AT                           1  "@"
+IDENT                        6  "Target"
+L_PAREN                      1  "("
+IDENT                       11  "ElementType"
+DOT                          1  "."
+IDENT                        8  "TYPE_USE"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+AT                           1  "@"
+INTERFACE_KW                 9  "interface"
+WHITESPACE                   1  " "
+IDENT                        1  "A"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+AT                           1  "@"
+IDENT                        6  "Target"
+L_PAREN                      1  "("
+IDENT                       11  "ElementType"
+DOT                          1  "."
+IDENT                        8  "TYPE_USE"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+AT                           1  "@"
+INTERFACE_KW                 9  "interface"
+WHITESPACE                   1  " "
+IDENT                        1  "B"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "lang"
+    DOT "."
+    NAME_REF
+      IDENT "annotation"
+    DOT "."
+    NAME_REF
+      IDENT "ElementType"
+    SEMICOLON ";"
+  IMPORT_DECL
+    NEWLINE "\n"
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "lang"
+    DOT "."
+    NAME_REF
+      IDENT "annotation"
+    DOT "."
+    NAME_REF
+      IDENT "Target"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "AnnotatedPrimitiveCast"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "o"
+          COMMA ","
+          PARAM
+            PRIMITIVE_TYPE
+              WHITESPACE " "
+              DOUBLE_KW "double"
+            NAME
+              WHITESPACE " "
+              IDENT "d"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "x"
+              WHITESPACE " "
+              EQ "="
+              CAST_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                PRIMITIVE_TYPE
+                  ANNOTATION
+                    AT "@"
+                    NAME_REF
+                      IDENT "NonNull"
+                  WHITESPACE " "
+                  INT_KW "int"
+                R_PAREN ")"
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "d"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            ARRAY_TYPE
+              PRIMITIVE_TYPE
+                NEWLINE "\n"
+                WHITESPACE "        "
+                INT_KW "int"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "a"
+              WHITESPACE " "
+              EQ "="
+              CAST_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                ARRAY_TYPE
+                  PRIMITIVE_TYPE
+                    INT_KW "int"
+                  DIMENSIONS
+                    ANNOTATION
+                      WHITESPACE " "
+                      AT "@"
+                      NAME_REF
+                        IDENT "A"
+                    WHITESPACE " "
+                    L_BRACKET "["
+                    R_BRACKET "]"
+                R_PAREN ")"
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "o"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            ARRAY_TYPE
+              PRIMITIVE_TYPE
+                NEWLINE "\n"
+                WHITESPACE "        "
+                LONG_KW "long"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+                L_BRACKET "["
+                R_BRACKET "]"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "b"
+              WHITESPACE " "
+              EQ "="
+              CAST_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                ARRAY_TYPE
+                  PRIMITIVE_TYPE
+                    LONG_KW "long"
+                  DIMENSIONS
+                    ANNOTATION
+                      WHITESPACE " "
+                      AT "@"
+                      NAME_REF
+                        IDENT "A"
+                    WHITESPACE " "
+                    L_BRACKET "["
+                    R_BRACKET "]"
+                    ANNOTATION
+                      WHITESPACE " "
+                      AT "@"
+                      NAME_REF
+                        IDENT "B"
+                    WHITESPACE " "
+                    L_BRACKET "["
+                    R_BRACKET "]"
+                R_PAREN ")"
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "o"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "Target"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          FIELD_ACCESS_EXPR
+            NAME_EXPR
+              NAME_REF
+                IDENT "ElementType"
+            DOT "."
+            NAME_REF
+              IDENT "TYPE_USE"
+        R_PAREN ")"
+    WHITESPACE " "
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "NonNull"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "Target"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          FIELD_ACCESS_EXPR
+            NAME_EXPR
+              NAME_REF
+                IDENT "ElementType"
+            DOT "."
+            NAME_REF
+              IDENT "TYPE_USE"
+        R_PAREN ")"
+    WHITESPACE " "
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "A"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "Target"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          FIELD_ACCESS_EXPR
+            NAME_EXPR
+              NAME_REF
+                IDENT "ElementType"
+            DOT "."
+            NAME_REF
+              IDENT "TYPE_USE"
+        R_PAREN ")"
+    WHITESPACE " "
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "B"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (AnnotatedPrimitiveCast.m)
+Body {
+  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "o" @Some(CstPtr { range: 120..128, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "d" @Some(CstPtr { range: 129..138, kind: PARAM })
+    Idx::<Binding<'_>>(2) = "x" @Some(CstPtr { range: 153..174, kind: DECLARATOR })
+    Idx::<Binding<'_>>(3) = "a" @Some(CstPtr { range: 189..207, kind: DECLARATOR })
+    Idx::<Binding<'_>>(4) = "b" @Some(CstPtr { range: 225..250, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 120..128, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 129..138, kind: PARAM })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 153..174, kind: DECLARATOR })
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 189..207, kind: DECLARATOR })
+    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 225..250, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(1)), mut: true) @Some(CstPtr { range: 153..174, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(3), type_ref: Array { element: Primitive(Int) }, init: Some(Idx::<Expr<'_>>(3)), mut: true) @Some(CstPtr { range: 189..207, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(4), type_ref: Array { element: Array { element: Primitive(Long) } }, init: Some(Idx::<Expr<'_>>(5)), mut: true) @Some(CstPtr { range: 225..250, kind: DECLARATOR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["d"] }) @Some(CstPtr { range: 172..174, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Cast(Idx::<Expr<'_>>(0), Primitive(Int), safe: false) @Some(CstPtr { range: 157..174, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["o"] }) @Some(CstPtr { range: 205..207, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Cast(Idx::<Expr<'_>>(2), Array { element: Primitive(Int) }, safe: false) @Some(CstPtr { range: 193..207, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["o"] }) @Some(CstPtr { range: 248..250, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Cast(Idx::<Expr<'_>>(4), Array { element: Array { element: Primitive(Long) } }, safe: false) @Some(CstPtr { range: 229..250, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 139..257, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(6))
+}
+
+## Scopes (AnnotatedPrimitiveCast.m)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(3) = Declaration (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(3)])
+  Idx::<ScopeData<'_>>(4) = Declaration (parent: Idx::<ScopeData<'_>>(3), bindings: [Idx::<Binding<'_>>(4)])
+}
+
+## Inference: AnnotatedPrimitiveCast.m
+  172..174    " d"                  Path                Double
+  157..174    " (@NonNull int) d"   Cast                Int
+  205..207    " o"                  Path                Object!
+  193..207    " (int @A []) o"      Cast                Array<Int>!
+  248..250    " o"                  Path                Object!
+  229..250    " (long @A [] @B []) o"  Cast                Array<Array<Long>!>!
+  139..257    " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+  ElementType -> Type(<resolved>)
+  Target -> Type(<resolved>)
+
+on_demand:
+  Package(java.lang)

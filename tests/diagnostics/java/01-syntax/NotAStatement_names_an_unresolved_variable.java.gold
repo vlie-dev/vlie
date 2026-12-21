@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f58cab3d4e31fed8 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@4:9 compiler.err.not.stmt@4:11
+class A {
+    void m() {
+        x + 1; //~ J01073 names-an-unresolved-variable
+//~^ J06004 undeclared-name
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J06004    UnresolvedName                       Cannot find symbol 'x'. Check the spelling, import the type, or declare the variable.  4:9..4:10     "x"
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  4:9..4:14     "x + 1"
+          reported  4:11

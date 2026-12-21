@@ -1,0 +1,142 @@
+## Source
+class C {
+    Object[] v = {0, 123, 1_000, 0xFF, 0b1010, 42L, 1.0f, 3.14d, 1e10, 0x1.0p10};
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "C"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        6  "Object"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+WHITESPACE                   1  " "
+IDENT                        1  "v"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+INT_LITERAL                  1  "0"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  3  "123"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  5  "1_000"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  4  "0xFF"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  6  "0b1010"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+LONG_LITERAL                 3  "42L"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+FLOAT_LITERAL                4  "1.0f"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+DOUBLE_LITERAL               5  "3.14d"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+DOUBLE_LITERAL               4  "1e10"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+DOUBLE_LITERAL               8  "0x1.0p10"
+R_BRACE                      1  "}"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        ARRAY_TYPE
+          CLASS_TYPE
+            NAME_REF
+              NEWLINE "\n"
+              WHITESPACE "    "
+              IDENT "Object"
+          DIMENSIONS
+            L_BRACKET "["
+            R_BRACKET "]"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "v"
+          WHITESPACE " "
+          EQ "="
+          ARRAY_INIT_EXPR
+            WHITESPACE " "
+            L_BRACE "{"
+            LITERAL_EXPR
+              INT_LITERAL "0"
+            COMMA ","
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "123"
+            COMMA ","
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "1_000"
+            COMMA ","
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "0xFF"
+            COMMA ","
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "0b1010"
+            COMMA ","
+            LITERAL_EXPR
+              WHITESPACE " "
+              LONG_LITERAL "42L"
+            COMMA ","
+            LITERAL_EXPR
+              WHITESPACE " "
+              FLOAT_LITERAL "1.0f"
+            COMMA ","
+            LITERAL_EXPR
+              WHITESPACE " "
+              DOUBLE_LITERAL "3.14d"
+            COMMA ","
+            LITERAL_EXPR
+              WHITESPACE " "
+              DOUBLE_LITERAL "1e10"
+            COMMA ","
+            LITERAL_EXPR
+              WHITESPACE " "
+              DOUBLE_LITERAL "0x1.0p10"
+            R_BRACE "}"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

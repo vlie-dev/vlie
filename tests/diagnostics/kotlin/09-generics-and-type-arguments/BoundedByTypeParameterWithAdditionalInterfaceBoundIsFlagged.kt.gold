@@ -1,0 +1,9 @@
+## Source
+interface I
+
+fun <T, U : T> g() where U : I = Unit
+     // ^ K09011
+
+## Diagnostics
+  (count: 1)
+K09011    KBoundedByTypeParameterWithAdditionalBounds  Type parameter 'U' is already bounded by type parameter 'T' and cannot declare additional bounds. Remove the extra bounds.  3:9..3:10     "U"

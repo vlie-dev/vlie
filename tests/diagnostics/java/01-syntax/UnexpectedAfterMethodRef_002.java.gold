@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=695e61386e2863c6 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@2:26 compiler.err.expected@2:31
+class Foo { Runnable r = Bar::123; }
+                           // ^^^ J01034 number-after-double-colon
+//~^^ J06004
+
+## Diagnostics
+  (count: 2)
+J06004    UnresolvedName                       Cannot find symbol 'Bar'. Check the spelling, import the type, or declare the variable.  2:26..2:29    "Bar"
+J01034    JUnexpectedAfterMethodRef            This token cannot appear after '::' in a method reference. Provide a valid method name.  2:31..2:34    "123"

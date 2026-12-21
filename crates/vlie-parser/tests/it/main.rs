@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The lexer and parser integration tests, built as one test binary so a
+//! change relinks one executable instead of one per file. `layer_lexer` and
+//! `layer_cst` stay their own binaries, because each runs its own harness.
+
+mod java_lexer_error_recovery_basic;
+mod java_lexer_error_recovery_diagnostics;
+mod kotlin_lexer_errors;
+mod parser_properties;

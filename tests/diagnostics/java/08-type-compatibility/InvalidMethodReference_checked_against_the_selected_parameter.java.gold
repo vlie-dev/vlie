@@ -1,0 +1,23 @@
+## Source
+//! tests: J08010 checked-against-the-selected-parameter
+//! verdict: javac 25.0.5 reject h=ee4146f7f215b8ac compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@15:15
+import java.util.function.Consumer;
+
+class Probe {
+    static void over(String text) {}
+
+    static void over(Thread thread) {}
+
+    static void plain(Consumer<Integer> action) {}
+
+    static void words(Consumer<String> action) {}
+
+    void use() {
+        plain(Probe::over); //~ J08010 checked-against-the-selected-parameter
+        words(Probe::over);
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J08010    InvalidMethodReference               Invalid method reference to 'over' of 'Probe': it doesn't take the target's parameter types. Reference a method the target's function type can call.  15:15..15:26  "Probe::over"

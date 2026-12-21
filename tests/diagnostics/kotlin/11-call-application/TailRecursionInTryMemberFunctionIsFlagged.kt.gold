@@ -1,0 +1,11 @@
+## Source
+class C {
+    tailrec fun f(n: Int): Int {
+        try { return f(n - 1) } finally {}
+                  // ^^^^^^^^ K11010
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K11010    KTailRecursionInTry                  Tail recursion is not supported inside a 'try' block. Move the recursive call out of 'try', or drop 'tailrec'.  3:22..3:30    "f(n - 1)"

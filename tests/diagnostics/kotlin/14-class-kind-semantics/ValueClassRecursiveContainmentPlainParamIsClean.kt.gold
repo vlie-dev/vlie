@@ -1,0 +1,7 @@
+## Source
+//! expect: none
+@JvmInline
+value class Wrapper(val x: Int)
+
+## Diagnostics
+  (count: 0)

@@ -1,0 +1,4972 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use vlie_def::TypeRef;
+use vlie_hir::{Expr, ExprId};
+use vlie_resolve::ResolvedName;
+use vlie_salsa::{DeclOrigin, TypeId};
+use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
+
+use crate::context::{
+    InferenceContext, LambdaFrame, LambdaReturnFrame, LambdaReturnKind, resolve_type_ref_impl,
+    resolve_type_ref_with_type_params,
+};
+
+use super::call::{mint_postponed_var_id, substitute_type_params, type_arg_inner};
+use super::candidate::{Candidate, Receiver, Site};
+use super::drive::{PostStep, Step, push_post};
+use super::entry::object_type;
+use super::expr::infer_expr;
+use super::flow::infer_pat;
+
+// ── Method references (#136 2b) ────────────────────────────────────────────
+
+/// Infer the type of a method reference (`receiver::method`, `Type::method`,
+/// or `Type::staticMethod`).
+///
+/// If the expected context provides a SAM (functional) interface type, the
+/// reference's arity is matched against the SAM signature (accounting for
+/// bound vs. unbound vs. static reference shapes) and the SAM interface
+/// type itself is returned, mirroring lambda Case B's SAM branch. Otherwise
+/// a `TypeKind::Function` is constructed directly from the resolved
+/// method's signature.
+/// Resolve a method reference given that its receiver (if any) has already been
+/// evaluated (its type read from [`InferenceContext::expr_ty`]).
+pub(super) fn infer_method_ref_combine<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: Option<ExprId<'db>>,
+    type_ref: Option<&TypeRef>,
+    method_name: &str,
+) -> InferTy<'db> {
+    // An array constructor reference, `T[]::new`, is the function `int -> T[]`
+    // (JLS 15.13.1): an array type has no constructor members to look up, so
+    // the owner search below would find nothing and type it `Object`.
+    if receiver.is_none()
+        && method_name == "new"
+        && let Some(array @ TypeRef::Array { .. }) = type_ref
+    {
+        let ret =
+            super::resolve::resolve_type_ref_in_body_scope(ctx, array, ctx.expr_position(expr_id));
+        let int = Type::new_primitive(ctx.db, vlie_types::PrimitiveType::Int);
+        return InferTy::Resolved(Type::new(
+            ctx.db,
+            TypeKind::Function {
+                receiver: None,
+                params: vec![int].into(),
+                ret,
+                suspend: false,
+            },
+            Nullability::NotNull,
+        ));
+    }
+
+    let resolved = receiver.map(|r| {
+        let ty = ctx.expr_ty(r);
+        ctx.table.resolve_completely(ty, None, ctx.db)
+    });
+    // Retyping an argument against the selected SAM can reuse the site if
+    // its qualifier still has the same type. This also keeps T::m unbound
+    // after the path has been attributed as the type variable T.
+    let site = ctx
+        .reference_sites
+        .remove(&expr_id)
+        .filter(|site| resolved == Some(site.self_ty))
+        .or_else(|| ReferenceSite::compute(ctx, expr_id, resolved));
+    let Some(site) = site else {
+        // K06012: a `::Name` callable reference (no receiver, no type qualifier)
+        // whose name resolves to an **annotation** class references that
+        // annotation's constructor — which is not allowed.
+        if receiver.is_none()
+            && type_ref.is_none()
+            && matches!(
+                ctx.fim().language,
+                vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
+            )
+        {
+            let named = TypeRef::Named {
+                qualifier: Box::new([]),
+                name: vlie_def::Name::new(method_name),
+                type_args: Box::new([]),
+                qualifier_args: Box::default(),
+                nullable: Nullability::NotNull,
+            };
+            if let Some(t) = vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), &named)
+                && ctx.type_decl(t).kind(ctx.db) == vlie_def::DeclKind::AnnotationDecl
+            {
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::new(
+                        vlie_common::DiagnosticKind::KCallableReferenceLhsNotAClass,
+                        ctx.expr_diagnostic_range(expr_id),
+                    ));
+            }
+        }
+        return InferTy::Resolved(object_type(ctx.db, ctx.view));
+    };
+
+    let tid = site.tid;
+    let bound = site.bound;
+    if let Some(r) = receiver
+        && !bound
+        && matches!(site.self_ty.kind(ctx.db), TypeKind::TypeParam { .. })
+    {
+        ctx.in_progress
+            .record_expr(r, InferTy::Resolved(site.self_ty));
+    }
+    let qualifier_ty = (!bound).then_some(site.qualifier);
+    ctx.reference_sites.insert(expr_id, site.clone());
+
+    // If the expected context is a SAM interface, try to match the
+    // reference's arity against it directly (no separate signature lookup
+    // needed beyond confirming a same-arity method exists).
+    if let Some(InferTy::Resolved(expected_ty)) = ctx.current_expected().cloned()
+        && let Some((sam_params, _sam_ret)) = extract_sam_signature(expected_ty, ctx)
+    {
+        // By arity alone: only the recovery when the §15.13.1 search below
+        // finds nothing applicable (an incomplete classpath, say) — typing the
+        // reference by some same-arity member beats typing it by none.
+        // Whether a method of the name has an arity JLS 15.13.1 lets this
+        // reference use: the SAM's own arity for a bound reference or a
+        // static method, one less for an unbound instance method. The
+        // recovery below also takes the other staticness, so it can't
+        // decide J08010. An unbound reference takes the receiver as the
+        // SAM's first parameter, so a SAM with none admits no unbound one.
+        let unbound_arity = sam_params.len().checked_sub(1);
+        let declarable_arity = if bound {
+            site.member_of_arity(sam_params.len(), None).is_some()
+        } else {
+            site.member_of_arity(sam_params.len(), Some(true))
+                .or_else(|| unbound_arity.and_then(|n| site.member_of_arity(n, Some(false))))
+                .is_some()
+        };
+        let arity_match = if bound {
+            site.member_of_arity(sam_params.len(), None)
+        } else {
+            // A type-qualified reference (`Type::method`) is ambiguous
+            // between an unbound instance method (its own arity is the SAM's
+            // arity minus the implicit receiver) and a genuinely static one
+            // (arity matches the SAM directly) until a candidate is actually
+            // found — arity alone can't tell which, and trying the unbound
+            // interpretation's arity unconditionally first previously picked
+            // an unrelated static overload at that arity when one existed
+            // (`Tuple::of` targeting a 2-param SAM matched the static
+            // `Tuple.of(T1)` 1-param overload instead of `Tuple.of(T1, T2)`).
+            // Require staticness to agree with each interpretation's own
+            // arity; only fall back to an unconstrained match if neither
+            // resolves.
+            site.member_of_arity(sam_params.len(), Some(true))
+                .or_else(|| unbound_arity.and_then(|n| site.member_of_arity(n, Some(false))))
+                .or_else(|| unbound_arity.and_then(|n| site.member_of_arity(n, None)))
+        }
+        .or_else(|| site.member_of_arity(sam_params.len(), None));
+        // A Java reference with no declarable arity has no compile-time
+        // declaration, so recovery must not supply one; it falls to J08010.
+        let recovery = if super::flow::is_java(ctx) && method_name != "new" && !declarable_arity {
+            None
+        } else {
+            arity_match
+        };
+        let member_idx = match site.declaration(ctx, &sam_params) {
+            Declaration::Found(owner, index) => Some((owner, index)),
+            Declaration::Missing => recovery,
+            Declaration::Ambiguous => None,
+        };
+        if super::flow::is_java(ctx) && !bound && method_name != "new" {
+            let raw = site.searches_raw_type(ctx, member_idx, &sam_params);
+            ctx.in_progress
+                .raw_method_ref_qualifiers
+                .insert(expr_id, raw);
+        }
+        // An explicitly parameterized constructor reference states its own
+        // result type outright: `ArrayList<Double>::new` produces
+        // `ArrayList<Double>`. The signature lookup builds a constructor's
+        // return type from the owner alone, dropping those arguments to a
+        // raw `ArrayList`, and a classpath owner has no method-level type
+        // parameters to solve from either — so vavr's
+        // `collect(ArrayList<Double>::new, ArrayList::add, ArrayList::addAll)`
+        // left `<R>` unsolved and every call on the result read as
+        // unresolved. A *raw* `ArrayList::new` is excluded: its arguments
+        // genuinely need inferring, which this shortcut cannot do.
+        let ctor_result = (method_name == "new")
+            .then_some(qualifier_ty)
+            .flatten()
+            .filter(
+                |q| matches!(q.kind(ctx.db), TypeKind::Applied { args, .. } if !args.is_empty()),
+            );
+        if let Some(ret) = ctor_result
+            && sam_return_is_unsolved(ctx, expected_ty)
+        {
+            if let Some((owner_tid, member_idx)) = member_idx {
+                ctx.in_progress
+                    .method_ref_resolutions
+                    .insert(expr_id, Some((owner_tid, member_idx)));
+            }
+            return InferTy::Resolved(Type::new(
+                ctx.db,
+                TypeKind::Function {
+                    receiver: None,
+                    params: sam_params.into(),
+                    ret,
+                    suspend: false,
+                },
+                Nullability::NotNull,
+            ));
+        }
+        if let Some((owner_tid, member_idx)) = member_idx {
+            ctx.in_progress
+                .method_ref_resolutions
+                .insert(expr_id, Some((owner_tid, member_idx)));
+            // When the target SAM's own return position is still unsolved —
+            // it is the *outer* call's type parameter, as in vavr's
+            // `<R> Iterator<R> yield(BiFunction<? super T1, ? super T2, ?
+            // extends R>)` — echoing `expected_ty` straight back tells that
+            // call nothing it did not already assume, so `R` stays `Error`
+            // and every use of the result collapses. Describe the reference
+            // by the referenced method's *real* signature instead, with its
+            // own type parameters solved from the SAM's parameter types
+            // (JLS §18.5.2): `Tuple::of` against
+            // `BiFunction<? super Integer, ? super Month, ? extends R>`
+            // yields `(Integer, Month) -> Tuple2<Integer, Month>`, which is
+            // what `R` must be inferred from.
+            // Only when the reference's own signature is actually more
+            // informative — its return type fully resolved. A SAM return can
+            // also read as `Error` because the target's own return *type
+            // name* did not resolve (no classpath), and there the reference's
+            // return will not resolve either; replacing the clean interface
+            // type with an equally uninformative function type would lose
+            // information rather than add it.
+            // The receiver an unbound reference's own signature takes (JLS
+            // 15.13.1): a parameterized qualifier is the type searched, so it
+            // is the receiver as written. An exact reference whose target's
+            // first parameter is still unsolved takes its qualifier too,
+            // which is what bounds that parameter (JLS 18.2.1's
+            // `‹P1 <: ReferenceType›`): `pick(String::length)` against
+            // `<F> F pick(Function<? super F, ?>)` gives `F` `String`.
+            let searched = qualifier_ty.filter(|q| {
+                !bound
+                    && method_name != "new"
+                    && match q.kind(ctx.db) {
+                        TypeKind::Applied { args, .. } if !args.is_empty() => true,
+                        TypeKind::Applied { .. } => {
+                            !crate::supertypes::is_raw_class_type(ctx.db, ctx.view, *q)
+                                && sam_params
+                                    .first()
+                                    .is_some_and(|p| type_is_unsolved(ctx, *p))
+                                && site.is_exact()
+                        }
+                        _ => false,
+                    }
+            });
+            let by_signature = sam_return_is_unsolved(ctx, expected_ty) || searched.is_some();
+            let explicit = method_ref_type_args(ctx, expr_id);
+            let referenced = (by_signature && method_name != "new")
+                .then(|| {
+                    let member_of = if bound || site.self_ty != site.qualifier {
+                        Some(site.qualifier)
+                    } else {
+                        searched
+                    };
+                    let mut method =
+                        referenced_method(ctx, owner_tid, member_idx, &sam_params, member_of)?;
+                    if method.receiver.is_some() && site.self_ty != site.qualifier {
+                        method.receiver = Some(site.self_ty);
+                    }
+                    Some(method)
+                })
+                .flatten();
+            // An inexact reference to a generic method in argument position
+            // joins the enclosing invocation's solve (ADR-0652).
+            match &referenced {
+                Some(m)
+                    if super::flow::is_java(ctx)
+                        && explicit.is_empty()
+                        && ctx.call_arguments.contains(&expr_id)
+                        && m.joins(ctx)
+                        && !m.params.iter().chain([&m.ret]).any(|t| t.has_error(ctx.db)) =>
+                {
+                    ctx.nested_method_refs.insert(expr_id, m.clone());
+                }
+                _ => {
+                    ctx.nested_method_refs.remove(&expr_id);
+                }
+            }
+            if by_signature
+                && let Some((params, ret)) = if method_name == "new" {
+                    constructor_ref_signature(ctx, owner_tid, member_idx, &sam_params)
+                } else {
+                    referenced.map(|m| {
+                        let (params, ret) = m.instantiate(ctx, &sam_params, &explicit);
+                        let ret = method_ref_declared_result(ctx, tid, owner_tid, method_name, ret);
+                        (params, ret)
+                    })
+                }
+                && !type_is_unsolved(ctx, ret)
+            {
+                return InferTy::Resolved(Type::new(
+                    ctx.db,
+                    TypeKind::Function {
+                        receiver: None,
+                        params: params.into(),
+                        ret,
+                        suspend: false,
+                    },
+                    Nullability::NotNull,
+                ));
+            }
+            return InferTy::Resolved(expected_ty);
+        }
+        // A class that declares no constructor has its default one (JLS
+        // 8.8.9), no member of the class, which a `new` reference with no
+        // parameters denotes: the reference has its target's type (JLS
+        // 15.13.2) whose result it creates.
+        if super::flow::is_java(ctx)
+            && method_name == "new"
+            && sam_params.is_empty()
+            && member_signature(ctx, tid, method_name)
+                .is_some_and(|m| m.member_index.is_none() && m.params.is_empty())
+            && !sam_return_is_unsolved(ctx, expected_ty)
+        {
+            return InferTy::Resolved(expected_ty);
+        }
+        // JLS 15.13.1: a Java method reference whose qualifier's methods of
+        // that name all take another number of parameters than the target's,
+        // counting the receiver of an unbound one, finds no compile-time
+        // declaration. Reported only when every supertype of the qualifier
+        // resolved and no method of the name is variable-arity, which can
+        // take any longer list.
+        if super::flow::is_java(ctx)
+            && method_name != "new"
+            && !declarable_arity
+            && let Some(qualifier) = qualifier_ty
+            && super::resolve::supertypes_fully_resolved(ctx, qualifier)
+            && site.any_accessible
+            && !site.any_variable_arity()
+        {
+            let owner = ctx.type_printer().display_type(qualifier);
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::InvalidMethodReference,
+                    ctx.expr_diagnostic_range(expr_id),
+                    [
+                        smol_str::SmolStr::new(method_name),
+                        smol_str::SmolStr::new(owner),
+                        smol_str::SmolStr::new(format!(
+                            "no method of the name takes the target's {} parameter(s)",
+                            sam_params.len()
+                        )),
+                    ],
+                ));
+            return InferTy::Resolved(expected_ty);
+        }
+    }
+
+    // JLS 15.13.1: with no target, a Java method reference has a type of its
+    // own only when it is exact, its qualifier having exactly one accessible
+    // method of the name. An inexact one waits for its target, so it is not
+    // typed by whichever overload a search happens to meet first, such as
+    // `ArrayList`'s private three-parameter `add` for `result::add`.
+    if super::flow::is_java(ctx) && method_name != "new" && !site.is_exact() {
+        return InferTy::Resolved(Type::new_error(ctx.db));
+    }
+    match member_signature(ctx, tid, method_name) {
+        Some(RefMember {
+            owner: owner_tid,
+            params,
+            ret,
+            is_static,
+            member_index: member_idx,
+        }) => {
+            // Record the method reference resolution; an implicit
+            // constructor is no member to record.
+            if let Some(member_idx) = member_idx {
+                ctx.in_progress
+                    .method_ref_resolutions
+                    .insert(expr_id, Some((owner_tid, member_idx)));
+            }
+            // The declaring class's type parameters take the arguments of the
+            // type the method is a member of: `Try<Set<String>>`'s for a
+            // bound `attempt::get`, or a parameterized qualifier's.
+            let member_of = (bound || site.self_ty != site.qualifier
+                || matches!(site.qualifier.kind(ctx.db), TypeKind::Applied { args, .. } if !args.is_empty()))
+                .then_some(site.qualifier);
+            // With nothing to give them, they stay unknown, as `Error`.
+            let class_count = vlie_hir::class_type_params(ctx.db, ctx.view, owner_tid).len();
+            let class_args = match member_class_args(ctx, owner_tid, member_of) {
+                args if args.len() == class_count && !is_static => args,
+                _ => vec![Type::new_error(ctx.db); class_count],
+            };
+            let substitute = |t: Type<'db>| {
+                if class_args.is_empty() {
+                    t
+                } else {
+                    substitute_type_params(ctx, owner_tid, t, &class_args)
+                }
+            };
+            let params: Vec<Type<'db>> = params.into_iter().map(substitute).collect();
+            let ret = substitute(ret);
+            let params: Vec<Type<'db>> = if !bound && !is_static {
+                // The receiver of T::m is T itself even when B declares m.
+                std::iter::once(site.self_ty).chain(params).collect()
+            } else {
+                params
+            };
+            InferTy::Resolved(Type::new(
+                ctx.db,
+                TypeKind::Function {
+                    receiver: None,
+                    params: params.into(),
+                    ret,
+                    suspend: false,
+                },
+                Nullability::NotNull,
+            ))
+        }
+        // A Java reference whose method can't be read has no type to give,
+        // and an `Object` would meet no functional interface and pin the
+        // call it is passed to (invariant 1). Kotlin keeps its result
+        // (REQ-9766).
+        None if super::flow::is_java(ctx) => InferTy::Resolved(Type::new_error(ctx.db)),
+        None => InferTy::Resolved(object_type(ctx.db, ctx.view)),
+    }
+}
+
+/// Whether the Java method reference `expr_id` has a method of a number of
+/// parameters a function type of `arity` parameters can use (JLS 15.12.2.1):
+/// `arity` itself for a bound reference, a constructor reference or a static
+/// method, one less for an unbound instance method. A variable-arity method
+/// takes any number, whether a source parameter or a class file's
+/// `ACC_VARARGS` says so. `None` when the qualifier's type isn't known, or has
+/// no method of the name, or names an interface for `new`: those find no
+/// compile-time declaration for any arity, which isn't an arity's fault, so
+/// the reference can't rule a target out.
+pub(super) fn method_ref_admits_arity<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    arity: usize,
+) -> Option<bool> {
+    if let MethodRefOwner::Array = method_ref_owner(ctx, expr_id)? {
+        return Some(arity == 1);
+    }
+    let site = reference_site(ctx, expr_id)?;
+    let no_declaration = if site.name == "new" {
+        ctx.type_decl(site.tid).kind(ctx.db).is_interface_like()
+    } else {
+        site.candidates.is_empty()
+    };
+    if no_declaration {
+        return None;
+    }
+    if site.bound {
+        if site
+            .arities
+            .iter()
+            .any(|m| m.varargs && m.is_static != Some(true) && site.considers(m))
+        {
+            return Some(true);
+        }
+        // JLS §15.13.1: a bound method reference (`expr::m`) denotes only an
+        // instance method, never a `static` method.
+        return Some(site.has_arity(arity, Some(false)));
+    }
+    if site.any_variable_arity() {
+        return Some(true);
+    }
+    if site.name == "new" {
+        return Some(site.has_arity(arity, None));
+    }
+    Some(
+        site.has_arity(arity, Some(true))
+            || arity
+                .checked_sub(1)
+                .is_some_and(|n| site.has_arity(n, Some(false))),
+    )
+}
+
+/// The name of the class or interface a Java method reference's qualifier
+/// names or has as its type; `None` for an array type or an unknown one.
+pub(super) fn method_ref_owner_name<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+) -> Option<String> {
+    match method_ref_owner(ctx, expr_id)? {
+        MethodRefOwner::Array => None,
+        MethodRefOwner::Type { tid, .. } => Some(
+            tid.fqn(ctx.db)
+                .class_path
+                .iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join("."),
+        ),
+    }
+}
+
+/// What a method reference's qualifier names, as far as its applicability
+/// is concerned.
+pub(super) enum MethodRefOwner<'db> {
+    /// An array type, whose `new` is the one function `int -> T[]`.
+    Array,
+    /// A class or interface, `bound` when an expression supplies the
+    /// receiver, with the method's name.
+    Type {
+        tid: TypeId<'db>,
+        bound: bool,
+        name: smol_str::SmolStr,
+    },
+}
+
+/// The qualifier of the method reference `expr_id`, or `None` when its type
+/// isn't known yet.
+pub(super) fn method_ref_owner<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+) -> Option<MethodRefOwner<'db>> {
+    let Expr::MethodRef {
+        receiver,
+        type_ref,
+        method_name,
+        ..
+    } = &ctx.bwsm.body.exprs[expr_id]
+    else {
+        return None;
+    };
+    if receiver.is_none() && matches!(type_ref, Some(TypeRef::Array { .. })) {
+        return Some(MethodRefOwner::Array);
+    }
+    let site = reference_site(ctx, expr_id)?;
+    Some(MethodRefOwner::Type {
+        tid: site.tid,
+        bound: site.bound,
+        name: method_name.clone(),
+    })
+}
+
+/// The type the method reference `expr_id` searches (JLS 15.13.1): its
+/// receiver expression's type, or the type its qualifier names, type
+/// arguments included, with whether an expression supplies the receiver.
+/// `None` for an array type, or a receiver whose type isn't known yet.
+fn method_ref_qualifier<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    resolved_receiver: Option<Type<'db>>,
+) -> Option<(Type<'db>, bool)> {
+    let Expr::MethodRef {
+        receiver, type_ref, ..
+    } = &ctx.bwsm.body.exprs[expr_id]
+    else {
+        return None;
+    };
+    match (receiver, type_ref) {
+        (Some(r), _) => {
+            let ty = resolved_receiver.or_else(|| match ctx.expr_ty(*r) {
+                InferTy::Resolved(ty) => Some(ty),
+                _ => None,
+            })?;
+            // A bare T::m parses as an expression. A value named T wins
+            // over the type parameter, so only retry an unresolved path.
+            if matches!(ty.kind(ctx.db), TypeKind::Error)
+                && let Expr::Path(path) = &ctx.bwsm.body.exprs[*r]
+                && let [name] = path.segments.as_ref()
+            {
+                let named = TypeRef::named([], vlie_def::Name::new(name.clone()));
+                let param = super::resolve::resolve_type_ref_in_body_scope(
+                    ctx,
+                    &named,
+                    ctx.expr_position(*r),
+                );
+                if matches!(param.kind(ctx.db), TypeKind::TypeParam { .. }) {
+                    return Some((param, false));
+                }
+            }
+            Some((ty, !ctx.in_progress.is_type_name(*r)))
+        }
+        (None, Some(TypeRef::Array { .. })) | (None, None) => None,
+        (None, Some(tr)) => Some((
+            super::resolve::resolve_type_ref_in_body_scope(ctx, tr, ctx.expr_position(expr_id)),
+            false,
+        )),
+    }
+}
+
+/// The type arguments the method reference `expr_id` writes after its `::`
+/// (JLS 15.13), resolved in the scope they are written in, as an
+/// invocation's explicit type arguments are (JLS 6.5.5.1); empty when it
+/// elides them.
+fn method_ref_type_args<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> Vec<Type<'db>> {
+    match &ctx.bwsm.body.exprs[expr_id] {
+        Expr::MethodRef { type_args, .. } => type_args
+            .iter()
+            .map(|tr| {
+                super::resolve::resolve_type_ref_in_body_scope(ctx, tr, ctx.expr_position(expr_id))
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The lookup of one method reference (JLS 15.13.1), computed once where the
+/// reference is attributed and read by every rule about it (ADR-0705):
+/// whether it is exact, the members it may denote, its compile-time
+/// declaration for a function type, and an exact reference's own parameter
+/// and result types. It holds only what no function type changes; the
+/// declaration for a function type is searched from it on demand, so nothing
+/// one candidate's target decides is kept for another.
+#[derive(Clone, Debug)]
+pub(crate) struct ReferenceSite<'db> {
+    /// The class searched for a single qualifier or the first contributing bound.
+    pub(crate) tid: TypeId<'db>,
+    /// Whether an expression supplies the receiver.
+    pub(crate) bound: bool,
+    /// The method's name, `new` for a constructor reference.
+    pub(crate) name: smol_str::SmolStr,
+    /// The qualifier as written, including the symbolic receiver of T::m.
+    self_ty: Type<'db>,
+    /// The applied type or intersection searched for members.
+    qualifier: Type<'db>,
+    /// The members the reference may denote, see [`method_ref_candidates`].
+    pub(crate) candidates: Vec<vlie_resolve::ResolvedName<'db>>,
+    /// What the arity rules read of each of `candidates` whose declaration
+    /// can be read, in their order.
+    arities: Vec<MemberArity<'db>>,
+    /// Whether any of `arities` is accessible, which decides what
+    /// [`ReferenceSite::considers`] excludes.
+    any_accessible: bool,
+    /// The one method of an exact reference; `None` for an inexact one.
+    exact: Option<ExactMethod<'db>>,
+}
+
+/// What JLS 15.12.2.1's and 15.13.1's arity rules read of a member a
+/// reference may denote, from its one candidate as declared, whichever
+/// origin declares it.
+#[derive(Copy, Clone, Debug)]
+struct MemberArity<'db> {
+    /// The member's class and index.
+    member: (TypeId<'db>, u32),
+    /// How many parameters it declares.
+    arity: usize,
+    /// Whether it is variable arity.
+    varargs: bool,
+    /// Whether it is static; a constructor counts as either.
+    is_static: Option<bool>,
+    /// Whether the code the reference is written in may use it (JLS 6.6).
+    accessible: bool,
+}
+
+/// An exact reference's one method, read as a member of the type searched,
+/// the receiver's type arguments substituted (JLS 15.13.1, 4.5.2).
+#[derive(Clone, Debug)]
+struct ExactMethod<'db> {
+    /// Its parameter types and receiver, when each parameter is a type no
+    /// function type changes.
+    params: Option<ExactMethodRef<'db>>,
+    /// Its result, when that is a type no function type changes.
+    result: Option<Type<'db>>,
+}
+
+/// The compile-time declaration a method reference has for one function type
+/// (JLS 15.13.1).
+#[derive(Copy, Clone, Debug)]
+pub(crate) enum Declaration<'db> {
+    /// The method the reference denotes.
+    Found(TypeId<'db>, u32),
+    /// No method of the name applies to the function type's parameters.
+    Missing,
+    /// An unbound reference's first search finds a method and its second
+    /// finds one too, and neither of JLS 15.13.1's rules picks one: javac's
+    /// `invalid.mref` with `ref.ambiguous`.
+    Ambiguous,
+}
+
+impl<'db> Declaration<'db> {
+    /// The method found, `None` when there is none or the searches disagree.
+    pub(crate) fn found(self) -> Option<(TypeId<'db>, u32)> {
+        match self {
+            Declaration::Found(owner, index) => Some((owner, index)),
+            Declaration::Missing | Declaration::Ambiguous => None,
+        }
+    }
+}
+
+impl<'db> ReferenceSite<'db> {
+    /// Build the same target-independent site for attribution and overload checks.
+    fn compute(
+        ctx: &InferenceContext<'db>,
+        expr_id: ExprId<'db>,
+        resolved_receiver: Option<Type<'db>>,
+    ) -> Option<Self> {
+        let Expr::MethodRef {
+            method_name: name, ..
+        } = &ctx.bwsm.body.exprs[expr_id]
+        else {
+            return None;
+        };
+        let (self_ty, bound) = method_ref_qualifier(ctx, expr_id, resolved_receiver)?;
+        let ReferenceMembers {
+            tid,
+            qualifier,
+            candidates,
+        } = reference_members(ctx, self_ty, name)?;
+        let arities: Vec<MemberArity<'db>> = candidates
+            .iter()
+            .filter_map(|c| {
+                let vlie_resolve::ResolvedName::Member {
+                    owner,
+                    member_index,
+                } = c
+                else {
+                    return None;
+                };
+                let declared =
+                    super::candidate::Candidate::of(ctx, c, super::candidate::Site::Declared)?;
+                let is_static =
+                    (name != "new").then(|| member_is_static_ref(ctx, *owner, *member_index));
+                Some(MemberArity {
+                    member: (*owner, *member_index),
+                    arity: declared.params.len(),
+                    varargs: declared.varargs,
+                    is_static,
+                    accessible: declared.accessible,
+                })
+            })
+            .collect();
+        let mut exact = if name == "new" {
+            exact_constructor(ctx, expr_id, tid, bound, qualifier, &candidates, &arities)
+        } else {
+            exact_method(ctx, expr_id, (tid, bound, qualifier), name, &arities)
+        };
+        if self_ty != qualifier
+            && let Some(params) = exact.as_mut().and_then(|method| method.params.as_mut())
+            && params.receiver.is_some()
+        {
+            params.receiver = Some(self_ty);
+        }
+        let any_accessible = arities.iter().any(|m| m.accessible);
+        Some(ReferenceSite {
+            tid,
+            bound,
+            self_ty,
+            name: name.clone(),
+            qualifier,
+            candidates,
+            arities,
+            any_accessible,
+            exact,
+        })
+    }
+
+    /// Whether the arity rules consider the member `m`: when any candidate
+    /// is accessible, an inaccessible one is excluded (JLS 15.13.1,
+    /// 15.12.2.1); when none is, every one stays, so the access check can
+    /// still report J04001.
+    fn considers(&self, m: &MemberArity<'db>) -> bool {
+        !self.any_accessible || m.accessible
+    }
+
+    /// The first member the reference may denote that declares `arity`
+    /// parameters, static or not as `require_static` asks when it asks,
+    /// among those it [considers](Self::considers).
+    fn member_of_arity(
+        &self,
+        arity: usize,
+        require_static: Option<bool>,
+    ) -> Option<(TypeId<'db>, u32)> {
+        self.arities
+            .iter()
+            .find(|m| {
+                self.considers(m)
+                    && m.arity == arity
+                    && require_static
+                        .zip(m.is_static)
+                        .is_none_or(|(want, is)| want == is)
+            })
+            .map(|m| m.member)
+    }
+
+    /// Whether a member the reference may denote declares `arity`
+    /// parameters, static or not as `require_static` asks when it asks; a
+    /// class that declares no constructor has the implicit one, which takes
+    /// none (JLS 8.8.9).
+    fn has_arity(&self, arity: usize, require_static: Option<bool>) -> bool {
+        self.member_of_arity(arity, require_static).is_some()
+            || (self.name == "new" && self.candidates.is_empty() && arity == 0)
+    }
+
+    /// Whether a member the reference [considers](Self::considers) is
+    /// variable arity, and so takes any number of arguments from its fixed
+    /// arity up.
+    fn any_variable_arity(&self) -> bool {
+        self.arities.iter().any(|m| m.varargs && self.considers(m))
+    }
+
+    /// Whether the unbound Java reference searches a raw type (JLS 15.13.1):
+    /// its qualifier is raw, it denotes the instance method `member`, and
+    /// the function type's first parameter, the receiver, reaches the
+    /// qualifier's class only raw, so no parameterization of that class is a
+    /// supertype of it. A `List::size` targeting a `Function<List<String>,
+    /// Integer>` searches `List<String>` instead, and one targeting a
+    /// `Function<List, Integer>` searches `List`.
+    fn searches_raw_type(
+        &self,
+        ctx: &InferenceContext<'db>,
+        member: Option<(TypeId<'db>, u32)>,
+        sam_params: &[Type<'db>],
+    ) -> bool {
+        let db = ctx.db;
+        let instance = member.is_some_and(|(owner, index)| {
+            ctx.method_modifiers(owner, index)
+                .is_some_and(|m| !m.contains(vlie_def::Modifiers::STATIC))
+        });
+        instance
+            && !self.bound
+            && crate::supertypes::is_raw_class_type(db, ctx.view, self.qualifier)
+            && sam_params.first().is_some_and(|&receiver| {
+                super::overload::member_of_raw_type(ctx, self.tid, receiver)
+            })
+    }
+
+    /// The type searched: the receiver expression's type, or the type the
+    /// qualifier names, its type arguments included.
+    pub(crate) fn qualifier(&self) -> Type<'db> {
+        self.qualifier
+    }
+
+    /// Whether the reference is exact (JLS 15.13.1): one accessible
+    /// non-varargs method or constructor (with explicit type arguments if
+    /// generic, and no raw qualifier).
+    pub(crate) fn is_exact(&self) -> bool {
+        self.exact.is_some()
+    }
+
+    /// The compile-time declaration for a function type whose parameter
+    /// types are `params` (JLS 15.13.1): the member a 15.12.2 invocation with
+    /// those argument types chooses. A bound reference and a constructor
+    /// reference are searched once. A type-qualified Java reference is
+    /// searched twice, first with every parameter, then, when the first
+    /// parameter is a subtype of the qualifier's class, as an instance
+    /// invocation on it with the rest; a raw qualifier's second search looks
+    /// in the parameterization of the qualifier's class the first parameter
+    /// has. The first search's method is the declaration when it is static
+    /// and the second finds no instance method, the second's when it is an
+    /// instance method and the first finds no static one; two methods found
+    /// otherwise are ambiguous.
+    pub(crate) fn declaration(
+        &self,
+        ctx: &InferenceContext<'db>,
+        params: &[Type<'db>],
+    ) -> Declaration<'db> {
+        let java = super::flow::is_java(ctx);
+        let is_static =
+            |(owner, index): (TypeId<'db>, u32)| member_is_static_ref(ctx, owner, index);
+        let is_accessible = |owner: TypeId<'db>, index: u32| {
+            self.arities
+                .iter()
+                .find(|m| m.member == (owner, index))
+                .is_none_or(|m| self.considers(m))
+        };
+        let candidates_of = |require_static: Option<bool>| -> Vec<vlie_resolve::ResolvedName<'db>> {
+            self.candidates
+                .iter()
+                .filter(|c| match c {
+                    vlie_resolve::ResolvedName::Member {
+                        owner,
+                        member_index,
+                    } => {
+                        is_accessible(*owner, *member_index)
+                            && require_static
+                                .is_none_or(|s| is_static((*owner, *member_index)) == s)
+                    }
+                    _ => false,
+                })
+                .cloned()
+                .collect()
+        };
+        // A Java search that finds two maximally specific methods no rule
+        // picks between finds no declaration (JLS 15.13.1).
+        let ambiguous = |args: &[Type<'db>],
+                         require_static: Option<bool>,
+                         receiver: Option<Type<'db>>| {
+            let arg_tys: Vec<InferTy<'db>> = args.iter().map(|t| InferTy::Resolved(*t)).collect();
+            java && super::overload::search_is_ambiguous(
+                ctx,
+                &candidates_of(require_static),
+                &arg_tys,
+                receiver,
+            )
+        };
+        let search = |args: &[Type<'db>],
+                      require_static: Option<bool>,
+                      receiver: Option<Type<'db>>| {
+            let candidates = candidates_of(require_static);
+            if candidates.is_empty() {
+                return None;
+            }
+            let arg_tys: Vec<InferTy<'db>> = args.iter().map(|t| InferTy::Resolved(*t)).collect();
+            match super::overload::select_best_candidate(
+                ctx,
+                &candidates,
+                &arg_tys,
+                &[],
+                false,
+                receiver,
+                &[],
+            )? {
+                vlie_resolve::ResolvedName::Member {
+                    owner,
+                    member_index,
+                } => Some((owner, member_index)),
+                _ => None,
+            }
+        };
+        let found = |m: Option<(TypeId<'db>, u32)>| {
+            m.map_or(Declaration::Missing, |(owner, index)| {
+                Declaration::Found(owner, index)
+            })
+        };
+        // A constructor's parameters take the arguments of a raw class from
+        // the function type, so its qualifier substitutes nothing.
+        let receiver = (java && self.name != "new").then_some(self.qualifier);
+        if self.bound || self.name == "new" {
+            if ambiguous(params, None, receiver) {
+                return Declaration::Ambiguous;
+            }
+            return found(search(params, None, receiver));
+        }
+        let Some((&first_param, rest)) = params.split_first() else {
+            if ambiguous(params, None, receiver) {
+                return Declaration::Ambiguous;
+            }
+            return found(search(params, None, receiver));
+        };
+        let second_receiver = java.then(|| self.second_search_type(ctx, first_param));
+        if !java {
+            return found(
+                search(params, Some(true), receiver)
+                    .or_else(|| search(rest, Some(false), second_receiver)),
+            );
+        }
+        let second_runs = self.second_search_runs(ctx, first_param);
+        let second = |require_static: Option<bool>| {
+            second_runs
+                .then(|| search(rest, require_static, second_receiver))
+                .flatten()
+        };
+        let first_match = search(params, None, receiver);
+        let second_match = second(None);
+        let first_ambiguous = ambiguous(params, None, receiver);
+        let second_ambiguous = second_runs && ambiguous(rest, None, second_receiver);
+        if first_ambiguous {
+            if let Some((owner, idx)) = second_match
+                && !is_static((owner, idx))
+                && !ambiguous(params, Some(true), receiver)
+                && search(params, Some(true), receiver).is_none()
+            {
+                return Declaration::Found(owner, idx);
+            }
+            return Declaration::Ambiguous;
+        }
+        if second_ambiguous {
+            if let Some((owner, idx)) = first_match
+                && is_static((owner, idx))
+                && !ambiguous(rest, Some(false), second_receiver)
+                && second(Some(false)).is_none()
+            {
+                return Declaration::Found(owner, idx);
+            }
+            return Declaration::Ambiguous;
+        }
+        match (first_match, second_match) {
+            (Some(first), _) if is_static(first) && second(Some(false)).is_none() => {
+                Declaration::Found(first.0, first.1)
+            }
+            (_, Some(second))
+                if !is_static(second) && search(params, Some(true), receiver).is_none() =>
+            {
+                Declaration::Found(second.0, second.1)
+            }
+            (Some(_), Some(_)) => Declaration::Ambiguous,
+            _ => Declaration::Missing,
+        }
+    }
+
+    /// Whether the second search of an unbound reference runs for a function
+    /// type whose first parameter is `first` (JLS 15.13.1): `first` may be a
+    /// subtype of the qualifier's class ([`may_be_subclass_of`]).
+    fn second_search_runs(&self, ctx: &InferenceContext<'db>, first: Type<'db>) -> bool {
+        may_be_subclass_of(ctx, first, self.tid)
+    }
+
+    /// The type an unbound reference's second search looks in for a function
+    /// type whose first parameter is `first` (JLS 15.13.1): for a raw
+    /// qualifier, `first` when it reaches the qualifier's class, whose
+    /// parameterization of that class then gives the members their types,
+    /// as javac's `asSuper` of the first parameter does; the qualifier
+    /// otherwise.
+    fn second_search_type(&self, ctx: &InferenceContext<'db>, first: Type<'db>) -> Type<'db> {
+        let db = ctx.db;
+        let reaches = match first.kind(db) {
+            TypeKind::Applied { base, .. } if *base == self.tid => true,
+            TypeKind::Applied { .. } => crate::supertypes::parameterized_supertypes(
+                db, ctx.view, first,
+            )
+            .iter()
+            .any(|s| matches!(s.kind(db), TypeKind::Applied { base, .. } if *base == self.tid)),
+            _ => false,
+        };
+        if reaches && crate::supertypes::is_raw_class_type(db, ctx.view, self.qualifier) {
+            first
+        } else {
+            self.qualifier
+        }
+    }
+}
+
+/// The site of the method reference `expr_id`: the one its attribution
+/// stored, or for a reference not attributed yet, the one its qualifier as
+/// typed so far gives, which is stored nowhere. `None` for an array
+/// constructor reference or an unknown qualifier.
+pub(crate) fn reference_site<'a, 'db>(
+    ctx: &'a InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+) -> Option<std::borrow::Cow<'a, ReferenceSite<'db>>> {
+    if let Some(site) = ctx.reference_sites.get(&expr_id) {
+        return Some(std::borrow::Cow::Borrowed(site));
+    }
+    ReferenceSite::compute(ctx, expr_id, None).map(std::borrow::Cow::Owned)
+}
+
+/// The array type an array constructor reference `ArrayType::new` creates
+/// (JLS 15.13.1): `Some(T[])` when `expr_id` has that form and its array type
+/// resolves without error; `None` otherwise. An array constructor reference is
+/// always exact.
+fn array_constructor_ref_type<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+) -> Option<Type<'db>> {
+    let Expr::MethodRef {
+        receiver: None,
+        type_ref: Some(array @ TypeRef::Array { .. }),
+        method_name,
+        ..
+    } = &ctx.bwsm.body.exprs[expr_id]
+    else {
+        return None;
+    };
+    if method_name != "new" {
+        return None;
+    }
+    let ret =
+        super::resolve::resolve_type_ref_in_body_scope(ctx, array, ctx.expr_position(expr_id));
+    (!ret.has_error(ctx.db)).then_some(ret)
+}
+
+/// Whether the method reference `expr_id` is exact (JLS 15.13.1).
+pub(super) fn method_ref_is_exact<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> bool {
+    array_constructor_ref_type(ctx, expr_id).is_some()
+        || reference_site(ctx, expr_id).is_some_and(|site| site.is_exact())
+}
+
+/// The declared result of the exact method reference `expr_id`, when it is
+/// `void`, a primitive or a class or array type with no type variable in it:
+/// what the reference returns whatever function type it meets (JLS 15.13.2),
+/// so `counter::incrementAndGet` gives `int` and fits no `ListenableFuture`.
+pub(super) fn exact_method_ref_result<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+) -> Option<Type<'db>> {
+    if let Some(ret) = array_constructor_ref_type(ctx, expr_id) {
+        return concrete(ctx, ret).then_some(ret);
+    }
+    reference_site(ctx, expr_id)?.exact.as_ref()?.result
+}
+
+/// The result the method `owner` declares as `declared` has at a reference
+/// `Q::method_name` or `q::method_name` whose qualifier's class is
+/// `site_tid`: `declared` itself, except that `Object.getClass()` is
+/// `Class<? extends |Q|>` there (JLS 4.3.2, 15.13.2), as javac's
+/// `Attr.visitReference` adjusts a reference's result with
+/// `adjustMethodReturnType`, the rule that types a `getClass()` call. Every
+/// read of a reference's declared result goes through here, so inference,
+/// overload selection and the result check see one type.
+pub(super) fn method_ref_declared_result<'db>(
+    ctx: &InferenceContext<'db>,
+    site_tid: TypeId<'db>,
+    owner: TypeId<'db>,
+    method_name: &str,
+    declared: Type<'db>,
+) -> Type<'db> {
+    let is_object = owner.is(ctx.db, vlie_salsa::WellKnownType::JavaLangObject);
+    if method_name != "getClass" || !is_object || !super::flow::is_java(ctx) {
+        return declared;
+    }
+    let site =
+        crate::supertypes::erased_class_type(ctx.db, ctx.view, site_tid, Nullability::NotNull);
+    super::call::get_class_at(ctx, declared, site)
+}
+
+/// Whether `t` is a primitive, or a class, array, or rigid enclosing type
+/// variable with no open/target-dependent type variable in it — a type no
+/// function type a reference meets can change (JLS 15.13.1).
+fn concrete<'db>(ctx: &InferenceContext<'db>, t: Type<'db>) -> bool {
+    match t.kind(ctx.db) {
+        TypeKind::Primitive(_) => true,
+        TypeKind::TypeParam { owner, .. } => {
+            super::resolve::rigid_type_param_owners(ctx).contains(owner)
+        }
+        TypeKind::Applied { args, outer, .. } => {
+            outer.is_none_or(|o| concrete(ctx, o))
+                && args
+                    .iter()
+                    .filter_map(super::call::type_arg_inner)
+                    .all(|a| concrete(ctx, a))
+        }
+        TypeKind::Array(e) => concrete(ctx, *e),
+        _ => false,
+    }
+}
+
+/// Whether the member at `member_index` of `owner` is a static method.
+fn member_is_static_ref<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> bool {
+    ctx.method_modifiers(owner, member_index)
+        .is_some_and(|m| m.contains(vlie_def::Modifiers::STATIC))
+}
+
+/// Whether `first`, a function type's first parameter, may be a subtype of
+/// the class `class` whatever the variables it names still open resolve to,
+/// which decides an unbound method reference's receiver (JLS 15.13.1). A
+/// primitive never is; a type that isn't known yet, or names a type
+/// variable, isn't ruled out. An applied class/interface type is checked by
+/// its erased class even when its type arguments still carry unsolved
+/// variables, because `Iterable<U>` can never be a subtype of `Vector`, and
+/// an array likewise whatever its element, because an array is a subtype of
+/// `Object`, `Cloneable` and `Serializable` alone (JLS 4.10.3): javac's `T[]`
+/// against `Foo` fails with `T` still open. A class that didn't resolve, or
+/// an array of one, isn't ruled out, as javac reports nothing at a reference
+/// whose function type names it.
+pub(super) fn may_be_subclass_of<'db>(
+    ctx: &InferenceContext<'db>,
+    first: Type<'db>,
+    class: TypeId<'db>,
+) -> bool {
+    let class =
+        || crate::supertypes::erased_class_type(ctx.db, ctx.view, class, Nullability::Unknown);
+    match first.kind(ctx.db) {
+        TypeKind::Primitive(_) => false,
+        TypeKind::Applied { base, .. } if base.origin(ctx.db) == DeclOrigin::Error => true,
+        TypeKind::Array(_) if first.has_error(ctx.db) => true,
+        TypeKind::Applied { base, .. } => {
+            let first_erased =
+                crate::supertypes::erased_class_type(ctx.db, ctx.view, *base, Nullability::Unknown);
+            crate::subtype_checker::SubtypeChecker::new(ctx.db, ctx.view)
+                .is_subtype(first_erased, class())
+        }
+        TypeKind::Array(_) => crate::subtype_checker::SubtypeChecker::new(ctx.db, ctx.view)
+            .is_subtype(first.with_nullability_stripped(ctx.db), class()),
+        _ => true,
+    }
+}
+
+/// The parameters an exact method reference's one method declares, when
+/// each is a type no target changes, and the class the first parameter of
+/// an unbound reference must reach: what JLS 18.2.1 checks the function
+/// type's parameters against while the reference is pertinent to
+/// applicability (JLS 15.12.2.2), as javac's `Attr.checkExConstraints` and
+/// `Resolve` read an exact reference during overload resolution.
+#[derive(Clone, Debug)]
+pub(super) struct ExactMethodRef<'db> {
+    /// The method's parameter types, in order.
+    pub(super) params: Box<[Type<'db>]>,
+    /// For a reference `Type::instanceMethod`, the class whose instance the
+    /// function type's first parameter supplies; `None` for a static method
+    /// or a bound receiver.
+    pub(super) receiver: Option<Type<'db>>,
+}
+
+/// The function type the exact method reference `expr_id` has whatever its
+/// target (JLS 15.13.1, 18.2.1): its method's parameters, an unbound
+/// reference's receiver first, and its result, `Error` where that names a
+/// type variable a target substitutes. `None` for an inexact reference or
+/// one whose parameters a target changes.
+pub(super) fn exact_method_ref_function_type<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+) -> Option<Type<'db>> {
+    if let Some(ret) = array_constructor_ref_type(ctx, expr_id) {
+        let int = Type::new_primitive(ctx.db, vlie_types::PrimitiveType::Int);
+        return Some(Type::new(
+            ctx.db,
+            TypeKind::Function {
+                receiver: None,
+                params: Box::new([int]),
+                ret: if concrete(ctx, ret) {
+                    ret
+                } else {
+                    Type::new_error(ctx.db)
+                },
+                suspend: false,
+            },
+            Nullability::NotNull,
+        ));
+    }
+    let site = reference_site(ctx, expr_id)?;
+    let exact = site.exact.as_ref()?;
+    let params = exact.params.as_ref()?;
+    Some(Type::new(
+        ctx.db,
+        TypeKind::Function {
+            receiver: None,
+            params: params
+                .receiver
+                .into_iter()
+                .chain(params.params.iter().copied())
+                .collect(),
+            ret: exact.result.unwrap_or_else(|| Type::new_error(ctx.db)),
+            suspend: false,
+        },
+        Nullability::NotNull,
+    ))
+}
+
+/// [`ExactMethodRef`] of `expr_id`, `None` for an inexact reference, a generic
+/// method or constructor, a parameter whose type names a type variable the
+/// receiver or qualifier doesn't give, or an unbound reference whose qualifier
+/// names a type variable.
+pub(super) fn exact_method_ref_params<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+) -> Option<ExactMethodRef<'db>> {
+    if array_constructor_ref_type(ctx, expr_id).is_some() {
+        let int = Type::new_primitive(ctx.db, vlie_types::PrimitiveType::Int);
+        return Some(ExactMethodRef {
+            params: Box::new([int]),
+            receiver: None,
+        });
+    }
+    reference_site(ctx, expr_id)?.exact.as_ref()?.params.clone()
+}
+
+/// Whether `ty` is a raw type or a non-static member type of a raw type
+/// (JLS 15.13.1).
+fn is_raw_or_nested_in_raw<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_def::ClassViewKey<'db>,
+    mut ty: Type<'db>,
+) -> bool {
+    loop {
+        if crate::supertypes::is_raw_class_type(db, view, ty) {
+            return true;
+        }
+        match ty.kind(db) {
+            TypeKind::Applied {
+                outer: Some(outer), ..
+            } => ty = *outer,
+            _ => return false,
+        }
+    }
+}
+
+/// The one constructor of the reference `expr_id` (`ClassType::[TypeArgs]new`)
+/// when it is exact (JLS 15.13.1): `qualifier`, of concrete class `tid`, is
+/// neither raw nor a non-static member type of a raw type, and `tid` has
+/// either exactly one accessible non-varargs constructor (with explicit type
+/// arguments after `::` if generic) or, for a source class declaring no
+/// constructors, its implicit zero-argument default constructor (JLS 8.8.9).
+/// Records are left inexact because their implicit canonical constructor is
+/// not carried in `decl.members()`.
+fn exact_constructor<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    tid: TypeId<'db>,
+    bound: bool,
+    qualifier: Type<'db>,
+    candidates: &[vlie_resolve::ResolvedName<'db>],
+    arities: &[MemberArity<'db>],
+) -> Option<ExactMethod<'db>> {
+    let db = ctx.db;
+    if bound || vlie_hir::is_local_or_anonymous(db, tid) {
+        return None;
+    }
+    let decl = ctx.type_decl(tid);
+    if !decl.kind(db).is_class_like() || decl.modifiers(db).contains(vlie_def::Modifiers::ABSTRACT)
+    {
+        return None;
+    }
+    if super::flow::is_java(ctx) && is_raw_or_nested_in_raw(db, ctx.view, qualifier) {
+        return None;
+    }
+    let result = concrete(ctx, qualifier).then_some(qualifier);
+    if candidates.is_empty() {
+        // JLS 8.8.9: a source class that declares no constructor has an
+        // implicit zero-argument default constructor. Every concrete class
+        // file emits `<init>` explicitly, so an empty bytecode candidate list
+        // indicates an incomplete stub rather than an implicit constructor.
+        if !matches!(tid.origin(db), DeclOrigin::Source(_)) {
+            return None;
+        }
+        return Some(ExactMethod {
+            params: Some(ExactMethodRef {
+                params: Box::new([]),
+                receiver: None,
+            }),
+            result,
+        });
+    }
+    let mut ctors = arities
+        .iter()
+        .filter(|a| a.accessible)
+        .map(|a| a.member)
+        .filter(|&(owner, member_index)| {
+            ctx.type_decl(owner)
+                .member(db, member_index)
+                .is_some_and(|m| matches!(m.kind, vlie_def::MemberDeclKind::Constructor { .. }))
+        });
+    let (owner, member_index) = ctors.next()?;
+    if ctors.next().is_some() {
+        return None;
+    }
+    let member = ctx.type_decl(owner).member(db, member_index)?;
+    let read = crate::member_parameters::member_parameters(db, ctx.fim(), tid, owner, member_index);
+    if super::flow::is_java(ctx) {
+        let variable_arity = read.as_ref().map_or_else(
+            || member.modifiers.contains(vlie_def::Modifiers::VARARG),
+            |r| r.varargs,
+        );
+        let generic = read.as_ref().is_some_and(|r| r.is_generic());
+        if variable_arity || (generic && method_ref_type_args(ctx, expr_id).is_empty()) {
+            return None;
+        }
+    }
+    let class_args = super::resolve::java_captured_type_args(ctx, tid, qualifier);
+    let params = read
+        .filter(|r| !r.varargs && !r.is_generic())
+        .map(|r| -> Box<[Type<'db>]> {
+            r.types
+                .iter()
+                .map(|&t| match &class_args {
+                    Some(args) => substitute_type_params(ctx, tid, t, args),
+                    None => t,
+                })
+                .collect()
+        })
+        .filter(|types| types.iter().all(|t| concrete(ctx, *t)))
+        .map(|params| ExactMethodRef {
+            params,
+            receiver: None,
+        });
+    Some(ExactMethod { params, result })
+}
+
+/// The one method of the reference `expr_id` when it is exact (JLS
+/// 15.13.1): `qualifier`, of class `tid`, has exactly one method of the name
+/// that the class and package the reference is written in can access. A
+/// Java reference is exact only when, besides, that method isn't variable
+/// arity, a generic one is given type arguments after the `::`, and a type
+/// qualifier isn't raw.
+///
+/// The method's types are read as a member of `qualifier`: a bound
+/// receiver's or a parameterized qualifier's type arguments replace its
+/// class's type variables, so `r::set` with an `AtomicReference<Integer> r`
+/// takes an `Integer`. `arities` are the site's candidates, so exactness
+/// counts the same members every other rule of the site reads.
+fn exact_method<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    (tid, bound, qualifier): (TypeId<'db>, bool, Type<'db>),
+    name: &str,
+    arities: &[MemberArity<'db>],
+) -> Option<ExactMethod<'db>> {
+    let db = ctx.db;
+    let mut methods = arities
+        .iter()
+        .filter(|a| a.accessible)
+        .map(|a| a.member)
+        .filter(|&(owner, member_index)| ctx.method_modifiers(owner, member_index).is_some());
+    let (owner, member_index) = methods.next()?;
+    if methods.next().is_some() {
+        return None;
+    }
+    let is_static = member_is_static_ref(ctx, owner, member_index);
+    let read = crate::member_parameters::member_parameters(db, ctx.fim(), tid, owner, member_index);
+    if super::flow::is_java(ctx) {
+        let variable_arity = read.as_ref().map_or_else(
+            || {
+                ctx.type_decl(owner)
+                    .member(db, member_index)
+                    .is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::VARARG))
+            },
+            |r| r.varargs,
+        );
+        let generic = read.as_ref().is_some_and(|r| r.is_generic());
+        let raw = !bound && crate::supertypes::is_raw_class_type(db, ctx.view, qualifier);
+        if variable_arity || (generic && method_ref_type_args(ctx, expr_id).is_empty()) || raw {
+            return None;
+        }
+    }
+    // The receiver's type arguments, captured (JLS 15.13.1, 5.1.10), for the
+    // class's type variables; a static method names none of them.
+    let receiver_args = |class: TypeId<'db>| {
+        (!is_static)
+            .then(|| super::resolve::java_captured_type_args(ctx, class, qualifier))
+            .flatten()
+    };
+    let as_member = |class: TypeId<'db>, args: &Option<Vec<Type<'db>>>, t: Type<'db>| match args {
+        Some(args) => substitute_type_params(ctx, class, t, args),
+        None => t,
+    };
+    let class_args = receiver_args(tid);
+    let params = read
+        .filter(|r| !r.varargs && !r.is_generic())
+        .map(|r| -> Box<[Type<'db>]> {
+            r.types
+                .iter()
+                .map(|&t| as_member(tid, &class_args, t))
+                .collect()
+        })
+        .filter(|types| types.iter().all(|t| concrete(ctx, *t)))
+        .and_then(|params| {
+            let receiver = if bound || is_static {
+                None
+            } else if vlie_hir::class_type_params(db, ctx.view, tid).is_empty() {
+                Some(crate::supertypes::erased_class_type(
+                    db,
+                    ctx.view,
+                    tid,
+                    Nullability::Unknown,
+                ))
+            } else if concrete(ctx, qualifier) {
+                // A parameterized qualifier is the receiver as written.
+                Some(Type::new(
+                    db,
+                    qualifier.kind(db).clone(),
+                    Nullability::Unknown,
+                ))
+            } else {
+                return None;
+            };
+            Some(ExactMethodRef { params, receiver })
+        });
+    let result = match super::resolve::member_type_from_index(ctx, owner, member_index) {
+        InferTy::Resolved(ty) => {
+            let ty = as_member(owner, &receiver_args(owner), ty);
+            let ty = method_ref_declared_result(ctx, tid, owner, name, ty);
+            // `void` is a result no function type changes either.
+            (concrete(ctx, ty) || matches!(ty.kind(db), TypeKind::Unit)).then_some(ty)
+        }
+        _ => None,
+    };
+    Some(ExactMethod { params, result })
+}
+
+/// Every member a reference qualified by `tid` could denote: the methods
+/// named `method_name` on `tid` and those it inherits from its supertypes,
+/// or, for `new`, `tid`'s own constructors, which are not inherited. A
+/// supertype's private method is no member of `tid` (JLS 8.2).
+fn method_ref_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    tid: TypeId<'db>,
+    method_name: &str,
+) -> Vec<vlie_resolve::ResolvedName<'db>> {
+    let owners = if method_name == "new" {
+        vec![tid]
+    } else {
+        owner_chain(ctx, tid)
+    };
+    let found: Vec<(TypeId<'db>, u32)> = owners
+        .into_iter()
+        .flat_map(|owner| {
+            member_indices(ctx, owner, method_name)
+                .into_iter()
+                .filter(move |&member_index| {
+                    owner == tid
+                        || ctx
+                            .type_decl(owner)
+                            .member(ctx.db, member_index)
+                            .is_none_or(|m| m.visibility != vlie_def::Visibility::Private)
+                })
+                .map(move |member_index| (owner, member_index))
+        })
+        .collect();
+    found
+        .iter()
+        .filter(|&&candidate| !overridden_in(ctx, tid, candidate, &found))
+        .map(
+            |&(owner, member_index)| vlie_resolve::ResolvedName::Member {
+                owner,
+                member_index,
+            },
+        )
+        .collect()
+}
+
+/// Whether the instance method `method` is overridden by another of `found`,
+/// declared by a subtype of its owner, whose parameters have the same
+/// erasures as members of `tid`: an overridden method is no member of `tid`
+/// (JLS 8.4.8, 9.4.1), so `ClassType::getSymbol` denotes `ClassType`'s
+/// abstract redeclaration and not the superinterface's default it overrides,
+/// as javac's `Resolve.findMethod` skips an overridden method.
+fn overridden_in<'db>(
+    ctx: &InferenceContext<'db>,
+    tid: TypeId<'db>,
+    (owner, index): (TypeId<'db>, u32),
+    found: &[(TypeId<'db>, u32)],
+) -> bool {
+    let is_static = |owner: TypeId<'db>, index: u32| {
+        ctx.type_decl(owner)
+            .member(ctx.db, index)
+            .is_none_or(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC))
+    };
+    let is_interface = |t: TypeId<'db>| {
+        matches!(
+            ctx.type_decl(t).kind(ctx.db),
+            vlie_def::DeclKind::Interface
+                | vlie_def::DeclKind::FunInterface
+                | vlie_def::DeclKind::AnnotationDecl
+        )
+    };
+    let is_concrete_instance = |owner: TypeId<'db>, index: u32| {
+        ctx.type_decl(owner).member(ctx.db, index).is_some_and(|m| {
+            !m.modifiers.contains(vlie_def::Modifiers::STATIC)
+                && !m.modifiers.contains(vlie_def::Modifiers::ABSTRACT)
+        })
+    };
+    if is_static(owner, index) {
+        return false;
+    }
+    let erasures = |owner, index| {
+        crate::member_parameters::erased_parameter_names(ctx.db, ctx.view, tid, owner, index)
+    };
+    let Some(own) = erasures(owner, index) else {
+        return false;
+    };
+    let overridden_by_subtype = |target_owner: TypeId<'db>| {
+        found.iter().any(|&(sub, sub_index)| {
+            sub != target_owner
+                && !is_static(sub, sub_index)
+                && is_proper_supertype_of(ctx, target_owner, sub)
+                && erasures(sub, sub_index).is_some_and(|e| e == own)
+        })
+    };
+    if overridden_by_subtype(owner) {
+        return true;
+    }
+    // JLS 8.4.8: a concrete superclass method overrides any superinterface
+    // method with the same erased signature in `tid`, unless a closer subclass
+    // method overrides that superclass method (BUG-1002).
+    if is_interface(owner) {
+        return found.iter().any(|&(sub, sub_index)| {
+            sub != owner
+                && !is_interface(sub)
+                && is_concrete_instance(sub, sub_index)
+                && erasures(sub, sub_index).is_some_and(|e| e == own)
+                && !overridden_by_subtype(sub)
+        });
+    }
+    false
+}
+
+/// Whether `sup` is among the supertypes of `sub`, which is not `sup`.
+fn is_proper_supertype_of<'db>(
+    ctx: &InferenceContext<'db>,
+    sup: TypeId<'db>,
+    sub: TypeId<'db>,
+) -> bool {
+    let sub_ty = Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: sub,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, sub_ty)
+        .iter()
+        .any(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == sup))
+}
+
+/// The indices of `tid`'s own members named `method_name` (constructors for
+/// `new`).
+pub(super) fn member_indices<'db>(
+    ctx: &InferenceContext<'db>,
+    tid: TypeId<'db>,
+    method_name: &str,
+) -> Vec<u32> {
+    if matches!(
+        tid.origin(ctx.db),
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+    ) {
+        return vlie_hir::local_or_anon_members(ctx.db, tid)
+            .map(|members| {
+                members
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, member)| match member {
+                        vlie_def::MemberItem::Constructor(_) => method_name == "new",
+                        vlie_def::MemberItem::Method(m) => m.name.as_str() == method_name,
+                        _ => false,
+                    })
+                    .map(|(i, _)| i as u32)
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
+    let decl = ctx.type_decl(tid);
+    // A Kotlin file's facade answers through its declaration, which names
+    // each top-level function as Java does.
+    if let DeclOrigin::Source(file_id) = tid.origin(ctx.db)
+        && !decl.is_kotlin_file_facade(ctx.db)
+    {
+        use vlie_def::{MemberItem, class_item_for_fqn};
+        let Some(sf) = ctx.db.lookup_file(file_id) else {
+            return Vec::new();
+        };
+        let Some(cls) = class_item_for_fqn(ctx.declarations(sf), &tid.fqn(ctx.db)) else {
+            return Vec::new();
+        };
+        return cls
+            .members
+            .iter()
+            .enumerate()
+            .filter(|(_, member)| match member {
+                MemberItem::Constructor(_) => method_name == "new",
+                MemberItem::Method(m) => m.name.as_str() == method_name,
+                _ => false,
+            })
+            .map(|(i, _)| i as u32)
+            .collect();
+    }
+    use vlie_def::MemberDeclKind;
+    if method_name == "new" {
+        return decl
+            .members(ctx.db)
+            .iter()
+            .filter(|m| matches!(m.kind, MemberDeclKind::Constructor { .. }))
+            .map(|m| m.member_index)
+            .collect();
+    }
+    decl.members_by_name(ctx.db, &vlie_def::Name::new(method_name))
+        .iter()
+        .filter(|m| matches!(m.kind, MemberDeclKind::Method { .. }))
+        .map(|m| m.member_index)
+        .collect()
+}
+
+/// All methods visible through a qualifier, before applying a target type.
+struct ReferenceMembers<'db> {
+    tid: TypeId<'db>,
+    qualifier: Type<'db>,
+    candidates: Vec<ResolvedName<'db>>,
+}
+
+/// Keep each bound's type arguments together with its owner. Only bounds
+/// contributing methods participate in substitution. The combined candidate
+/// set lets the ordinary overload search compare methods across bounds.
+fn reference_members<'db>(
+    ctx: &InferenceContext<'db>,
+    self_ty: Type<'db>,
+    name: &str,
+) -> Option<ReferenceMembers<'db>> {
+    let upper = self_ty.capture_upper_bound(ctx.db);
+    let bounds = match upper.kind(ctx.db) {
+        TypeKind::Applied { base, .. } => {
+            return Some(ReferenceMembers {
+                tid: *base,
+                qualifier: upper,
+                candidates: method_ref_candidates(ctx, *base, name),
+            });
+        }
+        TypeKind::TypeParam { owner, index } => {
+            super::call::type_param_member_bounds(ctx, *owner, *index)
+        }
+        TypeKind::Intersection(_) => crate::declared_bounds::applied_bound_parts(ctx.db, upper),
+        _ => return None,
+    };
+    let mut candidates = Vec::new();
+    let mut contributing = Vec::new();
+    for &part in &bounds {
+        let TypeKind::Applied { base, .. } = part.kind(ctx.db) else {
+            continue;
+        };
+        let before = candidates.len();
+        for candidate in method_ref_candidates(ctx, *base, name) {
+            // A shared ancestor contributes its declaration only once.
+            if !candidates.contains(&candidate) {
+                candidates.push(candidate);
+            }
+        }
+        if candidates.len() != before {
+            contributing.push(part);
+        }
+    }
+    let first = contributing.first().or_else(|| bounds.first())?;
+    let TypeKind::Applied { base, .. } = first.kind(ctx.db) else {
+        return None;
+    };
+    let qualifier = if contributing.len() > 1 {
+        Type::new(
+            ctx.db,
+            TypeKind::Intersection(contributing.into()),
+            Nullability::NotNull,
+        )
+    } else {
+        *first
+    };
+    Some(ReferenceMembers {
+        tid: *base,
+        qualifier,
+        candidates,
+    })
+}
+
+/// `tid` itself, followed by its transitive supertypes (as bare owner
+/// `TypeId`s, dropping their own type arguments) — the search order a
+/// method-reference qualifier's own inherited-but-not-overridden members
+/// must be found in. A method reference (`super::foo`, `SubclassType::foo`,
+/// an already-resolved `obj::foo`) may name a method declared several hops
+/// up the chain, not just one `tid` declares directly — without this, only
+/// `tid`'s own direct members were ever considered, so `super::foo` failed
+/// to resolve whenever `foo` was declared on an ancestor further up than
+/// the immediate superclass (vavr's
+/// `AbstractSortedSetTest.shouldThrow...`-shaped false positive, where the
+/// referenced method is declared 4 hops above the immediate superclass).
+fn owner_chain<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
+    let receiver_ty = Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: tid,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    // Java sees one class for the parts of a Kotlin multi-file facade.
+    let mut chain = vlie_def::source_facade_parts(ctx.db, tid);
+    // A class reached along two paths, as `Object` is through a superclass
+    // and through an interface, is one owner, so each of its methods is one
+    // member of `tid` and a reference to it stays exact (JLS 15.13.1).
+    for super_ty in
+        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_ty).iter()
+    {
+        if let TypeKind::Applied { base, .. } = super_ty.kind(ctx.db)
+            && !chain.contains(base)
+        {
+            chain.push(*base);
+        }
+    }
+    chain
+}
+
+/// Whether `expected`'s single-abstract-method return position is still an
+/// unsolved inference marker — the caller's own type parameter, not yet
+/// bound to anything. Only then is it worth describing a method reference by
+/// its own signature rather than by the target type (see
+/// [`infer_method_ref_combine`]).
+fn sam_return_is_unsolved<'db>(ctx: &InferenceContext<'db>, expected: Type<'db>) -> bool {
+    let Some((_, ret)) = extract_sam_signature(expected, ctx) else {
+        return false;
+    };
+    type_is_unsolved(ctx, ret)
+}
+
+/// Whether `t` still carries an unresolved marker anywhere in its structure
+/// — an error or a class that didn't resolve, a non-enclosing type
+/// parameter, or a postponed inference variable. Rigid type parameters of
+/// enclosing classes or the enclosing method are fixed in scope and
+/// therefore solved.
+fn type_is_unsolved<'db>(ctx: &InferenceContext<'db>, t: Type<'db>) -> bool {
+    let rigid = super::resolve::rigid_type_param_owners(ctx);
+    t.has_error(ctx.db)
+        || t.has_infer_var(ctx.db)
+        || t.mentions_type_param_where(ctx.db, &|owner, _| !rigid.contains(&owner))
+}
+
+/// The type an instance method of a reference is a member of: `member_of`
+/// when the caller knows it, and for an unbound reference otherwise the SAM's
+/// first parameter, its receiver. A static method has none.
+fn member_receiver<'db>(
+    instance: bool,
+    unbound_instance: bool,
+    member_of: Option<Type<'db>>,
+    sam_params: &[Type<'db>],
+) -> Option<Type<'db>> {
+    if !instance {
+        return None;
+    }
+    member_of.or_else(|| {
+        unbound_instance
+            .then(|| sam_params.first().copied())
+            .flatten()
+    })
+}
+
+/// The arguments `receiver` gives `owner`'s class-level type parameters,
+/// `Traversable<Integer>`'s for a `List<Integer>` receiver whose `product()`
+/// `Traversable` declares, read off `parameterized_supertypes` so an ancestor
+/// that reorders or drops arguments stays correct. Empty when there is no
+/// receiver or it reaches `owner` raw.
+fn member_class_args<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    receiver: Option<Type<'db>>,
+) -> Vec<Type<'db>> {
+    let is_owner =
+        |t: &Type<'db>| matches!(t.kind(ctx.db), TypeKind::Applied { base, .. } if *base == owner);
+    let applied = receiver.and_then(|recv| {
+        if is_owner(&recv) {
+            return Some(recv);
+        }
+        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, recv)
+            .iter()
+            .copied()
+            .find(is_owner)
+    });
+    match applied.map(|a| a.kind(ctx.db).clone()) {
+        Some(TypeKind::Applied { args, .. }) => args
+            .iter()
+            .map(|a| type_arg_inner(a).unwrap_or_else(|| object_type(ctx.db, ctx.view)))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The signature a method reference converts to, described by the method it
+/// actually names rather than by the target type: its declared parameter and
+/// return types, with the owner's class-level type parameters taken from the
+/// type the method is a member of and the method's own type parameters
+/// solved from the SAM's remaining parameters (JLS §18.5.2). That type is
+/// `member_of`: a bound reference's receiver expression's type, or an unbound
+/// reference's parameterized qualifier; an unbound reference with neither
+/// takes the SAM's first parameter, its receiver.
+///
+/// `Tuple::of` (`static <T1, T2> Tuple2<T1, T2> of(T1, T2)`) against a
+/// `BiFunction<? super Integer, ? super Month, ?>` target yields
+/// `(Integer, Month) -> Tuple2<Integer, Month>`; `Seq::product`
+/// (`Number product()`, inherited) against a
+/// `Function<? super List<Integer>, ?>` target yields
+/// `(List<Integer>) -> Number`.
+///
+/// Read as a [`ReferencedMethod`], which [`ReferencedMethod::instantiate`]
+/// turns into the signature, from the method's one [`Candidate`] as
+/// declared, whichever origin declares it. `None` for a declaration that
+/// doesn't state its return type, a Kotlin function whose body gives it or a
+/// class file's `@InlineOnly` one, whose result the reference can't be
+/// described by.
+///
+/// [`Candidate`]: super::candidate::Candidate
+fn referenced_method<'db>(
+    ctx: &InferenceContext<'db>,
+    owner_tid: TypeId<'db>,
+    member_idx: u32,
+    sam_params: &[Type<'db>],
+    member_of: Option<Type<'db>>,
+) -> Option<ReferencedMethod<'db>> {
+    let name = ResolvedName::Member {
+        owner: owner_tid,
+        member_index: member_idx,
+    };
+    let declared = super::candidate::Candidate::of(ctx, &name, super::candidate::Site::Declared)?;
+    // A member of a Kotlin file's facade is a top-level function, static to
+    // Java, whose result an expression body may give. A generic one keeps
+    // the target's own signature.
+    if ctx.type_decl(owner_tid).is_kotlin_file_facade(ctx.db) {
+        let DeclOrigin::Source(file_id) = owner_tid.origin(ctx.db) else {
+            return None;
+        };
+        if declared.is_generic() {
+            return None;
+        }
+        let InferTy::Resolved(ret) =
+            super::resolve::top_level_fn_return_type(ctx, file_id, member_idx)
+        else {
+            return None;
+        };
+        return (declared.params.len() == sam_params.len()).then_some(ReferencedMethod {
+            owner: owner_tid,
+            declared_bounds: Vec::new(),
+            params: declared.params,
+            ret,
+            receiver: None,
+        });
+    }
+    let signature =
+        crate::member_parameters::declared_signature(ctx.db, ctx.view, owner_tid, member_idx)?;
+    if signature.constructor || signature.ret.is_none() {
+        return None;
+    }
+    let is_static = ctx
+        .type_decl(owner_tid)
+        .member(ctx.db, member_idx)
+        .is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC));
+    // An unbound instance reference converts to a SAM whose first parameter
+    // is the receiver, so the declared parameters line up with the tail.
+    let unbound_instance = !is_static && sam_params.len() == declared.params.len() + 1;
+    let actuals: &[Type<'db>] = if unbound_instance {
+        &sam_params[1..]
+    } else {
+        sam_params
+    };
+    if !arity_admits(declared.params.len(), declared.varargs, actuals.len()) {
+        return None;
+    }
+    // The class's type variables take the arguments of the type the method
+    // is a member of; with nothing to give them, they stay unknown, as
+    // `Error`.
+    let cls_solved = member_class_args(
+        ctx,
+        owner_tid,
+        member_receiver(!is_static, unbound_instance, member_of, sam_params),
+    );
+    let class_count = vlie_hir::class_type_params(ctx.db, ctx.view, owner_tid).len();
+    let class_args = if cls_solved.is_empty() {
+        vec![Type::new_error(ctx.db); class_count]
+    } else {
+        cls_solved
+    };
+    let substitute = |t: Type<'db>| -> Type<'db> {
+        if class_args.is_empty() {
+            t
+        } else {
+            substitute_type_params(ctx, owner_tid, t, &class_args)
+        }
+    };
+    let (own_owner, declared_bounds) = match declared.type_params {
+        Some(own) => (
+            own.owner,
+            own.bounds
+                .into_iter()
+                .map(|bounds| bounds.into_iter().map(substitute).collect())
+                .collect(),
+        ),
+        None => (owner_tid, Vec::new()),
+    };
+    let params: Vec<Type<'db>> = declared.params.into_iter().map(substitute).collect();
+    Some(ReferencedMethod {
+        owner: own_owner,
+        declared_bounds,
+        params: invoked_params(ctx, params, declared.varargs, actuals)?,
+        ret: substitute(declared.result.read(ctx)),
+        receiver: unbound_instance.then(|| member_of.unwrap_or(sam_params[0])),
+    })
+}
+
+/// The method a method reference denotes (JLS 15.13.1), as the function
+/// type's parameters invoke it: its parameters, aligned with those past an
+/// unbound reference's receiver, and its return type, both in the method's
+/// own type parameters, owned by `owner`, with its class's type parameters
+/// taken from the type it is a member of. Instantiated apart
+/// ([`ReferencedMethod::instantiate`]) or, for an inexact reference to a
+/// generic method in argument position, joined to the enclosing invocation's
+/// solve (ADR-0652, JLS 18.2.1).
+#[derive(Clone, Debug)]
+pub(crate) struct ReferencedMethod<'db> {
+    /// The owner of the method's type-parameter placeholders.
+    pub(crate) owner: TypeId<'db>,
+    /// Each of the method's own type parameters' declared bounds; empty for
+    /// a method that isn't generic.
+    pub(crate) declared_bounds: Vec<Vec<Type<'db>>>,
+    /// The parameter types the function type's parameters meet, past the
+    /// receiver of an unbound reference.
+    pub(crate) params: Vec<Type<'db>>,
+    /// The declared return type.
+    pub(crate) ret: Type<'db>,
+    /// The receiver an unbound reference's function type takes first.
+    pub(crate) receiver: Option<Type<'db>>,
+}
+
+impl<'db> ReferencedMethod<'db> {
+    /// The function type's parameters this method's own parameters meet.
+    pub(crate) fn actuals<'a>(&self, sam_params: &'a [Type<'db>]) -> &'a [Type<'db>] {
+        if self.receiver.is_some() {
+            sam_params.get(1..).unwrap_or_default()
+        } else {
+            sam_params
+        }
+    }
+
+    /// The signature the reference has for the function type's parameters
+    /// `sam_params`: the method's own type parameters are `explicit`, the
+    /// type arguments written after the `::` (JLS 15.13.1), or else solved
+    /// from `sam_params` alone, as an invocation with those argument types.
+    fn instantiate(
+        &self,
+        ctx: &InferenceContext<'db>,
+        sam_params: &[Type<'db>],
+        explicit: &[Type<'db>],
+    ) -> (Vec<Type<'db>>, Type<'db>) {
+        let actuals = self.actuals(sam_params);
+        let solved: Vec<Type<'db>> = if self.declared_bounds.is_empty() {
+            Vec::new()
+        } else {
+            let exact = if explicit.len() == self.declared_bounds.len() {
+                explicit
+                    .iter()
+                    .enumerate()
+                    .map(|(i, t)| (u16::try_from(i).unwrap_or(u16::MAX), *t))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            super::solve::solve(
+                ctx,
+                &super::solve::Problem {
+                    owner: self.owner,
+                    declared_bounds: self.declared_bounds.clone(),
+                    pairs: self
+                        .params
+                        .iter()
+                        .copied()
+                        .zip(actuals.iter().copied())
+                        .collect(),
+                    return_target: None,
+                    lower: Vec::new(),
+                    exact,
+                    mode: crate::infer::CompletionMode::Full,
+                    exceptions: Default::default(),
+                },
+            )
+            .types_or_error(ctx.db)
+        };
+        let subst = |t: Type<'db>| -> Type<'db> {
+            if solved.is_empty() {
+                t
+            } else {
+                substitute_type_params(ctx, self.owner, t, &solved)
+            }
+        };
+        let mut params = referenced_params(self.params.clone(), actuals, &solved, subst);
+        if let Some(receiver) = self.receiver {
+            params.insert(0, receiver);
+        }
+        (params, subst(self.ret))
+    }
+
+    /// Whether the method is generic and its return type names one of its
+    /// own type parameters, so an inexact reference to it joins the
+    /// enclosing inference (JLS 18.2.1).
+    fn joins(&self, ctx: &InferenceContext<'db>) -> bool {
+        (0..self.declared_bounds.len()).any(|i| {
+            self.ret
+                .mentions_type_param(ctx.db, self.owner, u16::try_from(i).unwrap_or(u16::MAX))
+        })
+    }
+}
+
+/// Whether a method of `declared` parameters, the last a variable-arity one
+/// when `variable_arity`, can take `actuals` arguments (JLS 15.12.2.1).
+fn arity_admits(declared: usize, variable_arity: bool, actuals: usize) -> bool {
+    actuals == declared || (variable_arity && actuals + 1 >= declared)
+}
+
+/// The parameter types a method reference's method is invoked with for the
+/// function type's parameters `actuals`: `declared` itself at its own arity,
+/// unless a variable-arity method's trailing array doesn't take the last of
+/// them, and otherwise, for a variable-arity method, its fixed parameters
+/// followed by the trailing array's component type for each further one, as
+/// javac's method reference resolution goes on to the variable-arity phase
+/// when the fixed-arity ones find nothing (JLS 15.13.1, 15.12.2.4): junit's
+/// `Arguments::of`, an `of(Object...)`, meets a `Function<? super T, ?
+/// extends R>` and gives `R` its `Arguments`.
+fn invoked_params<'db>(
+    ctx: &InferenceContext<'db>,
+    declared: Vec<Type<'db>>,
+    variable_arity: bool,
+    actuals: &[Type<'db>],
+) -> Option<Vec<Type<'db>>> {
+    let fixed_arity_applies = || {
+        !variable_arity
+            || matches!(
+                (declared.last(), actuals.last()),
+                (Some(param), Some(arg))
+                    if crate::SubtypeChecker::new(ctx.db, ctx.view).is_assignable(*arg, *param)
+            )
+    };
+    if declared.len() == actuals.len() && fixed_arity_applies() {
+        return Some(declared);
+    }
+    if !variable_arity {
+        return None;
+    }
+    let actuals = actuals.len();
+    let (last, fixed) = declared.split_last()?;
+    let TypeKind::Array(element) = last.kind(ctx.db) else {
+        return None;
+    };
+    let mut expanded = fixed.to_vec();
+    expanded.resize(actuals.max(fixed.len()), *element);
+    (expanded.len() == actuals).then_some(expanded)
+}
+
+/// The parameter types a method reference to a method with `declared`
+/// parameters takes, given the function type's `actuals`. A generic method's
+/// own type parameters were solved from `actuals` (JLS 15.13.1), and a
+/// capture of a wildcard among them closes to its bound in `solved`, so its
+/// declared parameter substituted (`Class<Object>` for `Argument::of`'s
+/// `Class<T>` from a `Class<?>`) is no longer the type it was applicable to.
+/// The reference takes the function type's own parameters there, which its
+/// method accepts by that solve (JLS 15.13.2).
+fn referenced_params<'db>(
+    declared: Vec<Type<'db>>,
+    actuals: &[Type<'db>],
+    solved: &[Type<'db>],
+    subst: impl Fn(Type<'db>) -> Type<'db>,
+) -> Vec<Type<'db>> {
+    if solved.is_empty() {
+        declared.into_iter().map(subst).collect()
+    } else {
+        actuals.to_vec()
+    }
+}
+
+/// The signature a constructor reference `C::new` converts to, read from the
+/// constructor at `member_idx` of `tid` that the reference names: its
+/// declared parameters, and the class it creates as its result (JLS
+/// 15.13.1). A generic class's type arguments are inferred from the function
+/// type's parameters as a diamond's are from its arguments (JLS 15.13.1,
+/// 15.9.3), so `Box::new` against a `Function<String, R>` creates a
+/// `Box<String>`; one the parameters leave open is unknown. This is what
+/// the enclosing call's variable in the function type's result is inferred
+/// from: javac's `Attr.checkReferenceCompatible` takes a `NEW` reference's
+/// result as the qualifier's type, or, for a raw generic qualifier, as the
+/// return type of the constructor resolution chose, and makes it compatible
+/// with the function type's return, inference variables included.
+///
+/// `None` for a local class's constructor, a constructor with type
+/// parameters of its own, or a parameter count the function type doesn't
+/// match.
+fn constructor_ref_signature<'db>(
+    ctx: &InferenceContext<'db>,
+    tid: TypeId<'db>,
+    member_idx: u32,
+    sam_params: &[Type<'db>],
+) -> Option<(Vec<Type<'db>>, Type<'db>)> {
+    let db = ctx.db;
+    let class_params = vlie_hir::class_type_params(db, ctx.view, tid);
+    let names_owned: Vec<(String, u16)> = class_params
+        .iter()
+        .enumerate()
+        .map(|(i, tp)| (tp.name.to_string(), i as u16))
+        .collect();
+    let names: Vec<(&str, u16)> = names_owned.iter().map(|(s, i)| (s.as_str(), *i)).collect();
+    // The class's type parameters stand as placeholders of their own owner,
+    // as a diamond's do (`solve_diamond`).
+    let class_path = tid.fqn(db).class_path[0].to_string();
+    let cls_owner = TypeId::new(
+        db,
+        DeclOrigin::Error,
+        vlie_salsa::FqName::from_segments("<ctor-subst>", &[class_path.as_str()]),
+    );
+    let no_names: &[(&str, u16)] = &[];
+    let (fim, refs, bounds, vararg, in_class) = match tid.origin(db) {
+        DeclOrigin::Source(file) => {
+            let sf = db.lookup_file(file)?;
+            let tree = ctx.declarations(sf);
+            let cls = vlie_def::class_item_for_fqn(tree, &tid.fqn(db))?;
+            let vlie_def::MemberItem::Constructor(c) = cls.members.get(member_idx as usize)? else {
+                return None;
+            };
+            if !c.type_params.is_empty() {
+                return None;
+            }
+            (
+                vlie_resolve::import_map::file_import_map(db, sf),
+                c.params
+                    .iter()
+                    .map(|p| p.type_ref.clone())
+                    .collect::<Vec<_>>(),
+                cls.type_params
+                    .iter()
+                    .map(|tp| tp.bounds.to_vec())
+                    .collect::<Vec<_>>(),
+                c.params
+                    .last()
+                    .is_some_and(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG)),
+                Some((no_names, tid)),
+            )
+        }
+        DeclOrigin::Bytecode => {
+            let decl = ctx.type_decl(tid);
+            let member = decl.members(db).get(member_idx as usize)?.clone();
+            if !matches!(member.kind, vlie_def::MemberDeclKind::Constructor { .. })
+                || decl
+                    .member_generic_signature(db, member_idx)
+                    .is_some_and(|(tps, _)| !tps.is_empty())
+            {
+                return None;
+            }
+            (
+                ctx.file_import_map.clone(),
+                decl.member_param_type_refs(db, member_idx).to_vec(),
+                decl.type_params(db)
+                    .iter()
+                    .map(|tp| tp.bounds.to_vec())
+                    .collect::<Vec<_>>(),
+                member.modifiers.contains(vlie_def::Modifiers::VARARG),
+                None,
+            )
+        }
+        DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } => {
+            let sf = db.lookup_file(file)?;
+            let members = vlie_hir::local_or_anon_members(db, tid)?;
+            let vlie_def::MemberItem::Constructor(c) = members.get(member_idx as usize)? else {
+                return None;
+            };
+            if !c.type_params.is_empty() {
+                return None;
+            }
+            (
+                vlie_resolve::import_map::file_import_map(db, sf),
+                c.params
+                    .iter()
+                    .map(|p| p.type_ref.clone())
+                    .collect::<Vec<_>>(),
+                class_params
+                    .iter()
+                    .map(|tp| tp.bounds.to_vec())
+                    .collect::<Vec<_>>(),
+                c.params
+                    .last()
+                    .is_some_and(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG)),
+                None,
+            )
+        }
+        _ => return None,
+    };
+    let resolve = |r: &TypeRef| {
+        let ty = resolve_type_ref_with_type_params(db, &fim, r, &names, cls_owner, in_class);
+        crate::context::canonicalize_type_in_view(db, ctx.view, ty)
+    };
+    let declared: Vec<Type<'db>> = refs.iter().map(resolve).collect();
+    if declared.len() != sam_params.len() && !vararg {
+        return None;
+    }
+    let pairs = super::solve::argument_pairs(ctx, &declared, sam_params, vararg);
+    // A type argument the parameters don't inform is the enclosing call's to
+    // infer from the class's target (JLS 15.13.1 infers it as for a diamond,
+    // whose target this reference's result is), so it stays unknown here
+    // rather than taking its declared bound.
+    let solved: Vec<Type<'db>> = if names.is_empty() {
+        Vec::new()
+    } else {
+        let sol = super::solve::solve(
+            ctx,
+            &super::solve::Problem {
+                owner: cls_owner,
+                declared_bounds: bounds
+                    .iter()
+                    .map(|bs| bs.iter().map(resolve).collect())
+                    .collect(),
+                pairs,
+                return_target: None,
+                lower: Vec::new(),
+                exact: Vec::new(),
+                mode: crate::infer::CompletionMode::Full,
+                exceptions: Default::default(),
+            },
+        );
+        sol.types
+            .iter()
+            .zip(&sol.informed)
+            .map(|(t, informed)| match t {
+                Some(t) if *informed && !sol.inconsistent => *t,
+                _ => Type::new_error(db),
+            })
+            .collect()
+    };
+    let ret = Type::new(
+        db,
+        TypeKind::Applied {
+            base: tid,
+            args: solved.iter().map(|t| TypeArg::Invariant(*t)).collect(),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let subst = |t: Type<'db>| {
+        if solved.is_empty() {
+            t
+        } else {
+            substitute_type_params(ctx, cls_owner, t, &solved)
+        }
+    };
+    let vararg_takes_element = vararg
+        && declared.len() == sam_params.len()
+        && declared
+            .last()
+            .zip(sam_params.last())
+            .is_some_and(|(&last, &arg)| {
+                let mut checker = crate::SubtypeChecker::new(db, ctx.view);
+                !checker.is_assignable(arg, subst(last))
+            });
+    let params = if vararg && (declared.len() != sam_params.len() || vararg_takes_element) {
+        sam_params.to_vec()
+    } else {
+        referenced_params(declared, sam_params, &solved, subst)
+    };
+    Some((params, ret))
+}
+
+/// What a constructor reference `C::new` to the class `tid` creates: a
+/// generic class's type arguments are inferred as a diamond's are (JLS
+/// 15.13.1), never left raw, so the ones not inferred here are unknown.
+fn constructor_ref_result<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> Type<'db> {
+    let count = ctx.type_decl(tid).type_params(ctx.db).len();
+    let args: Box<[TypeArg<'db>]> = (0..count)
+        .map(|_| TypeArg::Invariant(Type::new_error(ctx.db)))
+        .collect();
+    Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: tid,
+            args,
+            outer: None,
+        },
+        Nullability::NotNull,
+    )
+}
+
+/// The method or constructor a method reference names, as
+/// [`member_signature`] reads it.
+struct RefMember<'db> {
+    owner: TypeId<'db>,
+    params: Vec<Type<'db>>,
+    ret: Type<'db>,
+    is_static: bool,
+    /// `None` for an implicit constructor, which is no member.
+    member_index: Option<u32>,
+}
+
+fn member_signature<'db>(
+    ctx: &InferenceContext<'db>,
+    tid: TypeId<'db>,
+    method_name: &str,
+) -> Option<RefMember<'db>> {
+    let found = |owner, (params, ret, is_static, member_index)| RefMember {
+        owner,
+        params,
+        ret,
+        is_static,
+        member_index,
+    };
+    if let Some(sig) = member_signature_direct(ctx, tid, method_name) {
+        return Some(found(tid, sig));
+    }
+    if method_name == "new" {
+        return None;
+    }
+    for owner in owner_chain(ctx, tid).into_iter().skip(1) {
+        if let Some(sig) = member_signature_direct(ctx, owner, method_name) {
+            return Some(found(owner, sig));
+        }
+    }
+    None
+}
+
+/// [`member_signature`]'s single-owner search, with no supertype walk — see
+/// [`member_signature`] for the inherited-member fallback built on top of
+/// this.
+fn member_signature_direct<'db>(
+    ctx: &InferenceContext<'db>,
+    tid: TypeId<'db>,
+    method_name: &str,
+) -> Option<(Vec<Type<'db>>, Type<'db>, bool, Option<u32>)> {
+    // Keep `tid`'s type parameters as variables so the caller can substitute
+    // the declaring class's type arguments.
+    let cls_param_names_owned: Vec<(String, u16)> =
+        vlie_hir::class_type_params(ctx.db, ctx.view, tid)
+            .iter()
+            .enumerate()
+            .map(|(i, tp)| (tp.name.to_string(), i as u16))
+            .collect();
+    let cls_param_names: Vec<(&str, u16)> = cls_param_names_owned
+        .iter()
+        .map(|(s, i)| (s.as_str(), *i))
+        .collect();
+    let declaring = match tid.origin(ctx.db) {
+        DeclOrigin::Source(file) => Some(vlie_resolve::file_import_map(
+            ctx.db,
+            ctx.db.lookup_file(file)?,
+        )),
+        _ => None,
+    };
+    let fim = declaring.as_deref().unwrap_or_else(|| ctx.fim());
+    let resolve_ref = |r: &vlie_def::TypeRef| -> Type<'db> {
+        let ty = if cls_param_names.is_empty() {
+            resolve_type_ref_impl(ctx.db, fim, r)
+        } else {
+            resolve_type_ref_with_type_params(ctx.db, fim, r, &cls_param_names, tid, None)
+        };
+        crate::context::canonicalize_type_in_view(ctx.db, ctx.view, ty)
+    };
+
+    if let DeclOrigin::Source(file_id) = tid.origin(ctx.db) {
+        use vlie_def::{MemberItem, Modifiers, class_item_for_fqn};
+        let sf = ctx.db.lookup_file(file_id)?;
+        let tree = ctx.declarations(sf);
+        let owner_fqn = tid.fqn(ctx.db);
+        let cls = class_item_for_fqn(tree, &owner_fqn)?;
+        for (idx, member) in cls.members.iter().enumerate() {
+            if method_name == "new"
+                && let MemberItem::Constructor(c) = member
+            {
+                let params: Vec<Type<'db>> =
+                    c.params.iter().map(|p| resolve_ref(&p.type_ref)).collect();
+                return Some((
+                    params,
+                    constructor_ref_result(ctx, tid),
+                    true,
+                    Some(idx as u32),
+                ));
+            }
+            if let MemberItem::Method(m) = member
+                && m.name.as_str() == method_name
+            {
+                let params: Vec<Type<'db>> =
+                    m.params.iter().map(|p| resolve_ref(&p.type_ref)).collect();
+                let ret = m
+                    .return_type
+                    .as_ref()
+                    .map(resolve_ref)
+                    .unwrap_or_else(|| Type::new_unit(ctx.db));
+                let is_static = m.modifiers.contains(Modifiers::STATIC);
+                return Some((params, ret, is_static, Some(idx as u32)));
+            }
+        }
+        // A class that declares no constructor has the default one, which
+        // takes no argument (JLS 8.8.9), and a record the canonical one,
+        // which takes its components (JLS 8.10.4). Neither is a member.
+        if method_name == "new"
+            && !cls
+                .members
+                .iter()
+                .any(|m| matches!(m, MemberItem::Constructor(_)))
+        {
+            let params: Vec<Type<'db>> = match cls.kind {
+                vlie_def::ClassKind::Class => Vec::new(),
+                vlie_def::ClassKind::Record => cls
+                    .record_components
+                    .iter()
+                    .map(|p| resolve_ref(&p.type_ref))
+                    .collect(),
+                _ => return None,
+            };
+            return Some((params, constructor_ref_result(ctx, tid), true, None));
+        }
+        return None;
+    }
+
+    use vlie_def::MemberDeclKind;
+    let decl = ctx.type_decl(tid);
+    if method_name == "new" {
+        let m = decl
+            .members(ctx.db)
+            .iter()
+            .find(|m| matches!(m.kind, MemberDeclKind::Constructor { .. }))?
+            .clone();
+        let params: Vec<Type<'db>> = decl
+            .member_param_type_refs(ctx.db, m.member_index)
+            .iter()
+            .map(resolve_ref)
+            .collect();
+        return Some((
+            params,
+            constructor_ref_result(ctx, tid),
+            true,
+            Some(m.member_index),
+        ));
+    }
+    let m = decl
+        .members_by_name(ctx.db, &vlie_def::Name::new(method_name))
+        .iter()
+        .find(|m| matches!(m.kind, MemberDeclKind::Method { .. }))?
+        .clone();
+    let params: Vec<Type<'db>> = decl
+        .member_param_type_refs(ctx.db, m.member_index)
+        .iter()
+        .map(resolve_ref)
+        .collect();
+    let ret = decl
+        .member_type_ref(ctx.db, m.member_index)
+        .map(|r| resolve_ref(&r))
+        .unwrap_or_else(|| Type::new_unit(ctx.db));
+    let is_static = m.modifiers.contains(vlie_def::Modifiers::STATIC);
+    Some((params, ret, is_static, Some(m.member_index)))
+}
+
+// ── Lambda inference ─────────────────────────────────────────────────────
+
+/// Infer a lambda body while tracking lambda nesting, so `return` statements
+/// inside it are not checked against the enclosing method's return type
+/// (a `return` in a lambda returns from the lambda).
+/// The type a Java lambda's result has where it informs a variable of the
+/// function type's result: a numeric literal's standalone type, `int` for
+/// `p -> 1` (JLS 15.28), which the inference boxes, so `ss.map(p -> 1)`
+/// is a `Stream<Integer>` and not a stream of nothing known. Only the slot
+/// a postponed or unknown variable holds is refined from it; a proper
+/// result still checks the literal against itself, constant narrowing
+/// included.
+fn standalone_result<'db>(ctx: &InferenceContext<'db>, ty: InferTy<'db>) -> InferTy<'db> {
+    match ty {
+        InferTy::IntLiteral
+        | InferTy::LongLiteral
+        | InferTy::FloatLiteral
+        | InferTy::DoubleLiteral => InferTy::Resolved(super::overload::arg_type(ctx, &ty)),
+        other => other,
+    }
+}
+
+fn is_kotlin_local_function<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> bool {
+    ctx.bwsm
+        .source_map
+        .expr_map_back
+        .get(lambda)
+        .and_then(|p| p.as_ref())
+        .is_some_and(|ptr| {
+            matches!(
+                ptr.kind,
+                vlie_common::SyntaxKind::KT_ANONYMOUS_FUN_EXPR
+                    | vlie_common::SyntaxKind::KT_FUN_DECL
+            )
+        })
+}
+
+/// Whether a Kotlin `fun` expression or local `fun` is written with a block
+/// body (`fun f() { ... }`) rather than an expression body (`fun f() = e`).
+/// The source node decides, because an expression body such as
+/// `when (val x = e) { ... }` also lowers to a synthetic `Expr::Block`.
+fn is_block_body<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> bool {
+    let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
+        return false;
+    };
+    ctx.bwsm
+        .source_map
+        .expr_map_back
+        .get(body)
+        .and_then(|p| p.as_ref())
+        .is_some_and(|ptr| ptr.kind == vlie_common::SyntaxKind::KT_BLOCK)
+}
+
+/// Save the facts available on entry and collect local returns for this body.
+pub(super) fn begin_lambda_body<'db>(
+    ctx: &mut InferenceContext<'db>,
+    lambda: ExprId<'db>,
+    body: ExprId<'db>,
+    in_place: Option<vlie_def::InvocationKind>,
+) {
+    if in_place == Some(vlie_def::InvocationKind::AtLeastOnce) {
+        super::flow::clear_assigned_narrowings(ctx, body);
+    }
+    ctx.refinements.save_top();
+    let kind = if super::flow::is_java(ctx) {
+        LambdaReturnKind::Java
+    } else if is_kotlin_local_function(ctx, lambda) {
+        LambdaReturnKind::KotlinLocalFun {
+            explicit_label: ctx.bwsm.source_map.labeled_exprs.get(&lambda).copied(),
+        }
+    } else {
+        let explicit_label = ctx.bwsm.source_map.labeled_exprs.get(&lambda).copied();
+        let implicit_label = if explicit_label.is_none() {
+            ctx.implicit_lambda_labels.get(&lambda).cloned()
+        } else {
+            None
+        };
+        LambdaReturnKind::KotlinLambda {
+            explicit_label,
+            implicit_label,
+        }
+    };
+    ctx.lambda_return_frames.push(LambdaReturnFrame {
+        lambda,
+        kind,
+        return_exits: Vec::new(),
+        return_tys: Vec::new(),
+    });
+}
+
+/// Join local returns and normal completion, then intersect with entry.
+/// Kotlin keeps smart casts local to the lambda even when a contract
+/// guarantees execution. Writes can still invalidate the caller's facts.
+pub(super) fn finish_lambda_body<'db>(
+    ctx: &mut InferenceContext<'db>,
+    lambda: ExprId<'db>,
+    raw_body_ty: InferTy<'db>,
+) -> InferTy<'db> {
+    let popped = ctx.lambda_return_frames.pop();
+    debug_assert!(
+        popped.as_ref().is_some_and(|f| f.lambda == lambda),
+        "finish_lambda_body pairs with begin_lambda_body"
+    );
+    let Some(frame) = popped else {
+        return raw_body_ty;
+    };
+    let raw_body_diverges = super::flow::is_never(ctx, &raw_body_ty);
+    let mut normal_exit = (!raw_body_diverges).then(|| ctx.refinements.snapshot_top());
+    for (_, exit) in &frame.return_exits {
+        normal_exit = Some(match normal_exit {
+            Some(prev) => crate::refinements::TypeRefinementMap::merge_layers(&prev, Some(exit)),
+            None => exit.clone(),
+        });
+    }
+    if let Some(exit) = normal_exit {
+        ctx.refinements.replace_top(exit);
+    }
+    ctx.refinements.join_saved();
+    if super::flow::is_java(ctx) {
+        return raw_body_ty;
+    }
+    // A block-bodied Kotlin `fun` completes with `Unit`: its last statement
+    // is not its result, unlike a lambda literal's or an expression body's.
+    let completes_with_unit = !raw_body_diverges
+        && matches!(frame.kind, LambdaReturnKind::KotlinLocalFun { .. })
+        && is_block_body(ctx, lambda);
+    let normal_ty = if completes_with_unit {
+        InferTy::Resolved(Type::new_unit(ctx.db))
+    } else {
+        raw_body_ty
+    };
+    let mut combined = (!raw_body_diverges).then_some(normal_ty.clone());
+    for ret_ty in frame.return_tys {
+        // A `return` value has no expected type here beyond its own, so a
+        // numeric literal takes its default type (`return 1` is an `Int`).
+        let ret_ty = standalone_result(ctx, ret_ty);
+        combined = Some(match combined {
+            Some(prev) => super::flow::lub_infer(ctx, prev, ret_ty),
+            None => ret_ty,
+        });
+    }
+    combined.unwrap_or(normal_ty)
+}
+
+/// Record a `return` expression against the innermost matching active lambda
+/// or anonymous-function frame, if any. Returns `true` when the return targets
+/// an active callable frame rather than the root function.
+pub(super) fn record_local_lambda_return<'db>(
+    ctx: &mut InferenceContext<'db>,
+    ret_expr: ExprId<'db>,
+    target: Option<vlie_hir::LabelId>,
+    value_ty: Option<InferTy<'db>>,
+) -> bool {
+    if ctx.lambda_return_frames.is_empty() {
+        return false;
+    }
+    let label_name: Option<&str> = match target {
+        Some(id) => Some(ctx.bwsm.body.labels[id].name.as_str()),
+        None => ctx
+            .bwsm
+            .source_map
+            .unresolved_jump_labels
+            .get(&ret_expr)
+            .map(|s| s.as_str()),
+    };
+    let is_unlabeled = target.is_none() && label_name.is_none();
+    let matched_idx = {
+        let mut found = None;
+        for (idx, frame) in ctx.lambda_return_frames.iter().enumerate().rev() {
+            if is_unlabeled {
+                match &frame.kind {
+                    LambdaReturnKind::Java | LambdaReturnKind::KotlinLocalFun { .. } => {
+                        found = Some(idx);
+                        break;
+                    }
+                    LambdaReturnKind::KotlinLambda { .. } => continue,
+                }
+            } else {
+                match &frame.kind {
+                    LambdaReturnKind::Java => break,
+                    LambdaReturnKind::KotlinLocalFun { explicit_label } => {
+                        if explicit_label.is_some() && *explicit_label == target {
+                            found = Some(idx);
+                        }
+                        // A `return@` cannot cross a Kotlin function boundary.
+                        break;
+                    }
+                    LambdaReturnKind::KotlinLambda {
+                        explicit_label,
+                        implicit_label,
+                    } => {
+                        if let Some(exp) = *explicit_label {
+                            if Some(exp) == target {
+                                found = Some(idx);
+                                break;
+                            }
+                        } else if implicit_label.as_deref() == label_name {
+                            found = Some(idx);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        found
+    };
+    let Some(idx) = matched_idx else {
+        return false;
+    };
+    let snapshot = ctx.refinements.snapshot_top();
+    let try_depth = ctx.refinements.try_depth();
+    let ret_ty = value_ty.unwrap_or_else(|| InferTy::Resolved(Type::new_unit(ctx.db)));
+    let frame = &mut ctx.lambda_return_frames[idx];
+    frame.return_exits.push((try_depth, snapshot));
+    frame.return_tys.push(ret_ty);
+    true
+}
+
+fn infer_lambda_body<'db>(
+    ctx: &mut InferenceContext<'db>,
+    lambda: ExprId<'db>,
+    body: ExprId<'db>,
+) -> InferTy<'db> {
+    ctx.lambda_depth += 1;
+    begin_lambda_body(ctx, lambda, body, None);
+    let raw_ty = infer_expr(ctx, body);
+    let ty = finish_lambda_body(ctx, lambda, raw_ty);
+    ctx.lambda_depth -= 1;
+    ty
+}
+
+/// A block-bodied Java lambda's own actual return type, when its raw
+/// `Expr::Block` type (its tail expression's type, or `Unit` when it has
+/// none) says nothing about what it returns: Java lambda syntax carries no
+/// return-type annotation, so a `return` statement is the *only* place a
+/// value-returning block body's type exists. `Expr::Block`'s own type is
+/// correctly `Unit` for a block that ends in statements rather than a tail
+/// expression (JLS: a block is not itself a value) — but that same `Unit`
+/// silently discarded every `return`'s value here, so a candidate whose
+/// return-position type parameter can only be solved from this lambda's body
+/// (vavr's `Stream.iterate(seed, (Tuple4<...> t) -> { if (...) { return
+/// Tuple.of(...); } else { return Tuple.of(...); } })`) never received it —
+/// `T` fell back to its own bound-derived value instead of the tuple type,
+/// contradicting the `seed` argument's own binding (J10002).
+///
+/// Deliberately narrow: every reachable `return`'s value (mirroring
+/// `collect_reachable_returns`'s scoping — stopping at a nested lambda's own
+/// body) must already be *exactly* the same resolved type (`==` on `Type`,
+/// which is a cheap interned-value comparison, not a subtype walk) — not
+/// merely a least-upper-bound of possibly-divergent branches. A LUB-based
+/// version of this fix regressed rxjava (+34 new J10002 on a corpus already
+/// dominated by a large pre-existing, unrelated regression — see
+/// `project_327_rxjava_ej1002_regression_post_redesign`): synthesizing a
+/// *guessed* common supertype across genuinely different-shaped branches
+/// created a new, real constraint where `Unit`'s silence had never created
+/// one before, and unlike here, that guess was not always right. Requiring
+/// exact agreement only ever adds information that every branch already
+/// independently confirms, so it cannot introduce a wrong bound the way a
+/// LUB guess can.
+///
+/// A body with no `return Expression;` at all has no agreement to reach and is
+/// [`lambda_block_divergent_type`]'s case — `Unit` is the right answer there
+/// only when the body can complete normally.
+fn lambda_block_return_value_type<'db>(
+    ctx: &mut InferenceContext<'db>,
+    body: ExprId<'db>,
+) -> Option<InferTy<'db>> {
+    // Java-only: a Kotlin lambda literal's `return` is a *non-local* return
+    // from the enclosing function (needs a label otherwise), not the
+    // lambda's own value — Kotlin's own last-expression-is-the-value rule
+    // already gives `Expr::Block`'s tail the right answer.
+    if !super::flow::is_java(ctx) || !matches!(ctx.bwsm.body.exprs[body], Expr::Block { .. }) {
+        return None;
+    }
+    let mut values: Vec<ExprId<'db>> = Vec::new();
+    let mut saw_valueless_return = false;
+    collect_reachable_return_values(ctx, body, &mut values, &mut saw_valueless_return);
+    if values.is_empty() {
+        // JLS §15.27.2 asks for *every* return to carry an expression before a
+        // body counts as value-compatible, so a single bare `return;` makes it
+        // void-compatible however the block ends — `() -> { return; }` is a
+        // `Runnable`, not a function that never returns.
+        if saw_valueless_return {
+            return None;
+        }
+        return lambda_block_divergent_type(ctx, body);
+    }
+    // A generic call among the results has no type of its own yet: its
+    // variables take what the lambda's target asks (JLS 18.5.2), so its
+    // standalone type is no bound to join with the others.
+    let poly_result = values
+        .iter()
+        .any(|v| super::call::is_poly_argument(ctx, *v));
+    let mut types: Vec<Type<'db>> = Vec::with_capacity(values.len());
+    for v in values {
+        // A literal's type is still a literal marker here, `21` an
+        // `IntLiteral`; resolving it gives the type the literal has, `int`.
+        types.push(match ctx.expr_ty(v) {
+            InferTy::Resolved(t) => t,
+            InferTy::Var(_) => return None,
+            literal => ctx.table.resolve_completely(literal, None, ctx.db),
+        });
+    }
+    // The null type lies below every reference type (JLS 4.1), so a
+    // `return null;` beside `return (Registrar) value;` constrains the result
+    // no further: the body returns a `Registrar`. Read as a disagreement, it
+    // left the body its block's `void`, and `map(v -> { ... })` typed the
+    // stream's element `void` (micronaut's `TimeConverterRegistrarTest`).
+    let is_null = |t: &Type<'db>| matches!(t.kind(ctx.db), TypeKind::Never);
+    if types.iter().any(|t| !is_null(t)) {
+        types.retain(|t| !is_null(t));
+    }
+    agreed_return_type(ctx, &types).or_else(|| {
+        // JLS 18.2.1: each result expression constrains the return type on
+        // its own, so `return row;` and `return row + 1;` bound it by
+        // `Integer` both, a primitive result through boxing. Results that
+        // agree once boxed take the boxed type.
+        let boxed: Vec<Type<'db>> = types
+            .iter()
+            .map(|t| match t.kind(ctx.db) {
+                TypeKind::Primitive(p) => {
+                    crate::subtype_checker::primitives::boxed_type(*p, ctx.db, ctx.view)
+                }
+                _ => *t,
+            })
+            .collect();
+        agreed_return_type(ctx, &boxed).or_else(|| {
+            // Results of different reference types bound the return type
+            // each from below, so it is at least their least upper bound
+            // (JLS 4.10.4), not the block's `void`.
+            let references = !poly_result
+                && boxed.iter().all(|t| {
+                    matches!(
+                        t.kind(ctx.db),
+                        TypeKind::Applied { .. } | TypeKind::Array(_) | TypeKind::TypeParam { .. }
+                    ) && !t.has_error(ctx.db)
+                });
+            if !references {
+                return None;
+            }
+            if boxed.is_empty() {
+                return None;
+            }
+            let lub = crate::SubtypeChecker::new(ctx.db, ctx.view).jls_lub(&boxed);
+            Some(InferTy::Resolved(lub))
+        })
+    })
+}
+
+/// The one type every result expression of a lambda body has, compared
+/// with nullability stripped throughout, or `None` when two differ.
+fn agreed_return_type<'db>(
+    ctx: &InferenceContext<'db>,
+    types: &[Type<'db>],
+) -> Option<InferTy<'db>> {
+    let mut agreed: Option<(Type<'db>, Type<'db>)> = None;
+    for &t in types {
+        // Structural agreement only, nullability stripped throughout (not
+        // just at the top level: two branches independently solving the
+        // same generic factory call in different argument order —
+        // `Tuple.of(t._1, t._2, m1, m2)` vs `Tuple.of(m1, m2, t._3, t._4)`
+        // — can disagree on a *nested* type argument's inferred
+        // nullability without disagreeing on the type that actually
+        // matters here, and Java's type system reads no nullability).
+        let stripped = t.with_nullability_stripped(ctx.db);
+        match agreed {
+            None => agreed = Some((t, stripped)),
+            Some((_, prev)) if prev == stripped => {}
+            Some(_) => return None,
+        }
+    }
+    agreed.map(|(t, _)| InferTy::Resolved(t))
+}
+
+/// The return type of a Java block lambda whose body has no result expression
+/// at all, or `None` when the block's own `Unit` is already the right answer.
+///
+/// JLS §15.27.2 splits these two cases and they need opposite treatment. A body
+/// with no `return Expression;` is *void-compatible* when it can complete
+/// normally — `{ int x = 1; }`, every `Runnable` in the corpus — and `void` is
+/// genuinely its return type, which is what `Expr::Block`'s `Unit` already
+/// says. The same body is instead *value-compatible* when it cannot complete
+/// normally — `{ throw new Error(); }`, `{ while (true) { } }` — and is then
+/// compatible with *every* function type: §18.2.1 reduces
+/// ‹LambdaExpression → T› to one constraint per result expression, so a body
+/// with none reduces to `true` and says nothing whatsoever about the return
+/// type. `Unit` is a wrong fact there, not a missing one: carried into the
+/// lambda's recorded function type it binds the callee's return-position type
+/// parameter to `void`, which then fails that parameter's own declared bound
+/// (J10003) — vavr's `Function0.lift(() -> { while(true); })` and
+/// `Either.map(v -> { throw new IllegalStateException(); })`.
+///
+/// The bottom type is what says "nothing" in this lattice: `Never` is a subtype
+/// of every type (`SubtypeChecker`'s rule 3), so it satisfies any bound and
+/// leaves the variable free to solve from its other bounds — the declared one,
+/// per §18.1.3/§18.4 — which is the instantiation javac arrives at. It is also
+/// simply the truth about a function that never returns, and the type this walk
+/// already assigns the diverging expression itself.
+///
+/// "Cannot complete normally" is read off that recorded type rather than
+/// recomputed: §14.21 says a non-empty block cannot complete normally iff its
+/// last statement cannot, and inference already types a diverging statement
+/// non-null `Never` — the signal `flow::is_never` reads to decide an `if`/`else`
+/// arm diverges. A block with a tail expression has a value already and never
+/// reaches here.
+pub(super) fn lambda_block_divergent_type<'db>(
+    ctx: &InferenceContext<'db>,
+    body: ExprId<'db>,
+) -> Option<InferTy<'db>> {
+    if super::flow::is_java(ctx) {
+        return super::overload::block_cannot_complete_normally(ctx, body)
+            .then(|| InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull)));
+    }
+    let Expr::Block { stmts, tail, .. } = &ctx.bwsm.body.exprs[body] else {
+        return None;
+    };
+    if tail.is_some() {
+        return None;
+    }
+    let vlie_hir::Stmt::Expr(last) = ctx.bwsm.body.stmts[*stmts.last()?] else {
+        return None;
+    };
+    let ty = ctx.expr_ty(last);
+    super::flow::is_never(ctx, &ty).then_some(ty)
+}
+
+/// Every `return`'s *value* expression reachable from `root` without
+/// crossing into a nested lambda's own body — see
+/// [`lambda_block_return_value_type`]'s doc comment for why this walk exists,
+/// and `collect_reachable_returns` (`walk/overload.rs`) for the identical
+/// traversal shape it mirrors.
+/// Sets `saw_valueless_return` when it passes a bare `return;`, which decides
+/// nothing about the value type but does decide, per JLS §15.27.2, that the
+/// body is void-compatible rather than value-compatible.
+/// The result expressions of a Java lambda whose body is `body` (JLS
+/// 15.27.2): an expression body itself, or the value of each `return` of a
+/// value-compatible block body. `None` for a block with no `return` value or
+/// with a `return;`.
+pub(super) fn lambda_result_expressions<'db>(
+    ctx: &InferenceContext<'db>,
+    body: ExprId<'db>,
+) -> Option<Vec<ExprId<'db>>> {
+    if !matches!(ctx.bwsm.body.exprs[body], Expr::Block { .. }) {
+        return Some(vec![body]);
+    }
+    let mut values = Vec::new();
+    let mut saw_valueless_return = false;
+    collect_reachable_return_values(ctx, body, &mut values, &mut saw_valueless_return);
+    (!values.is_empty() && !saw_valueless_return).then_some(values)
+}
+
+fn collect_reachable_return_values<'db>(
+    ctx: &InferenceContext<'db>,
+    root: ExprId<'db>,
+    out: &mut Vec<ExprId<'db>>,
+    saw_valueless_return: &mut bool,
+) {
+    use vlie_hir::{HirNode, each_child};
+    let mut stack = vec![HirNode::Expr(root)];
+    while let Some(node) = stack.pop() {
+        if let HirNode::Expr(id) = node {
+            match &ctx.bwsm.body.exprs[id] {
+                Expr::Return { value: Some(v), .. } => {
+                    out.push(*v);
+                    continue;
+                }
+                Expr::Return { value: None, .. } => {
+                    *saw_valueless_return = true;
+                    continue;
+                }
+                Expr::Lambda { .. } => continue,
+                _ => {}
+            }
+        }
+        each_child(&ctx.bwsm.body, node, |child| stack.push(child));
+    }
+}
+
+/// Schedule a lambda in the non-recursive walk.
+///
+/// Cases A (all param types explicit) and B (param types from the expected
+/// function/SAM type) evaluate the body inline, so they bind the parameters,
+/// then schedule the body (with the return type as expected and the
+/// lambda-nesting depth raised and a [`LambdaFrame`] pushed for its
+/// duration), then build the function type in [`post_lambda`]. Case C
+/// defers the body to Phase 2 ([`infer_lambda_deferred`]), which the entry
+/// driver runs as a separate top-level walk, so nothing is scheduled here.
+pub(super) fn schedule_lambda<'db>(
+    ctx: &mut InferenceContext<'db>,
+    stack: &mut Vec<Step<'db>>,
+    expr_id: ExprId<'db>,
+    params: &[vlie_hir::PatId<'db>],
+    param_types: &[Option<vlie_def::TypeRef>],
+    return_type: Option<&vlie_def::TypeRef>,
+    body: ExprId<'db>,
+) {
+    // `param_types.len() == params.len()` guards against `param_types`
+    // having fewer entries than `params` (a lambda with implicit-typed
+    // parameters `c -> ...`) — `Iterator::all` is vacuously true on a
+    // shorter-than-`params` slice, which would wrongly take the
+    // all-types-known Case A below with zero parameters actually bound. A
+    // `var` parameter is implicitly typed (JLS 15.27.1), its type the
+    // target's like a bare one's.
+    let all_explicit = param_types.len() == params.len()
+        && param_types
+            .iter()
+            .all(|pt| pt.as_ref().is_some_and(|t| !t.is_var()));
+
+    // A param-less lambda (`{ add(x) }`) makes `all_explicit` vacuously true,
+    // so Case A must still pick up a receiver from the expected type — the
+    // exact shape a zero-parameter builder lambda (`buildList { add(x) }`)
+    // takes. Bind it into `lambda_receiver_scopes` so a bare call in the
+    // body can resolve against it (see that field's doc comment).
+    let expected_recv = ctx
+        .current_expected()
+        .and_then(|e| extract_function_type(e, ctx))
+        .and_then(|(recv, _, _, _)| recv);
+    if let Some(recv) = expected_recv
+        && let Some(scope_idx) = ctx.bwsm.scopes.expr_scopes.get(&body).copied()
+    {
+        ctx.lambda_receiver_scopes.insert(scope_idx, recv);
+    }
+
+    // The expected return type this lambda argument was pushed with, if any
+    // — read once, up front, for every case below to record a return-
+    // position postponed binding against once the body finishes (see
+    // `record_lambda_return_postponed_bindings`'s own doc comment). A plain
+    // no-op whenever that expected return doesn't itself carry a
+    // `Postponed` marker anywhere in its structure — recorded regardless of
+    // which case ends up handling this lambda.
+    let expected_ret_for_postponed: Option<Type<'db>> =
+        ctx.current_expected().cloned().and_then(|e| {
+            if let Some((_, _, ret, _)) = extract_function_type(&e, ctx) {
+                Some(ret)
+            } else if let InferTy::Resolved(t) = e {
+                extract_sam_signature(t, ctx).map(|(_, ret)| ret)
+            } else {
+                None
+            }
+        });
+
+    // Case A: all param types explicit — bind params and schedule the body.
+    // The types are written in the body, so they resolve in its scope (JLS
+    // 6.5.5.1): jenkins' `(SearchResult r) -> ..` names a member type of the
+    // enclosing class, which the file's imports alone don't see.
+    if all_explicit {
+        let at = ctx.expr_position(expr_id);
+        let mut param_tys: Vec<Type<'db>> = Vec::new();
+        for (pat_id, type_ref_opt) in params.iter().zip(param_types.iter()) {
+            let ty = type_ref_opt
+                .as_ref()
+                .map(|tr| super::resolve::resolve_type_ref_in_body_scope(ctx, tr, at))
+                .unwrap_or_else(|| Type::new_error(ctx.db));
+            param_tys.push(ty);
+            infer_pat(ctx, *pat_id, InferTy::Resolved(ty));
+        }
+        let ret_expected = return_type.map(|tr| {
+            InferTy::Resolved(super::resolve::resolve_type_ref_in_body_scope(ctx, tr, at))
+        });
+        if let Some(target) = expected_ret_for_postponed {
+            ctx.lambda_targets.insert(expr_id, target);
+        }
+        ctx.lambda_depth += 1;
+        ctx.lambda_frames.push((
+            expr_id,
+            LambdaFrame::Explicit {
+                receiver: expected_recv,
+                params: param_tys,
+                declared_ret: ret_expected.clone(),
+                postponed_target: expected_ret_for_postponed,
+            },
+        ));
+        let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
+        begin_lambda_body(ctx, expr_id, body, in_place);
+        push_post(stack, PostStep::Expr(expr_id));
+        // JLS 15.27.3: the body's target is the function type's result. A
+        // Java lambda declares none, so it comes from the expected type; a
+        // `() -> new NodeList<>()` takes this case and left its diamond with
+        // no target.
+        super::drive::sched_body(
+            stack,
+            body,
+            ret_expected.or(expected_ret_for_postponed.map(InferTy::Resolved)),
+        );
+        return;
+    }
+
+    // Case B: param types from the expected context.
+    if let Some(expected) = ctx.current_expected().cloned() {
+        if let Some((recv, expected_params, expected_ret, suspend)) =
+            extract_function_type(&expected, ctx)
+            && expected_params.len() == params.len()
+        {
+            for (pat_id, pty) in params.iter().zip(expected_params.iter()) {
+                infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
+            }
+            ctx.lambda_targets.insert(expr_id, expected_ret);
+            ctx.lambda_depth += 1;
+            ctx.lambda_frames.push((
+                expr_id,
+                LambdaFrame::FunctionType {
+                    receiver: recv,
+                    params: expected_params.to_vec(),
+                    ret: expected_ret,
+                    suspend,
+                },
+            ));
+            let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
+            begin_lambda_body(ctx, expr_id, body, in_place);
+            push_post(stack, PostStep::Expr(expr_id));
+            super::drive::sched_body(stack, body, Some(InferTy::Resolved(expected_ret)));
+            return;
+        } else if let InferTy::Resolved(expected_ty) = expected
+            && let Some((sam_params, sam_ret)) = extract_sam_signature(expected_ty, ctx)
+            && sam_params.len() == params.len()
+        {
+            for (pat_id, pty) in params.iter().zip(sam_params.iter()) {
+                infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
+            }
+            ctx.lambda_targets.insert(expr_id, sam_ret);
+            ctx.lambda_depth += 1;
+            ctx.lambda_frames.push((
+                expr_id,
+                LambdaFrame::Sam {
+                    target: expected_ty,
+                    ret: sam_ret,
+                },
+            ));
+            let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
+            begin_lambda_body(ctx, expr_id, body, in_place);
+            push_post(stack, PostStep::Expr(expr_id));
+            super::drive::sched_body(stack, body, Some(InferTy::Resolved(sam_ret)));
+            return;
+        }
+    }
+
+    // Case C: defer — fresh Var params, push to the deferred list, record a
+    // fresh Var. The body is not scheduled here; Phase 2 re-infers it.
+    let refinements = ctx.refinements.snapshot_top();
+    super::flow::clear_assigned_narrowings(ctx, body);
+    let param_vars: Vec<InferTy<'_>> = params.iter().map(|_| ctx.table.fresh_var()).collect();
+    for (pat_id, var) in params.iter().zip(param_vars.iter()) {
+        infer_pat(ctx, *pat_id, var.clone());
+    }
+    ctx.deferred_lambdas.push(crate::context::DeferredLambda {
+        expr_id,
+        visit_count: 0,
+        refinements,
+    });
+    let var = ctx.table.fresh_var();
+    ctx.in_progress.record_expr(expr_id, var);
+}
+
+/// A lambda's step once its body is typed: leave the lambda and record its
+/// type from the frame [`schedule_lambda`] pushed for it.
+pub(super) fn post_lambda<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    body: ExprId<'db>,
+) {
+    ctx.lambda_depth -= 1;
+    // Lambdas nest, and each one's body completes before its enclosing
+    // lambda's, so the top frame is this lambda's: `schedule_lambda` pushed
+    // it with the post step that runs here.
+    let popped = ctx.lambda_frames.pop();
+    debug_assert!(
+        popped
+            .as_ref()
+            .is_some_and(|(lambda, _)| *lambda == expr_id),
+        "post_lambda runs for the lambda whose frame is on top"
+    );
+    let Some((_, frame)) = popped else {
+        return;
+    };
+    let raw_body_ty = ctx.expr_ty(body);
+    let effective_body_ty = finish_lambda_body(ctx, expr_id, raw_body_ty);
+    let body_ty = lambda_block_return_value_type(ctx, body).unwrap_or(effective_body_ty);
+    let ty = match frame {
+        LambdaFrame::Explicit {
+            params,
+            receiver,
+            declared_ret,
+            postponed_target,
+        } => {
+            let body_ty = if super::flow::is_java(ctx) {
+                standalone_result(ctx, body_ty)
+            } else {
+                body_ty
+            };
+            if let Some(expected_ret) = postponed_target
+                && let InferTy::Resolved(actual_ret) = body_ty
+            {
+                super::call::record_lambda_return_postponed_bindings(ctx, expected_ret, actual_ret);
+            }
+            let ret_ty = declared_ret
+                .map(|t| match t {
+                    InferTy::Resolved(ty) => ty,
+                    _ => Type::new_error(ctx.db),
+                })
+                .unwrap_or_else(|| match body_ty {
+                    InferTy::Resolved(t) => t,
+                    _ => Type::new_error(ctx.db),
+                });
+            Type::new(
+                ctx.db,
+                TypeKind::Function {
+                    receiver,
+                    params: params.into_boxed_slice(),
+                    ret: ret_ty,
+                    suspend: false,
+                },
+                Nullability::NotNull,
+            )
+        }
+        LambdaFrame::FunctionType {
+            receiver,
+            params,
+            ret,
+            suspend,
+        } => {
+            if let InferTy::Resolved(actual_ret) = body_ty {
+                super::call::record_lambda_return_postponed_bindings(ctx, ret, actual_ret);
+            }
+            let ret_ty = match body_ty {
+                InferTy::Resolved(t) => t,
+                _ => ret,
+            };
+            Type::new(
+                ctx.db,
+                TypeKind::Function {
+                    receiver,
+                    params: params.into_boxed_slice(),
+                    ret: ret_ty,
+                    suspend,
+                },
+                Nullability::NotNull,
+            )
+        }
+        LambdaFrame::Sam { target, ret } => {
+            let body_ty = standalone_result(ctx, body_ty);
+            if let InferTy::Resolved(actual_ret) = body_ty {
+                super::call::record_lambda_return_postponed_bindings(ctx, ret, actual_ret);
+            }
+            // Return the SAM interface type (not a function type), but
+            // let the body's own concretely-inferred return type refine
+            // whichever interface type argument the SAM method's return
+            // position left unconstrained — mirroring the function-type
+            // case, which already lets the body win over an unconstrained
+            // expected return.
+            refine_sam_return_type_arg(ctx, target, ret, &body_ty)
+        }
+    };
+    ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
+}
+
+/// JLS 15.27.3: a lambda is compatible with its target function type only
+/// when its body gives the result that type expects. Against a `void` result
+/// an expression body must be a statement expression and no `return` may
+/// carry a value; against a value result an expression body may not be
+/// `void`, every `return` carries a value, and each value is in an
+/// assignment context whose target is the result type. A target whose result
+/// is still unsolved, or holds an error, is left alone.
+pub(super) fn check_java_lambda_congruence<'db>(ctx: &mut InferenceContext<'db>) {
+    let before = ctx.in_progress.diagnostics.len();
+    check_each_java_lambda(ctx);
+    // A lambda checked as its generic invocation's argument against the
+    // parameter the invocation's completion instantiated fails that
+    // invocation's inference in javac, which reports it at the invocation
+    // (`infer.no.conforming.assignment.exists`).
+    let sites: Vec<(rowan::TextRange, rowan::TextSize)> = ctx
+        .lambda_inference_sites
+        .iter()
+        .filter_map(|(&lambda, &call)| {
+            let at = *ctx.java_sites().invocation_positions.get(&call)?;
+            Some((ctx.expr_range(lambda), at))
+        })
+        .collect();
+    if sites.is_empty() {
+        return;
+    }
+    for i in before..ctx.in_progress.diagnostics.len() {
+        let d = &ctx.in_progress.diagnostics[i];
+        if d.kind != vlie_common::DiagnosticKind::LambdaBodyIncompatible {
+            continue;
+        }
+        if let Some((_, at)) = sites
+            .iter()
+            .find(|(range, _)| range.contains_range(d.range))
+        {
+            ctx.in_progress.diagnostics[i] = d.clone().with_reported_at(*at);
+        }
+    }
+}
+
+/// [`check_java_lambda_congruence`] over each lambda, at the lambda.
+fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
+    use vlie_hir::{HirNode, each_child};
+    let targets: Vec<(ExprId<'db>, Type<'db>)> =
+        ctx.lambda_targets.iter().map(|(&l, &t)| (l, t)).collect();
+    for (lambda, target) in targets {
+        if target.has_error(ctx.db) {
+            continue;
+        }
+        // An unsolved result is still some type, never `void`, which is all
+        // the shape of a body is read against (J10007).
+        let unsolved = type_is_unsolved(ctx, target);
+        let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
+            continue;
+        };
+        let void_target = matches!(target.kind(ctx.db), TypeKind::Unit);
+        let report = |ctx: &mut InferenceContext<'db>, at: ExprId<'db>, why: String| {
+            let range = ctx.expr_diagnostic_range(at);
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::LambdaBodyIncompatible,
+                    range,
+                    [smol_str::SmolStr::new(why)],
+                ));
+        };
+        if matches!(ctx.bwsm.body.exprs[body], Expr::Block { .. }) {
+            // The body's own `return`s, not those of a lambda inside it.
+            let mut returns: Vec<(ExprId<'db>, Option<ExprId<'db>>)> = Vec::new();
+            let mut work = vec![HirNode::Expr(body)];
+            while let Some(node) = work.pop() {
+                if let HirNode::Expr(e) = node {
+                    match &ctx.bwsm.body.exprs[e] {
+                        Expr::Lambda { .. } => continue,
+                        Expr::Return { value, .. } => returns.push((e, *value)),
+                        _ => {}
+                    }
+                }
+                each_child(&ctx.bwsm.body, node, |c| work.push(c));
+            }
+            // An argument of an invocation with one candidate meets that
+            // candidate's function type alone, and javac reports a body that
+            // misses its result as the candidate's inapplicability, at the
+            // lambda (`Resolve.InapplicableSymbolError` in the compact form
+            // `MethodResolutionDiagHelper` rewrites it to).
+            let lone =
+                lambda_is_argument(ctx, lambda) && ctx.lone_candidate_lambdas.contains(&lambda);
+            // An argument whose body returns a value on one path and none on
+            // another is neither void- nor value-compatible (JLS 15.27.2).
+            // javac reads that shape while it checks an implicitly typed
+            // argument against a candidate whose function type returns a
+            // value, and reports it there (J10007, the structural check of
+            // `DeferredAttr`); an explicitly typed one is attributed in full,
+            // and a `void` function type sees only the unexpected value.
+            if returns.iter().any(|(_, v)| v.is_some())
+                && returns.iter().any(|(_, v)| v.is_none())
+                && lambda_is_argument(ctx, lambda)
+            {
+                if !void_target && lambda_is_implicitly_typed(ctx, lambda) {
+                    let range = ctx.expr_diagnostic_range(body);
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_common::Diagnostic::new(
+                            vlie_common::DiagnosticKind::LambdaBodyNeitherValueNorVoidCompatible,
+                            range,
+                        ));
+                }
+                if lone && !unsolved {
+                    let why = if void_target {
+                        "unexpected return value"
+                    } else {
+                        "missing return value"
+                    };
+                    report(ctx, lambda, why.to_string());
+                }
+                continue;
+            }
+            if unsolved {
+                continue;
+            }
+            for &(ret, value) in &returns {
+                match (void_target, value) {
+                    (true, Some(v)) => report(ctx, v, "unexpected return value".to_string()),
+                    (false, None) => {
+                        let at = if lone { lambda } else { ret };
+                        report(ctx, at, "missing return value".to_string());
+                    }
+                    (false, Some(v)) => {
+                        let value_ty = ctx.expr_ty(v);
+                        super::flow::check_java_conversion(
+                            ctx,
+                            v,
+                            &value_ty,
+                            &InferTy::Resolved(target),
+                            super::flow::Conversion::LambdaReturn,
+                        );
+                    }
+                    (true, None) => {}
+                }
+            }
+            // A body with no `return` that completes normally gives no value
+            // where one is expected.
+            if !void_target
+                && returns.is_empty()
+                && (lone || !lambda_is_argument(ctx, lambda))
+                && block_completes_plainly(ctx, body)
+            {
+                report(ctx, lambda, "missing return value".to_string());
+            }
+            continue;
+        }
+        if unsolved {
+            continue;
+        }
+        let body_ty = ctx.expr_ty(body);
+        let body_is_void =
+            matches!(&body_ty, InferTy::Resolved(t) if matches!(t.kind(ctx.db), TypeKind::Unit));
+        if void_target {
+            let statement = matches!(
+                ctx.bwsm.body.exprs[body],
+                Expr::Call { .. }
+                    | Expr::New { .. }
+                    | Expr::NewAnonymous { .. }
+                    | Expr::Assign { .. }
+                    | Expr::CompoundAssign { .. }
+                    | Expr::PreIncrement { .. }
+                    | Expr::PreDecrement { .. }
+                    | Expr::PostIncrement { .. }
+                    | Expr::PostDecrement { .. }
+            );
+            // A conditional or `switch` expression is a poly expression
+            // whose result can't be `void` (JLS 15.25, 15.28.1), which
+            // javac reports as a bad return type rather than as no
+            // statement expression.
+            if lambda_body_is_conditional(ctx, lambda) {
+                report(
+                    ctx,
+                    body,
+                    "a conditional or switch expression can't be 'void'".to_string(),
+                );
+                continue;
+            }
+            // A parenthesized statement expression is no statement
+            // expression either (JLS 14.8).
+            if !statement
+                || ctx
+                    .java_sites()
+                    .parenthesized_lambda_bodies
+                    .contains(&lambda)
+            {
+                let range = ctx.expr_diagnostic_range(body);
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::new(
+                        vlie_common::DiagnosticKind::LambdaBodyNotStatementExpression,
+                        range,
+                    ));
+            }
+        } else if body_is_void {
+            let want = ctx.type_printer().display_type(target);
+            report(ctx, body, format!("'void' cannot be converted to '{want}'"));
+        } else {
+            super::flow::check_java_conversion(
+                ctx,
+                body,
+                &body_ty,
+                &InferTy::Resolved(target),
+                super::flow::Conversion::LambdaReturn,
+            );
+        }
+    }
+}
+
+/// Whether the block `body` plainly completes normally (JLS 14.22): it has no
+/// tail, and each of its statements is a local variable declaration or a
+/// statement expression, none of which can stop it.
+fn block_completes_plainly<'db>(ctx: &InferenceContext<'db>, body: ExprId<'db>) -> bool {
+    let Expr::Block { stmts, tail, .. } = &ctx.bwsm.body.exprs[body] else {
+        return false;
+    };
+    tail.is_none()
+        && stmts.iter().all(|&s| match ctx.bwsm.body.stmts[s] {
+            vlie_hir::Stmt::Let { .. } => true,
+            vlie_hir::Stmt::Expr(e) => matches!(
+                ctx.bwsm.body.exprs[e],
+                Expr::Call { .. }
+                    | Expr::New { .. }
+                    | Expr::Assign { .. }
+                    | Expr::CompoundAssign { .. }
+                    | Expr::PreIncrement { .. }
+                    | Expr::PreDecrement { .. }
+                    | Expr::PostIncrement { .. }
+                    | Expr::PostDecrement { .. }
+            ),
+        })
+}
+
+/// Whether the Java lambda `lambda`, with any parentheses around it, is an
+/// argument of an invocation.
+fn lambda_is_argument<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> bool {
+    ctx.java_sites().argument_lambdas.contains(&lambda)
+}
+
+/// Whether the lambda `lambda` declares no parameter types, or declares
+/// them with `var` (JLS 15.27.1): an implicitly typed lambda, whose
+/// parameters take their types from the target.
+pub(super) fn lambda_is_implicitly_typed<'db>(
+    ctx: &InferenceContext<'db>,
+    lambda: ExprId<'db>,
+) -> bool {
+    let Expr::Lambda { param_types, .. } = &ctx.bwsm.body.exprs[lambda] else {
+        return false;
+    };
+    param_types.iter().all(|t| match t {
+        None => true,
+        Some(vlie_def::TypeRef::Named {
+            qualifier,
+            name,
+            type_args,
+            ..
+        }) => qualifier.is_empty() && type_args.is_empty() && name.as_str() == "var",
+        Some(_) => false,
+    })
+}
+
+/// Whether the body of the Java lambda `lambda` is written as a
+/// conditional or a `switch` expression.
+fn lambda_body_is_conditional<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> bool {
+    ctx.java_sites().conditional_lambda_bodies.contains(&lambda)
+}
+
+pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
+    // Phase 2: if the lambda's type was unified with a concrete Function type since deferral,
+    // re-analyze the body so sub-expressions get correct types.
+    let current = ctx.in_progress.expr_tys.get(expr_id).cloned();
+    let resolved = current.map(|ty| ctx.table.shallow_resolve(ty));
+
+    let fn_params_ret = resolved.and_then(|ty| match ty {
+        InferTy::Resolved(t) => match t.kind(ctx.db) {
+            TypeKind::Function { params, ret, .. } => Some((params.to_vec(), ret)),
+            _ => None,
+        },
+        _ => None,
+    });
+
+    let Some((fn_params, fn_ret)) = fn_params_ret else {
+        return;
+    };
+
+    let expr = ctx.bwsm.body.exprs[expr_id].clone();
+    let Expr::Lambda { params, body, .. } = expr else {
+        return;
+    };
+
+    // Bind params to their now-known types and re-infer the body.
+    for (pat_id, pty) in params.iter().zip(fn_params.iter()) {
+        infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
+    }
+    ctx.lambda_targets.insert(expr_id, *fn_ret);
+    ctx.push_expected(Some(InferTy::Resolved(*fn_ret)));
+    ctx.push_return_target(Some(InferTy::Resolved(*fn_ret)));
+    let raw_body_ty = infer_lambda_body(ctx, expr_id, body);
+    ctx.pop_return_target();
+    ctx.pop_expected();
+    let body_ty = lambda_block_return_value_type(ctx, body).unwrap_or(raw_body_ty);
+
+    // Case C's own return-position postponed recording (see
+    // `record_lambda_return_postponed_bindings`'s doc comment) — Cases A/B
+    // record this inline, right after their own body evaluation finishes;
+    // this is the same recording for a lambda whose body had to be
+    // deferred to Phase 2 instead. The call's own return type (recorded
+    // during Phase 1, before Phase 2 runs) still reads any solved id as
+    // unsolved at this point — the fixup phase re-substitutes it
+    // afterward (see `InferenceContext::fixup`).
+    if let InferTy::Resolved(actual_ret) = body_ty {
+        super::call::record_lambda_return_postponed_bindings(ctx, *fn_ret, actual_ret);
+    }
+
+    // Update the lambda's recorded type with the resolved return.
+    let ret_ty = match body_ty {
+        InferTy::Resolved(t) => t,
+        _ => *fn_ret,
+    };
+    let new_fn_ty = Type::new(
+        ctx.db,
+        TypeKind::Function {
+            receiver: None,
+            params: fn_params.into_boxed_slice(),
+            ret: ret_ty,
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    ctx.in_progress
+        .expr_tys
+        .insert(expr_id, InferTy::Resolved(new_fn_ty));
+}
+
+/// Attributes the implicitly typed Java lambda `lambda` against `target`,
+/// the function type its parameter has in the invocation's check phase once
+/// the lambda's input variables are resolved (JLS 18.5.2.2, 15.27.3), as
+/// javac attributes a deferred lambda once against the instantiated formal.
+/// `target`'s parameter types are proper; its result may still name the
+/// callee's own type variables, which the lambda's results bound, and the
+/// body then has no target of its own, which `open_result` says. A lambda
+/// is attributed once per function type: against the parameter types it had
+/// before it isn't attributed again, and against other ones what the first
+/// attribution recorded inside it is forgotten first. Whether `target` is a
+/// functional interface whose arity the lambda's matches.
+pub(super) fn attribute_java_lambda_once<'db>(
+    ctx: &mut InferenceContext<'db>,
+    lambda: ExprId<'db>,
+    target: Type<'db>,
+    open_result: bool,
+) -> bool {
+    let Some((params, _)) = extract_sam_signature(target, ctx) else {
+        return false;
+    };
+    if let Some(&before) = ctx.attributed_lambdas.get(&lambda) {
+        if extract_sam_signature(before, ctx).is_some_and(|(was, _)| was == params) {
+            return true;
+        }
+        let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
+            return false;
+        };
+        forget_lambda_body(ctx, lambda, body);
+    }
+    if !attribute_java_lambda(ctx, lambda, target, open_result) {
+        return false;
+    }
+    ctx.deferred_lambdas.retain(|d| d.expr_id != lambda);
+    ctx.attributed_lambdas.insert(lambda, target);
+    true
+}
+
+/// Forgets what attributing the body `body` of the lambda `lambda` recorded,
+/// its expressions' types, its lambdas' targets and the findings inside the
+/// lambda, so that attributing it again against another target replaces the
+/// first attribution whole, as javac attributes the lambda's tree afresh in
+/// its check phase.
+fn forget_lambda_body<'db>(
+    ctx: &mut InferenceContext<'db>,
+    lambda: ExprId<'db>,
+    body: ExprId<'db>,
+) {
+    use vlie_hir::{HirNode, each_child};
+    let range = ctx.expr_range(lambda);
+    ctx.in_progress
+        .diagnostics
+        .retain(|d| !range.contains_range(d.range));
+    let mut work = vec![HirNode::Expr(body)];
+    while let Some(node) = work.pop() {
+        if let HirNode::Expr(id) = node {
+            ctx.in_progress.expr_tys.remove(id);
+            ctx.lambda_targets.remove(&id);
+            ctx.attributed_lambdas.remove(&id);
+            ctx.nested_calls.remove(&id);
+        }
+        each_child(&ctx.bwsm.body, node, |c| work.push(c));
+    }
+}
+
+/// Binds the parameters of the Java lambda `lambda` to `target`'s function
+/// type and infers its body against the function type's result, or with no
+/// target when `open_result` says the result still names the callee's
+/// variables. Returns whether `target` is a functional interface whose
+/// arity the lambda's matches, and the lambda was attributed.
+fn attribute_java_lambda<'db>(
+    ctx: &mut InferenceContext<'db>,
+    lambda: ExprId<'db>,
+    target: Type<'db>,
+    open_result: bool,
+) -> bool {
+    let Expr::Lambda { params, body, .. } = ctx.bwsm.body.exprs[lambda].clone() else {
+        return false;
+    };
+    let Some((sam_params, sam_ret)) = extract_sam_signature(target, ctx) else {
+        return false;
+    };
+    if sam_params.len() != params.len() {
+        return false;
+    }
+    for (pat_id, pty) in params.iter().zip(sam_params.iter()) {
+        infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
+    }
+    ctx.lambda_targets.insert(lambda, sam_ret);
+    // A result still naming the callee's variables is no target: the
+    // results bound those variables instead (JLS 18.2.1).
+    let body_target = (!open_result).then_some(InferTy::Resolved(sam_ret));
+    ctx.push_expected(body_target.clone());
+    ctx.push_return_target(body_target);
+    let raw_body_ty = infer_lambda_body(ctx, lambda, body);
+    ctx.pop_return_target();
+    ctx.pop_expected();
+    let body_ty = lambda_block_return_value_type(ctx, body).unwrap_or(raw_body_ty);
+    let body_ty = standalone_result(ctx, body_ty);
+    if let InferTy::Resolved(actual_ret) = body_ty {
+        super::call::record_lambda_return_postponed_bindings(ctx, sam_ret, actual_ret);
+    }
+    let refined = refine_sam_return_type_arg(ctx, target, sam_ret, &body_ty);
+    ctx.in_progress
+        .expr_tys
+        .insert(lambda, InferTy::Resolved(refined));
+    true
+}
+
+fn extract_function_type<'db>(
+    ty: &InferTy<'db>,
+    ctx: &InferenceContext<'db>,
+) -> Option<(Option<Type<'db>>, Vec<Type<'db>>, Type<'db>, bool)> {
+    let &InferTy::Resolved(resolved) = ty else {
+        return None;
+    };
+    match resolved.kind(ctx.db) {
+        TypeKind::Function {
+            receiver,
+            params,
+            ret,
+            suspend,
+        } => Some((*receiver, params.to_vec(), *ret, *suspend)),
+        _ => None,
+    }
+}
+
+/// The expected type at each argument of the Kotlin call `expr_id` to
+/// `method_name`, pushed into the arguments so a lambda gets its parameter
+/// types and a builder lambda its receiver (PCLA, G2): the parameter types
+/// of a method the call can invoke, read from its [`Candidate`] whatever
+/// declares it, a generic one's own type parameters solved from what the
+/// call already says. `None` when no method of the name fits.
+pub(super) fn resolve_call_signature<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver_ty: Option<&InferTy<'db>>,
+    method_name: &str,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+) -> Option<Vec<Option<InferTy<'db>>>> {
+    crate::counters::record_call_site();
+    use vlie_def::Item;
+
+    let receiver = match receiver_ty {
+        Some(InferTy::Resolved(t)) if matches!(t.kind(ctx.db), TypeKind::Applied { .. }) => {
+            Some(*t)
+        }
+        _ => None,
+    };
+
+    // A call through a receiver names a method of the receiver's class or
+    // one it inherits, each supertype asked in the order
+    // `parameterized_supertypes` gives (JLS 15.12.1): caffeine's
+    // `fixture.jcacheLoading().invoke(key, (entry, args) -> ...)` names
+    // `CacheProxy.invoke` through `LoadingCacheProxy`, which declares none.
+    if let Some(recv) = receiver {
+        let TypeKind::Applied { base, .. } = recv.kind(ctx.db) else {
+            return None;
+        };
+        let site = Site::Receiver(Receiver::written(recv));
+        let supertypes = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, recv);
+        let classes = std::iter::once((*base, false)).chain(supertypes.iter().filter_map(|s| {
+            match s.kind(ctx.db) {
+                TypeKind::Applied { base: s_base, .. } if s_base != base => Some((*s_base, true)),
+                _ => None,
+            }
+        }));
+        for (class, inherited) in classes {
+            if let Some(found) = class_call_signature(
+                ctx,
+                expr_id,
+                class,
+                site,
+                inherited,
+                method_name,
+                args,
+                known_arg_tys,
+            ) {
+                return Some(found);
+            }
+        }
+        if !super::flow::is_java(ctx)
+            && args.iter().any(|arg| {
+                matches!(
+                    ctx.bwsm.body.exprs[*arg],
+                    Expr::Lambda { .. } | Expr::MethodRef { .. }
+                )
+            })
+        {
+            let scope = ctx
+                .bwsm
+                .scopes
+                .expr_scopes
+                .get(&expr_id)
+                .copied()
+                .unwrap_or(ctx.bwsm.scopes.root);
+            let mut names = vlie_resolve::resolve_callee_in_body(
+                ctx.db,
+                ctx.fim(),
+                ctx.func,
+                &ctx.bwsm,
+                scope,
+                method_name,
+                &crate::InferredSupertypes,
+            );
+            super::call::filter_library_receivers(ctx, &mut names, Some(recv));
+            let candidates: Vec<_> = names
+                .iter()
+                .filter_map(|name| Candidate::of(ctx, name, site))
+                .filter(|c| c.takes_arity(args.len()) && potentially_applicable(ctx, c, args))
+                .collect();
+            return expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates);
+        }
+        return None;
+    }
+    if receiver_ty.is_some() {
+        return None;
+    }
+
+    // A bare call may name a method of any of the file's own top-level
+    // classes, or one of its top-level functions.
+    let file_id = ctx.func.file(ctx.db);
+    let sf = ctx.db.lookup_file(file_id)?;
+    let tree = ctx.declarations(sf);
+    let top_level_classes: Vec<TypeId<'db>> = tree
+        .items
+        .iter()
+        .enumerate()
+        .filter_map(|(i, item)| match item {
+            Item::Class(_) => Some(TypeId::new(
+                ctx.db,
+                DeclOrigin::Source(file_id),
+                vlie_def::compute_fqn(file_id, tree, &vlie_def::ItemLoc::top_level(i as u32)),
+            )),
+            _ => None,
+        })
+        .collect();
+    for class in top_level_classes {
+        if let Some(found) = class_call_signature(
+            ctx,
+            expr_id,
+            class,
+            Site::Declared,
+            false,
+            method_name,
+            args,
+            known_arg_tys,
+        ) {
+            return Some(found);
+        }
+    }
+    let functions: Vec<ResolvedName<'db>> = tree
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| matches!(item, Item::Function(f) if f.name.as_str() == method_name))
+        .map(|(i, _)| ResolvedName::TopLevelFn {
+            file: file_id,
+            item_index: i as u32,
+        })
+        .collect();
+    if let Some(function) = functions.first()
+        && let Some(candidate) = Candidate::of(ctx, function, Site::Declared)
+    {
+        return Some(candidate_expected_types(
+            ctx,
+            expr_id,
+            &candidate,
+            args,
+            known_arg_tys,
+        ));
+    }
+
+    // A bare call to a method the enclosing class inherits, such as a
+    // `default` interface method declared in another file (`Value<T>`'s
+    // `toJavaSet(Function<Integer, SET> factory)` called bare from inside
+    // `HashSet`'s own `toJavaSet()` override), takes its targets from the
+    // ancestor that declares it.
+    let enclosing_tid = super::resolve::enclosing_owner_type_id(ctx)?;
+    let enclosing_ty = super::resolve::enclosing_class_type_with_identity_args(ctx);
+    for super_ty in
+        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, enclosing_ty).iter()
+    {
+        let TypeKind::Applied { base, .. } = super_ty.kind(ctx.db) else {
+            continue;
+        };
+        if *base == enclosing_tid {
+            continue;
+        }
+        if let Some(found) = class_call_signature(
+            ctx,
+            expr_id,
+            *base,
+            Site::ImplicitSelf,
+            true,
+            method_name,
+            args,
+            known_arg_tys,
+        ) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// [`resolve_call_signature`] for the methods of `method_name` that `class`
+/// declares, reached through `site`, whatever declares `class`: the
+/// expected types of the first one the call can invoke by its arity and
+/// that is [potentially applicable](potentially_applicable), preferring one
+/// that gives every lambda and method reference argument function-type
+/// parameters it can be typed against. A lambda has no type without a
+/// target, so whatever is pushed at its position becomes its parameter
+/// types: one carrying `Error` would hand it a confidently wrong type, and
+/// when no candidate gives a usable one, a call with such an argument gets
+/// no expected types at all (invariant 1). `inherited` marks `class` as a
+/// supertype of the receiver, whose methods count only where inherited.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameters not yet grouped; #865"
+)]
+fn class_call_signature<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    class: TypeId<'db>,
+    site: Site<'db>,
+    inherited: bool,
+    method_name: &str,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+) -> Option<Vec<Option<InferTy<'db>>>> {
+    let decl = ctx.type_decl(class);
+    let candidates: Vec<Candidate<'db>> =
+        super::call::declared_methods_named(ctx, class, method_name)
+            .into_iter()
+            .filter(|&index| {
+                !inherited
+                    || decl
+                        .member(ctx.db, index)
+                        .is_some_and(|m| vlie_resolve::is_inherited(ctx.db, class, &m))
+            })
+            .filter_map(|index| {
+                Candidate::of(
+                    ctx,
+                    &ResolvedName::Member {
+                        owner: class,
+                        member_index: index,
+                    },
+                    site,
+                )
+            })
+            .filter(|c| c.takes_arity(args.len()) && potentially_applicable(ctx, c, args))
+            .collect();
+    expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates)
+}
+
+fn expected_from_overloads<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+    candidates: &[Candidate<'db>],
+) -> Option<Vec<Option<InferTy<'db>>>> {
+    let functional = |a: &ExprId<'db>| {
+        matches!(
+            ctx.bwsm.body.exprs[*a],
+            Expr::Lambda { .. } | Expr::MethodRef { .. }
+        )
+    };
+    // Only the function type's *parameter* types matter: they become the
+    // lambda's. Its return position is the lambda body's to decide — a
+    // callee type parameter there (`<T> walk(Function<Stream<F>, T>)`) is
+    // expected to be unknown at this point. A Kotlin function type gives a
+    // lambda its receiver and its parameters, a functional interface its
+    // method's parameters.
+    let lambda_params = |p: Type<'db>| -> Option<Vec<Type<'db>>> {
+        match extract_function_type(&InferTy::Resolved(p), ctx) {
+            Some((receiver, params, _, _)) => Some(receiver.into_iter().chain(params).collect()),
+            None => extract_sam_signature(p, ctx).map(|(params, _)| params),
+        }
+    };
+    let usable_for_lambdas = |params: &[Option<InferTy<'db>>]| {
+        args.iter().enumerate().all(|(i, a)| {
+            !functional(a)
+                || matches!(params.get(i), Some(Some(InferTy::Resolved(p)))
+                if lambda_params(*p).is_some_and(|lambda_params| {
+                    !lambda_params
+                        .iter()
+                        .any(|lp| lp.has_error(ctx.db))
+                }))
+        })
+    };
+    let mut fallback = None;
+    for candidate in candidates {
+        let params = candidate_expected_types(ctx, expr_id, candidate, args, known_arg_tys);
+        if usable_for_lambdas(&params) {
+            return Some(params);
+        }
+        fallback.get_or_insert(params);
+    }
+    if args.iter().any(functional) {
+        return None;
+    }
+    fallback
+}
+
+/// The expected type at each argument of a call to `candidate`: its
+/// parameter types, a generic method's own type parameters solved from what
+/// the call already says ([`generic_param_types`]), aligned to the
+/// arguments.
+fn candidate_expected_types<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    candidate: &Candidate<'db>,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+) -> Vec<Option<InferTy<'db>>> {
+    let params = match &candidate.type_params {
+        Some(own) => generic_param_types(ctx, expr_id, candidate, own, args, known_arg_tys),
+        None => expected_per_argument(ctx, candidate, args, known_arg_tys)
+            .into_iter()
+            .map(|p| p.map(InferTy::Resolved))
+            .collect(),
+    };
+    align_expected_to_args(ctx, args, params)
+}
+
+/// The parameter type each argument of a call to `candidate` meets, a Java
+/// variable-arity parameter expanded to the arguments
+/// ([`expand_vararg_params`]); a Kotlin `vararg`, typed by its element, is
+/// left as declared.
+fn expected_per_argument<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &Candidate<'db>,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+) -> Vec<Option<Type<'db>>> {
+    let array_tail = candidate
+        .params
+        .last()
+        .is_some_and(|t| matches!(t.kind(ctx.db), TypeKind::Array(_)));
+    let last_takes_element = args
+        .last()
+        .and_then(|a| vararg_slot_takes_element(ctx, *a, known_arg_tys.last().copied().flatten()));
+    expand_vararg_params(
+        ctx.db,
+        candidate.params.clone(),
+        candidate.varargs && array_tail,
+        args.len(),
+        last_takes_element,
+    )
+}
+
+/// Whether `candidate` is potentially applicable to `args` as far as their
+/// functional arguments say (JLS 15.12.2.1): no primitive parameter takes a
+/// lambda or method reference, nor an array one before a variable-arity
+/// position, where the argument may be the array's element, and each
+/// lambda's arity is that of the function type its parameter gives it. Read
+/// from the argument's syntactic shape alone, because a functional argument
+/// isn't pertinent to applicability. A parameter whose function type can't
+/// be read decides nothing. vavr's `run(executor, complete -> ..)` beside
+/// `run(Executor, CheckedRunnable)` so leaves `run(Executor, Task)` the
+/// lambda's one target.
+fn potentially_applicable<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &Candidate<'db>,
+    args: &[ExprId<'db>],
+) -> bool {
+    let params = &candidate.params;
+    let takes_functional_args = args.iter().enumerate().all(|(i, a)| {
+        !matches!(
+            ctx.bwsm.body.exprs[*a],
+            Expr::Lambda { .. } | Expr::MethodRef { .. }
+        ) || match params.get(i).map(|p| p.kind(ctx.db)) {
+            Some(TypeKind::Primitive(_)) => false,
+            Some(TypeKind::Array(_)) => i + 1 >= params.len(),
+            _ => true,
+        }
+    });
+    if !takes_functional_args {
+        return false;
+    }
+    if !args
+        .iter()
+        .any(|a| matches!(ctx.bwsm.body.exprs[*a], Expr::Lambda { .. }))
+    {
+        return true;
+    }
+    let is_vararg = candidate.varargs;
+    let last = params.len().checked_sub(1);
+    args.iter().enumerate().all(|(i, a)| {
+        let Expr::Lambda {
+            params: lambda_params,
+            ..
+        } = &ctx.bwsm.body.exprs[*a]
+        else {
+            return true;
+        };
+        // A lambda is never the varargs array itself, so past the fixed
+        // parameters its target is the array's element type.
+        let param = match params.get(i) {
+            Some(p) if !(is_vararg && Some(i) == last) => *p,
+            _ if is_vararg => match last.and_then(|l| params.get(l)).map(|p| p.kind(ctx.db)) {
+                Some(TypeKind::Array(element)) => *element,
+                _ => return true,
+            },
+            _ => return true,
+        };
+        extract_sam_signature(param, ctx).is_none_or(|(sam, _)| sam.len() == lambda_params.len())
+    })
+}
+
+/// Inventory row 28 (§15.12.2.1–2): the argument positions at which the
+/// methods a Kotlin call could invoke — same name, compatible arity, in the
+/// class that declares them — have different parameter types. A Java call
+/// pushes no candidate's parameter to an argument at all (ADR-0707).
+///
+/// An argument there has no target until overload resolution has picked a
+/// method, which needs the argument's own type first. Pushing the first
+/// candidate's parameter type anyway typed a lambda, or a nested generic call,
+/// against a method the call may not invoke, and that typing then decided the
+/// overload. The types are compared as written: the candidates share one
+/// declaration's imports, so two different references name different types
+/// wherever it matters here.
+///
+/// Only potentially applicable candidates take part (JLS 15.12.2.1): one
+/// whose parameter at a lambda or method reference argument is a primitive,
+/// or an array before a variable-arity position, takes no such argument, so
+/// caffeine's `oldest(stream -> ...)` beside `oldest(int limit)` leaves
+/// `oldest(Function<Stream<CacheEntry<K, V>>, T>)` the lambda's one target
+/// and its result solves `T`. When the filter would leave none, which a
+/// classpath gap can cause, every candidate takes part.
+pub(super) fn positions_candidates_disagree_on<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver_ty: Option<&InferTy<'db>>,
+    method_name: &str,
+    args: &[ExprId<'db>],
+) -> Vec<bool> {
+    let arg_count = args.len();
+    let candidates = candidate_param_refs(ctx, receiver_ty, method_name, arg_count);
+    let potential: Vec<Vec<vlie_def::TypeRef>> = candidates
+        .iter()
+        .filter(|(owner, index, _)| {
+            Candidate::of(
+                ctx,
+                &ResolvedName::Member {
+                    owner: *owner,
+                    member_index: *index,
+                },
+                Site::Declared,
+            )
+            .is_none_or(|candidate| potentially_applicable(ctx, &candidate, args))
+        })
+        .map(|(_, _, ps)| ps.clone())
+        .collect();
+    let lists = if potential.is_empty() {
+        candidates.into_iter().map(|(_, _, ps)| ps).collect()
+    } else {
+        potential
+    };
+    (0..arg_count)
+        .map(|i| {
+            let at = |ps: &[vlie_def::TypeRef]| ps.get(i.min(ps.len().saturating_sub(1))).cloned();
+            match lists.split_first() {
+                Some((first, rest)) => rest.iter().any(|ps| at(ps) != at(first)),
+                None => false,
+            }
+        })
+        .collect()
+}
+
+/// Every method named `method_name` that a call with `arg_count` arguments
+/// could invoke, as its class, its member index and its declared parameter
+/// types: those of the receiver's class, or the enclosing class for a bare
+/// call, then those it inherits (JLS 15.12.2.1), in declaration order. An
+/// inherited signature whose erasure ([`param_shape`]) is one already
+/// listed, an override's, is listed once, whether a source file or a class
+/// file declares it; two overloads of one class are told apart by their
+/// types as written.
+fn candidate_param_refs<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver_ty: Option<&InferTy<'db>>,
+    method_name: &str,
+    arg_count: usize,
+) -> Vec<(TypeId<'db>, u32, Vec<vlie_def::TypeRef>)> {
+    let owner_ty = match receiver_ty {
+        Some(InferTy::Resolved(t)) => Some(*t),
+        Some(_) => None,
+        None => super::resolve::enclosing_owner_type_id(ctx)
+            .map(|tid| super::resolve::identity_class_type(ctx, tid)),
+    };
+    let Some(owner_ty) = owner_ty else {
+        return Vec::new();
+    };
+    let TypeKind::Applied { base: owner, .. } = owner_ty.kind(ctx.db) else {
+        return Vec::new();
+    };
+    let shape = |ps: &[vlie_def::TypeRef]| -> Vec<String> { ps.iter().map(param_shape).collect() };
+    let mut lists: Vec<(TypeId<'db>, u32, Vec<vlie_def::TypeRef>)> =
+        own_candidate_param_refs(ctx, *owner, method_name, arg_count)
+            .into_iter()
+            .map(|(index, params)| (*owner, index, params))
+            .collect();
+    for ancestor in crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, owner_ty).iter() {
+        let TypeKind::Applied { base, .. } = ancestor.kind(ctx.db) else {
+            continue;
+        };
+        for (index, params) in own_candidate_param_refs(ctx, *base, method_name, arg_count) {
+            if !lists
+                .iter()
+                .any(|(_, _, listed)| shape(listed) == shape(&params))
+            {
+                lists.push((*base, index, params));
+            }
+        }
+    }
+    lists
+}
+
+/// A parameter type as its erasure names it, by simple name and array
+/// dimensions: a source file writes `EntryProcessor<K, V, T>` where a class
+/// file writes `javax.cache.processor.EntryProcessor<TK;TV;TT;>`, and an
+/// override declares the same erased signature as the method it overrides
+/// (JLS 8.4.2), so the two are one candidate.
+fn param_shape(r: &vlie_def::TypeRef) -> String {
+    match r {
+        TypeRef::Named { name, .. } | TypeRef::TypeVariable { name, .. } => name.to_string(),
+        TypeRef::Primitive(p) => format!("{p:?}"),
+        TypeRef::Array { element } => format!("{}[]", param_shape(element)),
+        TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => param_shape(inner),
+        TypeRef::Intersection(parts) => parts.first().map(param_shape).unwrap_or_default(),
+        _ => String::from("?"),
+    }
+}
+
+/// [`candidate_param_refs`] for the methods `owner` itself declares, each
+/// with its member index.
+fn own_candidate_param_refs<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    method_name: &str,
+    arg_count: usize,
+) -> Vec<(u32, Vec<vlie_def::TypeRef>)> {
+    use vlie_def::{MemberItem, class_item_for_fqn};
+    match owner.origin(ctx.db) {
+        DeclOrigin::Source(file) => {
+            let Some(sf) = ctx.db.lookup_file(file) else {
+                return Vec::new();
+            };
+            let tree = ctx.declarations(sf);
+            let Some(cls) = class_item_for_fqn(tree, &owner.fqn(ctx.db)) else {
+                return Vec::new();
+            };
+            cls.members
+                .iter()
+                .enumerate()
+                .filter_map(|(index, member)| {
+                    let MemberItem::Method(m) = member else {
+                        return None;
+                    };
+                    if m.name.as_str() != method_name {
+                        return None;
+                    }
+                    let is_vararg = m
+                        .params
+                        .last()
+                        .is_some_and(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG));
+                    let arity_ok = if is_vararg {
+                        arg_count + 1 >= m.params.len()
+                    } else {
+                        m.params.len() == arg_count
+                    };
+                    arity_ok.then(|| {
+                        (
+                            index as u32,
+                            m.params.iter().map(|p| p.type_ref.clone()).collect(),
+                        )
+                    })
+                })
+                .collect()
+        }
+        DeclOrigin::Bytecode => {
+            let decl = ctx.type_decl(owner);
+            decl.members_by_name(ctx.db, &vlie_def::Name::new(method_name))
+                .iter()
+                .filter(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }))
+                .filter_map(|m| {
+                    // A variable-arity method (`ACC_VARARGS`) takes any count
+                    // from its fixed arity up, as a source one does:
+                    // reactor's `Flux.concat(Publisher<? extends T>...)` is a
+                    // candidate of a two-argument call beside
+                    // `concat(Publisher<...>, int)`.
+                    let params = decl.member_param_type_refs(ctx.db, m.member_index).to_vec();
+                    let arity_ok = if m.modifiers.contains(vlie_def::Modifiers::VARARG) {
+                        arg_count + 1 >= params.len()
+                    } else {
+                        params.len() == arg_count
+                    };
+                    arity_ok.then_some((m.member_index, params))
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The explicit type arguments of the call `expr_id` as the exact solutions
+/// of a method with `count` type parameters (JLS 15.12.2.1): they are not
+/// inferred, so neither the arguments nor the call's target decide them, and
+/// each argument's target is its parameter type with them in place, as the
+/// call's own typing takes them (`Matchers.<Field>failSafe(..)` hands its
+/// argument `ElementMatcher<? super Field>`, whatever `filter(..)` around it
+/// expects). Empty for a call with none, a count that doesn't match, which
+/// is an arity error reported elsewhere, and a Kotlin call.
+fn explicit_witnesses<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    count: usize,
+) -> Vec<(u16, Type<'db>)> {
+    let type_args = super::overload::explicit_type_args_at(ctx, expr_id);
+    if type_args.len() != count {
+        return Vec::new();
+    }
+    type_args
+        .into_iter()
+        .enumerate()
+        .map(|(i, ty)| (i as u16, ty))
+        .collect()
+}
+
+/// Re-align a *parameter*-indexed expected-type list onto the *argument*
+/// list, for a Kotlin call that supplies fewer arguments than the callee
+/// has parameters and passes its last one as a lambda.
+///
+/// Callers index the result by argument position, so a shorter argument
+/// list otherwise pairs the trailing lambda with parameter 0. Kotlin binds
+/// a trailing lambda to the **last** parameter, the omitted leading ones
+/// taking their defaults — and a classfile records no default information
+/// at all (Kotlin encodes defaults in a synthetic `$default` bridge plus
+/// `@Metadata` flags, neither of which is decoded), so the arity gap is
+/// the only signal available. For valid code it is a sufficient one: the
+/// omitted parameters must have had defaults, or the call would not
+/// compile.
+///
+/// `runBlocking { … }` is the shape this exists for —
+/// `runBlocking(context = …, block)` called with one argument, where the
+/// lambda was being matched against `CoroutineContext` and so never
+/// constrained the callee's own type parameter (mockito's `SuspendTest`,
+/// K11003).
+/// `declared` re-aligned to one entry per *argument*, expanding a trailing
+/// vararg parameter into its own element type once per argument that lands in
+/// it.
+///
+/// A vararg method has exactly one declared parameter for its trailing slot
+/// (`T... elements`) however many individual arguments a call passes into it,
+/// while every consumer of an expected-type list is positionally aligned with
+/// the *arguments*. Without the expansion, every position past the first
+/// silently gets no expected type at all — harmless for an argument that
+/// carries its own type, fatal for a lambda, which has none without a target
+/// and infers `Error` (AssertJ's `extracting(x -> …, x -> …)`, J06005 on the
+/// whole chain after it).
+///
+/// With more arguments than parameters, each argument past the fixed ones
+/// meets the element type. With as many, the last argument meets the array
+/// when the invocation applies by fixed arity and the element when only by
+/// variable arity (JLS 15.12.2.4), which `last_takes_element` says, `None`
+/// when the argument's type doesn't decide yet: that slot is `None`, because
+/// either formal pushed there would be a guess.
+pub(super) fn expand_vararg_params<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    declared: Vec<Type<'db>>,
+    is_vararg: bool,
+    arg_count: usize,
+    last_takes_element: Option<bool>,
+) -> Vec<Option<Type<'db>>> {
+    let elem_ty = declared.last().and_then(|t| match t.kind(db) {
+        TypeKind::Array(elem) => Some(*elem),
+        _ => None,
+    });
+    if !is_vararg || arg_count < declared.len() {
+        return declared.into_iter().map(Some).collect();
+    }
+    let fixed_arity = declared.len().saturating_sub(1);
+    if arg_count == declared.len() {
+        let mut slots: Vec<Option<Type<'db>>> = declared.iter().copied().map(Some).collect();
+        if let Some(last) = slots.last_mut() {
+            *last = match last_takes_element {
+                Some(true) => elem_ty,
+                Some(false) => *last,
+                None => None,
+            };
+        }
+        return slots;
+    }
+    (0..arg_count)
+        .map(|i| {
+            if i < fixed_arity {
+                Some(declared[i])
+            } else {
+                Some(elem_ty.unwrap_or_else(|| Type::new_error(db)))
+            }
+        })
+        .collect()
+}
+
+/// Whether the argument `arg` in a variable-arity method's last position,
+/// with as many arguments as parameters, meets the element type (JLS
+/// 15.12.2.4): an argument that can't be an array applies only by variable
+/// arity, and an array creation, an array initializer or `null` applies by
+/// fixed arity first. `None` while the argument's type, `known` once typed,
+/// doesn't decide.
+pub(super) fn vararg_slot_takes_element<'db>(
+    ctx: &InferenceContext<'db>,
+    arg: ExprId<'db>,
+    known: Option<Type<'db>>,
+) -> Option<bool> {
+    if let Some(t) = known {
+        return match t.kind(ctx.db) {
+            TypeKind::Error => None,
+            TypeKind::Array(_) => Some(false),
+            TypeKind::Never if t.nullability(ctx.db) == Nullability::Nullable => Some(false),
+            _ => Some(true),
+        };
+    }
+    match &ctx.bwsm.body.exprs[arg] {
+        Expr::ArrayNew { .. } | Expr::ArrayInit { .. } => Some(false),
+        Expr::Literal(vlie_hir::Literal {
+            kind: vlie_hir::LiteralKind::Null,
+        }) => Some(false),
+        Expr::New { .. }
+        | Expr::NewAnonymous { .. }
+        | Expr::Lambda { .. }
+        | Expr::MethodRef { .. }
+        | Expr::Literal(_)
+        | Expr::StringConcat(_) => Some(true),
+        _ => None,
+    }
+}
+
+fn align_expected_to_args<'db>(
+    ctx: &InferenceContext<'db>,
+    args: &[ExprId<'db>],
+    per_param: Vec<Option<InferTy<'db>>>,
+) -> Vec<Option<InferTy<'db>>> {
+    if super::flow::is_java(ctx) || args.is_empty() || per_param.len() <= args.len() {
+        return per_param;
+    }
+    let last_arg_is_lambda = matches!(
+        ctx.bwsm.body.exprs[args[args.len() - 1]],
+        Expr::Lambda { .. }
+    );
+    if !last_arg_is_lambda {
+        return per_param;
+    }
+    let mut aligned: Vec<Option<InferTy<'db>>> = per_param[..args.len() - 1].to_vec();
+    aligned.push(per_param[per_param.len() - 1].clone());
+    aligned
+}
+
+/// Per-argument expected types for a generic function/method's parameter
+/// list, minting a real `TypeKind::Postponed` PCLA variable for a builder-
+/// shaped lambda parameter's occurrence of the callee's own type parameter —
+/// so the lambda body, scheduled right after this, sees the postponed
+/// receiver as its expected type instead of the blind `Error` placeholder
+/// every other unresolved type parameter still gets at this stage (see this
+/// function's caller's doc comment for why full substitution is otherwise
+/// deferred, #274).
+///
+/// Mints the *same* variable `resolve_generic_method` (`walk::call`) reads
+/// back from later: `mint_postponed_var_id(expr_id, index)` is a pure
+/// function of the call expression and the type-parameter index, and
+/// `Type::new`'s Salsa interning makes two `Postponed` values built from
+/// equal `(kind, nullability)` pairs the same interned `Type` regardless of
+/// which of the two call sites constructed it first — no shared mutable
+/// state needs to cross the ordering gap this function closes.
+fn generic_param_types<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    candidate: &super::candidate::Candidate<'db>,
+    own: &super::candidate::OwnTypeParams<'db>,
+    args: &[ExprId<'db>],
+    // The already-inferred concrete type of each argument position that has
+    // been evaluated so far — `None` for a not-yet-evaluated (or genuinely
+    // unresolvable) position. Empty, or all-`None`, on the first scheduling
+    // pass (no argument has been evaluated yet); populated with the plain
+    // (non-callback) arguments' own resolved types on the second pass, once
+    // `schedule_call` has evaluated them, so a type parameter bindable from a
+    // plain argument reaches a *later* callback argument's own pushed
+    // expected type instead of collapsing to `Error`/`Postponed` for lack of
+    // any earlier binding source (design: "a type parameter solvable only
+    // from a callback argument", Phase 1).
+    known_arg_tys: &[Option<Type<'db>>],
+) -> Vec<Option<InferTy<'db>>> {
+    crate::counters::record_generic_call_site();
+    let tp_owner = own.owner;
+    // The candidate's parameter types keep its own type parameters as
+    // `TypeKind::TypeParam` placeholders, so builder-shaped occurrences can
+    // be picked out structurally; the declaring class's are the receiver's
+    // already.
+    let placeholder_types = expected_per_argument(ctx, candidate, args, known_arg_tys);
+
+    // Phase 1 of the walker's two-phase order (`SPC-0580`, "Postponed atoms
+    // and nested poly expressions"): solve what the plain arguments typed so far and the call's
+    // target already determine, so each callback argument is handed its
+    // parameter types from that. Only a target that is already a type is
+    // used; an unresolved inference-table variable says nothing yet.
+    let mut pairs: Vec<(Type<'db>, Type<'db>)> = placeholder_types
+        .iter()
+        .zip(known_arg_tys.iter())
+        .filter_map(|(p, known)| Some((p.as_ref().copied()?, (*known)?)))
+        .collect();
+    if !super::flow::is_java(ctx) {
+        pairs.extend(super::call::extension_constraint(ctx, candidate, expr_id));
+    }
+    let declared_bounds: Vec<Vec<Type<'db>>> = own.bounds.clone();
+
+    // §18.5.2.1: the call's return type against its target, so a nested
+    // generic call (`Stream.of(Tuple.of(1, 1), …)` assigned to a
+    // `Seq<Tuple2<Object, Object>>`) hands its arguments the target's
+    // parameterization rather than only what its own literals say.
+    let return_target = match ctx.current_expected() {
+        Some(InferTy::Resolved(expected)) => Some((candidate.result.probe(), *expected)),
+        _ => None,
+    };
+    let exact = explicit_witnesses(ctx, expr_id, own.names.len());
+    let (pairs, return_target) = if exact.is_empty() {
+        (pairs, return_target)
+    } else {
+        (Vec::new(), None)
+    };
+    let problem = |mode| super::solve::Problem {
+        owner: tp_owner,
+        declared_bounds: declared_bounds.clone(),
+        pairs: pairs.clone(),
+        return_target,
+        lower: Vec::new(),
+        exact: exact.clone(),
+        mode,
+        exceptions: Default::default(),
+    };
+    let callback = |a: ExprId<'db>| {
+        matches!(
+            ctx.bwsm.body.exprs[a],
+            Expr::Lambda { .. } | Expr::MethodRef { .. }
+        )
+    };
+    let callbacks: Vec<Callback<'db>> = placeholder_types
+        .iter()
+        .zip(args.iter())
+        .filter_map(|(pt, a)| callback_at(ctx, *a, (*pt)?))
+        .collect();
+    let resolved = phase_one_instantiation(ctx, problem, &callbacks);
+
+    // A variable nothing has informed yet is not resolved from its declared
+    // bound here: the callback arguments still to be typed may inform it. It
+    // is a PCLA postponed variable when a lambda argument declares it in its
+    // receiver position (`Function { receiver: Some(recv), .. }`, solved from
+    // the calls the body makes against the receiver) or a callback its return
+    // position (`<K2, V2> map(BiFunction<…, Tuple2<K2, V2>> f)`, solved from
+    // the body's return type or the referenced method's) — purely
+    // structural, since the callback is not typed yet — and unknown
+    // otherwise.
+    let solved: Vec<Type<'db>> = (0..own.names.len())
+        .map(|i| {
+            if let Some(ty) = resolved[i] {
+                return ty;
+            }
+            let i = i as u16;
+            let is_postponed = placeholder_types.iter().zip(args.iter()).any(|(pt, &a)| {
+                let Some(pt) = pt else {
+                    return false;
+                };
+                if !callback(a) {
+                    return false;
+                }
+                if let TypeKind::Function {
+                    receiver: Some(recv),
+                    ..
+                } = pt.kind(ctx.db)
+                {
+                    return recv.mentions_type_param(ctx.db, tp_owner, i);
+                }
+                super::call::callback_return_type(ctx, *pt)
+                    .is_some_and(|ret| ret.mentions_type_param(ctx.db, tp_owner, i))
+            });
+            if is_postponed {
+                let id = InferVarId::new(mint_postponed_var_id(expr_id, i));
+                Type::new(
+                    ctx.db,
+                    TypeKind::InferVar {
+                        id,
+                        flavour: InferVarFlavour::BuilderReceiver,
+                    },
+                    Nullability::NotNull,
+                )
+            } else {
+                Type::new_error(ctx.db)
+            }
+        })
+        .collect();
+
+    placeholder_types
+        .iter()
+        .map(|t| t.map(|t| InferTy::Resolved(substitute_type_params(ctx, tp_owner, t, &solved))))
+        .collect()
+}
+
+/// Phase 1 of a Kotlin call: its type parameters instantiated from its plain
+/// arguments and its target, `problem` in the mode given, before its
+/// callback arguments are typed: each variable's type, or `None` for one
+/// left to the callbacks, which `callbacks`, the callbacks' parameter types,
+/// say. A Java call types no argument against a candidate before selection
+/// and has no such phase (ADR-0707).
+///
+/// A variable bounded from below or by an equality resolves as the plain
+/// arguments say. One bounded from above alone resolves from those upper
+/// bounds unless it is a callback's output and none's input, because the
+/// callback's result may still widen it. A variable nothing informed is
+/// left too.
+fn phase_one_instantiation<'db>(
+    ctx: &InferenceContext<'db>,
+    problem: impl Fn(crate::infer::CompletionMode) -> super::solve::Problem<'db>,
+    callbacks: &[Callback<'db>],
+) -> Vec<Option<Type<'db>>> {
+    let first = problem(crate::infer::CompletionMode::Applicability);
+    let owner = first.owner;
+    let count = first.declared_bounds.len();
+    let applicability = super::solve::solve(ctx, &first);
+    // Each callback's input and output variables: those its function type
+    // takes as parameters, and those its result mentions.
+    let vars_of = |t: Type<'db>| -> Vec<usize> {
+        (0..count)
+            .filter(|&i| t.mentions_type_param(ctx.db, owner, u16::try_from(i).unwrap_or(u16::MAX)))
+            .collect()
+    };
+    let shapes: Vec<(Vec<usize>, Vec<usize>)> = callbacks
+        .iter()
+        .map(|c| {
+            let inputs = if c.has_inputs {
+                extract_sam_signature(c.param, ctx)
+                    .map(|(params, _)| params.into_iter().flat_map(&vars_of).collect())
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            let outputs = super::call::callback_return_type(ctx, c.param)
+                .map(vars_of)
+                .unwrap_or_default();
+            (inputs, outputs)
+        })
+        .collect();
+    let mut full: Option<super::solve::Solution<'db>> = None;
+    let mut resolve_full = |i: usize| {
+        full.get_or_insert_with(|| {
+            super::solve::solve(ctx, &problem(crate::infer::CompletionMode::Full))
+        })
+        .types[i]
+    };
+    (0..count)
+        .map(|i| {
+            let input = shapes.iter().any(|(inputs, _)| inputs.contains(&i));
+            let output = shapes.iter().any(|(_, outputs)| outputs.contains(&i));
+            if !applicability.informed[i] {
+                return None;
+            }
+            if let Some(ty) = applicability.types[i] {
+                return Some(ty);
+            }
+            if output && !input {
+                return None;
+            }
+            resolve_full(i)
+        })
+        .collect()
+}
+
+/// A lambda or method reference argument of a call, by its parameter type
+/// in the callee's placeholders, and whether its function type's parameters
+/// are its input: an implicitly typed lambda's and an inexact method
+/// reference's are, an explicitly typed lambda's and an exact reference's
+/// aren't (JLS 15.12.2.2, 18.5.2.2).
+#[derive(Clone, Copy)]
+struct Callback<'db> {
+    param: Type<'db>,
+    has_inputs: bool,
+}
+
+/// The [`Callback`] the argument `arg` at parameter `param` is, if it is a
+/// lambda or a method reference.
+fn callback_at<'db>(
+    ctx: &InferenceContext<'db>,
+    arg: ExprId<'db>,
+    param: Type<'db>,
+) -> Option<Callback<'db>> {
+    let has_inputs = match &ctx.bwsm.body.exprs[arg] {
+        Expr::Lambda {
+            params,
+            param_types,
+            ..
+        } => !params.is_empty() && param_types.iter().any(Option::is_none),
+        Expr::MethodRef { .. } => !method_ref_is_exact(ctx, arg),
+        _ => return None,
+    };
+    Some(Callback { param, has_inputs })
+}
+
+// ── SAM conversion ────────────────────────────────────────────────────────
+
+/// When the SAM interface's declared return type is a bare occurrence of one
+/// of the interface's own type parameters (the common shape for every
+/// single-method functional interface with a return value: `Function<T,
+/// R>.apply(T): R`, `Supplier<T>.get(): T`, ...), the call context alone
+/// often leaves that slot unresolved — e.g. `Stream<T>.map`'s own method
+/// type parameter `R` is not tracked when pushing the lambda argument's
+/// expected type (only the *class*'s type parameters, `Stream`'s own `T`,
+/// are substituted there), so `sam_ret` comes back `Error` or still a bare
+/// symbolic type parameter. Left as-is, every downstream use of the lambda's
+/// recorded type (itself `expected_ty`, unchanged) — including the call's
+/// own return-type substitution — inherits that same poisoned argument.
+///
+/// `sam_ret`, when it names one of `expected_ty`'s own type arguments
+/// verbatim (`extract_sam_signature`'s substitution step swaps a bare
+/// interface type-parameter occurrence for the matching entry in
+/// `expected_ty`'s own argument list, so on this specific shape the two
+/// values are the exact same interned `Type`), identifies which argument
+/// slot that is — refined here from `body_ty`, the lambda body's own
+/// concretely-inferred return type, exactly as the sibling
+/// `extract_function_type` branch already does for a plain `Function`-typed
+/// expected context. Returns `expected_ty` unchanged whenever that slot
+/// cannot be identified, is already a real concrete type, or `body_ty` has
+/// no resolved type of its own.
+pub(super) fn refine_sam_return_type_arg<'db>(
+    ctx: &InferenceContext<'db>,
+    expected_ty: Type<'db>,
+    sam_ret: Type<'db>,
+    body_ty: &InferTy<'db>,
+) -> Type<'db> {
+    let &InferTy::Resolved(body_ty) = body_ty else {
+        return expected_ty;
+    };
+    // Two Java results are no type argument. A lambda or method reference
+    // typed only by its own shape, the result of a lambda that returns a
+    // lambda: javac keeps it stuck on the slot's variable until something
+    // else resolves the variable (`DeferredAttr`, JLS 18.5.2.2), and then
+    // checks it against that. And the null type of `return null;`, or of a
+    // body that only throws, which is compatible with every reference type
+    // and bounds no variable (JLS 18.2.2, 15.27.3), where filling the slot
+    // made it the variable's equality bound.
+    if super::flow::is_java(ctx)
+        && matches!(
+            body_ty.kind(ctx.db),
+            TypeKind::Function { .. } | TypeKind::Never
+        )
+    {
+        return expected_ty;
+    }
+    // Refine when `sam_ret` is itself a bare, unresolved marker (`Error` or
+    // `TypeParam`), or — the return-position PCLA shape, `<K2, V2>
+    // map(BiFunction<..., Tuple2<K2, V2>> f)` — structurally *contains* a
+    // `Postponed` marker somewhere inside it (e.g. `Tuple2<K2, V2>` with
+    // both type args postponed, not itself bare). Anything else means the
+    // context already pinned this slot to a real type; never override it.
+    // A type variable rigid in this body, the enclosing method's `U` or a
+    // class's `T`, is a real type the context pinned, not a placeholder the
+    // push left unsolved: vavr's `scanRight` passes `(u, t) ->
+    // operation.apply(t, u)` against `BiFunction<? super U, ..., ? extends U>`,
+    // and refining there put the body's capture of `? extends U` into the
+    // `? super U` slot, which no capture reaches (J10002 javac doesn't report).
+    let unsolved = match sam_ret.kind(ctx.db) {
+        TypeKind::Error => true,
+        TypeKind::TypeParam { owner, .. } => {
+            !super::resolve::rigid_type_param_owners(ctx).contains(owner)
+        }
+        _ => super::call::type_contains_any_postponed(ctx, sam_ret),
+    };
+    if !unsolved {
+        return expected_ty;
+    }
+    let TypeKind::Applied { base, args, outer } = expected_ty.kind(ctx.db) else {
+        return expected_ty;
+    };
+    // The function type's result comes from an invariant or `? extends`
+    // argument (JLS 9.9); a `? super` argument is a parameter's.
+    let Some(slot) = args.iter().position(|a| {
+        matches!(a, TypeArg::Invariant(_) | TypeArg::Covariant(_))
+            && type_arg_inner(a) == Some(sam_ret)
+    }) else {
+        return expected_ty;
+    };
+    // §4.5.1: a type argument is a reference type — a primitive body return
+    // (`Function<T, Integer>`'s SAM implemented by a lambda returning `int`)
+    // must box before it fills the slot. Left unboxed, `Function<T, int>` is
+    // not a real Java type, and the raw primitive it puts into the slot later
+    // read as an inference variable's unboxed lower bound, which then failed
+    // to resolve (J10002) instead of solving to the boxed wrapper.
+    let boxed_body_ty = match body_ty.kind(ctx.db) {
+        TypeKind::Primitive(p) if super::flow::is_java(ctx) => {
+            crate::subtype_checker::primitives::boxed_type(*p, ctx.db, ctx.view)
+        }
+        _ => body_ty,
+    };
+    let mut new_args = args.to_vec();
+    new_args[slot] = TypeArg::Invariant(boxed_body_ty);
+    Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: *base,
+            args: new_args.into_boxed_slice(),
+            outer: *outer,
+        },
+        expected_ty.nullability(ctx.db),
+    )
+}
+
+/// Try to extract a SAM (Single Abstract Method) signature from a type.
+///
+/// Returns `Some((params, ret))` if the type is a functional interface
+/// with exactly one abstract method. Returns `None` otherwise.
+/// The Kotlin-level `(params, return)` of a `suspend` function type, read
+/// back out of its JVM encoding.
+///
+/// Kotlin compiles `suspend (A) -> R` to
+/// `Function2<A, Continuation<? super R>, Object>` — arity `n` where the
+/// last-but-one argument is a `Continuation` carrying the real return type
+/// and the last is the erased `Object`. Recognizing that shape is what lets
+/// a lambda body constrain `R`; nothing else in the signature mentions it.
+///
+/// Keyed on the structure (a `kotlin.jvm.functions.FunctionN` whose
+/// penultimate argument is a `kotlin.coroutines.Continuation`), never on a
+/// library or function name — `launch`, `async`, `withContext`, `flow` and
+/// every user-written suspend-lambda-taking function share this encoding.
+pub(super) fn suspend_sam_signature<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    tid: TypeId<'db>,
+    args: &[TypeArg<'db>],
+) -> Option<(Vec<Type<'db>>, Type<'db>)> {
+    if args.len() < 2 {
+        return None;
+    }
+    let fqn = tid.fqn(db);
+    let is_function_n = fqn.package.as_str() == "kotlin.jvm.functions"
+        && fqn
+            .class_path
+            .last()
+            .is_some_and(|n| n.as_str().starts_with("Function"));
+    if !is_function_n {
+        return None;
+    }
+
+    let continuation = type_arg_inner_ty(&args[args.len() - 2])?;
+    let TypeKind::Applied {
+        base: cont_base,
+        args: cont_args,
+        ..
+    } = continuation.kind(db)
+    else {
+        return None;
+    };
+    let cont_fqn = cont_base.fqn(db);
+    if cont_fqn.package.as_str() != "kotlin.coroutines"
+        || cont_fqn.class_path.last().map(|n| n.as_str()) != Some("Continuation")
+    {
+        return None;
+    }
+
+    // `Continuation<? super R>` — its single argument is the Kotlin return.
+    let ret = cont_args.first().and_then(type_arg_inner_ty)?;
+    // Everything before the continuation is a Kotlin-level parameter. The
+    // JVM encoding does not distinguish an extension receiver from a first
+    // parameter, so an extension suspend lambda's receiver arrives here as
+    // one; `this`-typing inside such a lambda stays out of scope.
+    let params: Vec<Type<'db>> = args[..args.len() - 2]
+        .iter()
+        .filter_map(type_arg_inner_ty)
+        .collect();
+    Some((params, ret))
+}
+
+/// The type inside a `TypeArg`, ignoring variance; `None` for `Star`.
+fn type_arg_inner_ty<'db>(arg: &TypeArg<'db>) -> Option<Type<'db>> {
+    match arg {
+        TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => Some(*t),
+        TypeArg::Star => None,
+    }
+}
+
+pub(crate) use super::functional::function_type;
+
+/// [`function_type`]'s parameter and return types.
+pub(super) fn extract_sam_signature<'db>(
+    ty: Type<'db>,
+    ctx: &InferenceContext<'db>,
+) -> Option<(Vec<Type<'db>>, Type<'db>)> {
+    function_type(ty, ctx).map(|f| (f.params, f.ret))
+}
+
+#[cfg(test)]
+mod suspend_sam_tests {
+    use super::suspend_sam_signature;
+    use vlie_salsa::{Db, DeclOrigin, FqName, TestDb, TypeId};
+    use vlie_types::{Nullability, Type, TypeArg, TypeKind};
+
+    fn tid<'db>(db: &'db dyn Db, package: &str, name: &str) -> TypeId<'db> {
+        TypeId::new(
+            db,
+            DeclOrigin::Bytecode,
+            FqName::from_segments(package, &[name]),
+        )
+    }
+
+    fn applied<'db>(db: &'db dyn Db, base: TypeId<'db>, args: Vec<TypeArg<'db>>) -> Type<'db> {
+        Type::new(
+            db,
+            TypeKind::Applied {
+                base,
+                args: args.into_boxed_slice(),
+                outer: None,
+            },
+            Nullability::NotNull,
+        )
+    }
+
+    /// Kotlin compiles `suspend Scope.() -> R` to
+    /// `Function2<Scope, Continuation<? super R>, Object>`. The Kotlin-level
+    /// return lives only inside the `Continuation`, so reading the SAM
+    /// literally yields `Object` and leaves a caller's type parameter
+    /// unconstrained — which is how `runBlocking { 42 }` typed as `Object!`.
+    #[test]
+    fn reads_the_kotlin_return_out_of_the_continuation_argument() {
+        let h = TestDb::new();
+        let db = h.db();
+        let scope = applied(db, tid(db, "kotlinx.coroutines", "CoroutineScope"), vec![]);
+        let ret = applied(db, tid(db, "kotlin", "Int"), vec![]);
+        let object = applied(db, tid(db, "java.lang", "Object"), vec![]);
+        let continuation = applied(
+            db,
+            tid(db, "kotlin.coroutines", "Continuation"),
+            vec![TypeArg::Contravariant(ret)],
+        );
+
+        let (params, found_ret) = suspend_sam_signature(
+            db,
+            tid(db, "kotlin.jvm.functions", "Function2"),
+            &[
+                TypeArg::Contravariant(scope),
+                TypeArg::Contravariant(continuation),
+                TypeArg::Covariant(object),
+            ],
+        )
+        .expect("a Function2 whose penultimate argument is a Continuation is a suspend type");
+
+        assert_eq!(found_ret, ret, "the return must come from the Continuation");
+        assert_eq!(
+            params,
+            vec![scope],
+            "the continuation and the erased Object tail are not Kotlin-level params"
+        );
+    }
+
+    /// An ordinary functional interface must be left to the normal SAM path
+    /// — the rule keys on the encoding, not on arity alone.
+    #[test]
+    fn leaves_a_plain_function_type_alone() {
+        let h = TestDb::new();
+        let db = h.db();
+        let a = applied(db, tid(db, "kotlin", "Int"), vec![]);
+        let b = applied(db, tid(db, "kotlin", "String"), vec![]);
+        assert!(
+            suspend_sam_signature(
+                db,
+                tid(db, "kotlin.jvm.functions", "Function2"),
+                &[
+                    TypeArg::Invariant(a),
+                    TypeArg::Invariant(a),
+                    TypeArg::Invariant(b)
+                ],
+            )
+            .is_none(),
+            "no Continuation argument means this is not a suspend function type"
+        );
+    }
+}

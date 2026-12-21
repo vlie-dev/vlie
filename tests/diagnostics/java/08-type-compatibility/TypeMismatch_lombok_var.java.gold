@@ -1,0 +1,35 @@
+## Source
+//! release: 8
+//! compilation: J33005 J33006 J33007
+//! processors: lombok
+//! verdict: javac 25.0.5 reject h=23da24db27301432 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.warn.restricted.type.not.allowed@7:19 compiler.warn.restricted.type.not.allowed@17:13 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@20:13
+// ===== file: lombok/var.java =====
+package lombok;
+public @interface var {}
+// ===== file: p/Vars.java =====
+package p;
+
+import lombok.var;
+
+// Before Java 10 names `var` as a type, Lombok's `var` is a local whose type
+// is its initializer's and which may be assigned again.
+class Vars {
+    void run() {
+        var x = 1;
+//~^ J27015
+        x = 2;
+        x = "s";
+//~^ J08001 lombok-var-takes-initializer-type
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J27015    RestrictedTypeNameBelowRelease       'var' names a type here, which a later release forbids: it is a restricted identifier from Java 10 ('var') or 14 ('yield'). Choose another name.  17:9..17:12   "var"
+          reported  17:13
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  20:13..20:16  ""s""
+
+## Compilation diagnostics
+J33005 Source level 8 is obsolete, and a future javac will refuse it. Compile at a newer level.
+J33006 Target level 8 is obsolete, and a future javac will refuse it. Compile for a newer release.
+J33007 This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.

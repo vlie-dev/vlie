@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+fun answer() = 42
+
+## Diagnostics
+  (count: 0)

@@ -1,0 +1,23 @@
+## Source
+//! tests: J02009 interface-member-type-access
+//! tests: J02010 protected-interface-method
+//! verdict: javac 25.0.5 reject h=59e8ca0c94f70f03 compiler.err.illegal.combination.of.modifiers@5:13 compiler.err.illegal.combination.of.modifiers@8:15 compiler.err.mod.not.allowed.here@11:20
+interface Api {
+    private class Hidden {}
+//~^ J02009 interface-member-type-access
+
+    protected interface Nested {}
+//~^ J02009 interface-member-type-access
+
+    protected void run();
+//~^ J02010 protected-interface-method
+}
+
+## Diagnostics
+  (count: 3)
+J02009    JConflictingModifiers                These modifiers conflict (e.g. 'public' with 'private'). Keep only one of them.  5:5..5:12     "private"
+          reported  5:13
+J02009    JConflictingModifiers                These modifiers conflict (e.g. 'public' with 'private'). Keep only one of them.  8:5..8:14     "protected"
+          reported  8:15
+J02010    JModifierNotAllowed                  This modifier is not allowed on this kind of declaration. Remove it, or change the declaration.  11:5..11:14   "protected"
+          reported  11:20

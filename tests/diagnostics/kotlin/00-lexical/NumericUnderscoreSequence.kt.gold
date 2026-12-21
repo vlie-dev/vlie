@@ -1,0 +1,7 @@
+## Source
+val n = 1_0_
+     // ^^^^ K00014
+
+## Diagnostics
+  (count: 1)
+K00014    KNumericUnderscoreSequence           illegal underscore sequence in numeric literal      1:9..1:13     "1_0_"

@@ -1,0 +1,15 @@
+## Source
+//! release: 21
+//! verdict: javac 25.0.5 reject h=63304b2125daf52c compiler.err.preview.feature.disabled.plural(compiler.misc.feature.primitive.patterns,-)@5:16
+class PrimitiveSwitchSelectorBelowLatest {
+    void f(long l) {
+        switch (l) {
+//~^ J27013 primitive-switch-selector-below-latest
+            default -> {}
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J27013    JPrimitivePatternsUnsupported        primitive types in patterns are a preview feature of Java 23 to 25 and are not final in any release  5:16..5:19    "(l)"

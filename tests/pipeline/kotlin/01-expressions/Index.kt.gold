@@ -1,0 +1,168 @@
+## Source
+fun first(m: Map<String, Int>, k: String): Int? {
+    return m[k]
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        5  "first"
+L_PAREN                      1  "("
+IDENT                        1  "m"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Map"
+LT                           1  "<"
+IDENT                        6  "String"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+GT                           1  ">"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "k"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+QUESTION                     1  "?"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "m"
+L_BRACKET                    1  "["
+IDENT                        1  "k"
+R_BRACKET                    1  "]"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "first"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "m"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Map"
+          KT_TYPE_ARG_LIST
+            LT "<"
+            KT_TYPE_PROJECTION
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "String"
+            COMMA ","
+            KT_TYPE_PROJECTION
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "Int"
+            GT ">"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "k"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+      R_PAREN ")"
+    COLON ":"
+    KT_NULLABLE_TYPE
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "Int"
+      QUESTION "?"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_INDEX_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "m"
+          L_BRACKET "["
+          KT_NAME_EXPR
+            KT_NAME_REF
+              IDENT "k"
+          R_BRACKET "]"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (first)
+Body {
+  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "m" @Some(CstPtr { range: 10..29, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "k" @Some(CstPtr { range: 30..40, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 10..29, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 30..40, kind: KT_PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["m"] }) @Some(CstPtr { range: 60..62, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["k"] }) @Some(CstPtr { range: 63..64, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Index(Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 60..65, kind: KT_INDEX_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Return(value: Idx::<Expr<'_>>(2), target: None) @Some(CstPtr { range: 49..65, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(3)), ) @Some(CstPtr { range: 47..67, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (first)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+}
+
+## Inference: first
+  60..62      " m"                  Path                Map<String, Int>
+  63..64      "k"                   Path                String
+  60..65      " m[k]"               Index               Object
+  49..65      ""                    Return              Nothing
+  47..67      " {"                  Block               Nothing
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

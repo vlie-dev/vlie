@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+annotation class Named(val name: String)
+
+## Diagnostics
+  (count: 0)

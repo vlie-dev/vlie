@@ -1,0 +1,455 @@
+## Source
+class CastOfPrimitiveClassLiteral {
+    Object prim(Object o) { return (Object) int.class; }
+    Object voidLit(Object o) { return (Object) void.class; }
+    Object arr(Object o) { return (Object) long[].class; }
+    Object ref(Object o) { return (Object) String.class; }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       27  "CastOfPrimitiveClassLiteral"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        4  "prim"
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+INT_KW                       3  "int"
+DOT                          1  "."
+CLASS_KW                     5  "class"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        7  "voidLit"
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+VOID_KW                      4  "void"
+DOT                          1  "."
+CLASS_KW                     5  "class"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        3  "arr"
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+LONG_KW                      4  "long"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+DOT                          1  "."
+CLASS_KW                     5  "class"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        3  "ref"
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+DOT                          1  "."
+CLASS_KW                     5  "class"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "CastOfPrimitiveClassLiteral"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        NAME
+          WHITESPACE " "
+          IDENT "prim"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "o"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            CAST_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "Object"
+              R_PAREN ")"
+              CLASS_LITERAL_EXPR
+                PRIMITIVE_TYPE
+                  WHITESPACE " "
+                  INT_KW "int"
+                DOT "."
+                CLASS_KW "class"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        NAME
+          WHITESPACE " "
+          IDENT "voidLit"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "o"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            CAST_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "Object"
+              R_PAREN ")"
+              CLASS_LITERAL_EXPR
+                PRIMITIVE_TYPE
+                  WHITESPACE " "
+                  VOID_KW "void"
+                DOT "."
+                CLASS_KW "class"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        NAME
+          WHITESPACE " "
+          IDENT "arr"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "o"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            CAST_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "Object"
+              R_PAREN ")"
+              CLASS_LITERAL_EXPR
+                ARRAY_TYPE
+                  PRIMITIVE_TYPE
+                    WHITESPACE " "
+                    LONG_KW "long"
+                  DIMENSIONS
+                    L_BRACKET "["
+                    R_BRACKET "]"
+                DOT "."
+                CLASS_KW "class"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        NAME
+          WHITESPACE " "
+          IDENT "ref"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "o"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            CAST_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "Object"
+              R_PAREN ")"
+              CLASS_LITERAL_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "String"
+                DOT "."
+                CLASS_KW "class"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (CastOfPrimitiveClassLiteral.prim)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "o" @Some(CstPtr { range: 52..60, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 52..60, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 63..90, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::ClassLiteral(Primitive(Int)) @Some(CstPtr { range: 79..89, kind: CLASS_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Cast(Idx::<Expr<'_>>(0), Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, safe: false) @Some(CstPtr { range: 70..89, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 63..90, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 61..92, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (CastOfPrimitiveClassLiteral.prim)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (CastOfPrimitiveClassLiteral.voidLit)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "o" @Some(CstPtr { range: 112..120, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 112..120, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 123..151, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::ClassLiteral(Primitive(Void)) @Some(CstPtr { range: 139..150, kind: CLASS_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Cast(Idx::<Expr<'_>>(0), Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, safe: false) @Some(CstPtr { range: 130..150, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 123..151, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 121..153, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (CastOfPrimitiveClassLiteral.voidLit)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (CastOfPrimitiveClassLiteral.arr)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "o" @Some(CstPtr { range: 169..177, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 169..177, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 180..210, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::ClassLiteral(Array { element: Primitive(Long) }) @Some(CstPtr { range: 196..209, kind: CLASS_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Cast(Idx::<Expr<'_>>(0), Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, safe: false) @Some(CstPtr { range: 187..209, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 180..210, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 178..212, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (CastOfPrimitiveClassLiteral.arr)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (CastOfPrimitiveClassLiteral.ref)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "o" @Some(CstPtr { range: 228..236, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 228..236, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 239..269, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::ClassLiteral(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }) @Some(CstPtr { range: 255..268, kind: CLASS_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Cast(Idx::<Expr<'_>>(0), Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, safe: false) @Some(CstPtr { range: 246..268, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 239..269, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 237..271, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (CastOfPrimitiveClassLiteral.ref)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: CastOfPrimitiveClassLiteral.prim
+  79..89      " int.class"          ClassLiteral        Class<Integer>
+  70..89      " (Object) int.class"  Cast                Object!
+  63..90      " return (Object) int.class;"  Return              Nothing
+  61..92      " { return (Object) int.class; }"  Block               Unit
+
+## Inference: CastOfPrimitiveClassLiteral.voidLit
+  139..150    " void.class"         ClassLiteral        Class<Void>
+  130..150    " (Object) void.class"  Cast                Object!
+  123..151    " return (Object) void.class;"  Return              Nothing
+  121..153    " { return (Object) void.class; }"  Block               Unit
+
+## Inference: CastOfPrimitiveClassLiteral.arr
+  196..209    " long[].class"       ClassLiteral        Class<Array<Long>!>
+  187..209    " (Object) long[].class"  Cast                Object!
+  180..210    " return (Object) long[].class;"  Return              Nothing
+  178..212    " { return (Object) long[].class; }"  Block               Unit
+
+## Inference: CastOfPrimitiveClassLiteral.ref
+  255..268    " String.class"       ClassLiteral        Class<String!>
+  246..268    " (Object) String.class"  Cast                Object!
+  239..269    " return (Object) String.class;"  Return              Nothing
+  237..271    " { return (Object) String.class; }"  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

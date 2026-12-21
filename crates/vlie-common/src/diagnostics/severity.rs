@@ -1,0 +1,93 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::diagnostics::{Category, Counterpart, DiagnosticKind};
+
+/// The level of a diagnostic, in the Language Server Protocol's four levels
+/// (REQ-3424). A configurable diagnostic's level can change at runtime through
+/// [`SeverityOverrides::resolve`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Severity {
+    Error,
+    Warning,
+    Information,
+    Hint,
+}
+
+/// The configuration tiers a diagnostic's level resolves against, from the
+/// most specific to the least: per-code and per-category disables, per-code
+/// and per-category level overrides, and `.vlie.toml`'s `[lint].enabled` and
+/// `[lint].severity`.
+#[derive(Copy, Clone, Debug)]
+pub struct SeverityOverrides<'a> {
+    /// Codes `[lint.rules]` turns off.
+    pub disabled_rules: &'a BTreeSet<String>,
+    /// Themes the configuration turns off as a whole.
+    pub disabled_categories: &'a BTreeSet<Category>,
+    /// Levels `[lint.rules]` gives single codes.
+    pub severity_overrides: &'a BTreeMap<String, Severity>,
+    /// Levels the configuration gives whole themes.
+    pub category_overrides: &'a BTreeMap<Category, Severity>,
+    /// `[lint].enabled`: `false` turns off every configurable diagnostic with
+    /// no compiler counterpart that nothing more specific names.
+    pub lint_enabled: bool,
+    /// `[lint].severity`: the level of a configurable diagnostic nothing more
+    /// specific names.
+    pub lint_default_severity: Option<Severity>,
+}
+
+impl SeverityOverrides<'_> {
+    /// Resolves the effective level of `kind` in a file where its level before
+    /// any override is `base`, which the descriptor's level rule gives for the
+    /// file's language features (REQ-3418). Returns `None` if the diagnostic
+    /// is disabled.
+    ///
+    /// The tiers apply in order of specificity: per-code disable, per-category
+    /// disable, per-code override, per-category override, the global
+    /// `[lint].enabled`/`severity` fallback, then `base`.
+    ///
+    /// This is the level of a diagnostic a check reports. Whether a javac lint
+    /// warning's check runs at all also depends on the compilation's `-Xlint`
+    /// options, which `vlie_salsa::check_enabled` reads.
+    ///
+    /// A diagnostic that isn't [configurable](DiagnosticKind::configurable_at)
+    /// at `base`, a compiler error, ignores every override and resolves to
+    /// `base`: `.vlie.toml` cannot disable or downgrade a diagnostic for code
+    /// that does not compile. A diagnostic whose level depends on a language
+    /// feature is therefore configurable in a file where it is a warning and
+    /// fixed in one where it is an error (REQ-3425).
+    ///
+    /// Category grouping lets a user toggle a whole user-facing theme (e.g.
+    /// all nullability diagnostics) without naming every code. `[lint]` is the
+    /// least specific tier, applied only when nothing more specific named or
+    /// covered this code's category.
+    pub fn resolve(&self, kind: DiagnosticKind, base: Severity) -> Option<Severity> {
+        if !kind.configurable_at(base) {
+            return Some(base);
+        }
+
+        let code = kind.code();
+        let category = kind.category();
+
+        if self.disabled_rules.contains(code) || self.disabled_categories.contains(&category) {
+            return None;
+        }
+        if let Some(severity) = self.severity_overrides.get(code) {
+            return Some(*severity);
+        }
+        if let Some(severity) = self.category_overrides.get(&category) {
+            return Some(*severity);
+        }
+        // `[lint].enabled = false` turns off the diagnostics with no compiler
+        // counterpart and leaves the ones that mirror a compiler warning (REQ-3431).
+        if !self.lint_enabled && kind.counterpart() == Counterpart::VlieOnly {
+            return None;
+        }
+        if let Some(severity) = self.lint_default_severity {
+            return Some(severity);
+        }
+        Some(base)
+    }
+}

@@ -1,0 +1,21 @@
+## Source
+//! tests: J11015 lambda-argument
+//! verdict: javac 25.0.5 reject h=885417ad637c6f09 compiler.err.cant.resolve.args(-,kindname.constructor)@10:9 compiler.err.prob.found.req(compiler.misc.incompatible.arg.types.in.lambda,-)@10:19
+class Tasks {
+    Tasks(Runnable task) {
+    }
+}
+
+class Scheduler {
+    void schedule() {
+        new Tasks(x -> x) {
+//      ^ J11015 lambda-argument
+//                ^ J08026
+        };
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J11015    AnonymousClassConstructorNotFound    The anonymous class has no constructor taking (lambda), because the constructor of 'Tasks' it would call rejects an argument. Fix that argument.  10:9..10:26   "new Tasks(x -> x)"
+J08026    LambdaParameterTypesMismatch         The parameters of this lambda don't match those of 'Runnable''s function type. Declare one parameter per parameter of the method, of its type.  10:19..10:25  "x -> x"

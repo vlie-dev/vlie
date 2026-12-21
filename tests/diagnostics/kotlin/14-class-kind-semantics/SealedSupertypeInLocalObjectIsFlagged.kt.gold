@@ -1,0 +1,11 @@
+## Source
+sealed interface Shape
+
+fun f() {
+    object Circle : Shape
+                 // ^^^^^ K14029
+}
+
+## Diagnostics
+  (count: 1)
+K14029    KSealedSupertypeInLocalClass         A local class or object cannot extend a sealed class or interface 'Shape'. Move 'Circle' out of the local scope.  4:21..4:26    "Shape"

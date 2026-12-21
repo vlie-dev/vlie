@@ -1,0 +1,33 @@
+## Source
+//! tests: J31016 class-nested-in-serializable-anonymous-class
+//! options: -XDwarnOnAccessToMembers
+//! verdict: javac 25.0.5 accept h=2ffb7e3f179c7a75 compiler.warn.access.to.member.from.serializable.element@11:43 compiler.warn.access.to.member.from.serializable.element@11:44 compiler.warn.access.to.member.from.serializable.element@14:38 compiler.warn.access.to.member.from.serializable.element@14:39
+import java.io.Serializable;
+class Owner { void g() {} }
+class Plain {
+    Owner o = new Owner();
+    void m() {
+        new Serializable() {
+            void n() {
+                new Object() { void x() { o.g(); } };
+//                                        ^ J31016 class-nested-in-serializable-anonymous-class
+//                                        ^^^^^ J31016 class-nested-in-serializable-anonymous-class
+                class M { void y() { o.g(); } }
+//                                   ^ J31016 class-nested-in-serializable-anonymous-class
+//                                   ^^^^^ J31016 class-nested-in-serializable-anonymous-class
+            }
+        };
+    }
+    void plain() {
+        new Object() { void x() { o.g(); } };
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J31016    AccessToMemberFromSerializableElement  This serializable class uses 'o', which isn't public, so deserializing it may not reach it. Use a public member, or make the class not serializable.  11:43..11:44  "o"
+J31016    AccessToMemberFromSerializableElement  This serializable class uses 'g', which isn't public, so deserializing it may not reach it. Use a public member, or make the class not serializable.  11:43..11:48  "o.g()"
+          reported  11:44
+J31016    AccessToMemberFromSerializableElement  This serializable class uses 'o', which isn't public, so deserializing it may not reach it. Use a public member, or make the class not serializable.  14:38..14:39  "o"
+J31016    AccessToMemberFromSerializableElement  This serializable class uses 'g', which isn't public, so deserializing it may not reach it. Use a public member, or make the class not serializable.  14:38..14:43  "o.g()"
+          reported  14:39

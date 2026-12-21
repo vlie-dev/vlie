@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f4fca04c1c3f6ccf compiler.err.expected@2:36
+class Foo { void bar() { int y = 10 } }
+                                // ^ J01001 local-variable-declaration
+
+## Diagnostics
+  (count: 1)
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  2:36..2:36    ""

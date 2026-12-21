@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=fcab5779b00b6999 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:11 compiler.err.expected2@2:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:23 compiler.err.expected@2:24
+class C { List<? 123> x; }
+              // ^^^ J01062 number-after-question-mark
+//~^^ J06007
+
+## Diagnostics
+  (count: 2)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'List'. Import it, add the dependency, or correct the name.  2:11..2:15    "List"
+J01062    JUnexpectedInWildcardType            This token cannot appear in a wildcard type. Use '? extends T' or '? super T'.  2:18..2:21    "123"

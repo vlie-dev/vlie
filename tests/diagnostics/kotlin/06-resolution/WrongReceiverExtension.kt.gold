@@ -1,0 +1,12 @@
+## Source
+class Reader
+class Writer
+
+val Writer.buffered: Int get() = 0
+
+fun f(r: Reader): Int = r.buffered
+                     // ^^^^^^^^^^ K06011
+
+## Diagnostics
+  (count: 1)
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'buffered' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  6:25..6:35    "r.buffered"

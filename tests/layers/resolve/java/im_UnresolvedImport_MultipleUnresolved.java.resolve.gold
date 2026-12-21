@@ -1,0 +1,21 @@
+## Source
+package com.example.app;
+
+import com.missing.TypeA;
+import com.also.missing.TypeB;
+
+class UseTypes {
+    TypeA a;
+    TypeB b;
+}
+
+## FileImportMap
+language: Java
+package: com.example.app
+
+explicit:
+  TypeA -> Unresolved
+  TypeB -> Unresolved
+
+on_demand:
+  Package(java.lang)

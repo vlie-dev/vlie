@@ -1,0 +1,18 @@
+## Source
+//! tests: J01065 after-failed-parse
+//! verdict: javac 25.0.5 reject h=9bbd36bd8d009318 compiler.err.switch.mixing.case.types@7:37 compiler.err.illegal.start.of.expr@9:21
+// javac checks the switch styles while it attributes, which it never does
+// once the parse failed.
+class Switches {
+    void m(int i) {
+        switch (i) { case 1: break; case 2 -> {} }
+//~^ J01065
+        int x = 1 + ;
+//~^ J01008
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J01065    JMixedSwitchStyles                   A switch block cannot mix ':' (traditional) and '->' (rule) styles. Use one style consistently.  7:37..7:49    "case 2 -> {}"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  9:21..9:22    ";"

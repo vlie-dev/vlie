@@ -1,0 +1,29 @@
+## Source
+package com.example;
+
+class EnclosingMember {
+    int field;
+
+    void test() {
+        int y = field;
+    }
+}
+
+## FileImportMap
+language: Java
+package: com.example
+
+explicit:
+
+on_demand:
+  Package(java.lang)
+
+## Resolution
+field -> Member(#0)
+
+## VisibleNames (Value)
+  field (Member(#0))
+  test (Member(#1))
+
+## VisibleNames (Type)
+  EnclosingMember (Type)

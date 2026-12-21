@@ -1,0 +1,112 @@
+## Source
+class DoWhile {
+    int next_power(int n) {
+        int p = 1;
+        do {
+            p *= 2;
+        } while (p < n);
+        return p;
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "DoWhile"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "next_power"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "n"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "p"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "1"
+            SEMICOLON ";"
+          DO_WHILE_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            DO_KW "do"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              EXPR_STMT
+                ASSIGN_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      NEWLINE "\n"
+                      WHITESPACE "            "
+                      IDENT "p"
+                  WHITESPACE " "
+                  STAR_EQ "*="
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "2"
+                SEMICOLON ";"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+            WHITESPACE " "
+            WHILE_KW "while"
+            WHITESPACE " "
+            L_PAREN "("
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  IDENT "p"
+              WHITESPACE " "
+              LT "<"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "n"
+            R_PAREN ")"
+            SEMICOLON ";"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "p"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=bc3289a738b3b6f5 compiler.err.invalid.mref(-,kindname.method)@2:26 compiler.err.expected@2:31
+class Foo { Runnable r = Foo::; }
+                           // ^ J01034 nothing-after-double-colon
+
+## Diagnostics
+  (count: 1)
+J01034    JUnexpectedAfterMethodRef            This token cannot appear after '::' in a method reference. Provide a valid method name.  2:31..2:32    ";"

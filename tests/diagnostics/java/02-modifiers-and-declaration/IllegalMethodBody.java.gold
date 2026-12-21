@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3e482515ea7214d0 compiler.err.missing.meth.body.or.decl.abstract@2:18
+class Foo { void bar(); }
+                   // ^ J02016 concrete-method-without-body
+
+## Diagnostics
+  (count: 1)
+J02016    JIllegalMethodBody                   This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one.  2:23..2:24    ";"
+          reported  2:18

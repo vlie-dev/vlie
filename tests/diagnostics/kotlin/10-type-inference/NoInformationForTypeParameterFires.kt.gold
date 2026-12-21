@@ -1,0 +1,11 @@
+## Source
+fun <T> pick(): T = TODO()
+
+fun useIt() {
+    val x = pick()
+         // ^^^^^^ K10003
+}
+
+## Diagnostics
+  (count: 1)
+K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'T'. Specify it explicitly with a type argument.  4:13..4:19    "pick()"

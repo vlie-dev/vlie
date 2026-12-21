@@ -1,0 +1,66 @@
+## Source
+class X { void m() { Object[] text = new <Foo>Object[5]; } }
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "X"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            ARRAY_TYPE
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "Object"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "text"
+              WHITESPACE " "
+              EQ "="
+              NEW_ARRAY_EXPR
+                WHITESPACE " "
+                NEW_KW "new"
+                TYPE_ARG_LIST
+                  WHITESPACE " "
+                  LT "<"
+                  TYPE_ARG
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "Foo"
+                  GT ">"
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "Object"
+                L_BRACKET "["
+                LITERAL_EXPR
+                  INT_LITERAL "5"
+                R_BRACKET "]"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

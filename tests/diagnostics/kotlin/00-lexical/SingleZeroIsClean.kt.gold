@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+val n = 0
+
+## Diagnostics
+  (count: 0)

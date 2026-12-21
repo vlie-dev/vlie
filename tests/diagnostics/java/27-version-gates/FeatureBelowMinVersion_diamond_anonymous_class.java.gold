@@ -1,0 +1,26 @@
+## Source
+//! release: 8
+//! compilation: J33005 J33006 J33007
+//! tests: J27014 diamond-on-anonymous-class-below-release-9
+//! verdict: javac 25.0.5 reject h=ab2e50f64cb135bc compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.err.cant.apply.diamond.1(compiler.misc.feature.not.supported.in.source,-)@9:30
+import java.util.Comparator;
+
+class Sorting {
+    Comparator<String> byLength() {
+        return new Comparator<>() {
+//                           ^^ J27014 diamond-on-anonymous-class-below-release-9
+            public int compare(String a, String b) {
+                return a.length() - b.length();
+            }
+        };
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J27014    JFeatureBelowMinVersion              A diamond on an anonymous class requires Java 9 or newer. Raise the release, or rewrite the code without it.  9:30..9:32    "<>"
+
+## Compilation diagnostics
+J33005 Source level 8 is obsolete, and a future javac will refuse it. Compile at a newer level.
+J33006 Target level 8 is obsolete, and a future javac will refuse it. Compile for a newer release.
+J33007 This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.

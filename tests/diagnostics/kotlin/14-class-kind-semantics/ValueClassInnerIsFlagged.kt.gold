@@ -1,0 +1,10 @@
+## Source
+class Outer {
+    @JvmInline
+    inner value class Id(val v: Int)
+ // ^^^^^ K14023
+}
+
+## Diagnostics
+  (count: 1)
+K14023    KInnerValueClass                     A 'value' class cannot be an 'inner' class. Remove the 'inner' modifier, or use a top-level or nested non-inner class.  3:5..3:10     "inner"

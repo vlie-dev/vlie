@@ -1,0 +1,19 @@
+## Source
+//! tests: J29001 after-failed-parse
+//! xlint: empty
+//! verdict: javac 25.0.5 reject h=960cfc696d6cc372 compiler.warn.empty.if@8:20 compiler.err.illegal.start.of.expr@10:21
+// javac warns of an empty `if` body while it attributes, which it never
+// does once the parse failed.
+class Checks {
+    void run(int x) {
+        if (x > 1) ;
+//~^ J29001
+        int y = 1 + ;
+//~^ J01008
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J29001    EmptyIfBody                          This 'if' controls only an empty statement, so the condition does nothing. Remove the ';' or the 'if'.  8:20..8:21    ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  10:21..10:22  ";"

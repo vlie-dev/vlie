@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=75aeee339ee36bf3 compiler.err.fp.number.too.large@2:22
+class A { double d = 1e1000; }
+                  // ^^^^^^ J00029 double-above-max
+
+## Diagnostics
+  (count: 1)
+J00029    JFloatOverflow                       This floating-point literal is too large for its type and would round to infinity. Use a smaller magnitude.  2:22..2:28    "1e1000"

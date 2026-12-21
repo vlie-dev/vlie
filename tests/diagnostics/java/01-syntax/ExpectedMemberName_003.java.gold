@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=ae25f91ee76d0bf8 compiler.err.expected@2:19
+class Foo { String ++ = "x"; }
+               // ^ J01019 operator-as-member-name
+
+## Diagnostics
+  (count: 1)
+J01019    JExpectedMemberName                  A member name is required here after '.'. Provide a valid field or method name.  2:19..2:19    ""

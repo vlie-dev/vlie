@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+class C {
+    operator fun inc(): C = this
+}
+
+## Diagnostics
+  (count: 0)

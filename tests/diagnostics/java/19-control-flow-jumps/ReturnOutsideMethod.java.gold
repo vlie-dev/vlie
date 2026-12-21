@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=1b054cc77872177c compiler.err.initializer.must.be.able.to.complete.normally@2:13 compiler.err.ret.outside.meth@2:15
+class Foo { { return; } }
+           // ^^^^^^^ J19006 return-in-instance-initializer
+         // ^ J20002 return-in-initializer
+
+## Diagnostics
+  (count: 2)
+J20002    InitializerCannotCompleteNormally    This initializer block cannot complete normally. Remove the always-throwing or infinite-loop path so control can reach its end.  2:13..2:24    "{ return; }"
+J19006    JReturnOutsideMethod                 'return' outside method                             2:15..2:22    "return;"

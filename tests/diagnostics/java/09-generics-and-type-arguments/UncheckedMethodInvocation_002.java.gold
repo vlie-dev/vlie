@@ -1,0 +1,24 @@
+## Source
+//! tests: J09017 raw-supertype-argument
+//! xlint: unchecked
+//! verdict: javac 25.0.5 accept h=735a3715aa35a87b compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@14:14 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@14:15
+import java.util.ArrayList;
+import java.util.List;
+
+@SuppressWarnings("rawtypes")
+class RawSub extends ArrayList {}
+
+class Calls {
+    static void plain(List<String> l) {}
+
+    void run(RawSub sub) {
+        plain(sub);
+        //~^ J09017 raw-supertype-argument
+        //~^^ J09011 invocation-argument
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J09017    UncheckedMethodInvocation            This call to 'plain' applies only by an unchecked conversion of an argument, so its result type is erased. Give the argument its type arguments.  14:14..14:15  "("
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  14:15..14:18  "sub"

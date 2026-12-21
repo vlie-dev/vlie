@@ -1,0 +1,102 @@
+## Source
+@base enum class My {
+    @base FIRST,
+    @base SECOND
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+AT                           1  "@"
+IDENT                        4  "base"
+WHITESPACE                   1  " "
+IDENT                        4  "enum"
+WHITESPACE                   1  " "
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        2  "My"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+AT                           1  "@"
+IDENT                        4  "base"
+WHITESPACE                   1  " "
+IDENT                        5  "FIRST"
+COMMA                        1  ","
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+AT                           1  "@"
+IDENT                        4  "base"
+WHITESPACE                   1  " "
+IDENT                        6  "SECOND"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      KT_ANNOTATION
+        AT "@"
+        KT_ANNOTATION_ENTRY
+          KT_NAME_REF
+            IDENT "base"
+      WHITESPACE " "
+      IDENT "enum"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "My"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_ENUM_ENTRY
+        KT_MODIFIER_LIST
+          KT_ANNOTATION
+            NEWLINE "\n"
+            WHITESPACE "    "
+            AT "@"
+            KT_ANNOTATION_ENTRY
+              KT_NAME_REF
+                IDENT "base"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "FIRST"
+        COMMA ","
+      KT_ENUM_ENTRY
+        KT_MODIFIER_LIST
+          KT_ANNOTATION
+            NEWLINE "\n"
+            WHITESPACE "    "
+            AT "@"
+            KT_ANNOTATION_ENTRY
+              KT_NAME_REF
+                IDENT "base"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "SECOND"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

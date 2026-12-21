@@ -1,0 +1,250 @@
+## Source
+open class Animal {
+    open fun speak(): String = "..."
+}
+
+class Dog : Animal() {
+    override fun speak(): String = "Woof! " + super.speak()
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IDENT                        4  "open"
+WHITESPACE                   1  " "
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        6  "Animal"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        4  "open"
+WHITESPACE                   1  " "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        5  "speak"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         3  "..."
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        3  "Dog"
+WHITESPACE                   1  " "
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "Animal"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        8  "override"
+WHITESPACE                   1  " "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        5  "speak"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         6  "Woof! "
+STRING_TEMPLATE_END          1  """
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+KT_SUPER_KW                  5  "super"
+DOT                          1  "."
+IDENT                        5  "speak"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "open"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Animal"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        KT_MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "open"
+        WHITESPACE " "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "speak"
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+        WHITESPACE " "
+        EQ "="
+        KT_STRING_TEMPLATE_EXPR
+          WHITESPACE " "
+          STRING_TEMPLATE_START "\""
+          STRING_TEMPLATE_PART "..."
+          STRING_TEMPLATE_END "\""
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_CLASS_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Dog"
+    KT_SUPER_TYPE_LIST
+      WHITESPACE " "
+      COLON ":"
+      KT_DELEGATION_SPECIFIER
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Animal"
+        KT_VALUE_ARG_LIST
+          L_PAREN "("
+          R_PAREN ")"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        KT_MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "override"
+        WHITESPACE " "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "speak"
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+        WHITESPACE " "
+        EQ "="
+        KT_BINARY_EXPR
+          KT_STRING_TEMPLATE_EXPR
+            WHITESPACE " "
+            STRING_TEMPLATE_START "\""
+            STRING_TEMPLATE_PART "Woof! "
+            STRING_TEMPLATE_END "\""
+          WHITESPACE " "
+          PLUS "+"
+          KT_CALL_EXPR
+            KT_DOT_EXPR
+              KT_SUPER_EXPR
+                WHITESPACE " "
+                KT_SUPER_KW "super"
+              DOT "."
+              KT_NAME_REF
+                IDENT "speak"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              R_PAREN ")"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (Animal.speak)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: String("...") }) @None
+    Idx::<Expr<'_>>(1) = Expr::StringConcat([Idx::<Expr<'_>>(0)]) @Some(CstPtr { range: 50..56, kind: KT_STRING_TEMPLATE_EXPR })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(1))
+}
+
+## Scopes (Animal.speak)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Dog.speak)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: String("Woof! ") }) @None
+    Idx::<Expr<'_>>(1) = Expr::StringConcat([Idx::<Expr<'_>>(0)]) @Some(CstPtr { range: 117..126, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Super() @Some(CstPtr { range: 128..134, kind: KT_SUPER_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(2), method: "speak", args: [], type_args: []) @Some(CstPtr { range: 128..142, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::BinaryOp(Idx::<Expr<'_>>(1), Add, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 117..142, kind: KT_BINARY_EXPR })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (Dog.speak)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## Inference: Animal.speak
+  <no range>  <?>                   Literal             String
+  50..56      " \"...\""            StringConcat        String
+
+## Inference: Dog.speak
+  <no range>  <?>                   Literal             String
+  117..126    " \"Woof! \""         StringConcat        String
+  128..134    " super"              Super               Animal
+  128..142    " super.speak()"      Call                String
+  117..142    " \"Woof! \" + super.speak()"  BinaryOp            String
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

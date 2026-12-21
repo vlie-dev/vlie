@@ -1,0 +1,257 @@
+## Source
+class NullSwitch {
+    String test(Object o) {
+        return switch (o) {
+            case null -> "null";
+            case String s -> s;
+            default -> "other";
+        };
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       10  "NullSwitch"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+IDENT                        4  "test"
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+SWITCH_KW                    6  "switch"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "o"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+CASE_KW                      4  "case"
+WHITESPACE                   1  " "
+NULL_LITERAL                 4  "null"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+STRING_LITERAL               6  ""null""
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+CASE_KW                      4  "case"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+IDENT                        1  "s"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        1  "s"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+DEFAULT_KW                   7  "default"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+STRING_LITERAL               7  ""other""
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "NullSwitch"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "String"
+        NAME
+          WHITESPACE " "
+          IDENT "test"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "o"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            SWITCH_EXPR
+              WHITESPACE " "
+              SWITCH_KW "switch"
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_EXPR
+                NAME_REF
+                  IDENT "o"
+              R_PAREN ")"
+              SWITCH_BODY
+                WHITESPACE " "
+                L_BRACE "{"
+                SWITCH_RULE
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  CASE_KW "case"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    NULL_LITERAL "null"
+                  WHITESPACE " "
+                  ARROW "->"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    STRING_LITERAL "\"null\""
+                  SEMICOLON ";"
+                SWITCH_RULE
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  CASE_KW "case"
+                  TYPE_PATTERN
+                    CLASS_TYPE
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "String"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "s"
+                  WHITESPACE " "
+                  ARROW "->"
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "s"
+                  SEMICOLON ";"
+                SWITCH_RULE
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  DEFAULT_KW "default"
+                  WHITESPACE " "
+                  ARROW "->"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    STRING_LITERAL "\"other\""
+                  SEMICOLON ";"
+                NEWLINE "\n"
+                WHITESPACE "        "
+                R_BRACE "}"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (NullSwitch.test)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "o" @Some(CstPtr { range: 35..43, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "s" @Some(CstPtr { range: 124..133, kind: TYPE_PATTERN })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 35..43, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 91..96, kind: LITERAL_EXPR })
+    Idx::<Pat<'_>>(2) = Pat::TypeTest(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }, binding: Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 124..133, kind: TYPE_PATTERN })
+    Idx::<Pat<'_>>(3) = Pat::Wild @None
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 46..182, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["o"] }) @Some(CstPtr { range: 70..71, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Null }) @Some(CstPtr { range: 91..96, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: String("null") }) @Some(CstPtr { range: 99..106, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 136..138, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: String("other") }) @Some(CstPtr { range: 162..170, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(2), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(3), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(4), falls_through: false }]) @Some(CstPtr { range: 61..181, kind: SWITCH_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Return(value: Idx::<Expr<'_>>(5), target: None) @Some(CstPtr { range: 46..182, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 44..188, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(7))
+}
+
+## Scopes (NullSwitch.test)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(3) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(4) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(5) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(6) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+}
+
+## Inference: NullSwitch.test
+  70..71      "o"                   Path                Object!
+  91..96      " null"               Literal             Nothing!
+  99..106     " \"null\""           Literal             String
+  136..138    " s"                  Path                String!
+  162..170    " \"other\""          Literal             String
+  61..181     " switch (o) {"       Match               String
+  46..182     ""                    Return              Nothing
+  44..188     " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)
+
+## Resolution
+o -> Local
+s -> Local
+
+## VisibleNames (Value)
+  o (Local)
+  test (Member(#0))
+
+## VisibleNames (Type)
+  NullSwitch (Type)

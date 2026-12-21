@@ -1,0 +1,183 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! A sync's hold on one build root: the exclusive lock on `.vlie/sync.lock`
+//! and the record of the run in `.vlie/sync-run.json`.
+//!
+//! The record is what one sync leaves for the next at the same root: the
+//! build files the run began with, which decide whether an interrupted run's
+//! raw model can stand in for a build run; its failure, which answers later
+//! checks while those files stay as they were; and its request, which lets a
+//! sync that waited for it take its result (REQ-0678).
+
+use std::collections::BTreeMap;
+use std::fs::{self, File, OpenOptions};
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+use super::options::{SyncError, SyncOptions};
+
+const SYNC_LOCK_FILE: &str = ".vlie/sync.lock";
+
+/// The record of the last sync run at a build root, relative to the root.
+pub(super) const RUN_RECORD_FILE: &str = ".vlie/sync-run.json";
+
+static RUN_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// The exclusive lock a sync holds on a build root, released on drop.
+#[derive(Debug)]
+pub(super) struct SyncLockGuard(File);
+
+impl Drop for SyncLockGuard {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+/// Take the exclusive lock on the build root `root`, waiting for a sync that
+/// holds it.
+pub(super) fn acquire_sync_lock(root: &Path) -> Result<SyncLockGuard, SyncError> {
+    let lock_path = root.join(SYNC_LOCK_FILE);
+    if let Some(parent) = lock_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&lock_path)?;
+    file.lock()?;
+    Ok(SyncLockGuard(file))
+}
+
+/// What a sync was asked for, as far as it decides the model: two syncs of
+/// one root with equal requests over the same build files produce the same
+/// model.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct SyncRequest {
+    /// The tool the sync runs, `gradle` or `maven`.
+    build_system: String,
+    /// Whether the sync compiles the whole project (`--build`).
+    build: bool,
+    /// Whether the sync runs offline (`--offline`).
+    offline: bool,
+    /// Whether the sync discards the previous model before rebuilding it.
+    #[serde(default)]
+    resync: bool,
+}
+
+impl SyncRequest {
+    /// The request a sync with `build_system`'s tool under `options` makes.
+    pub(super) fn of(build_system: crate::wrapper::BuildSystem, options: &SyncOptions) -> Self {
+        let build_system = match build_system {
+            crate::wrapper::BuildSystem::Maven => "maven",
+            crate::wrapper::BuildSystem::Gradle | crate::wrapper::BuildSystem::Unknown => "gradle",
+        };
+        Self {
+            build_system: build_system.to_owned(),
+            build: options.build,
+            offline: options.offline,
+            resync: options.resync,
+        }
+    }
+}
+
+/// Where a run stands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub(super) enum RunState {
+    /// The run started and has not ended: it runs now, under the lock, or it
+    /// was interrupted.
+    Running,
+    /// The run wrote its model to `.vlie/project.json`.
+    Published,
+    /// The run failed with `error` and wrote no model.
+    Failed {
+        /// What the run failed with.
+        error: String,
+    },
+}
+
+/// The record of one sync run at a build root.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct RunRecord {
+    /// A name no other run shares.
+    pub(super) run: String,
+    /// What the run was asked for.
+    pub(super) request: SyncRequest,
+    /// The digest of each build file as the run found it before its build
+    /// tool started.
+    pub(super) build_files: BTreeMap<String, String>,
+    /// Where the run stands.
+    #[serde(flatten)]
+    pub(super) state: RunState,
+}
+
+impl RunRecord {
+    /// The record of a run that starts now over `build_files`.
+    pub(super) fn starting(request: SyncRequest, build_files: BTreeMap<String, String>) -> Self {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos());
+        let seq = RUN_SEQ.fetch_add(1, Ordering::Relaxed);
+        Self {
+            run: format!("{}-{nanos}-{seq}", std::process::id()),
+            request,
+            build_files,
+            state: RunState::Running,
+        }
+    }
+
+    /// Whether the run has ended, with a model or a failure.
+    pub(super) fn ended(&self) -> bool {
+        self.state != RunState::Running
+    }
+
+    /// This record with the run in `state`.
+    pub(super) fn in_state(&self, state: RunState) -> Self {
+        Self {
+            state,
+            ..self.clone()
+        }
+    }
+}
+
+/// The record of the last run at `root`, `None` where no run left one or the
+/// file doesn't parse.
+pub(super) fn load_run(root: &Path) -> Option<RunRecord> {
+    let contents = fs::read_to_string(root.join(RUN_RECORD_FILE)).ok()?;
+    serde_json::from_str(&contents).ok()
+}
+
+/// Write `record` as the record of the last run at `root`, atomically.
+pub(super) fn write_run(root: &Path, record: &RunRecord) -> std::io::Result<()> {
+    let path = root.join(RUN_RECORD_FILE);
+    let parent = path
+        .parent()
+        .ok_or_else(|| std::io::Error::other("the run record's path has no parent directory"))?;
+    fs::create_dir_all(parent)?;
+    let seq = RUN_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = parent.join(format!(".sync-run.{}.{seq}.tmp", std::process::id()));
+    let written = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&tmp)
+        .and_then(|mut file| {
+            serde_json::to_writer_pretty(&mut file, record).map_err(std::io::Error::other)?;
+            file.sync_all()
+        })
+        .and_then(|()| fs::rename(&tmp, &path));
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    written
+}
+
+/// Remove the record of the last run at `root`.
+pub(super) fn remove_run(root: &Path) {
+    let _ = fs::remove_file(root.join(RUN_RECORD_FILE));
+}

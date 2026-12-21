@@ -1,0 +1,480 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! `cargo xtask bench edit`: the editor path, opening one file and editing
+//! it.
+//!
+//! Checking a whole project answers how long a batch run takes. An editor user
+//! asks two other questions, and this measures both:
+//!
+//! - **Opening a file.** The project is synced and one file is opened: how
+//!   long until its diagnostics show? That is dominated by everything before
+//!   analysis can start — indexing the workspace, registering the classpath,
+//!   forcing the shared queries, decoding stubs — so it runs as a fresh
+//!   `vlie check --file` process per run, the way an editor starts, and a cold
+//!   run clears the stub cache before every run (REQ-7061). Two projects
+//!   separate its two axes: jenkins carries 237 archives against modest
+//!   source, elasticsearch 29,614 files against almost no classpath.
+//! - **Editing it.** The project stays loaded and analyzed in this process,
+//!   as an editor holds it, and one line changes: how long until the
+//!   diagnostics are current again, and which queries re-ran in each phase
+//!   (REQ-3913)? A body edit should re-run only that body's work; a signature
+//!   edit reaches its callers. The re-executed work is counted, not inferred,
+//!   from each layer's counters.
+//!
+//! `vlie sync` is not measured: it shells out to Maven or Gradle, takes
+//! minutes and runs once per project, and the corpus projects are synced.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail};
+use clap::Args;
+use vlie_common::SyntaxKind;
+use vlie_common::counters::WorkCount;
+use vlie_parser::AstNode as _;
+
+use super::probe::{self, Selected};
+use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
+
+#[derive(Args)]
+pub(crate) struct EditArgs {
+    /// Measure one corpus project, by name, instead of the probe set.
+    #[arg(long)]
+    project: Option<String>,
+    /// Runs of each measurement; the minimum is reported.
+    #[arg(long, default_value_t = 3)]
+    runs: usize,
+    /// Clear the stub cache before every open, measuring cold start.
+    #[arg(long)]
+    cold: bool,
+    /// Analysis workers for the loaded project; the default lets `vlie`
+    /// choose.
+    #[arg(long)]
+    jobs: Option<usize>,
+    /// The name the results are saved under in `target/bench/`, after the
+    /// revision.
+    #[arg(long)]
+    label: Option<String>,
+}
+
+/// The two edits an editor sees most.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum EditKind {
+    /// A statement added inside a method body.
+    Body,
+    /// A method renamed, which changes the file's declarations.
+    Signature,
+}
+
+impl EditKind {
+    fn name(self) -> &'static str {
+        match self {
+            EditKind::Body => "body",
+            EditKind::Signature => "signature",
+        }
+    }
+}
+
+pub(crate) fn run(args: EditArgs) -> Result<()> {
+    let root = probe::workspace_root()?;
+    // Opening runs the `vlie` binary and editing runs the analyzer linked into
+    // this one, so both come from this build's profile: a run measures one
+    // build (REQ-9463).
+    let profile = probe::own_profile();
+    let binary = root.join("target").join(&profile).join("vlie");
+    if !binary.exists() {
+        bail!(
+            "no vlie binary at {}; build it with the profile this benchmark runs in: \
+             cargo build --profile {} --bin vlie",
+            binary.display(),
+            if profile == "debug" { "dev" } else { &profile }
+        );
+    }
+    let selected = probe::select(&root, args.project.as_deref())?;
+    let conditions = Conditions::current(&profile, args.jobs, args.cold);
+
+    let mut projects = Vec::new();
+    for project in &selected {
+        let Some(file) = representative_file(&project.dir) else {
+            eprintln!(
+                "skipping {} — no Java source with a method body",
+                project.name
+            );
+            continue;
+        };
+        eprintln!(
+            "editing {} ({} runs, {})...",
+            project.name,
+            args.runs,
+            file.strip_prefix(&project.dir).unwrap_or(&file).display()
+        );
+        let mut figures = open_figures(&binary, project, &file, &args)?;
+        figures.extend(edit_figures(project, &file, &args)?);
+        projects.push(ProjectRecord {
+            name: project.name.clone(),
+            figures,
+        });
+    }
+    if projects.is_empty() {
+        bail!("no project had a file to edit");
+    }
+
+    let label = args
+        .label
+        .unwrap_or_else(|| format!("edit-{}", conditions.cache));
+    let record = Record {
+        kind: "edit".to_string(),
+        label,
+        conditions,
+        projects,
+    };
+    report(&record);
+    let path = record.save(&root)?;
+    println!();
+    println!("saved {}", path.display());
+    Ok(())
+}
+
+/// The Java file of median size with a method body to edit, ties broken by
+/// path, so two runs edit the same file. Median rather than first, because
+/// sort order tends to select a tiny `package-info.java` that understates the
+/// work an edit causes.
+fn representative_file(project: &Path) -> Option<std::path::PathBuf> {
+    let mut sources: Vec<(u64, std::path::PathBuf)> = walkdir::WalkDir::new(project)
+        .into_iter()
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.file_type().is_file())
+        .filter(|entry| entry.path().extension().is_some_and(|e| e == "java"))
+        .filter_map(|entry| Some((entry.metadata().ok()?.len(), entry.into_path())))
+        .collect();
+    sources.sort();
+    // Walk outward from the median until a file has a method body to edit.
+    let mid = sources.len() / 2;
+    (0..sources.len())
+        .map(|step| {
+            if step % 2 == 0 {
+                mid + step / 2
+            } else {
+                mid.wrapping_sub(step / 2 + 1)
+            }
+        })
+        .filter_map(|i| sources.get(i))
+        .find(|(_, path)| {
+            std::fs::read_to_string(path)
+                .ok()
+                .is_some_and(|text| edit(&text, EditKind::Body).is_some())
+        })
+        .map(|(_, path)| path.clone())
+}
+
+/// `text` with one edit of `kind` applied to its first method: a local
+/// declaration after the body's opening brace, or a suffix on the method's
+/// name. `None` when the file has no method with a body.
+fn edit(text: &str, kind: EditKind) -> Option<String> {
+    let parse = vlie_parser::parse_java(text, vlie_parser::ParseMode::Full);
+    let root = parse.tree().syntax().clone();
+    let method = root.descendants().find(|node| {
+        node.kind() == SyntaxKind::METHOD_DECL
+            && node.children().any(|c| c.kind() == SyntaxKind::BLOCK)
+    })?;
+    // Offsets come from tokens, not nodes: a node's range starts at the trivia
+    // the tree attaches in front of it.
+    let token_end = |node: &vlie_parser::SyntaxNode, kind: SyntaxKind| {
+        node.children_with_tokens()
+            .filter_map(|element| element.into_token())
+            .find(|token| token.kind() == kind)
+            .map(|token| usize::from(token.text_range().end()))
+    };
+    let offset = match kind {
+        EditKind::Body => {
+            let block = method.children().find(|c| c.kind() == SyntaxKind::BLOCK)?;
+            token_end(&block, SyntaxKind::L_BRACE)?
+        }
+        EditKind::Signature => {
+            let name = method.children().find(|c| c.kind() == SyntaxKind::NAME)?;
+            token_end(&name, SyntaxKind::IDENT)?
+        }
+    };
+    let insert = match kind {
+        EditKind::Body => " int vlieBenchEdit = 0;",
+        EditKind::Signature => "VlieBench",
+    };
+    let mut edited = String::with_capacity(text.len() + insert.len());
+    edited.push_str(text.get(..offset)?);
+    edited.push_str(insert);
+    edited.push_str(text.get(offset..)?);
+    Some(edited)
+}
+
+/// Time to the opened file's first diagnostics, one fresh process per run.
+fn open_figures(
+    binary: &Path,
+    project: &Selected,
+    file: &Path,
+    args: &EditArgs,
+) -> Result<Vec<Figure>> {
+    let (mut total, mut fixed, mut analysis) = (Vec::new(), Vec::new(), Vec::new());
+    for _ in 0..args.runs.max(1) {
+        if args.cold {
+            probe::clear_stub_cache();
+        }
+        let mut command = std::process::Command::new(binary);
+        command
+            .args(["check", "--file"])
+            .arg(file)
+            .arg(&project.dir);
+        if let Some(jobs) = args.jobs {
+            command.arg("--jobs").arg(jobs.to_string());
+        }
+        let out = command.output().with_context(|| {
+            format!("running {} on {}", binary.display(), project.dir.display())
+        })?;
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let (run_total, run_analysis) = parse_open(&stderr).with_context(|| {
+            format!(
+                "could not parse the timing for {}; stderr:\n{stderr}",
+                project.name
+            )
+        })?;
+        total.push(run_total.as_secs_f64());
+        analysis.push(run_analysis.as_secs_f64());
+        fixed.push(run_total.saturating_sub(run_analysis).as_secs_f64());
+    }
+    Ok(vec![
+        Figure::new("open:total", Unit::Seconds, total),
+        Figure::new("open:fixed", Unit::Seconds, fixed),
+        Figure::new("open:analysis", Unit::Seconds, analysis),
+    ])
+}
+
+/// The whole run and its analysis phase, from `vlie check`'s `Cold run` line.
+fn parse_open(stderr: &str) -> Option<(Duration, Duration)> {
+    stderr.lines().find_map(|line| {
+        let rest = line.trim().strip_prefix("Cold run ")?;
+        let total = probe::parse_secs(rest)?;
+        let analysis = probe::after(rest, "+ analysis ").and_then(probe::parse_secs)?;
+        Some((total, analysis))
+    })
+}
+
+/// Time to current diagnostics after each edit, in one loaded project, and
+/// the work each phase re-ran.
+fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<Figure>> {
+    let mut session = vlie::Session::open(&project.dir, None, args.jobs, |warning| {
+        eprintln!("warning: {warning}");
+    })
+    .with_context(|| format!("loading {}", project.dir.display()))?;
+    let canonical = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
+    let edited = session
+        .files()
+        .iter()
+        .copied()
+        .find(|&id| session.path(id) == canonical)
+        .with_context(|| format!("{} is not in the loaded workspace", file.display()))?;
+    let all: Vec<_> = session.files().to_vec();
+    let (_, original) = session
+        .source(edited)
+        .context("the edited file has no text in the database")?;
+
+    // Analyze everything once, as an editor does after loading, so every edit
+    // is measured against warm memos.
+    let started = Instant::now();
+    session.diagnostics(&all);
+    let mut figures = vec![Figure::new(
+        "edit:initial",
+        Unit::Seconds,
+        vec![started.elapsed().as_secs_f64()],
+    )];
+
+    for kind in [EditKind::Body, EditKind::Signature] {
+        let text = edit(&original, kind).context("the chosen file has no method to edit")?;
+        let text: Arc<str> = Arc::from(text);
+        let (mut to_file, mut to_project) = (Vec::new(), Vec::new());
+        let mut work = Vec::new();
+        for _ in 0..args.runs.max(1) {
+            let before = vlie_analysis::counters::work_counts();
+            session.set_text(edited, text.clone());
+            let started = Instant::now();
+            session.diagnostics(&[edited]);
+            to_file.push(started.elapsed().as_secs_f64());
+            session.diagnostics(&all);
+            to_project.push(started.elapsed().as_secs_f64());
+            work = vlie_common::counters::delta(&before, &vlie_analysis::counters::work_counts());
+            // Put the file back and bring the project current again, untimed,
+            // so the next run starts from the same state.
+            session.set_text(edited, original.clone());
+            session.diagnostics(&all);
+        }
+        let name = kind.name();
+        figures.push(Figure::new(format!("{name}:file"), Unit::Seconds, to_file));
+        figures.push(Figure::new(
+            format!("{name}:project"),
+            Unit::Seconds,
+            to_project,
+        ));
+        figures.extend(rerun_figures(name, &work));
+    }
+    figures.push(Figure::new(
+        "memos",
+        Unit::Bytes,
+        vec![session.memo_usage().bytes as f64],
+    ));
+    Ok(figures)
+}
+
+/// The work each phase re-ran for one edit, as `<edit>:rerun:<counter>`.
+fn rerun_figures(edit: &str, work: &[WorkCount]) -> Vec<Figure> {
+    work.iter()
+        .map(|count| {
+            Figure::new(
+                format!("{edit}:rerun:{}:{}", count.phase.name(), count.name),
+                Unit::Count,
+                vec![count.value as f64],
+            )
+        })
+        .collect()
+}
+
+fn report(record: &Record) {
+    println!();
+    println!("Editor path — minimum of runs");
+    println!("{}", record.conditions.describe());
+    println!();
+    println!(
+        "{:<18} {:>9} {:>9} {:>9} {:>11} {:>11} {:>11} {:>11}",
+        "project", "open", "fixed", "analysis", "body file", "body proj", "sig file", "sig proj"
+    );
+    let min = |p: &ProjectRecord, name: &str| {
+        p.figure(name)
+            .and_then(Figure::stats)
+            .map_or_else(|| "-".to_string(), |s| format!("{:.4}s", s.min))
+    };
+    for p in &record.projects {
+        println!(
+            "{:<18} {:>9} {:>9} {:>9} {:>11} {:>11} {:>11} {:>11}",
+            p.name,
+            min(p, "open:total"),
+            min(p, "open:fixed"),
+            min(p, "open:analysis"),
+            min(p, "body:file"),
+            min(p, "body:project"),
+            min(p, "signature:file"),
+            min(p, "signature:project"),
+        );
+    }
+    println!();
+    println!("Work re-run per phase after each edit:");
+    for p in &record.projects {
+        for edit in [EditKind::Body, EditKind::Signature] {
+            let prefix = format!("{}:rerun:", edit.name());
+            let mut phases: Vec<(String, Vec<String>)> = Vec::new();
+            for f in &p.figures {
+                let Some(rest) = f.name.strip_prefix(&prefix) else {
+                    continue;
+                };
+                let Some((phase, counter)) = rest.split_once(':') else {
+                    continue;
+                };
+                let value = f.samples.first().copied().unwrap_or(0.0);
+                if value == 0.0 {
+                    continue;
+                }
+                let cell = format!("{counter}={value}");
+                match phases.iter_mut().find(|(name, _)| name == phase) {
+                    Some((_, cells)) => cells.push(cell),
+                    None => phases.push((phase.to_string(), vec![cell])),
+                }
+            }
+            let line: Vec<String> = phases
+                .into_iter()
+                .map(|(phase, cells)| format!("{phase}: {}", cells.join(" ")))
+                .collect();
+            println!("  {:<18} {:<9} {}", p.name, edit.name(), line.join("; "));
+        }
+    }
+    println!();
+    println!(
+        "`fixed` is everything before the opened file can be analyzed, which an editor \
+         pays once per session; `file` is the time to the edited file's diagnostics and \
+         `proj` to every file's."
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SOURCE: &str = "class A {\n    int f() {\n        return 1;\n    }\n}\n";
+
+    #[test]
+    fn a_body_edit_adds_a_statement_inside_the_first_body() {
+        let edited = edit(SOURCE, EditKind::Body).unwrap();
+        assert_eq!(
+            edited,
+            "class A {\n    int f() { int vlieBenchEdit = 0;\n        return 1;\n    }\n}\n"
+        );
+    }
+
+    #[test]
+    fn a_signature_edit_renames_the_first_method() {
+        let edited = edit(SOURCE, EditKind::Signature).unwrap();
+        assert!(edited.contains("int fVlieBench()"), "{edited}");
+    }
+
+    #[test]
+    fn a_file_without_a_body_has_no_edit() {
+        assert_eq!(edit("interface I { void f(); }\n", EditKind::Body), None);
+    }
+
+    #[test]
+    fn parse_open_reads_total_and_analysis() {
+        let stderr = "Cold run 2.000s = workspace 0.5s + classpath 0.5s + shared warmup 0.1s + prefetch 0.1s + analysis 0.800s.";
+        let (total, analysis) = parse_open(stderr).unwrap();
+        assert_eq!(total, Duration::from_secs(2));
+        assert_eq!(analysis, Duration::from_millis(800));
+    }
+
+    #[test]
+    fn session_open_reports_missing_archive_warnings_to_bench_edit() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = tmp.path().join("src/main/java");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("A.java"), SOURCE).unwrap();
+        let missing = tmp.path().join("libs/missing-1.0.jar");
+        let model = serde_json::json!({
+            "version": 2,
+            "modules": [{
+                "id": ":app",
+                "path": ".",
+                "source_roots": [{
+                    "path": src.to_string_lossy(),
+                    "kind": "source",
+                    "language": "java",
+                    "generated": false
+                }],
+                "dependencies": [{
+                    "id": "g:missing:1.0",
+                    "group": "g",
+                    "artifact": "missing",
+                    "version": "1.0",
+                    "path": missing.to_string_lossy(),
+                    "scope": "compile"
+                }]
+            }]
+        });
+        std::fs::create_dir_all(tmp.path().join(".vlie")).unwrap();
+        std::fs::write(tmp.path().join(".vlie/project.json"), model.to_string()).unwrap();
+
+        let mut warnings = Vec::new();
+        let _session = vlie::Session::open(tmp.path(), None, Some(1), |warning| {
+            warnings.push(format!("warning: {warning}"));
+        })
+        .unwrap();
+        assert_eq!(
+            warnings,
+            vec![format!("warning: JAR not found: {}", missing.display())]
+        );
+    }
+}

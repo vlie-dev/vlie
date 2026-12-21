@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e60c573677e4e5d0 compiler.err.intf.meth.cant.have.body@2:35
+@interface Config { int timeout() { return 30; } }
+                               // ^^^^^^^^^^^^^^ J14004 element-with-body
+
+## Diagnostics
+  (count: 1)
+J14004    JAnnotationTypeWithBody              annotation type members cannot have bodies          2:35..2:49    "{ return 30; }"

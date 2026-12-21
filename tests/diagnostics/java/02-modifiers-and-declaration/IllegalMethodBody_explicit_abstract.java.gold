@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b9c2845bdd8032cf compiler.err.intf.meth.cant.have.body@3:25 compiler.err.intf.meth.cant.have.body@6:26
+interface Actions {
+    abstract void act() {} //~ J02016 interface-abstract-method-with-body
+}
+@interface Label {
+    abstract int value() { return 1; } //~ J14004 element-with-body
+}
+
+## Diagnostics
+  (count: 2)
+J02016    JIllegalMethodBody                   This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one.  3:25..3:27    "{}"
+J14004    JAnnotationTypeWithBody              annotation type members cannot have bodies          6:26..6:39    "{ return 1; }"

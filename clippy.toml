@@ -1,0 +1,44 @@
+# Levels live in `[workspace.lints.clippy]` in Cargo.toml, because a level
+# written here compiles and does nothing. This file holds only what those
+# lints read.
+
+# `clippy::unwrap_used` is denied; a test may unwrap, as CODING_GUIDELINES.md
+# allows.
+allow-unwrap-in-tests = true
+
+# `clippy::print_stdout` and `clippy::print_stderr` are denied; a test may
+# print, because the test harness captures its output.
+allow-print-in-tests = true
+
+# `clippy::large_enum_variant` fires once an enum's largest variant is more
+# than this many bytes bigger than its second largest, so a cold oversized
+# payload is boxed. It measures that difference, not a variant's own size.
+enum-variant-size-threshold = 128
+
+# `Type::new` computes a type's flags from its kind, so a type interned
+# through the raw constructor would carry flags that lie (ADR-0872).
+disallowed-methods = [
+  { path = "vlie_types::kind::Type::new_raw", reason = "intern a type with `Type::new`, which computes its flags (ADR-0872)" },
+  # Production code indexes with bounds checks, so an index bug is a panic a
+  # query's unwind contains rather than undefined behavior.
+  { path = "slice::get_unchecked", reason = "index with `get` or `[]`, which check bounds" },
+  { path = "slice::get_unchecked_mut", reason = "index with `get_mut` or `[]`, which check bounds" },
+  { path = "str::get_unchecked", reason = "slice with `get` or `[]`, which check bounds and char boundaries" },
+  { path = "str::get_unchecked_mut", reason = "slice with `get_mut` or `[]`, which check bounds and char boundaries" },
+  { path = "core::str::from_utf8_unchecked", reason = "decode with `std::str::from_utf8`, which checks the bytes" },
+  { path = "core::str::from_utf8_unchecked_mut", reason = "decode with `std::str::from_utf8_mut`, which checks the bytes" },
+  { path = "str::from_utf8_unchecked", reason = "decode with `str::from_utf8`, which checks the bytes" },
+  { path = "str::from_utf8_unchecked_mut", reason = "decode with `str::from_utf8_mut`, which checks the bytes" },
+  { path = "alloc::string::String::from_utf8_unchecked", reason = "decode with `String::from_utf8`, which checks the bytes" },
+]
+
+# The std maps hash with SipHash, which costs several times FxHash on the
+# small keys analysis uses. A std lock is poisoned by a thread that unwinds
+# while holding it, and Salsa cancels a query by unwinding, so a cancellation
+# would poison the lock without any bug.
+disallowed-types = [
+  { path = "std::collections::HashMap", reason = "use `rustc_hash::FxHashMap`, or `IndexMap`/`BTreeMap` when order matters" },
+  { path = "std::collections::HashSet", reason = "use `rustc_hash::FxHashSet`, or `IndexSet`/`BTreeSet` when order matters" },
+  { path = "std::sync::Mutex", reason = "use `parking_lot::Mutex`, which a Salsa cancellation unwind never poisons" },
+  { path = "std::sync::RwLock", reason = "use `parking_lot::RwLock`, which a Salsa cancellation unwind never poisons" },
+]

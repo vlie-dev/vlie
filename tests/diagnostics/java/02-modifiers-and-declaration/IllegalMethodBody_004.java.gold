@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8b97e94c192207bb compiler.err.intf.meth.cant.have.body@2:24
+interface I { void f() { } }
+//                     ^^^ J02016 interface-abstract-method-with-body
+
+## Diagnostics
+  (count: 1)
+J02016    JIllegalMethodBody                   This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one.  2:24..2:27    "{ }"

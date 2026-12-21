@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=9d1be805f43eb3eb compiler.err.cant.inherit.from.sealed@2:81
+sealed interface Node permits Leaf {} final class Leaf implements Node {} final class Branch implements Node {}
+                                                                       // ^^^^^^^^^^^^^^^^^^ J14016 unlisted-implementation
+
+## Diagnostics
+  (count: 1)
+J14016    IllegalSealedSubtype                 'Branch' is not allowed to extend sealed type 'Node': it is not listed in the 'permits' clause. Add it to 'permits', and mark 'Branch' 'final', 'sealed', or 'non-sealed'.  2:75..2:93    "final class Branch"
+          reported  2:81

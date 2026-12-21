@@ -1,0 +1,10 @@
+## Source
+//! expect: none
+interface Named {
+    fun name(): String
+}
+
+expect class Holder : Named
+
+## Diagnostics
+  (count: 0)

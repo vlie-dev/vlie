@@ -1,0 +1,7 @@
+## Source
+val f = 3.1_4
+     // ^^^^^ K00017
+
+## Diagnostics
+  (count: 1)
+K00017    KMalformedFpLit                      malformed floating-point literal                    1:9..1:14     "3.1_4"

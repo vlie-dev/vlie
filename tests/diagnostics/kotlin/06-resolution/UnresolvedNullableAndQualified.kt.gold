@@ -1,0 +1,11 @@
+## Source
+fun f(a: Widget?, b: kotlin.NoSuchBuiltin, c: Int?): String? {
+      // ^^^^^^ K06001
+                         // ^^^^^^^^^^^^^ K06001
+    return null
+}
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Widget' in type position. Import the type, add the dependency, or correct the name.  1:10..1:16    "Widget"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'NoSuchBuiltin' in type position. Import the type, add the dependency, or correct the name.  1:29..1:42    "NoSuchBuiltin"

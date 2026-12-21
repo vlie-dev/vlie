@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=1d8fb68876cf1cc3 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:12 compiler.err.expected@2:17 compiler.err.class.method.or.field.expected@2:27
+import java.lang @Override;
+//              ^ J01001 annotation-after-import-name
+//                        ^ J01027 annotations-before-semicolon
+//~^^^ J03001
+
+## Diagnostics
+  (count: 3)
+J03001    UnresolvedImport                     Cannot resolve import 'java.lang'. Check the name and spelling, add the dependency that provides it, or remove the import.  2:1..2:17     "import java.lang"
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  2:17..2:17    ""
+J01027    JUnexpectedInDeclaration             This token cannot appear here in a declaration. Remove it or fix the surrounding declaration syntax.  2:27..2:28    ";"

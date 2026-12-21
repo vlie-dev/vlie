@@ -1,0 +1,68 @@
+## Source
+import static java.lang.Math.*; class Foo {}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IMPORT_KW                    6  "import"
+WHITESPACE                   1  " "
+STATIC_KW                    6  "static"
+WHITESPACE                   1  " "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "lang"
+DOT                          1  "."
+IDENT                        4  "Math"
+DOT                          1  "."
+STAR                         1  "*"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        3  "Foo"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    WHITESPACE " "
+    STATIC_KW "static"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "lang"
+    DOT "."
+    NAME_REF
+      IDENT "Math"
+    DOT "."
+    STAR "*"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Static(<resolved>)
+  Package(java.lang)

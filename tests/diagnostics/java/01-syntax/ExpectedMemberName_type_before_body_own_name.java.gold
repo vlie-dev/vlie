@@ -1,0 +1,11 @@
+## Source
+//! tests: J01019 type-before-body
+//! verdict: javac 25.0.5 reject h=88fb138163ce7c3f compiler.err.expected@4:10
+class Point {
+    Point {}
+//       ^ J01019 type-before-body
+}
+
+## Diagnostics
+  (count: 1)
+J01019    JExpectedMemberName                  A member name is required here after '.'. Provide a valid field or method name.  4:10..4:10    ""

@@ -1,0 +1,10 @@
+## Source
+fun interface Task {
+    fun run()
+    abstract var count: Int
+              // ^^^^^ K14015
+}
+
+## Diagnostics
+  (count: 1)
+K14015    KFunInterfaceAbstractProperty        A 'fun interface' cannot have abstract properties. Give the property a getter, or move it out of the functional interface.  3:18..3:23    "count"

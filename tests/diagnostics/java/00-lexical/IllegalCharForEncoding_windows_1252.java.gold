@@ -1,0 +1,11 @@
+## Source
+//! options: -encoding Cp1252
+//! verdict: javac 25.0.5 reject h=3d6086d8ed0cb321 compiler.err.illegal.char.for.encoding@4:17
+class IllegalCharForEncodingWindows1252 {
+    String s = "�€";
+//              ^ J00033 windows-1252-undefined-byte
+}
+
+## Diagnostics
+  (count: 1)
+J00033    IllegalCharForEncoding               The bytes 81 don't encode a character in Cp1252, so the file reads U+FFFD here. Save the file as Cp1252, or compile it with the encoding it is written in.  4:17..4:18    "�"

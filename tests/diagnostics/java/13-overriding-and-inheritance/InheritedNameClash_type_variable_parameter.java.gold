@@ -1,0 +1,30 @@
+## Source
+//! verdict: javac 25.0.5 reject h=1a5dad97102d305a compiler.err.name.clash.same.erasure.no.override@10:20 compiler.err.name.clash.same.erasure.no.override@21:14
+class Shapes {
+    static class Ordered implements Comparable<Ordered> {
+        public int compareTo(Ordered other) {
+            return 0;
+        }
+    }
+
+    static class Reordered extends Ordered {
+        public int compareTo(Object other) {
+            //~^ J13023 type-variable-parameter
+            return 1;
+        }
+    }
+
+    static class Box<T> {
+        void put(T value) {}
+    }
+
+    static class Objects extends Box<String> {
+        void put(Object value) {}
+        //~^ J13023 type-variable-parameter
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J13023    InheritedNameClash                   'compareTo' has the same erasure as the 'compareTo' it inherits from 'Comparable' but not the same signature, so it doesn't override it, and the two clash. Rename one, or give both the same parameter types.  10:20..10:29  "compareTo"
+J13023    InheritedNameClash                   'put' has the same erasure as the 'put' it inherits from 'Box' but not the same signature, so it doesn't override it, and the two clash. Rename one, or give both the same parameter types.  21:14..21:17  "put"

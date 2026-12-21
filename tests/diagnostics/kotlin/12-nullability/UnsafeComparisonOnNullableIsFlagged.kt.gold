@@ -1,0 +1,7 @@
+## Source
+fun less(a: Int?, b: Int): Boolean = a < b
+                                  // ^ K12005
+
+## Diagnostics
+  (count: 1)
+K12005    KUnsafeOperatorCall                  Operator call on a receiver of nullable type 'Int?'. Guard with a null check, or assert non-null with '!!'.  1:38..1:39    "a"

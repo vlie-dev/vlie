@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7043ac31d1174a71 compiler.err.unclosed.char.lit@2:20 compiler.err.unclosed.char.lit@2:24
+class A { char c = '\79'; }
+//                 ^^^^^ J00004 octal-escape-then-second-character
+
+## Diagnostics
+  (count: 1)
+J00004    JUnterminatedString                  This string literal is not closed before the end of the line or file. Add a closing double-quote.  2:20..2:25    "'\79'"

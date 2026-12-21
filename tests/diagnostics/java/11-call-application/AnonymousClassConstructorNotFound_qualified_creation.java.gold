@@ -1,0 +1,21 @@
+## Source
+//! verdict: javac 25.0.5 reject h=d87a56c7861ae485 compiler.err.cant.resolve.args(-,kindname.constructor)@11:15 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@11:25
+class Outer {
+    class Inner {
+        Inner(int id) {
+        }
+    }
+}
+
+class Builder {
+    void build(Outer outer) {
+        outer.new Inner("one") {};
+//            ^ J11015 qualified-creation
+//                      ^ J11003
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J11015    AnonymousClassConstructorNotFound    The anonymous class has no constructor taking (String), because the constructor of 'Inner' it would call rejects an argument. Fix that argument.  11:15..11:31  "new Inner("one")"
+J11003    ArgumentTypeMismatch                 Argument 1 of 'Inner' requires 'int' but 'String' was passed. Convert the argument, or pick a matching overload.  11:25..11:30  ""one""

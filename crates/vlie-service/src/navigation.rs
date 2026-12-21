@@ -1,0 +1,1666 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Go to definition (SPC-0280): from the name at an offset to the
+//! declaration it names.
+//!
+//! The answer comes from results the analysis already has. Inside a body,
+//! inference records a definition for every call, path, field access and
+//! method reference, and the body's source map leads from the offset to the
+//! expression. In a declaration header or an import, the qualified name at
+//! the offset resolves in the enclosing class scope, as JLS §6.5.5.1 orders
+//! it, as does a Java annotation's name and a class literal among its
+//! arguments, and an annotation element's name names the annotation type's
+//! method. On a declaration's own name, the declaration is its own
+//! definition.
+
+use std::sync::Arc;
+
+use rowan::{TextRange, TextSize};
+use vlie_common::{FileId, SyntaxKind};
+use vlie_def::{TypeRef, declaration_nodes};
+use vlie_hir::{DefKind, ExprId, FunctionLoc};
+use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_salsa::{AvailabilityLevel, Db, SourceFile, TypeId};
+
+/// Where a definition is.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct NavTarget {
+    /// The file that declares it.
+    pub file: FileId,
+    /// The whole declaration.
+    pub full_range: TextRange,
+    /// The declared name, where the editor puts the cursor.
+    pub focus_range: TextRange,
+}
+
+/// Where a navigation request leads: a declaration in a workspace file, or
+/// one in a library class's read-only document (ADR-0448).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Destination {
+    /// A declaration in a workspace file.
+    Workspace(NavTarget),
+    /// A declaration in a library or JDK class.
+    Library(crate::library::LibraryLocation),
+}
+
+/// The definitions of the name at `offset` in `file`, empty when the
+/// offset is on no name or the name resolves to nothing declared in the
+/// workspace or a library.
+pub fn definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Destination> {
+    if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
+        return Vec::new();
+    }
+    let from = Some(file.file_id(db));
+    symbol_at(db, file, offset)
+        .and_then(|symbol| destination(db, from, &symbol))
+        .into_iter()
+        .collect()
+}
+
+/// Where `kind` is declared: its source declaration, or else its
+/// declaration in the document of the library class's copy the compilation
+/// of `from`, the requesting file, reads (ADR-0571).
+pub(crate) fn destination(
+    db: &dyn Db,
+    from: Option<vlie_salsa::FileId>,
+    kind: &DefKind<'_>,
+) -> Option<Destination> {
+    let found = def_target(db, kind)
+        .map(Destination::Workspace)
+        .or_else(|| crate::library::library_location(db, from, kind).map(Destination::Library));
+    // A constructor no declaration writes, a class's implicit one, is
+    // declared by its class.
+    match (found, kind) {
+        (None, DefKind::Constructor(member)) => destination(db, from, &DefKind::Type(member.owner)),
+        (found, _) => found,
+    }
+}
+
+/// The symbol the name at `offset` declares or names, which go to
+/// definition, find references and rename all start from.
+pub fn symbol_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Option<DefKind<'db>> {
+    let level = db.availability();
+    if level < AvailabilityLevel::FullyParsed {
+        return None;
+    }
+    let parse = vlie_parser::queries::full_cst(db, file);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    let token = identifier_at(&root, offset)?;
+    // A Kotlin `val` parameter is a constructor parameter too, and the
+    // property it declares is the symbol a user means at its name. A local
+    // is never a declaration node's name, so the declarations, found from
+    // the file's spans, come before the locals, whose search walks every
+    // body of the file (BUG-0906).
+    header_parameter_declared_here(db, file, &token)
+        .or_else(|| declared_here(db, file, &token))
+        .or_else(|| local_declared_here(db, file, &token))
+        .or_else(|| in_annotation(db, file, &token))
+        .or_else(|| {
+            if level == AvailabilityLevel::FullSemantic {
+                in_body(db, file, &token)
+            } else {
+                None
+            }
+        })
+        .or_else(|| class_type_parameter(db, file, &token))
+        .or_else(|| in_header(db, file, &token))
+        .or_else(|| imported_member(db, file, &token))
+}
+
+/// The declaration a name in a Java annotation names that isn't an
+/// expression (ADR-0762): a segment of the annotation's own name names a
+/// type, as in an `extends` clause, and an element's name, `using` in
+/// `@JsonSerialize(using = …)`, names the annotation type's method. Its
+/// element values are a body's expressions (ADR-0766).
+fn in_annotation<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    let enclosing = enclosing_class_path(token);
+    let parent = token.parent()?;
+    if parent.kind() == SyntaxKind::NAME_REF
+        && let Some(holder) = parent.parent()
+    {
+        match holder.kind() {
+            SyntaxKind::ANNOTATION => {
+                let segments: Vec<SyntaxToken> = annotation_name(&holder)
+                    .into_iter()
+                    .take_while(|t| t.text_range().start() <= token.text_range().start())
+                    .collect();
+                return resolve_segments(db, file, &segments, &enclosing).map(DefKind::Type);
+            }
+            // The key of `key = value`: a single value has no key.
+            SyntaxKind::ANNOTATION_ELEM
+                if holder.first_child().as_ref() == Some(&parent)
+                    && holder
+                        .children_with_tokens()
+                        .any(|e| e.kind() == SyntaxKind::EQ) =>
+            {
+                let annotation = holder.parent()?;
+                let owner = resolve_segments(db, file, &annotation_name(&annotation), &enclosing)?;
+                let element = type_decl(db, view_of(db, file), owner)
+                    .members_by_name(db, &vlie_def::Name::new(token.text()))
+                    .iter()
+                    .find(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }))?
+                    .member_index;
+                return Some(DefKind::Function(vlie_hir::MemberId {
+                    owner,
+                    index: element,
+                }));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The segments of a Java annotation's own name, without its arguments.
+pub(crate) fn annotation_name(annotation: &SyntaxNode) -> Vec<SyntaxToken> {
+    annotation
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::NAME_REF)
+        .filter_map(|c| c.first_token())
+        .filter(|t| t.kind() == SyntaxKind::IDENT)
+        .collect()
+}
+
+/// The member an import's last name names when it isn't a type: a Java
+/// `import static p.Util.pad;`, or a Kotlin import of a class's member.
+/// Every overload shares the name; the first stands for them, as it does
+/// for an import's own semantics.
+fn imported_member<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    let import = token.parent_ancestors().find(|n| {
+        matches!(
+            n.kind(),
+            SyntaxKind::IMPORT_DECL | SyntaxKind::KT_IMPORT_DIRECTIVE
+        )
+    })?;
+    let segments = name_segments(&import);
+    let (last, qualifier) = segments.split_last()?;
+    if last != token {
+        return None;
+    }
+    let owner = resolve_segments(db, file, qualifier, &[])?;
+    // The import reads the members as the file's analysis does, so a Java
+    // static import names a Kotlin class's JVM members.
+    let view = view_of(db, file);
+    let decl = type_decl(db, view, owner);
+    let found = decl
+        .members_by_name(db, &vlie_def::Name::new(token.text()))
+        .first()?;
+    let symbol = crate::symbol::member_symbol(owner, found);
+    Some(crate::symbol::declared_symbol(db, view, &symbol))
+}
+
+/// The type parameters a class or method declaration declares, in order.
+fn type_parameters(declaration: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
+    declaration
+        .children()
+        .filter(|c| {
+            matches!(
+                c.kind(),
+                SyntaxKind::TYPE_PARAM_LIST | SyntaxKind::KT_TYPE_PARAM_LIST
+            )
+        })
+        .flat_map(|list| list.children())
+        .filter(|c| matches!(c.kind(), SyntaxKind::TYPE_PARAM | SyntaxKind::KT_TYPE_PARAM))
+}
+
+/// The class type parameter `token` declares or names as a type: the
+/// nearest declaration around it that declares a type parameter of its
+/// name decides, so a method's own parameter hides a class's. A method's
+/// type parameter has no symbol, because `DefKind::TypeParam` names only a
+/// class's.
+fn class_type_parameter<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    let declares = token.parent_ancestors().any(|n| {
+        matches!(n.kind(), SyntaxKind::TYPE_PARAM | SyntaxKind::KT_TYPE_PARAM)
+            && header_name(&n).is_some_and(|name| name == *token)
+    });
+    let names_a_type = token
+        .parent_ancestors()
+        .find(|n| matches!(n.kind(), SyntaxKind::CLASS_TYPE | SyntaxKind::KT_USER_TYPE))
+        .is_some_and(|reference| {
+            // Only a simple name, never `Outer.T`, can name a type parameter.
+            reference
+                .descendants_with_tokens()
+                .filter_map(rowan::NodeOrToken::into_token)
+                .find(|t| t.kind() == SyntaxKind::IDENT)
+                .is_some_and(|first| first == *token)
+                && !reference
+                    .descendants_with_tokens()
+                    .any(|t| t.kind() == SyntaxKind::DOT)
+        });
+    if !declares && !names_a_type {
+        return None;
+    }
+    for scope in token.parent_ancestors() {
+        let Some(index) = type_parameters(&scope)
+            .position(|p| header_name(&p).is_some_and(|name| name.text() == token.text()))
+        else {
+            continue;
+        };
+        if !is_type_declaration(scope.kind()) {
+            return None;
+        }
+        let owner = source_type(db, file, &scope)?;
+        return Some(DefKind::TypeParam {
+            owner,
+            index: u16::try_from(index).ok()?,
+        });
+    }
+    None
+}
+
+/// The range of the name at `offset`, which a go-to link starts from
+/// (SPC-0280).
+pub fn name_at(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<TextRange> {
+    let parse = vlie_parser::queries::full_cst(db, file);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    identifier_at(&root, offset).map(|token| token.text_range())
+}
+
+/// The identifier at `offset`, the one after it when two touch.
+pub(crate) fn identifier_at(root: &SyntaxNode, offset: TextSize) -> Option<SyntaxToken> {
+    let at = root.token_at_offset(offset);
+    at.clone()
+        .right_biased()
+        .filter(|t| t.kind() == SyntaxKind::IDENT)
+        .or_else(|| at.left_biased().filter(|t| t.kind() == SyntaxKind::IDENT))
+}
+
+/// Every inferable body of `file`, which every request that reads what a
+/// name resolves to searches: its functions and constructors at any depth,
+/// a Java method's anonymous and local class members, its Java field
+/// initializers and its Java annotations' element values (ADR-0766).
+pub(crate) fn file_bodies<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<FunctionLoc<'db>> {
+    let mut seen = rustc_hash::FxHashSet::default();
+    vlie_hir::all_file_functions(db, file)
+        .into_iter()
+        .chain(vlie_hir::file_functions(db, file))
+        .chain(vlie_hir::file_field_initializers(db, file))
+        .chain(vlie_hir::file_annotation_bodies(db, file))
+        .filter(|func| seen.insert(*func))
+        .collect()
+}
+
+/// The local variable or parameter whose own name `token` is.
+fn local_declared_here<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    let range = token.text_range();
+    let mut best = None;
+    for func in file_bodies(db, file) {
+        let body = vlie_hir::function_body(db, func);
+        // A binding lowered from a raw token, such as a for-each variable,
+        // has no syntax pointer, only the range of its name.
+        if let Some((binding, _)) = body
+            .source_map
+            .binding_names
+            .iter()
+            .find(|(binding, name)| {
+                name.contains_range(range) && body.body.bindings[*binding].name == token.text()
+            })
+        {
+            return Some(DefKind::Local {
+                body_owner: func,
+                binding,
+            });
+        }
+        for (binding, ptr) in body.source_map.binding_map_back.iter() {
+            let Some(ptr) = ptr else { continue };
+            if !ptr.range.contains_range(range) || body.body.bindings[binding].name != token.text()
+            {
+                continue;
+            }
+            if best
+                .as_ref()
+                .is_none_or(|(p, _): &(vlie_hir::CstPtr, _)| ptr.range.len() < p.range.len())
+            {
+                best = Some((
+                    ptr.clone(),
+                    DefKind::Local {
+                        body_owner: func,
+                        binding,
+                    },
+                ));
+            }
+        }
+    }
+    let (declarator, kind) = best?;
+    // The binding's syntax covers its type and initializer too: only its
+    // first identifier with the name is the declared name. The pointer
+    // names the node, where the range alone can cover just a token, as a
+    // Kotlin destructuring component's does.
+    let source = vlie_parser::queries::full_cst(db, file);
+    let root = SyntaxNode::new_root(source.green().clone());
+    let spellings = crate::spelling::Spellings::of(db, &kind)?;
+    let declared = declarator.to_node(&root).and_then(|node| {
+        crate::spelling::name_token(&node, &spellings, crate::spelling::NameRole::Declaration)
+    })?;
+    (declared.text_range() == range).then_some(kind)
+}
+
+/// Where each declaration node of `file`'s expanded tree lies, in collector
+/// order, so the span of `FileAstId` `n` is at index `n`. It holds ranges
+/// and kinds and no syntax node, because a node can't cross a query
+/// boundary, and [`declaration_node_at`] finds the node again. A lookup by
+/// id or by position then walks the file once per revision, where walking
+/// it for each lookup made a request over every declaration quadratic
+/// (BUG-0906).
+#[salsa::tracked(returns(clone))]
+pub(crate) fn declaration_spans(db: &dyn Db, file: SourceFile) -> Arc<[(TextRange, SyntaxKind)]> {
+    let parse = vlie_parser::queries::expanded_cst(db, file);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    declaration_nodes(&root, file.language(db))
+        .iter()
+        .map(|node| (node.text_range(), node.kind()))
+        .collect()
+}
+
+/// The declaration node `span`, one of [`declaration_spans`], names in
+/// `root`, the expanded tree of the file the span came from.
+pub(crate) fn declaration_node_at(
+    root: &SyntaxNode,
+    (range, kind): (TextRange, SyntaxKind),
+) -> Option<SyntaxNode> {
+    let start = match root.covering_element(range) {
+        rowan::NodeOrToken::Node(node) => node,
+        rowan::NodeOrToken::Token(token) => token.parent()?,
+    };
+    start
+        .ancestors()
+        .find(|node| node.kind() == kind && node.text_range() == range)
+}
+
+/// The declaration whose own name `token` is, with its location.
+pub(crate) fn declaration_named(
+    db: &dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<(vlie_def::SourceLocation, SyntaxNode)> {
+    let spans = declaration_spans(db, file);
+    let (index, &span) = spans
+        .iter()
+        .enumerate()
+        .filter(|(_, (range, _))| range.contains_range(token.text_range()))
+        .min_by_key(|(_, (range, _))| range.len())?;
+    let parse = vlie_parser::queries::expanded_cst(db, file);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    let declaration = declaration_node_at(&root, span)?;
+    let name = header_name(&declaration)?;
+    if name.text_range() != token.text_range() {
+        return None;
+    }
+    let location = vlie_def::SourceLocation {
+        file: file.file_id(db),
+        ast_id: vlie_def::FileAstId(u32::try_from(index).ok()?),
+    };
+    Some((location, declaration))
+}
+
+/// The type or member declaration whose own name `token` is. A Kotlin
+/// top-level function or property is a member of its file's facade class
+/// (SPC-0600).
+pub(crate) fn declared_here<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    if let Some(member) = header_parameter_declared_here(db, file, token) {
+        return Some(member);
+    }
+    let (location, declaration) = declaration_named(db, file, token)?;
+    let declares = |found: Option<vlie_def::SourceLocation>| found.as_ref() == Some(&location);
+    let view = symbol_view(db, file);
+    if is_type_declaration(declaration.kind()) {
+        let tid = source_type(db, file, &declaration)?;
+        return declares(type_decl(db, view, tid).source_location(db))
+            .then_some(DefKind::Type(tid));
+    }
+    let class = declaration
+        .ancestors()
+        .skip(1)
+        .find(|n| is_type_declaration(n.kind()));
+    let owner = match class {
+        Some(class) => source_type(db, file, &class)?,
+        None => vlie_def::source_facade(db, file)?,
+    };
+    let members = type_decl(db, view, owner).members(db);
+    let member = members
+        .iter()
+        .find(|m| declares(m.source_location.clone()))?;
+    Some(crate::symbol::member_symbol(owner, member))
+}
+
+/// The member a header parameter declares, when `token` is its name: a
+/// record component's field, which stands for the component as its accessor
+/// and canonical parameter do (JLS 8.10.3), or the property of a Kotlin
+/// primary constructor's `val` or `var` parameter. Neither has a declaration
+/// node of its own.
+fn header_parameter_declared_here<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    let parameter = token.parent_ancestors().find(|n| {
+        matches!(
+            n.kind(),
+            SyntaxKind::RECORD_COMPONENT | SyntaxKind::KT_CLASS_PARAM
+        )
+    })?;
+    if header_name(&parameter)?.text_range() != token.text_range() {
+        return None;
+    }
+    let class = parameter
+        .ancestors()
+        .find(|n| is_type_declaration(n.kind()))?;
+    if !header_parameters(&class).any(|p| p == parameter) {
+        return None;
+    }
+    let owner = source_type(db, file, &class)?;
+    let members = type_decl(db, symbol_view(db, file), owner).members(db);
+    let member = members.iter().find(|m| {
+        m.name.as_str() == token.text()
+            && matches!(
+                m.kind,
+                vlie_def::MemberDeclKind::Field { .. } | vlie_def::MemberDeclKind::Property { .. }
+            )
+    })?;
+    let id = vlie_hir::MemberId {
+        owner,
+        index: member.member_index,
+    };
+    Some(match member.kind {
+        vlie_def::MemberDeclKind::Property { .. } => DefKind::Property(id),
+        _ => DefKind::Field(id),
+    })
+}
+
+pub(crate) fn is_type_declaration(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::CLASS_DECL
+            | SyntaxKind::INTERFACE_DECL
+            | SyntaxKind::ENUM_DECL
+            | SyntaxKind::RECORD_DECL
+            | SyntaxKind::ANNOTATION_DECL
+            | SyntaxKind::KT_CLASS_DECL
+            | SyntaxKind::KT_OBJECT_DECL
+    )
+}
+
+/// The type a class declaration of `file` declares, named by the file's
+/// package and the names of the classes around it.
+pub(crate) fn source_type<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    declaration: &SyntaxNode,
+) -> Option<TypeId<'db>> {
+    let mut class_path: Vec<smol_str::SmolStr> = declaration
+        .ancestors()
+        .filter(|n| is_type_declaration(n.kind()))
+        .map(|n| type_name(&n))
+        .collect::<Option<_>>()?;
+    class_path.reverse();
+    let fqn = vlie_salsa::FqName::new(file_package(db, file), class_path.into_boxed_slice());
+    Some(TypeId::new(
+        db,
+        vlie_salsa::DeclOrigin::Source(file.file_id(db)),
+        fqn,
+    ))
+}
+
+/// The name a type declaration declares: its own, or `Companion` for a
+/// Kotlin companion object declared without one, the name Kotlin and the
+/// item tree give it.
+fn type_name(declaration: &SyntaxNode) -> Option<smol_str::SmolStr> {
+    if let Some(name) = header_name(declaration) {
+        return Some(name.text().into());
+    }
+    let companion = declaration.kind() == SyntaxKind::KT_OBJECT_DECL
+        && declaration
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
+            .flat_map(|list| list.descendants_with_tokens())
+            .any(|t| t.as_token().is_some_and(|t| t.text() == "companion"));
+    companion.then(|| "Companion".into())
+}
+
+/// The package `file` declares, dotted.
+pub(crate) fn file_package(db: &dyn Db, file: SourceFile) -> smol_str::SmolStr {
+    let tree = vlie_def::queries::item_tree(db, file);
+    match &tree.package {
+        Some(package) => package
+            .segments()
+            .iter()
+            .map(|name| name.as_str())
+            .collect::<Vec<_>>()
+            .join(".")
+            .into(),
+        None => smol_str::SmolStr::default(),
+    }
+}
+
+/// The declaration of `tid` as `view` reads it: a request about a document
+/// reads a library class as that document's compilation does, whose copy
+/// its member indices count (ADR-0620), and a request no document makes
+/// reads [`vlie_def::ClassViewKey::POOL`].
+pub(crate) fn type_decl<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> std::sync::Arc<vlie_def::TypeDecl> {
+    vlie_def::type_decl_in(db, view, tid)
+}
+
+/// The view `file`'s own analysis reads in (ADR-0620, ADR-0679): its
+/// compilation's library copies, and Kotlin source through its JVM
+/// projection when `file` is Java. What inference resolved in `file`, and
+/// the members a completion in it lists, have member indices of this view.
+pub(crate) fn view_of(db: &dyn Db, file: SourceFile) -> vlie_def::ClassViewKey<'_> {
+    vlie_def::ClassViewKey::of_file(db, file.file_id(db))
+}
+
+/// The view a request about `file` reads a symbol in: its compilation's
+/// library copies, with each source file as its language declares it. A
+/// symbol an editor feature holds is in this view, because
+/// [`crate::symbol::declared_symbol`] maps what the file resolved into it.
+pub(crate) fn symbol_view(db: &dyn Db, file: SourceFile) -> vlie_def::ClassViewKey<'_> {
+    view_of(db, file).declared()
+}
+
+/// The name a declaration declares: the token of its own `NAME` node, or
+/// else its first identifier outside its type references, annotations and
+/// body. The `NAME` node comes first because the parser keeps a contextual
+/// keyword such as `record` as an identifier ahead of the name.
+pub(crate) fn header_name(node: &SyntaxNode) -> Option<SyntaxToken> {
+    if let Some(name) = node.children().find(|c| c.kind() == SyntaxKind::NAME) {
+        return name
+            .children_with_tokens()
+            .filter_map(rowan::NodeOrToken::into_token)
+            .find(|t| !t.kind().is_trivia());
+    }
+    let mut walk = node.preorder_with_tokens();
+    while let Some(event) = walk.next() {
+        let rowan::WalkEvent::Enter(element) = event else {
+            continue;
+        };
+        match element {
+            rowan::NodeOrToken::Node(child) if child != *node => {
+                if matches!(
+                    child.kind(),
+                    SyntaxKind::BLOCK
+                        | SyntaxKind::BLOCK_STUB
+                        | SyntaxKind::KT_BLOCK
+                        | SyntaxKind::CLASS_BODY
+                        | SyntaxKind::ENUM_BODY
+                        | SyntaxKind::KT_CLASS_BODY
+                        | SyntaxKind::CLASS_TYPE
+                        | SyntaxKind::PRIMITIVE_TYPE
+                        | SyntaxKind::ARRAY_TYPE
+                        | SyntaxKind::KT_USER_TYPE
+                        | SyntaxKind::KT_MODIFIER_LIST
+                        | SyntaxKind::MODIFIER_LIST
+                        | SyntaxKind::KT_ANNOTATION
+                        | SyntaxKind::ANNOTATION
+                        // `<T> void take()` and `fun <T> put()` declare
+                        // their type parameters before the name.
+                        | SyntaxKind::TYPE_PARAM_LIST
+                        | SyntaxKind::KT_TYPE_PARAM_LIST
+                        // A parameter is named after its declaration, and a
+                        // constructor that has no name of its own would
+                        // otherwise take its first parameter's.
+                        | SyntaxKind::PARAM_LIST
+                        | SyntaxKind::KT_PARAM_LIST
+                        | SyntaxKind::KT_CLASS_PARAM_LIST
+                ) {
+                    walk.skip_subtree();
+                }
+            }
+            rowan::NodeOrToken::Token(token) if token.kind() == SyntaxKind::IDENT => {
+                return Some(token);
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The definition inference recorded for an expression around `token` in
+/// the body that holds it.
+fn in_body<'db>(db: &'db dyn Db, file: SourceFile, token: &SyntaxToken) -> Option<DefKind<'db>> {
+    let range = token.text_range();
+    let mut best: Option<(TextRange, FunctionLoc<'_>, ExprId<'_>)> = None;
+    for func in file_bodies(db, file) {
+        let body = vlie_hir::function_body(db, func);
+        for (ptr, &expr) in body.source_map.expr_map.iter() {
+            if ptr.range.contains_range(range)
+                && best
+                    .as_ref()
+                    .is_none_or(|(r, _, _)| ptr.range.len() < r.len())
+            {
+                best = Some((ptr.range, func, expr));
+            }
+        }
+    }
+    let (_, func, _) = best?;
+    let body = vlie_hir::function_body(db, func);
+    let inference = vlie_infer::inference(db, func);
+    let root = token.parent_ancestors().last()?;
+    let mut around: Vec<_> = body
+        .source_map
+        .expr_map
+        .iter()
+        .filter(|(ptr, _)| ptr.range.contains_range(range))
+        .map(|(ptr, &expr)| (ptr.clone(), expr))
+        .collect();
+    around.sort_by_key(|(ptr, _)| ptr.range.len());
+    for (ptr, expr) in around {
+        let Some(node) = ptr.to_node(&root) else {
+            continue;
+        };
+        // Only the definition the token names, picked as find references
+        // picks it (ADR-0463): a call's resolution is the callee's, a click
+        // on an argument isn't the callee, and a `new` expression names its
+        // constructor.
+        for symbol in crate::spelling::resolutions(db, view_of(db, file), &inference, expr) {
+            let names_it = crate::spelling::Spellings::of(db, &symbol)
+                .and_then(|spellings| {
+                    crate::spelling::name_token(&node, &spellings, crate::spelling::NameRole::Use)
+                })
+                .is_some_and(|named| named == *token);
+            if names_it {
+                return Some(symbol);
+            }
+        }
+    }
+    None
+}
+
+/// The name source code spells `kind` with: a constructor is spelled with
+/// its class's name. A library member's index counts the members of the
+/// copy `view` reads.
+pub(crate) fn def_name<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    kind: &DefKind<'db>,
+) -> Option<smol_str::SmolStr> {
+    match kind {
+        DefKind::Package(name) => name.text(db).rsplit('.').next().map(Into::into),
+        DefKind::Type(tid) => tid.fqn(db).class_path.last().cloned(),
+        DefKind::Constructor(member) => member.owner.fqn(db).class_path.last().cloned(),
+        DefKind::Function(member) | DefKind::Field(member) | DefKind::Property(member) => {
+            let found = type_decl(db, view, member.owner).member(db, member.index)?;
+            Some(found.name.as_str().into())
+        }
+        DefKind::Local {
+            body_owner,
+            binding,
+        } => {
+            let body = vlie_hir::function_body(db, *body_owner);
+            Some(body.body.bindings[*binding].name.clone())
+        }
+        _ => None,
+    }
+}
+
+/// Where the type or member `kind` is declared, or `None` for a local or a
+/// library declaration. A source declaration has one copy, so no view
+/// changes the answer.
+pub(crate) fn def_location(db: &dyn Db, kind: &DefKind<'_>) -> Option<vlie_def::SourceLocation> {
+    let pool = vlie_def::ClassViewKey::POOL;
+    match kind {
+        DefKind::Type(tid) => type_decl(db, pool, *tid).source_location(db),
+        DefKind::Function(member)
+        | DefKind::Field(member)
+        | DefKind::Property(member)
+        | DefKind::Constructor(member) => {
+            type_decl(db, pool, member.owner)
+                .member(db, member.index)?
+                .source_location
+        }
+        _ => None,
+    }
+}
+
+/// The source declaration of `kind`, or `None` for a library declaration.
+pub(crate) fn def_target(db: &dyn Db, kind: &DefKind<'_>) -> Option<NavTarget> {
+    match kind {
+        // An anonymous class has no declaration node of its own: its `new`
+        // expression declares it.
+        DefKind::Type(tid)
+            if matches!(tid.origin(db), vlie_salsa::DeclOrigin::Anonymous { .. }) =>
+        {
+            crate::hierarchy::anonymous_target(db, *tid)
+        }
+        // Nor do its members have an item: each is the child of its class
+        // body at the member's index.
+        DefKind::Function(member)
+            if matches!(
+                member.owner.origin(db),
+                vlie_salsa::DeclOrigin::Anonymous { .. }
+            ) =>
+        {
+            let (file, members) = crate::hierarchy::anonymous_members(db, member.owner)?;
+            let (_, node) = members.into_iter().find(|(i, _)| *i == member.index)?;
+            Some(NavTarget {
+                file,
+                full_range: node.text_range(),
+                focus_range: header_name(&node)?.text_range(),
+            })
+        }
+        DefKind::Type(_)
+        | DefKind::Function(_)
+        | DefKind::Field(_)
+        | DefKind::Property(_)
+        | DefKind::Constructor(_) => {
+            let location = def_location(db, kind)?;
+            if let DefKind::Field(member) | DefKind::Function(member) | DefKind::Property(member) =
+                kind
+                && let Some(target) = header_parameter_target(db, *member, &location)
+            {
+                return Some(target);
+            }
+            location_target(db, location.file, location.ast_id)
+        }
+        DefKind::Local {
+            body_owner,
+            binding,
+        } => {
+            let body = vlie_hir::function_body(db, *body_owner);
+            // A binding lowered from a raw token, such as a for-each
+            // variable, has only the range of its name.
+            let Some(ptr) = body
+                .source_map
+                .binding_map_back
+                .get(*binding)
+                .cloned()
+                .flatten()
+            else {
+                // The name's range can take in the trivia before it.
+                let around = *body.source_map.binding_names.get(*binding)?;
+                let source = db.lookup_file(body_owner.file(db))?;
+                let root = SyntaxNode::new_root(
+                    vlie_parser::queries::full_cst(db, source).green().clone(),
+                );
+                let name = root
+                    .covering_element(around)
+                    .into_node()
+                    .and_then(|node| {
+                        node.descendants_with_tokens()
+                            .filter_map(rowan::NodeOrToken::into_token)
+                            .find(|t| {
+                                t.kind() == SyntaxKind::IDENT
+                                    && around.contains_range(t.text_range())
+                                    && t.text() == body.body.bindings[*binding].name.as_str()
+                            })
+                    })
+                    .map_or(around, |t| t.text_range());
+                return Some(NavTarget {
+                    file: body_owner.file(db),
+                    full_range: name,
+                    focus_range: name,
+                });
+            };
+            let source = db.lookup_file(body_owner.file(db))?;
+            let parse = vlie_parser::queries::full_cst(db, source);
+            let root = SyntaxNode::new_root(parse.green().clone());
+            let node = ptr.to_node(&root)?;
+            let spellings = crate::spelling::Spellings::of(db, kind)?;
+            let focus = crate::spelling::name_token(
+                &node,
+                &spellings,
+                crate::spelling::NameRole::Declaration,
+            )?;
+            Some(NavTarget {
+                file: body_owner.file(db),
+                full_range: crate::structure::declaration_range(&node),
+                focus_range: focus.text_range(),
+            })
+        }
+        DefKind::Package(_) => None,
+        DefKind::TypeParam { owner, index } => {
+            let location =
+                type_decl(db, vlie_def::ClassViewKey::POOL, *owner).source_location(db)?;
+            let class = declaration_node(db, location.file, location.ast_id)?;
+            let parameter = type_parameters(&class).nth(usize::from(*index))?;
+            Some(NavTarget {
+                file: location.file,
+                full_range: parameter.text_range(),
+                focus_range: header_name(&parameter)?.text_range(),
+            })
+        }
+    }
+}
+
+/// The header parameter that declares `member`: the record component of a
+/// record's implied field or accessor (JLS 8.10.3), or the `val` or `var`
+/// parameter of a Kotlin primary constructor that declares a property. Those
+/// members share their class's location, so without this they would lead to
+/// the class's name.
+fn header_parameter_target(
+    db: &dyn Db,
+    member: vlie_hir::MemberId<'_>,
+    location: &vlie_def::SourceLocation,
+) -> Option<NavTarget> {
+    let parameter = header_parameter(db, member, location)?;
+    Some(NavTarget {
+        file: location.file,
+        full_range: crate::structure::declaration_range(&parameter),
+        focus_range: header_name(&parameter)?.text_range(),
+    })
+}
+
+/// The header parameter node that declares `member`, as
+/// [`header_parameter_target`] describes it.
+pub(crate) fn header_parameter(
+    db: &dyn Db,
+    member: vlie_hir::MemberId<'_>,
+    location: &vlie_def::SourceLocation,
+) -> Option<SyntaxNode> {
+    let node = declaration_node(db, location.file, location.ast_id)?;
+    // A header parameter is source, which has one copy, so no view changes it.
+    let decl = type_decl(db, vlie_def::ClassViewKey::POOL, member.owner);
+    let found = decl.member(db, member.index)?;
+    let implied = match (node.kind(), &found.kind) {
+        (SyntaxKind::RECORD_DECL, vlie_def::MemberDeclKind::Field { .. }) => true,
+        (SyntaxKind::RECORD_DECL, vlie_def::MemberDeclKind::Method { .. }) => {
+            decl.member_param_count(db, member.index) == Some(0)
+        }
+        (SyntaxKind::KT_CLASS_DECL, vlie_def::MemberDeclKind::Property { .. }) => true,
+        _ => false,
+    };
+    if !implied {
+        return None;
+    }
+    header_parameters(&node)
+        .find(|p| header_name(p).is_some_and(|name| name.text() == found.name.as_str()))
+}
+
+/// The parameters a class header lists, in order: a record's components or
+/// the parameters of a Kotlin primary constructor that declare properties.
+pub(crate) fn header_parameters(class: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
+    let primary = class
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::KT_PRIMARY_CONSTRUCTOR);
+    class
+        .children()
+        .chain(primary.flat_map(|c| c.children()))
+        .filter(|c| {
+            matches!(
+                c.kind(),
+                SyntaxKind::PARAM_LIST | SyntaxKind::KT_CLASS_PARAM_LIST
+            )
+        })
+        .flat_map(|list| list.children())
+        .filter(|c| {
+            c.kind() == SyntaxKind::RECORD_COMPONENT
+                || (c.kind() == SyntaxKind::KT_CLASS_PARAM && declares_property(c))
+        })
+}
+
+/// Whether a Kotlin class parameter declares a property, by `val` or `var`.
+fn declares_property(parameter: &SyntaxNode) -> bool {
+    parameter
+        .children_with_tokens()
+        .any(|t| matches!(t.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW))
+}
+
+/// The declaration node `ast_id` names in `file`'s expanded tree.
+pub(crate) fn declaration_node(
+    db: &dyn Db,
+    file: FileId,
+    ast_id: vlie_def::FileAstId,
+) -> Option<SyntaxNode> {
+    let source = db.lookup_file(file)?;
+    let span = *declaration_spans(db, source).get(ast_id.0 as usize)?;
+    let parse = vlie_parser::queries::expanded_cst(db, source);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    declaration_node_at(&root, span)
+}
+
+/// The declaration node `ast_id` names in `file`, with its own name as the
+/// focus, or the whole node when it has no name, such as a Kotlin primary
+/// constructor.
+pub(crate) fn location_target(
+    db: &dyn Db,
+    file: FileId,
+    ast_id: vlie_def::FileAstId,
+) -> Option<NavTarget> {
+    let node = &declaration_node(db, file, ast_id)?;
+    // A Kotlin primary constructor is named by its class.
+    let named = match node.kind() {
+        SyntaxKind::KT_PRIMARY_CONSTRUCTOR => node.parent().unwrap_or_else(|| node.clone()),
+        _ => node.clone(),
+    };
+    let focus_range = header_name(&named).map_or(node.text_range(), |t| t.text_range());
+    Some(NavTarget {
+        file,
+        full_range: crate::structure::declaration_range(node),
+        focus_range,
+    })
+}
+
+/// A package declaration, type reference or import.
+pub(crate) fn is_qualified_name(kind: SyntaxKind) -> bool {
+    is_name_reference(kind)
+        || matches!(
+            kind,
+            SyntaxKind::PACKAGE_DECL | SyntaxKind::KT_PACKAGE_DIRECTIVE
+        )
+}
+
+/// Resolve the same prefix at the cursor and in the reference index.
+/// In `a.b.C`, the segment `b` names `a.b`, not every package ending in `b`.
+pub(crate) fn qualified_symbol<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    kind: SyntaxKind,
+    prefix: &[SyntaxToken],
+    enclosing: &[smol_str::SmolStr],
+) -> Option<DefKind<'db>> {
+    let declaration = matches!(
+        kind,
+        SyntaxKind::PACKAGE_DECL | SyntaxKind::KT_PACKAGE_DIRECTIVE
+    );
+    if !declaration && let Some(tid) = resolve_segments(db, file, prefix, enclosing) {
+        return Some(DefKind::Type(tid));
+    }
+    let package = prefix
+        .iter()
+        .map(|t| t.text())
+        .collect::<Vec<_>>()
+        .join(".");
+    if !declaration && !vlie_def::package_exists(db, &package) {
+        return None;
+    }
+    Some(DefKind::Package(vlie_salsa::Name::new(
+        db,
+        smol_str::SmolStr::from(package),
+    )))
+}
+
+fn in_header<'db>(db: &'db dyn Db, file: SourceFile, token: &SyntaxToken) -> Option<DefKind<'db>> {
+    let outer = token
+        .parent_ancestors()
+        .take_while(|n| !is_type_arguments(n.kind()))
+        .filter(|n| is_qualified_name(n.kind()))
+        .last()?;
+    let segments = name_segments(&outer);
+    let end = segments.iter().position(|t| t == token)?;
+    qualified_symbol(
+        db,
+        file,
+        outer.kind(),
+        &segments[..=end],
+        &enclosing_class_path(token),
+    )
+}
+
+pub(crate) fn is_type_arguments(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::TYPE_ARG_LIST | SyntaxKind::KT_TYPE_ARG_LIST
+    )
+}
+
+/// The identifiers of the qualified name `reference` spells, leaving out
+/// the names in its type arguments. One walk over the tree skips each type
+/// argument list whole, so a long chain costs time in proportion to its
+/// length.
+pub(crate) fn name_segments(reference: &SyntaxNode) -> Vec<SyntaxToken> {
+    if reference.kind() == SyntaxKind::KT_IMPORT_DIRECTIVE {
+        return reference
+            .children()
+            .filter(|node| node.kind() == SyntaxKind::KT_NAME_REF)
+            .filter_map(|node| {
+                node.last_token()
+                    .filter(|token| token.kind() == SyntaxKind::IDENT)
+            })
+            .collect();
+    }
+    let mut segments = Vec::new();
+    let mut walk = reference.preorder_with_tokens();
+    while let Some(event) = walk.next() {
+        match event {
+            rowan::WalkEvent::Enter(rowan::NodeOrToken::Node(node))
+                if node != *reference && is_type_arguments(node.kind()) =>
+            {
+                walk.skip_subtree();
+            }
+            rowan::WalkEvent::Enter(rowan::NodeOrToken::Token(token))
+                if token.kind() == SyntaxKind::IDENT =>
+            {
+                segments.push(token);
+            }
+            _ => {}
+        }
+    }
+    segments
+}
+
+/// Whether nodes of `kind` spell a qualified name that names a type: a
+/// type reference or an import.
+pub(crate) fn is_name_reference(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::CLASS_TYPE
+            | SyntaxKind::KT_USER_TYPE
+            | SyntaxKind::IMPORT_DECL
+            | SyntaxKind::KT_IMPORT_DIRECTIVE
+    )
+}
+
+/// The type the qualified name `segments` names, resolved in the scope of
+/// the classes `enclosing` names.
+pub(crate) fn resolve_segments<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    segments: &[SyntaxToken],
+    enclosing: &[smol_str::SmolStr],
+) -> Option<TypeId<'db>> {
+    let (name, qualifier) = segments.split_last()?;
+    let type_ref = TypeRef::Named {
+        qualifier: qualifier
+            .iter()
+            .map(|t| vlie_def::Name::new(t.text()))
+            .collect(),
+        name: vlie_def::Name::new(name.text()),
+        type_args: Box::new([]),
+        qualifier_args: Box::new([]),
+        // Nullability plays no part in resolving a name.
+        nullable: vlie_types::Nullability::NotNull,
+    };
+    let imports = vlie_resolve::file_import_map(db, file);
+    vlie_resolve::resolve_type_ref_to_id_in_class_scope(db, &imports, &type_ref, enclosing)
+}
+
+/// The names of the classes around `token`, outermost first.
+pub(crate) fn enclosing_class_path(token: &SyntaxToken) -> Vec<smol_str::SmolStr> {
+    let mut path: Vec<smol_str::SmolStr> = token
+        .parent_ancestors()
+        .filter(|n| is_type_declaration(n.kind()))
+        .filter_map(|n| header_name(&n).map(|t| t.text().into()))
+        .collect();
+    path.reverse();
+    path
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    fn at(text: &str, needle: &str, nth: usize) -> TextSize {
+        let start = text.match_indices(needle).nth(nth).unwrap().0;
+        TextSize::from(start as u32)
+    }
+
+    fn target_text<'a>(text: &'a str, targets: &[Destination]) -> Vec<&'a str> {
+        targets
+            .iter()
+            .map(|t| match t {
+                Destination::Workspace(t) => &text[t.focus_range],
+                Destination::Library(_) => "<library>",
+            })
+            .collect()
+    }
+
+    /// REQ-1449, ADR-0686: go to definition on a getter a processor plugin
+    /// added lands on the field it was made from.
+    #[test]
+    fn a_plugin_getter_leads_to_its_field() {
+        let text = "package p;\nimport lombok.Getter;\n@Getter\nclass Box {\n    private int size;\n    int f() { return getSize(); }\n}\n";
+        let mut db = TestDb::new();
+        let (file, _) = db.add_java(text);
+        db.seal_workspace();
+        let sources: std::sync::Arc<[vlie_salsa::ExtensionSource]> = vlie_starlark_sources();
+        let enable = std::iter::once(smol_str::SmolStr::new("lombok")).collect();
+        let set = vlie_salsa::ExtensionSet::new(db.db(), sources, enable, Default::default());
+        db.db_mut().set_extension_set(set);
+        let found = definition(db.db(), file, at(text, "getSize", 0));
+        assert_eq!(target_text(text, &found), ["size"], "{found:?}");
+        assert!(matches!(
+            crate::rename::prepare_rename(db.db(), file, at(text, "getSize", 0)),
+            Err(crate::rename::RenameError::NotRenamable { .. })
+        ));
+    }
+
+    fn vlie_starlark_sources() -> std::sync::Arc<[vlie_salsa::ExtensionSource]> {
+        vlie_starlark::BUNDLED
+            .iter()
+            .map(|b| vlie_salsa::ExtensionSource {
+                origin: vlie_salsa::ExtensionOrigin::Bundled,
+                manifest: std::sync::Arc::from(b.manifest),
+                entry: std::sync::Arc::from(b.entry),
+            })
+            .collect()
+    }
+
+    /// BUG-0941: a member of a companion object declared without a name is
+    /// a member of `Companion`, which Kotlin and the item tree name it, so
+    /// its declaration is its symbol.
+    #[test]
+    fn a_member_of_an_unnamed_companion_is_its_own_symbol() {
+        let kt = "package p\nclass P {\n  companion object {\n    const val ID = 1\n    \
+                  fun make() = 2\n  }\n  fun use() = P.make()\n}\n";
+        let mut db = TestDb::new();
+        let (file, _) = db.add_file_at("src/p/P.kt", kt, vlie_salsa::Language::Kotlin);
+        db.seal_workspace();
+        assert!(matches!(
+            symbol_at(db.db(), file, at(kt, "ID", 0)),
+            Some(DefKind::Property(_))
+        ));
+        let declared = symbol_at(db.db(), file, at(kt, "make", 0));
+        assert!(matches!(declared, Some(DefKind::Function(_))));
+        assert!(declared == symbol_at(db.db(), file, at(kt, "make", 1)));
+    }
+
+    /// BUG-0942: a Kotlin destructured variable is a symbol at its own name,
+    /// the same one its uses name.
+    #[test]
+    fn a_destructured_variable_is_its_own_symbol() {
+        let kt = "package p\nclass Two(val x: Int, val y: Int) {\n  operator fun component1() = x\n  \
+                  operator fun component2() = y\n}\nfun g(t: Two): Int {\n  val (a, b) = t\n  return a + b\n}\n";
+        let mut db = TestDb::new();
+        let (file, _) = db.add_file_at("src/p/G.kt", kt, vlie_salsa::Language::Kotlin);
+        db.seal_workspace();
+        for (declared, used) in [
+            (at(kt, "a,", 0), at(kt, "a +", 0)),
+            (at(kt, "b)", 0), at(kt, "b\n", 0)),
+        ] {
+            let symbol = symbol_at(db.db(), file, declared);
+            assert!(
+                matches!(symbol, Some(DefKind::Local { .. })),
+                "{declared:?}"
+            );
+            assert!(symbol == symbol_at(db.db(), file, used), "{used:?}");
+        }
+    }
+
+    fn focus_start(targets: &[Destination]) -> TextSize {
+        match &targets[0] {
+            Destination::Workspace(t) => t.focus_range.start(),
+            Destination::Library(l) => panic!("a library target: {l:?}"),
+        }
+    }
+
+    /// BUG-0921: a declaration's whole range starts at its first token, not
+    /// at the blank lines and comments' trivia before it (REQ-9928).
+    #[test]
+    fn a_target_range_starts_at_the_declaration() {
+        let text = "class A {\n\n\n  void run() {}\n  void f() { run(); }\n}";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let targets = definition(db.db(), file, at(text, "run", 1));
+        let Destination::Workspace(target) = &targets[0] else {
+            panic!("a library target");
+        };
+        assert_eq!(&text[target.full_range], "void run() {}");
+    }
+
+    #[test]
+    fn a_local_goes_to_its_declaration() {
+        let text = "class A { int f() { int count = 1; return count + 1; } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let targets = definition(db.db(), file, at(text, "count", 1));
+        assert_eq!(targets.len(), 1, "{targets:?}");
+        assert_eq!(focus_start(&targets), at(text, "count", 0));
+    }
+
+    #[test]
+    fn a_call_goes_to_the_method_and_an_argument_does_not() {
+        let text = "class A { int g(int v) { return v; } int f() { int x = 2; return g(x); } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let to_g = definition(db.db(), file, at(text, "g(", 1));
+        assert_eq!(target_text(text, &to_g), ["g"]);
+        assert_eq!(focus_start(&to_g), at(text, "g(", 0));
+        let to_x = definition(db.db(), file, at(text, "x)", 0));
+        assert_eq!(focus_start(&to_x), at(text, "x =", 0));
+    }
+
+    #[test]
+    fn a_type_in_a_header_goes_to_its_class() {
+        let text = "class B {}\nclass A { B field; B make() { return null; } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let targets = definition(db.db(), file, at(text, "B field", 0));
+        assert_eq!(target_text(text, &targets), ["B"]);
+        assert_eq!(focus_start(&targets), at(text, "B {}", 0));
+    }
+
+    /// BUG-0906: a request over every declaration of a file, such as code
+    /// lenses, finds the file's declarations once, not once per
+    /// declaration.
+    #[test]
+    fn declaration_lookups_walk_the_file_once() {
+        let methods: String = (0..50)
+            .map(|i| format!("  int m{i}() {{ return m{}(); }}\n", i.max(1) - 1))
+            .collect();
+        let text = format!("class A {{\n{methods}}}");
+        let logs = std::sync::Arc::new(parking_lot::Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        db.db_mut()
+            .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        let file = db.add_java(&text).0;
+        db.seal_workspace();
+        *logs.lock() = Some(Vec::new());
+        let lenses = crate::lenses::code_lenses(db.db(), file);
+        assert!(lenses.len() >= 50, "{}", lenses.len());
+        let ran = logs.lock().take().unwrap();
+        let walks = ran
+            .iter()
+            .filter(|event| event.contains("declaration_spans"))
+            .count();
+        assert_eq!(walks, 1, "{ran:?}");
+    }
+
+    /// BUG-0836: a field initializer, an initializer block and the members
+    /// of an anonymous class are bodies like a method's, so a name in them
+    /// resolves and counts as a reference.
+    #[test]
+    fn names_in_initializers_and_anonymous_classes_resolve() {
+        let text = "class A {\n  static int base() { return 1; }\n  int count = base();\n  \
+                    { count = base(); }\n  Runnable r = new Runnable() { public void run() { base(); } };\n}";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        for n in 1..4 {
+            let targets = definition(db.db(), file, at(text, "base", n));
+            assert_eq!(focus_start(&targets), at(text, "base", 0), "use {n}");
+        }
+        let symbol = symbol_at(db.db(), file, at(text, "base", 0)).unwrap();
+        let uses: Vec<TextSize> = crate::references::find_references(db.db(), &symbol, false)
+            .iter()
+            .map(|r| r.range.start())
+            .collect();
+        assert_eq!(
+            uses,
+            (1..4).map(|n| at(text, "base", n)).collect::<Vec<_>>()
+        );
+    }
+
+    /// JLS 8.10.3: a record's header declares the record's name and, by
+    /// each component, a field and an accessor.
+    #[test]
+    fn a_record_and_its_implied_members_go_to_the_header() {
+        let text = "record Pt(int x, int y) { int sum() { return x + y(); } }\n\
+                    class U { Pt make() { return new Pt(1, 2); } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let to_record = definition(db.db(), file, at(text, "Pt", 2));
+        assert_eq!(focus_start(&to_record), at(text, "Pt", 0));
+        let to_field = definition(db.db(), file, at(text, "x +", 0));
+        assert_eq!(focus_start(&to_field), at(text, "x", 0));
+        let to_accessor = definition(db.db(), file, at(text, "y()", 0));
+        assert_eq!(target_text(text, &to_accessor), ["y"]);
+        assert_eq!(focus_start(&to_accessor), at(text, "y", 0));
+    }
+
+    /// REQ-8606: an import's member, `import static p.Util.pad;`, goes to
+    /// the member.
+    #[test]
+    fn a_static_import_goes_to_its_member() {
+        let util = "package p;\npublic class Util { public static int pad(int n) { return n; } }";
+        let user = "package q;\nimport static p.Util.pad;\nclass U { int f() { return pad(1); } }";
+        let mut db = TestDb::new();
+        let util_id = db
+            .add_file_at("p/Util.java", util, vlie_salsa::Language::Java)
+            .1;
+        let user_file = db
+            .add_file_at("q/U.java", user, vlie_salsa::Language::Java)
+            .0;
+        db.seal_workspace();
+        let targets = definition(db.db(), user_file, at(user, "pad", 0));
+        match &targets[..] {
+            [Destination::Workspace(t)] => {
+                assert_eq!(
+                    (t.file, t.focus_range.start()),
+                    (util_id, at(util, "pad", 0))
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// REQ-8606: a for-each variable has no syntax pointer, only the range
+    /// of its name, and its uses still go there.
+    #[test]
+    fn a_for_each_variable_goes_to_its_declaration() {
+        let text = "class A { int f(int[] xs) { int s = 0; for (int each : xs) { s += each; } return s; } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let targets = definition(db.db(), file, at(text, "each", 1));
+        assert_eq!(focus_start(&targets), at(text, "each", 0));
+    }
+
+    /// REQ-8606: a class's type parameter is a type, so its uses go to its
+    /// declaration. A method's own one of the same name hides it, and has
+    /// no symbol yet, because `DefKind::TypeParam` names only a class's.
+    #[test]
+    fn a_class_type_parameter_goes_to_its_declaration() {
+        let text = "class A<T> { T get(T v) { T x = v; return x; } <T> T id(T u) { return u; } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        for n in 1..4 {
+            let targets = definition(db.db(), file, at(text, "T", n));
+            assert_eq!(focus_start(&targets), at(text, "T", 0), "T use {n}");
+        }
+        assert!(definition(db.db(), file, at(text, "T u", 0)).is_empty());
+    }
+
+    #[test]
+    fn a_generic_method_is_named_after_its_type_parameters() {
+        let text = "class A { <T> T pick(T a) { return a; } int f() { pick(1); return 0; } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let targets = definition(db.db(), file, at(text, "pick", 1));
+        assert_eq!(target_text(text, &targets), ["pick"]);
+        assert_eq!(focus_start(&targets), at(text, "pick", 0));
+    }
+
+    /// REQ-1332: a class literal names its class, the last segment of a
+    /// qualified one included, and an array's class literal its element
+    /// class.
+    #[test]
+    fn a_class_literal_goes_to_its_class() {
+        let text = "class Foo { static class Bar {} }\n\
+                    class A { Object f() { Object a = Foo.class; Object b = Foo.Bar.class; return Foo[].class; } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        for (use_at, declared_at) in [
+            (at(text, "Foo.class", 0), at(text, "Foo", 0)),
+            (at(text, "Bar.class", 0), at(text, "Bar", 0)),
+            (at(text, "Foo[]", 0), at(text, "Foo", 0)),
+        ] {
+            let targets = definition(db.db(), file, use_at);
+            assert_eq!(targets.len(), 1, "{use_at:?}: {targets:?}");
+            assert_eq!(focus_start(&targets), declared_at, "{use_at:?}");
+        }
+    }
+
+    /// REQ-1332: each type segment of a qualified name in an expression
+    /// names its type, `Inner` in `Outer.Inner.CONST` included, whether the
+    /// qualifier is a type or a package.
+    #[test]
+    fn each_type_segment_of_a_qualified_name_goes_to_its_type() {
+        let outer = "package p;\npublic class Outer { public static class Inner { public static final int CONST = 1; } }";
+        let user = "package q;\nimport p.Outer;\nclass U {\n  int f() { return Outer.Inner.CONST; }\n  \
+                    int g() { return p.Outer.Inner.CONST; }\n}";
+        let mut db = TestDb::new();
+        let outer_id = db
+            .add_file_at("p/Outer.java", outer, vlie_salsa::Language::Java)
+            .1;
+        let user_file = db
+            .add_file_at("q/U.java", user, vlie_salsa::Language::Java)
+            .0;
+        db.seal_workspace();
+        for (use_at, declared_at) in [
+            (at(user, "Outer.Inner", 0), at(outer, "Outer", 0)),
+            (at(user, "Inner.CONST", 0), at(outer, "Inner", 0)),
+            (at(user, "CONST", 0), at(outer, "CONST", 0)),
+            (at(user, "Outer.Inner", 1), at(outer, "Outer", 0)),
+            (at(user, "Inner.CONST", 1), at(outer, "Inner", 0)),
+        ] {
+            match &definition(db.db(), user_file, use_at)[..] {
+                [Destination::Workspace(t)] => {
+                    assert_eq!((t.file, t.focus_range.start()), (outer_id, declared_at));
+                }
+                other => panic!("{use_at:?}: {other:?}"),
+            }
+        }
+    }
+
+    /// REQ-1332: a JDK type named by a class literal or as the qualifier of
+    /// a nested type has a definition. Skipped on a machine without a JDK.
+    #[test]
+    fn jdk_types_named_in_an_expression_have_a_definition() {
+        let text = "import java.util.Map;\n\
+                    class A { Object f() { Object m = Map.class; return Thread.State.NEW; } }";
+        let Some((db, file)) = with_jdk(text) else {
+            return;
+        };
+        for (use_at, fqn) in [
+            (at(text, "Map.class", 0), "java.util.Map"),
+            (at(text, "State", 0), "java.lang.Thread.State"),
+        ] {
+            match symbol_at(db.db(), file, use_at) {
+                Some(DefKind::Type(tid)) => assert_eq!(tid.fqn(db.db()).display(), fqn),
+                _ => panic!("{fqn} has no type symbol"),
+            }
+        }
+    }
+
+    /// A database holding the Java file `text` with the release 17 JDK on
+    /// its classpath, or `None` on a machine without a JDK.
+    fn with_jdk(text: &str) -> Option<(TestDb, SourceFile)> {
+        let image = vlie_stubs::detect_jdk().path()?.to_path_buf();
+        let ct_sym = vlie_stubs::jdk_release_view(&image, 17)?;
+        let mut db = TestDb::new();
+        let (file, _) = db.add_java(text);
+        let entry = vlie_salsa::JarEntry::at_release(ct_sym, [7u8; 16], 17);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry]);
+        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(classpath);
+        db.seal_workspace();
+        Some((db, file))
+    }
+
+    /// REQ-1332: an annotation's name goes to the annotation type, each
+    /// segment of a qualified one to its type, a class literal among its
+    /// arguments to its class, and an element's name to the element.
+    #[test]
+    fn annotation_names_go_to_their_declarations() {
+        let ann = "package p;\npublic @interface Ann {\n  int value() default 0;\n  \
+                   Class<?> using() default Object.class;\n  \
+                   @interface Inner { int value(); }\n}";
+        let user = "package q;\nimport p.Ann;\nclass Codec {}\n\
+                    @Ann(using = Codec.class)\nclass U {\n  \
+                    @p.Ann.Inner(value = 2) int field;\n  @Ann(3) void f() {}\n}";
+        let mut db = TestDb::new();
+        let ann_id = db
+            .add_file_at("p/Ann.java", ann, vlie_salsa::Language::Java)
+            .1;
+        let user_file = db
+            .add_file_at("q/U.java", user, vlie_salsa::Language::Java)
+            .0;
+        let user_id = user_file.file_id(db.db());
+        db.seal_workspace();
+        for (use_at, declared) in [
+            (at(user, "Ann(using", 0), (ann_id, at(ann, "Ann", 0))),
+            (at(user, "using", 0), (ann_id, at(ann, "using", 0))),
+            (at(user, "Codec.class", 0), (user_id, at(user, "Codec", 0))),
+            (at(user, "Ann.Inner", 0), (ann_id, at(ann, "Ann", 0))),
+            (at(user, "Inner", 0), (ann_id, at(ann, "Inner", 0))),
+            (at(user, "value", 0), (ann_id, at(ann, "value", 1))),
+            (at(user, "Ann(3)", 0), (ann_id, at(ann, "Ann", 0))),
+        ] {
+            match &definition(db.db(), user_file, use_at)[..] {
+                [Destination::Workspace(t)] => {
+                    assert_eq!((t.file, t.focus_range.start()), declared, "{use_at:?}");
+                }
+                other => panic!("{use_at:?}: {other:?}"),
+            }
+        }
+    }
+
+    /// REQ-1332: a JDK annotation and its element names have a definition.
+    /// Skipped on a machine without a JDK.
+    #[test]
+    fn jdk_annotation_names_have_a_definition() {
+        let text = "class A {\n  @Override public String toString() { return \"\"; }\n  \
+                    @SuppressWarnings(value = \"x\") void f() {}\n}";
+        let Some((db, file)) = with_jdk(text) else {
+            return;
+        };
+        for (use_at, fqn) in [
+            (at(text, "Override", 0), "java.lang.Override"),
+            (
+                at(text, "SuppressWarnings", 0),
+                "java.lang.SuppressWarnings",
+            ),
+        ] {
+            match symbol_at(db.db(), file, use_at) {
+                Some(DefKind::Type(tid)) => assert_eq!(tid.fqn(db.db()).display(), fqn),
+                _ => panic!("{fqn} has no type symbol"),
+            }
+        }
+        match symbol_at(db.db(), file, at(text, "value", 0)) {
+            Some(DefKind::Function(member)) => {
+                assert_eq!(
+                    member.owner.fqn(db.db()).display(),
+                    "java.lang.SuppressWarnings"
+                );
+                assert_eq!(
+                    def_name(db.db(), view_of(db.db(), file), &DefKind::Function(member))
+                        .as_deref(),
+                    Some("value")
+                );
+            }
+            _ => panic!("the element `value` has no method symbol"),
+        }
+    }
+
+    /// A file whose annotations give element values that name a class
+    /// literal, a qualified constant and enum constants, on a class, a
+    /// field, a method, a parameter and an element's default.
+    pub(crate) const ELEMENT_VALUES: &str = "package q;\n\
+        @interface A { Class<?> x() default Object.class; int y() default 0; E z() default E.V; }\n\
+        enum E { V, W }\n\
+        class Outer { static class Inner { static final int K = 1; } }\n\
+        class C {}\n\
+        @A(z = E.W)\n\
+        class U {\n  @A(x = C.class) int f;\n  \
+        @A(y = Outer.Inner.K) void m(@A(y = Outer.Inner.K) int p) {}\n}";
+
+    /// REQ-1334, ADR-0766: every name in an annotation's element values
+    /// goes to its declaration, as the same name in a method body does.
+    #[test]
+    fn names_in_element_values_go_to_their_declarations() {
+        let text = ELEMENT_VALUES;
+        let mut db = TestDb::new();
+        let file = db
+            .add_file_at("q/U.java", text, vlie_salsa::Language::Java)
+            .0;
+        db.seal_workspace();
+        for (use_at, declared_at) in [
+            (at(text, "C.class", 0), at(text, "C {}", 0)),
+            (at(text, "Outer.Inner", 0), at(text, "Outer {", 0)),
+            (at(text, "Inner.K", 0), at(text, "Inner {", 0)),
+            (at(text, "K)", 0), at(text, "K = 1", 0)),
+            (at(text, "Outer.Inner", 1), at(text, "Outer {", 0)),
+            (at(text, "Inner.K", 1), at(text, "Inner {", 0)),
+            (at(text, "K)", 1), at(text, "K = 1", 0)),
+            (at(text, "E.W", 0), at(text, "E { V", 0)),
+            (at(text, "W)", 0), at(text, "W }", 0)),
+            (at(text, "E.V", 0), at(text, "E { V", 0)),
+            (at(text, "V; }", 0), at(text, "V, W", 0)),
+        ] {
+            let targets = definition(db.db(), file, use_at);
+            assert_eq!(targets.len(), 1, "{use_at:?}: {targets:?}");
+            assert_eq!(focus_start(&targets), declared_at, "{use_at:?}");
+        }
+    }
+
+    /// ADR-0766: a type's own annotations resolve in the scope around the
+    /// type and its members' in the type, as javac reads them: `In`'s
+    /// annotation gives `S.K`, 2, and its field's `In.K`, 3.
+    #[test]
+    fn element_values_resolve_in_their_declarations_scope() {
+        let text = "@interface A { int y() default 0; }\n\
+                    class S { static final int K = 2;\n  \
+                    @A(y = K) static class In { static final int K = 3; @A(y = K) int f; } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        for (use_at, declared_at) in [
+            (at(text, "K)", 0), at(text, "K = 2", 0)),
+            (at(text, "K)", 1), at(text, "K = 3", 0)),
+        ] {
+            let targets = definition(db.db(), file, use_at);
+            assert_eq!(targets.len(), 1, "{use_at:?}: {targets:?}");
+            assert_eq!(focus_start(&targets), declared_at, "{use_at:?}");
+        }
+    }
+
+    /// REQ-1334: a library type and constant named in an element value
+    /// resolve and are references of the file. Skipped on a machine
+    /// without a JDK.
+    #[test]
+    fn library_names_in_element_values_resolve() {
+        let text = "import java.util.Map;\n\
+                    @interface L { Thread.State s(); Class<?> c(); }\n\
+                    class A { @L(s = Thread.State.NEW, c = Map.class) int f; }";
+        let Some((db, file)) = with_jdk(text) else {
+            return;
+        };
+        let references = crate::references::file_references(db.db(), file);
+        for (use_at, fqn) in [
+            (at(text, "Thread.State.NEW", 0), "java.lang.Thread"),
+            (at(text, "State.NEW", 0), "java.lang.Thread.State"),
+            (at(text, "Map.class", 0), "java.util.Map"),
+        ] {
+            let symbol = symbol_at(db.db(), file, use_at);
+            match &symbol {
+                Some(DefKind::Type(tid)) => assert_eq!(tid.fqn(db.db()).display(), fqn),
+                _ => panic!("{fqn} has no type symbol"),
+            }
+            assert!(
+                references
+                    .of(symbol.as_ref().unwrap())
+                    .iter()
+                    .any(|(range, _)| range.start() == use_at),
+                "{fqn} is no reference"
+            );
+        }
+        let constant = symbol_at(db.db(), file, at(text, "NEW", 0));
+        match &constant {
+            Some(kind @ DefKind::Field(_)) => {
+                assert_eq!(
+                    def_name(db.db(), view_of(db.db(), file), kind).as_deref(),
+                    Some("NEW")
+                );
+            }
+            _ => panic!("`NEW` has no field symbol"),
+        }
+        assert!(
+            references
+                .of(constant.as_ref().unwrap())
+                .iter()
+                .any(|(range, _)| range.start() == at(text, "NEW", 0))
+        );
+    }
+
+    #[test]
+    fn a_declaration_name_is_its_own_definition() {
+        let text = "class A { void run() {} }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let targets = definition(db.db(), file, at(text, "run", 0));
+        assert_eq!(target_text(text, &targets), ["run"]);
+    }
+}

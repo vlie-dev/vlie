@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f5835f779bc13a79 compiler.err.cant.apply.symbol(compiler.misc.infer.varargs.argument.mismatch,kindname.method)@7:13
+class Joiner {
+    <X> void join(X first, String... rest) {
+    }
+
+    void run() {
+        this.join("", 1);
+        //~^ J11004 generic-method-element
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J11004    VarargsArgumentMismatch              Varargs element 2 of 'join' requires 'String' but 'int' was passed. Adjust the argument, or its type.  7:13..7:25    ".join("", 1)"

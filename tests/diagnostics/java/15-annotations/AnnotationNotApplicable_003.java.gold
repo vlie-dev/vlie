@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=09532366b2c5f778 compiler.err.annotation.type.not.applicable@4:1
+import java.lang.annotation.*;
+@Target({ElementType.FIELD, ElementType.PARAMETER}) @interface FieldOrParam {}
+@FieldOrParam class C {}
+//~^ J15002 type-not-targeted
+
+## Diagnostics
+  (count: 1)
+J15002    AnnotationNotApplicable              Annotation '@FieldOrParam' is not applicable to this kind of declaration. Apply it only to the targets allowed by its '@Target'.  4:1..4:14     "@FieldOrParam"

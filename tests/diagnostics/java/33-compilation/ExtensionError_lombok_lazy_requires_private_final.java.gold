@@ -1,0 +1,26 @@
+## Source
+//! processors: lombok
+//! verdict: javac 25.0.5 reject h=2b723aa4e9ea7ce4 compiler.err.proc.messager@16:5 compiler.err.proc.messager@18:5
+// ===== file: lombok/Generated.java =====
+package lombok;
+public @interface Generated {}
+// ===== file: lombok/Getter.java =====
+package lombok;
+public @interface Getter { boolean lazy() default false; }
+// ===== file: p/LZ.java =====
+package p;
+
+import lombok.Getter;
+
+// Lombok refuses a lazy getter on a field that isn't private and final.
+class LZ {
+    @Getter(lazy = true) final int notPrivate = 1;
+//~^ J33059 lombok-lazy-requires-private-final
+    @Getter(lazy = true) private int notFinal = 2;
+//~^ J33059 lombok-lazy-requires-private-final
+}
+
+## Diagnostics
+  (count: 2)
+J33059    ExtensionError                       'lazy' requires the field to be private and final. (reported by the extension 'lombok')  16:5..16:25   "@Getter(lazy = true)"
+J33059    ExtensionError                       'lazy' requires the field to be private and final. (reported by the extension 'lombok')  18:5..18:25   "@Getter(lazy = true)"

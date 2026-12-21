@@ -1,0 +1,47 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The benchmarks: time and memory measured locally, never on CI (ADR-0406).
+//! Run them through `cargo xtask bench`, which forwards its arguments here
+//! (ADR-0408).
+
+#![expect(
+    clippy::print_stdout,
+    reason = "vlie-bench is a command-line binary that writes benchmark output to stdout"
+)]
+#![expect(
+    clippy::print_stderr,
+    reason = "vlie-bench is a command-line binary that writes progress and diagnostics to stderr"
+)]
+
+mod bench;
+mod facts;
+mod install;
+mod lsp_client;
+mod servers;
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(name = "vlie-bench", about = "Vlie benchmarks")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Measure time and memory locally: `check`, `edit`, `parse` and `compare`.
+    Bench(bench::BenchArgs),
+}
+
+fn main() -> Result<()> {
+    if let Some(warning) = vlie_common::depth::stack_size_warning() {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), "{warning}");
+    }
+    match Cli::parse().command {
+        Command::Bench(args) => bench::run(args),
+    }
+}

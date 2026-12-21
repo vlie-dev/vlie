@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+fun f() {
+    val s: String = "x"
+}
+
+## Diagnostics
+  (count: 0)

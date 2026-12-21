@@ -1,0 +1,12 @@
+## Source
+class Outer {
+    val o: Int = 1
+    class Nested {
+        val r: Int = o
+                  // ^ K07004
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  4:22..4:23    "o"

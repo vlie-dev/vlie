@@ -1,0 +1,24 @@
+## Source
+class Consumer<in T>
+
+@Suppress("REDUNDANT_PROJECTION")
+fun suppressed(): Consumer<in String>? = null
+
+@Suppress("redundant_projection")
+fun lowercase(): Consumer<in String>? = null
+
+@Suppress("Redundant_Projection")
+fun mixedCase(): Consumer<in String>? = null
+
+@Suppress("k09018")
+fun lowercaseCode(): Consumer<in String>? = null
+//~^ K09018 vlie-code-remains-case-sensitive
+
+// noinspection REDUNDANT_PROJECTION
+fun visible(): Consumer<in String>? = null
+//                      ^^^^^^^^^ K09018 compiler-name-in-comment
+
+## Diagnostics
+  (count: 2)
+K09018    KRedundantProjection                 Projection 'in' is redundant: type parameter 'T' is already declared 'in'. Remove the projection.  13:31..13:40  "in String"
+K09018    KRedundantProjection                 Projection 'in' is redundant: type parameter 'T' is already declared 'in'. Remove the projection.  17:25..17:34  "in String"

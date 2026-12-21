@@ -1,0 +1,30 @@
+## Source
+//! tests: J06008 var-with-type-arguments
+//! verdict: javac 25.0.5 reject h=fb0a98df29420e71 compiler.err.illegal.ref.to.restricted.type@6:5 compiler.err.illegal.ref.to.restricted.type@11:5 compiler.err.illegal.ref.to.restricted.type@14:15 compiler.err.illegal.ref.to.restricted.type@18:9
+import java.util.List; //~ J50001
+
+class Holders {
+    var<String> list() {
+//~^ J06008 var-with-type-arguments
+        return null;
+    }
+
+    var<String> field;
+//~^ J06008 var-with-type-arguments
+
+    void take(var<String> p) { }
+//~^ J06008 var-with-type-arguments
+
+    void run() {
+        var<String> local = null;
+//~^ J06008 var-with-type-arguments
+    }
+}
+
+## Diagnostics
+  (count: 5)
+J50001    UnusedImport                         Import 'java.util.List' is never used. Remove it.   3:1..3:23     "import java.util.List;"
+J06008    IllegalReferenceToRestrictedType     'var' is a restricted identifier, which names no type, so it takes no type arguments. Write the type out.  6:5..6:16     "var<String>"
+J06008    IllegalReferenceToRestrictedType     'var' is a restricted identifier, which names no type, so it takes no type arguments. Write the type out.  11:5..11:16   "var<String>"
+J06008    IllegalReferenceToRestrictedType     'var' is a restricted identifier, which names no type, so it takes no type arguments. Write the type out.  14:15..14:26  "var<String>"
+J06008    IllegalReferenceToRestrictedType     'var' is a restricted identifier, which names no type, so it takes no type arguments. Write the type out.  18:9..18:20   "var<String>"

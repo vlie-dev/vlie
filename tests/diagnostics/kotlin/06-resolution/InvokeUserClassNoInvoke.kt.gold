@@ -1,0 +1,11 @@
+## Source
+class Plain
+
+fun f(p: Plain) {
+    p()
+ // ^^^ K06007
+}
+
+## Diagnostics
+  (count: 1)
+K06007    KFunctionExpected                    Expression 'p' of type 'Plain' cannot be invoked as a function — no 'invoke()' operator is found. Remove the call parentheses, or provide an 'invoke' operator.  4:5..4:8      "p()"

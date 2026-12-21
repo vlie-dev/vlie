@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+fun add(a: Int, b: Int): Int = a + b
+
+## Diagnostics
+  (count: 0)

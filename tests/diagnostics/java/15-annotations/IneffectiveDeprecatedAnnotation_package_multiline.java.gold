@@ -1,0 +1,13 @@
+## Source
+//! tests: J15017 deprecated-package-declaration
+//! xlint: deprecation
+//! verdict: javac 25.0.5 accept h=c7c7703e17d34a8a compiler.warn.deprecated.annotation.has.no.effect(-,kindname.package)@7:5
+// ===== file: d/e/package-info.java =====
+@Deprecated
+package d
+    .e;
+//  ^ J15017 deprecated-package-declaration
+
+## Diagnostics
+  (count: 1)
+J15017    IneffectiveDeprecatedAnnotation      '@Deprecated' has no effect on a package declaration. Remove it.  7:5..7:7      ".e"

@@ -1,0 +1,25 @@
+## Source
+//! tests: J09017 local-class-member
+//! xlint: unchecked
+//! verdict: javac 25.0.5 accept h=b41d49a25327b239 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@13:22 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@13:23
+import java.util.List;
+
+class Calls {
+    @SuppressWarnings("rawtypes")
+    void run(List raw) {
+        class Local {
+            void plain(List<String> l) {}
+
+            void again() {
+                plain(raw);
+                //~^ J09017 local-class-member
+                //~^^ J09011 invocation-argument
+            }
+        }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J09017    UncheckedMethodInvocation            This call to 'plain' applies only by an unchecked conversion of an argument, so its result type is erased. Give the argument its type arguments.  13:22..13:23  "("
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  13:23..13:26  "raw"

@@ -1,0 +1,87 @@
+## Source
+enum class E { @Deprecated("") A, B }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IDENT                        4  "enum"
+WHITESPACE                   1  " "
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "E"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+AT                           1  "@"
+IDENT                       10  "Deprecated"
+L_PAREN                      1  "("
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_END          1  """
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+IDENT                        1  "A"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "B"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "enum"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "E"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_ENUM_ENTRY
+        KT_MODIFIER_LIST
+          KT_ANNOTATION
+            WHITESPACE " "
+            AT "@"
+            KT_ANNOTATION_ENTRY
+              KT_NAME_REF
+                IDENT "Deprecated"
+              KT_VALUE_ARG_LIST
+                L_PAREN "("
+                KT_VALUE_ARG
+                  KT_STRING_TEMPLATE_EXPR
+                    STRING_TEMPLATE_START "\""
+                    STRING_TEMPLATE_END "\""
+                R_PAREN ")"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "A"
+        COMMA ","
+      KT_ENUM_ENTRY
+        KT_NAME
+          WHITESPACE " "
+          IDENT "B"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

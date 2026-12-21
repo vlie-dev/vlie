@@ -1,0 +1,169 @@
+---
+id: SPC-0880
+artifact: spec
+status: live
+revised: 2026-12-20
+states:
+  [
+    REQ-9965,
+    REQ-9986,
+    REQ-9987,
+    REQ-9988,
+    REQ-9972,
+    REQ-9967,
+    REQ-9968,
+    REQ-6063,
+    REQ-6064,
+    REQ-9970,
+    REQ-8825,
+    REQ-8826,
+    REQ-8827,
+    REQ-8828,
+    REQ-8829,
+    REQ-8830,
+    REQ-8831,
+    REQ-8832,
+    REQ-0756,
+  ]
+---
+
+# Editor integrations: server–client contract
+
+## Status
+
+| Field                | Value                                                                                                                                                                                                                                                                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** — the `vlie lsp` client contract, shared `grammars/` assets, and Visual Studio Code extension (`editors/vscode/`, with path-filtered CI) are implemented.                                                                                                                                                               |
+| Owning modules       | `crates/vlie-lsp/src/` (`server.rs`, `document.rs`, `workspace.rs`, `workspace/settings.rs`, `workspace/file_ops.rs`, `commands.rs`, `debug.rs`, `library.rs`, `window.rs`, `formatting.rs`, `priority.rs`, `lifecycle.rs`), `src/main.rs`, `grammars/`, `editors/vscode/`, `.github/workflows/vscode.yml`, and `.github/workflows/grammars.yml`. |
+
+## Scope
+
+This specification defines the stable contract between `vlie lsp` and every editor plugin: process launch, environment variables, editor settings, advertised commands, library URIs, indexing progress, custom debug requests, shared grammar assets, and monorepo versioning. Editor plugins live under `editors/<editor>/` and shared grammars under `grammars/` in this repository (`REQ-9987`). Core LSP protocol behavior lives in `SPC-0260`–`SPC-0268`, and CLI flags and release archives live in `SPC-0750`.
+
+## Boundary
+
+- **No analysis in plugins**: Every editor plugin is a thin client of `vlie lsp` that launches the binary, forwards editor settings, and maps server commands onto editor UI. Plugins rely strictly on this specification; uncontracted server internals (such as exact availability-level timings) may change in minor releases.
+- **Server-owned language features**: Every editor feature expressible over LSP is served by `vlie lsp`: semantic tokens, folding, selection ranges, symbols, navigation, completion, hover, signature help, inlay hints, code lenses, code actions, rename, document formatting (`textDocument/formatting`), single- and multi-range formatting (`textDocument/rangeFormatting`, `textDocument/rangesFormatting`), format-on-save (`textDocument/willSaveWaitUntil` gated by `vlie.formatOnSave`), and on-type indentation via `textDocument/onTypeFormatting` for `\n` and `}` with support for explicit `;` requests (`REQ-9860`, `REQ-9972`, `crates/vlie-lsp/src/formatting.rs`).
+
+## Behavior
+
+### Shared grammar and editing assets (`grammars/`)
+
+`grammars/` provides pre-initialization syntax highlighting and editor-neutral editing rules (`REQ-9986`), checked in CI by `.github/workflows/grammars.yml` (`REQ-9988`):
+
+| Asset                           | Path in `grammars/`                                                | Contract                                                                                                                                                                                                                                                |
+| ------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Java & Kotlin TextMate grammars | `textmate/java.tmLanguage.json`, `textmate/kotlin.tmLanguage.json` | Scopes named `source.java.vlie` and `source.kotlin.vlie` to avoid colliding with built-in editor grammars.                                                                                                                                              |
+| Tree-sitter grammar pins        | `tree-sitter/pins.toml`                                            | `[grammars.java]` (`grammar-orchard/tree-sitter-java-orchard`, Java 25 fork) and `[grammars.kotlin]` (`fwcd/tree-sitter-kotlin`) pinned by full commit SHA and license file; plugins maintain their own highlight/indent queries.                       |
+| Editor-neutral editing rules    | `editing-rules.json`                                               | Validated against `schema/editing-rules.schema.json`. Defines `comments`, `brackets`, `autoClosingPairs`, `surroundingPairs`, and `indentTriggers` (`["\n", "}"]`) under `languages.java` and `languages.kotlin`, with no regexes or indentation rules. |
+| Third-party notices             | `third-party/`                                                     | License notices that any plugin copying a grammar must ship.                                                                                                                                                                                            |
+
+**TextMate derivation and provenance**: `textmate/java.tmLanguage.json` (derived from `atom/language-java`, MIT) and `textmate/kotlin.tmLanguage.json` (derived from `nishtahir/language-kotlin`, Apache-2.0 plus NOTICE) are deterministically generated by `grammars/scripts/derive-textmate.mjs` from commits pinned in `grammars/textmate/sources.toml`. Vlie's Java 25 and Kotlin 2.4 additions stay under each upstream file's license, and generated grammar files are never hand-edited.
+
+**Tree-sitter pins and per-plugin queries**:
+
+- Tree-sitter grammars are manifest pins in `tree-sitter/pins.toml` rather than submodules or checked-in copies, avoiding pulling in upstream `queries/` and multi-megabyte `src/parser.c` files. Upstream grammars are pinned rather than custom-written because Tree-sitter highlighting covers only the window before semantic tokens arrive after indexing, so custom grammars are not justified unless an upstream grammar misparses supported Java or Kotlin syntax in a way still visible after indexing and upstream declines a fix.
+- `[grammars.java]` pins the GitHub mirror of `grammar-orchard/tree-sitter-java-orchard` rather than Codeberg or upstream `tree-sitter/tree-sitter-java`, because upstream misparses Java 25 module imports (JEP 511) and flexible constructor bodies (JEP 513) and declined to merge fixes, and only the GitHub mirror commits the generated `src/parser.c` that Zed builds from.
+- Highlight and indent queries stay per-plugin rather than shared in `grammars/` because Zed and Neovim name highlight and indent captures differently, so a shared query file would be wrong in at least one editor. Moving a pin requires checking every plugin's queries against renamed nodes, and plugins writing Java Tree-sitter queries verify node names against the `tree-sitter-java-orchard` fork rather than assuming upstream `nvim-treesitter` or Zed queries match unchanged.
+
+**Grammar CI checks (`.github/workflows/grammars.yml`)**:
+
+1. `check:textmate`: valid JSON, exact scope names, Oniguruma regex compilation, `#name` include resolution, and no cross-grammar includes.
+2. `check:derive`: byte-for-byte reproducibility of generated TextMate grammars.
+3. `check:scopes`: scope test assertions under `textmate/tests/`.
+4. `check:editing-rules`: draft 2020-12 JSON Schema validation forbidding regexes and unknown keys.
+5. `check:corpus-compiles`: corpus compilation with `javac --release 25` and `kotlinc -language-version 2.4`.
+6. `check:corpus`: every begin rule closes and no `invalid` scope appears on the corpus.
+7. `check:tree-sitter`: upstream `tree-sitter generate` and `tree-sitter test`, and zero `ERROR` or `MISSING` nodes on the corpus except `known_failures` (every listed `known_failures` entry must still fail so fixing one removes its entry).
+
+### Launching `vlie lsp`
+
+A plugin spawns `vlie lsp` over stdio (JSON-RPC on stdin/stdout; all logs and diagnostics on stderr). The working directory is irrelevant because roots arrive in `initialize`.
+
+**Binary resolution order**:
+
+1. User-configured binary path (e.g., `vlie.server.path`).
+2. The binary bundled with the plugin or downloaded from the GitHub release tagged `v<version>` matching the plugin's exact version — never "latest" (`REQ-9967`, `REQ-9970`).
+3. `vlie` on `PATH`.
+
+**Server environment variables**
+
+| Variable                       | Effect                                                                                                                                                                                                                                                                                                                                                 | Default when unset                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| `VLIE_STACK_SIZE`              | Analysis thread stack size in MiB (`64`–`4096`; invalid values warn on stderr and fall back to default, `REQ-9954`). Remains a startup environment variable rather than an LSP setting or `initializationOptions` key because analysis threads are spawned before `initialize`, so no LSP option can size them without restarting threads mid-session. | `256` MiB                                            |
+| `VLIE_JOBS`                    | Worker budget (`0` auto-detects). `PriorityLayer` sizes the background request pool to `max(1, jobs - 1)`, keeping one slot free for interactive requests (`crates/vlie-lsp/src/priority.rs`).                                                                                                                                                         | Machine parallelism (`available_parallelism`)        |
+| `JAVA_HOME`                    | JDK supplying `java.*` platform classes.                                                                                                                                                                                                                                                                                                               | Platform JDK auto-detection                          |
+| `KOTLIN_STDLIB`, `KOTLIN_HOME` | Kotlin standard library JAR path or installation directory.                                                                                                                                                                                                                                                                                            | Project's own dependency on `kotlin-stdlib`          |
+| `VLIE_LOG`                     | `tracing` `EnvFilter` directive (e.g., `vlie_lsp=debug`); falls back to `RUST_LOG`.                                                                                                                                                                                                                                                                    | `warn`                                               |
+| `VLIE_PHASES`                  | When set, enables phase-span timing reported in `vlie/metrics` as `phaseTimesMs`.                                                                                                                                                                                                                                                                      | Disabled (`phaseTimesMs: null`)                      |
+| `XDG_CACHE_HOME`               | Base cache directory for stub caches and extracted library files (`vlie/library`).                                                                                                                                                                                                                                                                     | `$HOME/.cache`, then system temp dir                 |
+| `XDG_CONFIG_HOME`              | Base configuration directory for the per-user workspace trust list (`$XDG_CONFIG_HOME/vlie/trust.toml`, `SPC-0160`). Ignored if it resolves inside the workspace; no workspace is trusted from the list when unset and no home directory is known.                                                                                                     | `$HOME/.config` (`%USERPROFILE%\.config` on Windows) |
+
+`initialize` reads two `initializationOptions` keys:
+
+- `telemetry` (boolean, default `false`): initial telemetry toggle.
+- `trusted` (optional boolean, `REQ-0756`): when `true`, the server treats workspace folders as trusted for build sync; when `false`, the server refuses sync for all folders; when omitted (for example in editors without a built-in workspace-trust API), each folder falls back to the per-user trust list (`trust.toml`).
+
+### Editor settings and live `.vlie.toml` reload
+
+The server reads five settings under the `vlie` section from `workspace/configuration` (per folder, first folder setting a key wins) or `workspace/didChangeConfiguration`, defined in one canonical table (`crates/vlie-lsp/src/workspace/settings.rs::SETTINGS`):
+
+| Setting                          | Type                     | Default | Effect                                                                                                                                           |
+| -------------------------------- | ------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `vlie.telemetry`                 | boolean                  | `false` | Enables telemetry notifications (`TelemetryEvent`, counts/durations/version only).                                                               |
+| `vlie.sync`                      | `"ask"` or `"automatic"` | `"ask"` | In a trusted folder, `"ask"` prompts on build-file edits and `"automatic"` syncs immediately; an untrusted folder is refused under either value. |
+| `vlie.inlayHints.types`          | boolean                  | `true`  | Shows inferred-type inlay hints.                                                                                                                 |
+| `vlie.inlayHints.parameterNames` | boolean                  | `true`  | Shows parameter-name inlay hints for literal/null arguments.                                                                                     |
+| `vlie.formatOnSave`              | boolean                  | `false` | Formats documents automatically before saving via `textDocument/willSaveWaitUntil`.                                                              |
+
+Wrong-typed values are ignored in favor of defaults. `vlie lsp --settings-schema` emits draft 2020-12 JSON Schema for this exact table (`REQ-9951`, `REQ-9952`).
+
+The server checks the folder's trust before it reads `vlie.sync` (`files_changed` in `crates/vlie-lsp/src/workspace.rs`). A build-file change in an untrusted folder sends no prompt and starts no sync under either setting: the server logs `project sync of <root> refused: <refusal>` through `window/logMessage` at `Error`, with the refusal text of `SPC-0160`, and goes on answering from the last synced model (`REQ-0756`, `REQ-0757`). In a trusted folder with `vlie.sync` set to `"ask"`, a build-file change sends `window/showMessageRequest` with message `<file name> changed. Sync the project model?` and action items `Sync` and `Not now` (`crates/vlie-lsp/src/window.rs`), and the server syncs only when the client replies with `Sync` (`REQ-9824`).
+
+Changes to `.vlie.toml` (inside workspace folders or an active ancestor directory when the client supports relative watcher patterns) reload live without restarting the server (`SPC-0770`). Clients without dynamic file-watcher support invoke `vlie.restart`.
+
+### Advertised commands (`workspace/executeCommand`)
+
+`executeCommandProvider` advertises six commands (`crates/vlie-lsp/src/commands.rs`):
+
+| Command                  | Arguments                         | Server behavior                                                                                                                   | Client handling                                                                             |
+| ------------------------ | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `vlie.sync`              | optional document URI             | Refuses untrusted folders without running a build (`REQ-0756`); syncs trusted folders and re-indexes on completion.               | Forward `initializationOptions.trusted`; optional client-side trust gate before forwarding. |
+| `vlie.restart`           | none                              | Re-indexes the workspace from disk, preserving open overlays (does not restart the OS process).                                   | None (plugins provide a separate process-restart command).                                  |
+| `vlie.showReferences`    | document URI, position, locations | Returns `arguments[2]` (locations array) unchanged if invoked on the server.                                                      | **Required**: open the editor's references UI locally without calling the server.           |
+| `vlie.openBuildFile`     | optional document URI             | Sends `window/showDocument` for the folder's build file (`build.gradle.kts`, `build.gradle`, `pom.xml`, `settings.gradle(.kts)`). | None.                                                                                       |
+| `vlie.explainActionKind` | code action kind string           | Sends an info `window/showMessage` describing the code action kind.                                                               | None.                                                                                       |
+| `vlie.applyCodeAction`   | resolve data payload              | Resolves the action's edit on the current text and sends `workspace/applyEdit`.                                                   | None.                                                                                       |
+
+### Library documents, indexing progress, and custom debug requests
+
+- **Library documents (`crates/vlie-lsp/src/library.rs`)**: Clients declaring `workspace.textDocumentContent` receive `vlie-lib:///<archive>/<path>` URIs and fetch read-only source/stub text via `workspace/textDocumentContent`. Other clients receive `file:` URIs pointing to read-only files extracted atomically under `<cache>/vlie/library`.
+- **Indexing progress (`crates/vlie-lsp/src/server.rs`)**: Indexing uses work-done progress titled `Indexing`, emits `Indexing: N/M files` (and step suffixes `loading the classpath` / `reading the index store`), and ends with `Indexed M files`, `Superseded`, or `Cancelled`. A session with no workspace root indexes too and ends with `Indexed 0 files`.
+- **Custom debug requests (`crates/vlie-lsp/src/debug.rs`)**: The server advertises `["vlie/syntaxTree", "vlie/itemTree", "vlie/metrics"]` under `capabilities.experimental.vlie.requests` (`REQ-9957`, `REQ-9958`). `vlie/syntaxTree` and `vlie/itemTree` take `{ textDocument }` and return indented text or `null` for unknown documents. `vlie/itemTree` also returns `null` before `FullyParsed`. `vlie/metrics` returns `{ availability, files, openDocuments, semanticTokenDocuments, libraryDocuments, workCounts, phaseTimesMs }`.
+- **Logging**: Plain-text logs go to stderr filtered by `VLIE_LOG` / `RUST_LOG` / `warn`, and kept events are mirrored as `$/logTrace` when the client sets trace to `messages` or `verbose`. Plugins should display stderr in an output channel to surface startup failures.
+
+### Thin clients
+
+Each integration starts `vlie lsp` from PATH and delegates analysis to the server.
+
+- Neovim uses nvim-lspconfig, discovers Gradle, Maven, Vlie and Git roots, enables hints on 0.10+, and provides sync, restart, log and info commands. Its local `vlie.showReferences` handler opens the reference locations in the quickfix list.
+- Emacs registers Java and Kotlin modes with Eglot and lsp-mode. `vlie-sync` restarts the active client on success, and `vlie-restart` restarts it directly.
+- Helix loads the Java and Kotlin server entries in `languages.toml`. Java formatting uses an external `clang-format` command.
+- Sublime Text loads the `LSP-vlie` package through LSP and selects Java and Kotlin syntax scopes. The package supplies a restart command in the command palette and shares the workspace version.
+
+`mise run ci:clients` runs each part's contract test. The path-filtered `.github/workflows/clients.yml` workflow runs the same tests for changes to the clients, grammars or shared contract.
+
+### Versioning and monorepo CI
+
+- Every plugin carries the exact `X.Y.Z` version of the server release it ships (`REQ-9965`), verified against `serverInfo.version` and `vlie version`. A plugin starting an unbundled server warns once when major or minor versions differ (`REQ-9968`).
+- Pre-alpha `0.0.N` versions are GitHub pre-releases. After pre-alpha, odd minor versions mark pre-releases and even minors mark releases across the server and all plugins (`REQ-6063, REQ-6064`). Only registries with pre-release channels (such as Visual Studio Code Marketplace) publish pre-releases; single-channel registries (Zed, Neovim, Emacs) publish even-minor releases only.
+- A single tag `v<version>` releases the server and the VS Code package matrix together on GitHub, using the grammar assets from that commit.
+- **Single-repository layout and read-only mirrors**: Server, editor plugins, and `grammars/` share one repository so contract changes in `SPC-0880` land with plugin updates in one pull request, and plugins read `grammars/` at the exact commit with no cross-repo tag skew or read token. A plugin whose registry installs only a repository's root (starting with Neovim for `lazy.nvim`) is published to a read-only mirror built from `editors/<editor>/` via `git subtree split`, whereas Visual Studio Code Marketplace, Open VSX, Zed's registry, MELPA, and npm accept subdirectory packages and need no mirror.
+- **Monorepo `mise` and CI tool pinning**: Root `mise.toml` runs the repository in `mise` monorepo mode (`monorepo_root = true`, `config_roots = ["grammars", "editors/*"]`), holding shared tool pins (`node`, `java`, `kotlin`) while each part's `mise.toml` declares only its own tasks (invocable via `//grammars:<task>`, `//vscode:<task>`, or `ci:*`) and any differing tool versions. `grammars/mise.toml` and `editors/vscode/mise.toml` pin no tools of their own and inherit Node.js, JDK, and Kotlin from root `mise.toml`. Because part tasks inherit the root toolchain, any part CI workflow using `mise` (such as `.github/workflows/grammars.yml`, which installs via pinned `jdx/mise-action`) sets `MISE_TASK_RUN_AUTO_INSTALL=false` and runs `mise install` only for the tools that part uses so it does not install the server's Rust toolchain. `.github/workflows/vscode.yml` runs without `mise` and repeats root `mise.toml`'s pinned Node.js version.
+- CI workflows (`.github/workflows/vscode.yml`, `.github/workflows/grammars.yml`) run only on pull requests touching their own directory, `grammars/`, or this specification (`REQ-9988`).
+
+## Failure paths
+
+- Missing binary: the plugin refuses to start, reports the searched locations, and points to the matching `v<version>` release assets.
+- Unexpected server exit: `vlie lsp` exits with code `1` within 5 seconds on stdin EOF or client PID death (`REQ-8794`, `REQ-9959`); plugins surface the exit and offer a restart action.
+- Partial availability: before `FullSemantic` is reached, plugins accept empty or partial server answers (`SPC-0260`) without adding fallback analysis.

@@ -1,0 +1,19 @@
+## Source
+//! tests: J10004 initializer-reads-the-variable
+//! verdict: javac 25.0.5 reject h=d28f4e52edbb1d4b compiler.err.cant.infer.local.var.type(compiler.misc.local.self.ref,-)@9:13 compiler.err.var.might.not.have.been.initialized@9:26
+class Counter {
+    String echo(String s) {
+        return s;
+    }
+
+    void count() {
+        var total = echo(total);
+//~^ J10004 initializer-reads-the-variable
+//~^^ J21001
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J10004    CannotInferLocalVariableType         Cannot infer the type of this local variable from its initializer. Give it an explicit type.  9:9..9:32     "var total = echo(total)"
+J21001    VariableMightNotBeInitialized        Variable 'total' might not have been initialized. Ensure it is assigned on every path before it is read.  9:26..9:31    "total"

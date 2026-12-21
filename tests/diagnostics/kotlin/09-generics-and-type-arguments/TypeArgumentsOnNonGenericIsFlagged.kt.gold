@@ -1,0 +1,9 @@
+## Source
+class C {
+    val x: Int<String> = 0
+           // ^^^^^^^^ K09003
+}
+
+## Diagnostics
+  (count: 1)
+K09003    KTypeArgumentsNotAllowed             Type arguments are not allowed here. Remove the angle-bracket arguments.  2:15..2:23    "<String>"

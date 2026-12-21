@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b615b5493df25709 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@3:20 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@5:20
+package p;
+import p.Grandchild.Inner;
+//~^ J03001 member-type-inherited-through-a-class-of-the-same-file
+import p.Grandchild.Inner.*;
+//~^ J03001 on-demand-import-through-a-class-of-the-same-file
+class Root { static class Inner {} }
+class Middle extends Root {}
+class Grandchild extends Middle {}
+
+## Diagnostics
+  (count: 2)
+J03001    UnresolvedImport                     Cannot resolve import 'p.Grandchild.Inner'. Check the name and spelling, add the dependency that provides it, or remove the import.  3:1..3:27     "import p.Grandchild.Inner;"
+J03001    UnresolvedImport                     Cannot resolve import 'p.Grandchild.Inner'. Check the name and spelling, add the dependency that provides it, or remove the import.  5:1..5:29     "import p.Grandchild.Inner.*;"

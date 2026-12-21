@@ -1,0 +1,21 @@
+## Source
+//! verdict: javac 25.0.5 reject h=81d50decc1120a02 compiler.err.operator.cant.be.applied.1@4:19 compiler.err.operator.cant.be.applied.1@6:23 compiler.err.operator.cant.be.applied.1@8:22 compiler.err.operator.cant.be.applied.1@10:19
+class P {
+    void f(boolean z, String t, int i) {
+        int a = i + z;
+//                ^ J08008 binary-operand-types
+        boolean b = z < 1;
+//                    ^ J08008 binary-operand-types
+        String u = t - 1;
+//                   ^ J08008 binary-operand-types
+        int d = z << 1;
+//                ^^ J08008 binary-operand-types
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J08008    OperatorNotApplicable                Operator '+' cannot be applied to 'int' and 'boolean'. Convert the operand, or use an operator its type has.  4:19..4:20    "+"
+J08008    OperatorNotApplicable                Operator '<' cannot be applied to 'boolean' and 'int'. Convert the operand, or use an operator its type has.  6:23..6:24    "<"
+J08008    OperatorNotApplicable                Operator '-' cannot be applied to 'String' and 'int'. Convert the operand, or use an operator its type has.  8:22..8:23    "-"
+J08008    OperatorNotApplicable                Operator '<<' cannot be applied to 'boolean' and 'int'. Convert the operand, or use an operator its type has.  10:19..10:21  "<<"

@@ -1,0 +1,14 @@
+//! tests: J09017 raw-array-argument
+//! xlint: unchecked
+//! verdict: javac 25.0.5 accept h=72bd6e27a1b8be00 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@10:14 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@10:15
+class Calls {
+    @SuppressWarnings("unchecked")
+    static <N> void types(Class<N>... types) {}
+
+    @SuppressWarnings("rawtypes")
+    void run(Class[] raw) {
+        types(raw);
+        //~^ J09017 raw-array-argument
+        //~^^ J09011 invocation-argument
+    }
+}

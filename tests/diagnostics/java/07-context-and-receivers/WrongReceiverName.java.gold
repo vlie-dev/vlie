@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=0b2e4a0c4e865f8d compiler.err.wrong.receiver@4:29
+class Node {
+    Node next;
+    void link(Node next.next) { }
+//~^ J07013 qualified-name-without-this
+}
+
+## Diagnostics
+  (count: 1)
+J07013    WrongReceiverName                    Only a receiver parameter may have a qualified name, and it ends in 'this'. Give the parameter a simple name.  4:24..4:29    ".next"
+          reported  4:29

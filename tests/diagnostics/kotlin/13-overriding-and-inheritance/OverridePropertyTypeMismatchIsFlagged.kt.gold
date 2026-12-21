@@ -1,0 +1,17 @@
+## Source
+open class Animal
+open class Dog : Animal()
+open class Cat : Animal()
+
+abstract class Shelter {
+    abstract val resident: Dog
+}
+
+abstract class CatShelter : Shelter() {
+    abstract override val resident: Cat
+                       // ^^^^^^^^ K13008
+}
+
+## Diagnostics
+  (count: 1)
+K13008    KOverridePropertyTypeMismatch        Type of override property 'resident' is not a subtype of the overridden property's type. Make it conform to the overridden property.  10:27..10:35  "resident"

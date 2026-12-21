@@ -1,0 +1,133 @@
+## Source
+fun f() {
+    fun f() { println(42) }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        7  "println"
+L_PAREN                      1  "("
+INT_LITERAL                  2  "42"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "f"
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "println"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              KT_VALUE_ARG
+                KT_LITERAL_EXPR
+                  INT_LITERAL "42"
+              R_PAREN ")"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "f" @Some(CstPtr { range: 9..37, kind: KT_FUN_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..37, kind: KT_FUN_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(3)), mut: false) @Some(CstPtr { range: 9..37, kind: KT_FUN_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(42) }) @Some(CstPtr { range: 32..34, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Call(method: "println", args: [Idx::<Expr<'_>>(0)], type_args: []) @Some(CstPtr { range: 23..35, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(1)), ) @Some(CstPtr { range: 21..37, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 9..37, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..39, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+}
+
+## Inference: f
+  32..34      "42"                  Literal             Int
+  23..35      " println(42)"        Call                Unit
+  21..37      " { println(42) }"    Block               Unit
+  9..37       ""                    Lambda              () -> Unit
+  7..39       " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

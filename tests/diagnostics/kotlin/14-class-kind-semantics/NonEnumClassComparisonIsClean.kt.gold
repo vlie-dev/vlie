@@ -1,0 +1,9 @@
+## Source
+//! expect: none
+class Foo
+class Bar
+
+fun compare(a: Foo, b: Bar): Boolean = a == b
+
+## Diagnostics
+  (count: 0)

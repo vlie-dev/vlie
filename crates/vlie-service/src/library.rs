@@ -1,0 +1,765 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Library content (ADR-0448, SPC-0280): the read-only text a location in a
+//! library or JDK class opens.
+//!
+//! The text is the class's source when a source archive sits beside its
+//! binary archive, and else a stub rendered from its bytecode, with the
+//! signatures and no bodies, in the class's own language. Both are located
+//! the same way: the text is parsed, its item tree extracted, and a symbol's
+//! position is its declaration's node in that tree, so a rendered stub's
+//! positions are those of the text a client shows.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use rowan::{TextRange, TextSize};
+use smol_str::SmolStr;
+use vlie_common::Language;
+use vlie_def::MemberItem;
+use vlie_hir::DefKind;
+use vlie_parser::SyntaxNode;
+use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
+use vlie_stubs::{ClassStub, MemberKind, MemberStub};
+
+mod render;
+mod sources;
+use render::{render_java, render_kotlin};
+use sources::source_text;
+pub(crate) use sources::{SourceLayout, attached_sources};
+
+/// One library class's document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LibraryDocument {
+    /// The view of the archive that holds the class: its content hash in
+    /// hex, then `-<release>` for a view read at a release, as a `ct.sym`
+    /// release or a multi-release archive's view, whose classes differ by
+    /// release while the file and so its hash stay one.
+    pub archive: String,
+    /// The top-level class's binary name in internal form, `java/util/Map`.
+    pub binary_name: String,
+    /// The language of the text.
+    pub language: Language,
+    /// The text, read-only.
+    pub text: Arc<str>,
+    /// Whether the text is the class's source rather than a rendered stub.
+    pub from_source: bool,
+}
+
+impl LibraryDocument {
+    /// The path the `vlie-lib` scheme names the document by:
+    /// `<archive-hash>[-<release>]/<binary-name>.<java|kt>`.
+    pub fn path(&self) -> String {
+        let extension = if self.language == Language::Kotlin {
+            "kt"
+        } else {
+            "java"
+        };
+        format!("{}/{}.{extension}", self.archive, self.binary_name)
+    }
+
+    /// [`Self::path`] as a path relative to a directory, or `None` when it
+    /// could leave that directory. The binary name comes from the class
+    /// files of a classpath archive, which can spell any name, so a copy is
+    /// written only at a path whose every segment is a name, the same check
+    /// a `vlie-lib` path from a client passes.
+    pub fn relative_path(&self) -> Option<PathBuf> {
+        let path = self.path();
+        parse_document_path(&path)?;
+        Some(PathBuf::from(path))
+    }
+}
+
+/// The archive view and dotted binary name a document path names, or `None`
+/// for a path [`LibraryDocument::path`] can't have written. The path comes
+/// from a client, so every segment must be a name: no empty segment, no `.`
+/// or `..`, and a hash of hex digits with an optional `-<release>`.
+pub(crate) fn parse_document_path(path: &str) -> Option<(&str, String)> {
+    let (archive, rest) = path.trim_start_matches('/').split_once('/')?;
+    let internal = rest
+        .strip_suffix(".java")
+        .or_else(|| rest.strip_suffix(".kt"))?;
+    let (hash, release) = archive.split_once('-').unwrap_or((archive, "0"));
+    let hex = !hash.is_empty()
+        && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        && release.parse::<u16>().is_ok();
+    let names = internal.split('/').all(|segment| {
+        !segment.is_empty()
+            && segment != "."
+            && segment != ".."
+            && !segment.contains(['\\', '.', '\0'])
+    });
+    (hex && names).then(|| (archive, internal.replace('/', ".")))
+}
+
+/// The document a `vlie-lib` path names: the class whose binary name the
+/// path spells, in the classpath archive view the path starts with.
+pub fn library_document_at(db: &dyn Db, path: &str) -> Option<Arc<LibraryDocument>> {
+    let (archive, binary_name) = parse_document_path(path)?;
+    library_document(db, document_archive_index(db, archive)?, &binary_name)
+}
+
+/// Where a library symbol's declaration is in its document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LibraryLocation {
+    /// The document.
+    pub document: Arc<LibraryDocument>,
+    /// The whole declaration.
+    pub full_range: TextRange,
+    /// The declared name.
+    pub focus_range: TextRange,
+    /// The declaration's identity, so a client's later request can name it
+    /// again without a workspace file to find it in (ADR-0455).
+    pub symbol: crate::symbol::SymbolId,
+}
+
+/// The declaration of a library type or member, in its class's document:
+/// the document of the copy the compilation of `from` reads, the file the
+/// request came from, or the pool's first copy where no file asks
+/// (ADR-0571).
+pub fn library_location(
+    db: &dyn Db,
+    from: Option<FileId>,
+    symbol: &DefKind<'_>,
+) -> Option<LibraryLocation> {
+    location_in(db, symbol, |owner| library_copy(db, from, owner))
+}
+
+fn document_destination(
+    db: &dyn Db,
+    document: &LibraryDocument,
+    symbol: &DefKind<'_>,
+) -> Option<crate::Destination> {
+    let archive = document_archive_index(db, &document.archive)?;
+    location_in(db, symbol, |owner| {
+        let copies = vlie_def::class_copies(db, owner);
+        copies
+            .iter()
+            .find(|c| c.jar_index == archive)
+            .or_else(|| copies.first())
+            .cloned()
+    })
+    .map(crate::Destination::Library)
+    .or_else(|| crate::navigation::def_target(db, symbol).map(crate::Destination::Workspace))
+}
+
+fn location_in<'db>(
+    db: &'db dyn Db,
+    symbol: &DefKind<'db>,
+    select: impl FnOnce(TypeId<'db>) -> Option<vlie_def::ClassCopy>,
+) -> Option<LibraryLocation> {
+    let (owner, member) = match symbol {
+        DefKind::Type(tid) => (*tid, None),
+        DefKind::Function(m)
+        | DefKind::Field(m)
+        | DefKind::Property(m)
+        | DefKind::Constructor(m) => (m.owner, Some(m.index)),
+        _ => return None,
+    };
+    let vlie_def::ClassCopy {
+        jar_index,
+        class_path,
+    } = select(owner)?;
+    // The document is the top-level class's, which holds its nested ones.
+    let fqn = owner.fqn(db);
+    let top = fqn.class_path.first()?;
+    let top = if fqn.package.is_empty() {
+        top.to_string()
+    } else {
+        format!("{}.{top}", fqn.package)
+    };
+    let document = library_document(db, jar_index, &top)?;
+    let stub = class_stub(db, jar_index, &class_path)?;
+    let wanted = member.and_then(|index| stub.members.get(index as usize));
+    let (full_range, focus_range) = locate(&document, &owner.fqn(db), wanted)?;
+    Some(LibraryLocation {
+        document,
+        full_range,
+        focus_range,
+        symbol: crate::symbol::SymbolId::of(db, symbol)?,
+    })
+}
+
+/// The document of the top-level class `binary_name`, dotted as
+/// `java.util.Map`, in the classpath's `jar_index`-th archive.
+///
+/// The class is found by its binary name, because the entry path an archive
+/// stores it under depends on the archive's form: `java/util/Map.class` in a
+/// jar, `/java.base/java/util/Map.class` in a runtime image, and
+/// `MNOP/java.base/java/util/Map.sig` in `ct.sym`, where a nested class can
+/// carry other release letters than its top-level class.
+pub fn library_document(
+    db: &dyn Db,
+    jar_index: u32,
+    binary_name: &str,
+) -> Option<Arc<LibraryDocument>> {
+    let classpath = db.classpath()?;
+    let entry = classpath.jars(db).get(jar_index as usize)?;
+    let index = vlie_stubs::jar_class_index(db, entry.jar_id(db));
+    let class_path = index.class_path_for(binary_name)?;
+    let stub = class_stub(db, jar_index, &SmolStr::new(class_path))?;
+    let internal = binary_name.replace('.', "/");
+    let archive = document_archive(entry);
+    if let Some((text, language)) = source_text(entry, class_path, &internal) {
+        return Some(Arc::new(LibraryDocument {
+            archive,
+            binary_name: internal,
+            language,
+            text: text.into(),
+            from_source: true,
+        }));
+    }
+    let nested: Vec<Arc<ClassStub>> = nested_classes(db, jar_index, &index, binary_name);
+    let binary_name = internal;
+    let kotlin = stub.kotlin_info.is_some();
+    let text = if kotlin {
+        render_kotlin(&stub, &nested)
+    } else {
+        render_java(&stub, &nested)
+    };
+    Some(Arc::new(LibraryDocument {
+        archive,
+        binary_name,
+        language: if kotlin {
+            Language::Kotlin
+        } else {
+            Language::Java
+        },
+        text: text.into(),
+        from_source: false,
+    }))
+}
+
+/// The stub of the class file at `class_path` in the `jar_index`-th archive.
+fn class_stub(db: &dyn Db, jar_index: u32, class_path: &SmolStr) -> Option<Arc<ClassStub>> {
+    let classpath = db.classpath()?;
+    let jar_id = classpath.jars(db).get(jar_index as usize)?.jar_id(db);
+    let interned = vlie_salsa::InternedPath::new(db, class_path.clone());
+    vlie_stubs::lookup_class_stub(db, jar_id, interned)
+}
+
+/// The stubs of the member classes nested directly in the class
+/// `binary_name`, in binary-name order, skipping anonymous and local
+/// classes, whose names start with a digit.
+fn nested_classes(
+    db: &dyn Db,
+    jar_index: u32,
+    index: &vlie_stubs::JarClassIndex,
+    binary_name: &str,
+) -> Vec<Arc<ClassStub>> {
+    let prefix = format!("{binary_name}$");
+    let mut nested: Vec<(&str, &str)> = index
+        .iter()
+        .filter(|(name, _)| {
+            name.strip_prefix(&prefix).is_some_and(|simple| {
+                !simple.contains('$') && !simple.starts_with(|c: char| c.is_ascii_digit())
+            })
+        })
+        .map(|(name, entry)| (name.as_str(), entry.path()))
+        .collect();
+    nested.sort_unstable();
+    nested
+        .iter()
+        .filter_map(|(_, path)| class_stub(db, jar_index, &SmolStr::new(*path)))
+        .collect()
+}
+
+/// The ranges of the declaration of `fqn`, or of `member` in it, in the
+/// document's text.
+fn locate(
+    document: &LibraryDocument,
+    fqn: &FqName,
+    member: Option<&MemberStub>,
+) -> Option<(TextRange, TextRange)> {
+    let parsed = Parsed::of(document);
+    let class = vlie_def::class_item_for_fqn(&parsed.tree, fqn)?;
+    let ast_id = match member {
+        None => class.ast_id,
+        Some(member) => member_ast_id(class, member)?,
+    };
+    let node = parsed.nodes.get(ast_id.0 as usize)?;
+    let focus = crate::navigation::header_name(node).map_or(node.text_range(), |t| t.text_range());
+    Some((crate::structure::declaration_range(node), focus))
+}
+
+/// A library document parsed: its syntax tree, its item tree and its
+/// declaration nodes, which both a symbol's position and the symbol at a
+/// position are read from.
+struct Parsed {
+    root: SyntaxNode,
+    tree: vlie_def::ItemTree,
+    nodes: Vec<SyntaxNode>,
+}
+
+impl Parsed {
+    fn of(document: &LibraryDocument) -> Self {
+        let (tree, root) = crate::document::library_declarations(document);
+        let nodes = vlie_def::declaration_nodes(&root, document.language);
+        Parsed { root, tree, nodes }
+    }
+
+    fn package(&self) -> SmolStr {
+        match &self.tree.package {
+            Some(package) => package
+                .segments()
+                .iter()
+                .map(|name| name.as_str())
+                .collect::<Vec<_>>()
+                .join(".")
+                .into(),
+            None => SmolStr::default(),
+        }
+    }
+}
+
+/// The content hash of the `jar_index`-th classpath archive, in hex, as a
+/// `vlie-lib` path and a `SymbolId` name the archive.
+pub(crate) fn archive_hex(db: &dyn Db, jar_index: u32) -> Option<SmolStr> {
+    archive_hexes(db).get(jar_index as usize).cloned()
+}
+
+/// Every classpath archive's content hash in hex, in classpath order,
+/// computed once for the many keys a completion builds.
+#[salsa::tracked(returns(clone))]
+fn archive_hexes(db: &dyn Db) -> Arc<[SmolStr]> {
+    let Some(classpath) = db.classpath() else {
+        return Arc::from([]);
+    };
+    classpath
+        .jars(db)
+        .iter()
+        .map(|entry| {
+            entry
+                .hash
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+                .into()
+        })
+        .collect()
+}
+
+/// The view of `entry` a document names: its content hash in hex, then
+/// `-<release>` for a view read at a release.
+fn document_archive(entry: &vlie_salsa::JarEntry) -> String {
+    let hash: String = entry.hash.iter().map(|b| format!("{b:02x}")).collect();
+    match entry.release {
+        Some(release) => format!("{hash}-{release}"),
+        None => hash,
+    }
+}
+
+/// The index of the classpath archive view a document's `archive` names.
+fn document_archive_index(db: &dyn Db, archive: &str) -> Option<u32> {
+    let classpath = db.classpath()?;
+    let index = classpath
+        .jars(db)
+        .iter()
+        .position(|entry| document_archive(entry) == archive)?;
+    u32::try_from(index).ok()
+}
+
+/// The index of the first classpath archive whose content hash is
+/// `archive`, in hex, as a `SymbolId` names the pool's first copy.
+pub(crate) fn archive_index(db: &dyn Db, archive: &str) -> Option<u32> {
+    let classpath = db.classpath()?;
+    let index = classpath.jars(db).iter().position(|entry| {
+        entry.hash.len() * 2 == archive.len()
+            && entry
+                .hash
+                .iter()
+                .zip(archive.as_bytes().chunks(2))
+                .all(|(byte, pair)| {
+                    std::str::from_utf8(pair)
+                        .ok()
+                        .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+                        == Some(*byte)
+                })
+    })?;
+    u32::try_from(index).ok()
+}
+
+/// The copy of the library class `owner` the compilation of `from` reads, or
+/// the pool's first where no file asks (ADR-0571).
+fn library_copy(
+    db: &dyn Db,
+    from: Option<FileId>,
+    owner: TypeId<'_>,
+) -> Option<vlie_def::ClassCopy> {
+    match from {
+        Some(from) => vlie_def::class_copy_from(db, from, owner),
+        None => vlie_def::class_copies(db, owner).first().cloned(),
+    }
+}
+
+/// The type `package` and `class_path` name in the `jar_index`-th archive,
+/// when that archive holds it: the class's one identity, whichever archive
+/// shows it (ADR-0571).
+pub(crate) fn type_in_archive<'db>(
+    db: &'db dyn Db,
+    jar_index: u32,
+    package: &str,
+    class_path: &[SmolStr],
+) -> Option<TypeId<'db>> {
+    let classpath = db.classpath()?;
+    let entry = classpath.jars(db).get(jar_index as usize)?;
+    let index = vlie_stubs::jar_class_index(db, entry.jar_id(db));
+    let simple = class_path.join("$");
+    let binary = if package.is_empty() {
+        simple
+    } else {
+        format!("{package}.{simple}")
+    };
+    index.class_path_for(&binary)?;
+    let fqn = FqName::new(SmolStr::new(package), class_path.into());
+    Some(TypeId::new(db, DeclOrigin::Bytecode, fqn))
+}
+
+/// The symbol the name at `offset` in a library document declares or
+/// names, with the name's range: a declaration's own name is its type or
+/// member, and a type name in a header or an import is the type it names.
+///
+/// Names inside a source document's bodies name nothing, because a library
+/// body isn't analyzed.
+pub fn library_symbol_at<'db>(
+    db: &'db dyn Db,
+    document: &LibraryDocument,
+    offset: TextSize,
+) -> Option<(DefKind<'db>, TextRange)> {
+    let jar_index = document_archive_index(db, &document.archive)?;
+    let parsed = Parsed::of(document);
+    let token = crate::navigation::identifier_at(&parsed.root, offset)?;
+    let package = parsed.package();
+    let symbol = declared_at(db, jar_index, &package, &parsed, &token).or_else(|| {
+        let kotlin = document.language == Language::Kotlin;
+        named_at(db, jar_index, &package, &parsed, &token, kotlin).map(DefKind::Type)
+    })?;
+    Some((symbol, token.text_range()))
+}
+
+/// Where the name at `offset` in a library document leads.
+pub fn library_definition(
+    db: &dyn Db,
+    document: &LibraryDocument,
+    offset: TextSize,
+) -> Vec<crate::Destination> {
+    library_symbol_at(db, document, offset)
+        .and_then(|(symbol, _)| document_destination(db, document, &symbol))
+        .into_iter()
+        .collect()
+}
+
+/// The declaration of the type of the name at `offset` in a library
+/// document (REQ-8607): a type is its own, and a field's, property's or
+/// method's is the class its signature names.
+pub fn library_type_definition(
+    db: &dyn Db,
+    document: &LibraryDocument,
+    offset: TextSize,
+) -> Vec<crate::Destination> {
+    let tid = match library_symbol_at(db, document, offset) {
+        Some((DefKind::Type(tid), _)) => tid,
+        Some((DefKind::Field(m) | DefKind::Property(m) | DefKind::Function(m), _)) => {
+            let Some(archive) = document_archive_index(db, &document.archive) else {
+                return Vec::new();
+            };
+            let copies = vlie_def::class_copies(db, m.owner);
+            let Some(copy) = copies.iter().find(|copy| copy.jar_index == archive) else {
+                return Vec::new();
+            };
+            let Some(tid) = crate::implementation::declared_type(db, m, || {
+                vlie_def::class_copy_decl_of(db, m.owner, copy)
+            }) else {
+                return Vec::new();
+            };
+            tid
+        }
+        _ => return Vec::new(),
+    };
+    document_destination(db, document, &DefKind::Type(tid))
+        .into_iter()
+        .collect()
+}
+
+/// The hover for the name at `offset` in a library document, as the same
+/// symbol shows anywhere else.
+pub fn library_hover(
+    db: &dyn Db,
+    document: &LibraryDocument,
+    offset: TextSize,
+) -> Option<crate::HoverResult> {
+    let (symbol, range) = library_symbol_at(db, document, offset)?;
+    // A library document belongs to no compilation, so it reads the pool's
+    // copy, the one go-to-definition opens with no document (ADR-0571).
+    crate::hover::declaration_hover(
+        db,
+        vlie_def::ClassViewKey::POOL,
+        &symbol,
+        document.language,
+        range,
+    )
+}
+
+/// The type or member whose own name `token` is.
+fn declared_at<'db>(
+    db: &'db dyn Db,
+    jar_index: u32,
+    package: &str,
+    parsed: &Parsed,
+    token: &vlie_parser::SyntaxToken,
+) -> Option<DefKind<'db>> {
+    let (index, node) = parsed
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| n.text_range().contains_range(token.text_range()))
+        .min_by_key(|(_, n)| n.text_range().len())?;
+    if crate::navigation::header_name(node)?.text_range() != token.text_range() {
+        return None;
+    }
+    let ast_id = vlie_def::FileAstId(u32::try_from(index).ok()?);
+    parsed.tree.items.iter().find_map(|item| match item {
+        vlie_def::Item::Class(class) => {
+            declared_in(db, jar_index, package, class, ast_id, &mut Vec::new())
+        }
+        _ => None,
+    })
+}
+
+/// The type or member of `class`, or of a class nested in it, that
+/// `ast_id` declares; `path` holds the names of the classes around
+/// `class`.
+fn declared_in<'db>(
+    db: &'db dyn Db,
+    jar_index: u32,
+    package: &str,
+    class: &vlie_def::ClassItem,
+    ast_id: vlie_def::FileAstId,
+    path: &mut Vec<SmolStr>,
+) -> Option<DefKind<'db>> {
+    path.push(SmolStr::new(class.name.as_ref()?.as_str()));
+    let found = if class.ast_id == ast_id {
+        type_in_archive(db, jar_index, package, path).map(DefKind::Type)
+    } else {
+        let mut found = None;
+        for member in class.members.iter() {
+            found = match member {
+                MemberItem::Nested(nested) => {
+                    declared_in(db, jar_index, package, nested, ast_id, path)
+                }
+                _ if member_item_ast_id(member) == Some(ast_id) => {
+                    type_in_archive(db, jar_index, package, path)
+                        .and_then(|owner| stub_member(db, jar_index, owner, class, ast_id))
+                }
+                _ => None,
+            };
+            if found.is_some() {
+                break;
+            }
+        }
+        found
+    };
+    path.pop();
+    found
+}
+
+fn member_item_ast_id(member: &MemberItem) -> Option<vlie_def::FileAstId> {
+    match member {
+        MemberItem::Method(f) => Some(f.ast_id),
+        MemberItem::Field(f) => Some(f.ast_id),
+        MemberItem::Property(p) => Some(p.ast_id),
+        MemberItem::Constructor(c) => Some(c.ast_id),
+        MemberItem::EnumConstant(e) => Some(e.ast_id),
+        MemberItem::Nested(_) | MemberItem::TypeAlias(_) | MemberItem::Initializer(_) => None,
+    }
+}
+
+/// The member of the stub of `owner` in the `jar_index`-th archive that
+/// `ast_id` declares in `class`, matched as [`member_ast_id`] locates a stub
+/// member in the text.
+fn stub_member<'db>(
+    db: &'db dyn Db,
+    jar_index: u32,
+    owner: TypeId<'db>,
+    class: &vlie_def::ClassItem,
+    ast_id: vlie_def::FileAstId,
+) -> Option<DefKind<'db>> {
+    let class_path = vlie_def::class_copies(db, owner)
+        .iter()
+        .find(|copy| copy.jar_index == jar_index)?
+        .class_path
+        .clone();
+    let stub = class_stub(db, jar_index, &class_path)?;
+    let (index, member) = stub
+        .members
+        .iter()
+        .enumerate()
+        .find(|(_, m)| member_ast_id(class, m) == Some(ast_id))?;
+    let id = vlie_hir::MemberId {
+        owner,
+        index: u32::try_from(index).ok()?,
+    };
+    Some(match member.kind {
+        MemberKind::Method { .. } => DefKind::Function(id),
+        MemberKind::Constructor { .. } => DefKind::Constructor(id),
+        MemberKind::Field { .. } | MemberKind::EnumConstant => DefKind::Field(id),
+        MemberKind::Property { .. } => DefKind::Property(id),
+    })
+}
+
+/// The type the qualified name around `token` names, up to `token`, in a
+/// header or an import of the document.
+fn named_at<'db>(
+    db: &'db dyn Db,
+    jar_index: u32,
+    package: &str,
+    parsed: &Parsed,
+    token: &vlie_parser::SyntaxToken,
+    kotlin: bool,
+) -> Option<TypeId<'db>> {
+    use crate::navigation::{is_name_reference, is_type_arguments, name_segments};
+    let outer = token
+        .parent_ancestors()
+        .take_while(|n| !is_type_arguments(n.kind()))
+        .filter(|n| is_name_reference(n.kind()))
+        .last()?;
+    let segments: Vec<SmolStr> = name_segments(&outer)
+        .into_iter()
+        .take_while(|t| t.text_range().start() <= token.text_range().start())
+        .map(|t| SmolStr::new(t.text()))
+        .collect();
+    let scope = Scope {
+        jar_index,
+        package,
+        tree: &parsed.tree,
+        enclosing: crate::navigation::enclosing_class_path(token),
+        kotlin,
+    };
+    let (first, rest) = segments.split_first()?;
+    match scope.simple(db, first) {
+        Some(tid) => nested(db, tid, rest),
+        None => qualified(db, &segments),
+    }
+}
+
+/// What a simple type name in a library document can name.
+struct Scope<'a> {
+    jar_index: u32,
+    package: &'a str,
+    tree: &'a vlie_def::ItemTree,
+    /// The names of the classes around the name, outermost first.
+    enclosing: Vec<SmolStr>,
+    kotlin: bool,
+}
+
+impl Scope<'_> {
+    /// The type `name` names: an enclosing class or a class nested in one,
+    /// innermost first, then a single-type import, the document's package,
+    /// an on-demand import and the language's default imports, in the order
+    /// JLS §6.4.1 shadows them.
+    fn simple<'db>(&self, db: &'db dyn Db, name: &str) -> Option<TypeId<'db>> {
+        for depth in (1..=self.enclosing.len()).rev() {
+            let path = &self.enclosing[..depth];
+            let Some(outer) = type_in_archive(db, self.jar_index, self.package, path) else {
+                continue;
+            };
+            if path.last().is_some_and(|last| last == name) {
+                return Some(outer);
+            }
+            if let Some(inner) = vlie_def::declared_nested_type_id(db, outer, name) {
+                return Some(inner);
+            }
+        }
+        for import in self.tree.imports.iter() {
+            if let vlie_def::ImportItem::Named { path, alias, .. } = import
+                && alias
+                    .as_ref()
+                    .or(path.last())
+                    .is_some_and(|n| n.as_str() == name)
+            {
+                let segments: Vec<SmolStr> =
+                    path.iter().map(|n| SmolStr::new(n.as_str())).collect();
+                return qualified(db, &segments);
+            }
+        }
+        if let Some(tid) = vlie_def::classpath_type_id(db, self.package, name) {
+            return Some(tid);
+        }
+        let on_demand = self.tree.imports.iter().filter_map(|import| match import {
+            vlie_def::ImportItem::Star { path, .. } => Some(
+                path.iter()
+                    .map(|n| n.as_str())
+                    .collect::<Vec<_>>()
+                    .join("."),
+            ),
+            _ => None,
+        });
+        let defaults: &[&str] = if self.kotlin {
+            vlie_salsa::target_platform_of(db, self.tree.file).kotlin_imports()
+        } else {
+            &["java.lang"]
+        };
+        on_demand
+            .chain(defaults.iter().map(|p| (*p).to_owned()))
+            .find_map(|package| vlie_def::classpath_type_id(db, &package, name))
+    }
+}
+
+/// The type a fully qualified name names: the package is the longest
+/// prefix that leads to a class, and the names after the class are nested
+/// in it.
+fn qualified<'db>(db: &'db dyn Db, segments: &[SmolStr]) -> Option<TypeId<'db>> {
+    (1..segments.len()).rev().find_map(|split| {
+        let package = segments[..split].join(".");
+        let top = vlie_def::classpath_type_id(db, &package, &segments[split])?;
+        nested(db, top, &segments[split + 1..])
+    })
+}
+
+/// The type the names `path` lead to from `outer`, each nested in the last.
+fn nested<'db>(db: &'db dyn Db, outer: TypeId<'db>, path: &[SmolStr]) -> Option<TypeId<'db>> {
+    path.iter().try_fold(outer, |tid, name| {
+        vlie_def::declared_nested_type_id(db, tid, name)
+    })
+}
+
+/// The declaration in `class` that `member` names: a method or constructor
+/// by name and parameter count, a field or property by name.
+fn member_ast_id(class: &vlie_def::ClassItem, member: &MemberStub) -> Option<vlie_def::FileAstId> {
+    let arity = member.signature.param_types.len();
+    class
+        .members
+        .iter()
+        .find_map(|item| match (item, &member.kind) {
+            (MemberItem::Method(f), MemberKind::Method { .. })
+                if f.name.as_str() == member.name.as_str() && f.params.len() == arity =>
+            {
+                Some(f.ast_id)
+            }
+            (MemberItem::Constructor(c), MemberKind::Constructor { .. })
+                if c.params.len() == arity =>
+            {
+                Some(c.ast_id)
+            }
+            (MemberItem::Field(f), MemberKind::Field { .. } | MemberKind::EnumConstant)
+                if f.name.as_str() == member.name.as_str() =>
+            {
+                Some(f.ast_id)
+            }
+            (MemberItem::EnumConstant(e), MemberKind::EnumConstant)
+                if e.name.as_str() == member.name.as_str() =>
+            {
+                Some(e.ast_id)
+            }
+            (MemberItem::Property(p), MemberKind::Property { .. })
+                if p.name.as_str() == member.name.as_str() =>
+            {
+                Some(p.ast_id)
+            }
+            _ => None,
+        })
+}
+
+#[cfg(test)]
+mod tests;

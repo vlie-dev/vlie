@@ -1,0 +1,8 @@
+## Source
+fun f(a: Int, vararg n: Int) {}
+fun g(xs: IntArray?) = f(1, *xs)
+                          // ^^ K11009
+
+## Diagnostics
+  (count: 1)
+K11009    KSpreadOfNullableArray               Spread of a nullable array is not allowed here. Assert non-null with '!!', or provide a non-null array.  2:30..2:32    "xs"

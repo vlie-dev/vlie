@@ -1,0 +1,9 @@
+## Source
+//! at: K00005@3:5 K01003@3:20
+fun f() {
+    /* never closed
+
+## Diagnostics
+  (count: 2)
+K00005    KUnterminatedBlockComment            unterminated block comment                          3:5..4:1      "/* never closed\n"
+K01003    KExpectedRBrace                      A closing brace '}' is required to close the block opened here. Add '}'.  3:20..4:1     "\n"

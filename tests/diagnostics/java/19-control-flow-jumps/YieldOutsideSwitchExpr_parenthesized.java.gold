@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=68764419affdde7e compiler.err.no.switch.expression.qualify@5:13
+class Foo {
+    void f() {
+        while (true) {
+            yield(1 + 1);
+//          ^^^^^^^^^^^^^ J19005 parenthesized-value
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J19005    JYieldOutsideSwitchExpr              'yield' outside switch expression                   5:13..5:26    "yield(1 + 1);"

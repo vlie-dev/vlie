@@ -1,0 +1,10 @@
+## Source
+interface A { fun run(x: Int) }
+
+fun interface B : A { //~ K14007 inherited-abstract-overload
+    fun run(x: String)
+}
+
+## Diagnostics
+  (count: 1)
+K14007    KFunInterfaceInvalidMembers          A 'fun interface' must have exactly one abstract method. Adjust the members, or drop 'fun'.  3:15..3:16    "B"

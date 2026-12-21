@@ -1,0 +1,7 @@
+fun f() {
+    while (true) {
+        break
+        val x = 1
+             // ^ K20003
+    }
+}

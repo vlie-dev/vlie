@@ -1,0 +1,13 @@
+## Source
+abstract class Config {
+    abstract var timeout: Int
+}
+
+abstract class FixedConfig : Config() {
+    abstract override val timeout: Int
+                       // ^^^^^^^ K13009
+}
+
+## Diagnostics
+  (count: 1)
+K13009    KVarOverriddenByVal                  'val' property 'timeout' cannot override a 'var' property. Declare 'timeout' as 'var', or change the supertype member to 'val'.  6:27..6:34    "timeout"

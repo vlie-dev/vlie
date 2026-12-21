@@ -1,0 +1,6 @@
+//! verdict: javac 25.0.5 reject h=4bd91cdc437d0315 compiler.err.override.incompatible.ret(compiler.misc.cant.override,-)@3:19 compiler.err.override.static(compiler.misc.cant.implement,-)@4:24 compiler.err.override.weaker.access(compiler.misc.cant.implement,-)@5:19
+abstract class Items extends java.util.ArrayList<String> {
+    public Object get(int index) { return null; } //~ J13004 class-file-generic-return
+    public static void clear() {} //~ J13013 class-file-instance-method
+    protected int size() { return 0; } //~ J13005 class-file-weaker-access
+}

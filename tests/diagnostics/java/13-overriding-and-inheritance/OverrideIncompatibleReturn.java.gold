@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=449de0d106f386ac compiler.err.override.incompatible.ret(compiler.misc.cant.override,-)@2:105
+class Base {} class Sub extends Base {} class A { Sub get() { return null; } } class B extends A { Base get() { return null; } }
+                                                                                                     // ^^^ J13004 supertype-of-overridden-return
+
+## Diagnostics
+  (count: 1)
+J13004    OverrideIncompatibleReturn           Return type is not compatible with the overridden method. Use a subtype of the overridden return type.  2:105..2:108  "get"
+          related  2:55..2:58  "overridden method"

@@ -1,0 +1,503 @@
+## Source
+class QualifiedGenericTypes {
+    class Outer<S> {
+        class Inner<T> {}
+    }
+
+    void casts(Object p) {
+        Object o1 = (Outer<Integer>.Inner<Long>) p;
+        Object o2 = (Outer<? extends Number>.Inner<Long>) p;
+    }
+
+    void locals() {
+        Outer<?>.Inner<String> f1 = null;
+        Outer<Integer>.Inner<Long> f2 = null;
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       21  "QualifiedGenericTypes"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        5  "Outer"
+LT                           1  "<"
+IDENT                        1  "S"
+GT                           1  ">"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        5  "Inner"
+LT                           1  "<"
+IDENT                        1  "T"
+GT                           1  ">"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        5  "casts"
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        1  "p"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        2  "o1"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        5  "Outer"
+LT                           1  "<"
+IDENT                        7  "Integer"
+GT                           1  ">"
+DOT                          1  "."
+IDENT                        5  "Inner"
+LT                           1  "<"
+IDENT                        4  "Long"
+GT                           1  ">"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+IDENT                        1  "p"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        2  "o2"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        5  "Outer"
+LT                           1  "<"
+QUESTION                     1  "?"
+WHITESPACE                   1  " "
+EXTENDS_KW                   7  "extends"
+WHITESPACE                   1  " "
+IDENT                        6  "Number"
+GT                           1  ">"
+DOT                          1  "."
+IDENT                        5  "Inner"
+LT                           1  "<"
+IDENT                        4  "Long"
+GT                           1  ">"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+IDENT                        1  "p"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        6  "locals"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        5  "Outer"
+LT                           1  "<"
+QUESTION                     1  "?"
+GT                           1  ">"
+DOT                          1  "."
+IDENT                        5  "Inner"
+LT                           1  "<"
+IDENT                        6  "String"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        2  "f1"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+NULL_LITERAL                 4  "null"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        5  "Outer"
+LT                           1  "<"
+IDENT                        7  "Integer"
+GT                           1  ">"
+DOT                          1  "."
+IDENT                        5  "Inner"
+LT                           1  "<"
+IDENT                        4  "Long"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        2  "f2"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+NULL_LITERAL                 4  "null"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "QualifiedGenericTypes"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CLASS_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        CLASS_KW "class"
+        NAME
+          WHITESPACE " "
+          IDENT "Outer"
+        TYPE_PARAM_LIST
+          LT "<"
+          TYPE_PARAM
+            NAME
+              IDENT "S"
+          GT ">"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          CLASS_DECL
+            MODIFIER_LIST
+            NEWLINE "\n"
+            WHITESPACE "        "
+            CLASS_KW "class"
+            NAME
+              WHITESPACE " "
+              IDENT "Inner"
+            TYPE_PARAM_LIST
+              LT "<"
+              TYPE_PARAM
+                NAME
+                  IDENT "T"
+              GT ">"
+            CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "casts"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "p"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Object"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "o1"
+              WHITESPACE " "
+              EQ "="
+              CAST_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "Outer"
+                  TYPE_ARG_LIST
+                    LT "<"
+                    TYPE_ARG
+                      CLASS_TYPE
+                        NAME_REF
+                          IDENT "Integer"
+                    GT ">"
+                  DOT "."
+                  NAME_REF
+                    IDENT "Inner"
+                  TYPE_ARG_LIST
+                    LT "<"
+                    TYPE_ARG
+                      CLASS_TYPE
+                        NAME_REF
+                          IDENT "Long"
+                    GT ">"
+                R_PAREN ")"
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "p"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Object"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "o2"
+              WHITESPACE " "
+              EQ "="
+              CAST_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "Outer"
+                  TYPE_ARG_LIST
+                    LT "<"
+                    TYPE_ARG
+                      WILDCARD_TYPE
+                        QUESTION "?"
+                        WHITESPACE " "
+                        EXTENDS_KW "extends"
+                        CLASS_TYPE
+                          NAME_REF
+                            WHITESPACE " "
+                            IDENT "Number"
+                    GT ">"
+                  DOT "."
+                  NAME_REF
+                    IDENT "Inner"
+                  TYPE_ARG_LIST
+                    LT "<"
+                    TYPE_ARG
+                      CLASS_TYPE
+                        NAME_REF
+                          IDENT "Long"
+                    GT ">"
+                R_PAREN ")"
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "p"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "locals"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Outer"
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  WILDCARD_TYPE
+                    QUESTION "?"
+                GT ">"
+              DOT "."
+              NAME_REF
+                IDENT "Inner"
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "String"
+                GT ">"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "f1"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                NULL_LITERAL "null"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Outer"
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "Integer"
+                GT ">"
+              DOT "."
+              NAME_REF
+                IDENT "Inner"
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "Long"
+                GT ">"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "f2"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                NULL_LITERAL "null"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (QualifiedGenericTypes.casts)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "p" @Some(CstPtr { range: 99..107, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "o1" @Some(CstPtr { range: 125..161, kind: DECLARATOR })
+    Idx::<Binding<'_>>(2) = "o2" @Some(CstPtr { range: 177..222, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 99..107, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 125..161, kind: DECLARATOR })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 177..222, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(1)), mut: true) @Some(CstPtr { range: 125..161, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(3)), mut: true) @Some(CstPtr { range: 177..222, kind: DECLARATOR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["p"] }) @Some(CstPtr { range: 159..161, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Cast(Idx::<Expr<'_>>(0), Named { qualifier: [Name("Outer")], name: Name("Inner"), type_args: [Named { qualifier: [], name: Name("Long"), type_args: [], qualifier_args: [], nullable: Unknown }], qualifier_args: [[Named { qualifier: [], name: Name("Integer"), type_args: [], qualifier_args: [], nullable: Unknown }]], nullable: Unknown }, safe: false) @Some(CstPtr { range: 130..161, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["p"] }) @Some(CstPtr { range: 220..222, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Cast(Idx::<Expr<'_>>(2), Named { qualifier: [Name("Outer")], name: Name("Inner"), type_args: [Named { qualifier: [], name: Name("Long"), type_args: [], qualifier_args: [], nullable: Unknown }], qualifier_args: [[Wildcard { bound: Some((Extends, Named { qualifier: [], name: Name("Number"), type_args: [], qualifier_args: [], nullable: Unknown })) }]], nullable: Unknown }, safe: false) @Some(CstPtr { range: 182..222, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 108..229, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (QualifiedGenericTypes.casts)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(3) = Declaration (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(2)])
+}
+
+## HIR (QualifiedGenericTypes.locals)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "f1" @Some(CstPtr { range: 281..291, kind: DECLARATOR })
+    Idx::<Binding<'_>>(1) = "f2" @Some(CstPtr { range: 327..337, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 281..291, kind: DECLARATOR })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 327..337, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [Name("Outer")], name: Name("Inner"), type_args: [Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }], qualifier_args: [[Wildcard { bound: None }]], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 281..291, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Named { qualifier: [Name("Outer")], name: Name("Inner"), type_args: [Named { qualifier: [], name: Name("Long"), type_args: [], qualifier_args: [], nullable: Unknown }], qualifier_args: [[Named { qualifier: [], name: Name("Integer"), type_args: [], qualifier_args: [], nullable: Unknown }]], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(1)), mut: true) @Some(CstPtr { range: 327..337, kind: DECLARATOR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Null }) @Some(CstPtr { range: 286..291, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Null }) @Some(CstPtr { range: 332..337, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 248..344, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(2))
+}
+
+## Scopes (QualifiedGenericTypes.locals)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(3) = Declaration (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+}
+
+## Inference: QualifiedGenericTypes.casts
+  159..161    " p"                  Path                Object!
+  130..161    " (Outer<Integer>.Inner<Long>) p"  Cast                Inner<Long!>!
+  220..222    " p"                  Path                Object!
+  182..222    " (Outer<? extends Number>.Inner<Long>) p"  Cast                Inner<Long!>!
+  108..229    " {"                  Block               Unit
+
+## Inference: QualifiedGenericTypes.locals
+  286..291    " null"               Literal             Nothing!
+  332..337    " null"               Literal             Nothing!
+  248..344    " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

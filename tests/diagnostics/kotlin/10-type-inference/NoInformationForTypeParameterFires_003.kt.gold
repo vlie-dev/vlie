@@ -1,0 +1,13 @@
+## Source
+class Box<T>
+
+fun <A, B> makeBoth(a: A): Box<B> = TODO()
+
+fun useMakeBoth() {
+    val p = makeBoth(1)
+         // ^^^^^^^^^^^ K10003
+}
+
+## Diagnostics
+  (count: 1)
+K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'B'. Specify it explicitly with a type argument.  6:13..6:24    "makeBoth(1)"

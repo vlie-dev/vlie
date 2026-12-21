@@ -1,0 +1,79 @@
+## Source
+val x: suspend (() -> Unit)? = null
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        7  "suspend"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        4  "Unit"
+R_PAREN                      1  ")"
+QUESTION                     1  "?"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+KT_NULL_KW                   4  "null"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "x"
+    COLON ":"
+    WHITESPACE " "
+    IDENT "suspend"
+    KT_NULLABLE_TYPE
+      KT_PAREN_TYPE
+        WHITESPACE " "
+        L_PAREN "("
+        KT_FUNCTION_TYPE
+          KT_PARAM_LIST
+            L_PAREN "("
+            R_PAREN ")"
+          WHITESPACE " "
+          ARROW "->"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Unit"
+        R_PAREN ")"
+      QUESTION "?"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      KT_NULL_KW "null"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

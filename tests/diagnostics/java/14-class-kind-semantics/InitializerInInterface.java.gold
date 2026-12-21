@@ -1,0 +1,18 @@
+## Source
+//! verdict: javac 25.0.5 reject h=a67a8782228886ac compiler.err.initializer.not.allowed@5:5 compiler.err.initializer.not.allowed@9:12
+interface Settings {
+    int LIMIT = 3;
+
+    {
+//  ^ J14019 instance-initializer-in-an-interface
+    }
+
+    static {
+//         ^ J14019 static-initializer-in-an-interface
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J14019    JInitializerInInterface              An interface cannot have an initializer block. Move the code into a method, or into a class.  5:5..7:6      "{\n//  ^ J14019 instance-initializer-in-an-interface\n    }"
+J14019    JInitializerInInterface              An interface cannot have an initializer block. Move the code into a method, or into a class.  9:12..11:6    "{\n//         ^ J14019 static-initializer-in-an-interface\n    }"

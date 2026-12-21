@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=2e39e8a74ec923f6 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@2:34 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@2:38 compiler.err.expected@2:39 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@2:40
+class Foo { void bar() { int x = a ? b c; } }
+                                   // ^ J01009 missing-conditional-colon
+//~^^ J06004
+//~^^^ J06004
+//~^^^^ J06004
+
+## Diagnostics
+  (count: 4)
+J06004    UnresolvedName                       Cannot find symbol 'a'. Check the spelling, import the type, or declare the variable.  2:34..2:35    "a"
+J06004    UnresolvedName                       Cannot find symbol 'b'. Check the spelling, import the type, or declare the variable.  2:38..2:39    "b"
+J01009    JExpectedColon                       A colon ':' is required here (e.g. in a ternary expression or enhanced-for loop). Add ':'.  2:39..2:39    ""
+J06004    UnresolvedName                       Cannot find symbol 'c'. Check the spelling, import the type, or declare the variable.  2:40..2:41    "c"

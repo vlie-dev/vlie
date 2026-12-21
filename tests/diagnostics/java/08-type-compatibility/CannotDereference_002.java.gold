@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=ba01e5266499ace5 compiler.err.cant.deref@2:41
+class T { void f() { boolean b = true; b.hashCode(); } }
+                                    // ^^^^^^^^^^^^ J08003 primitive-receiver
+
+## Diagnostics
+  (count: 1)
+J08003    CannotDereference                    'boolean' cannot be dereferenced. Use a wrapper type, or a static helper.  2:40..2:52    "b.hashCode()"

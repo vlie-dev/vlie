@@ -1,0 +1,7 @@
+## Source
+val n = 1e1000
+     // ^^^^^^ K00018
+
+## Diagnostics
+  (count: 1)
+K00018    KFloatOverflow                       floating-point number too large                     1:9..1:15     "1e1000"

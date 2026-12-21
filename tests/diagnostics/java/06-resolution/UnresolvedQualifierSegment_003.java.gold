@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b4052ccdb95653b9 compiler.err.doesnt.exist@2:49
+class C { Object f() { return org.bogus.deep.pkg.Thing.value; } }
+                               // ^^^^^ J06001 segment-after-existing-package
+
+## Diagnostics
+  (count: 1)
+J06001    UnresolvedQualifierSegment           Cannot resolve the qualifier 'bogus'. Check the package or type name, add the dependency, or import the type.  2:35..2:55    "bogus.deep.pkg.Thing"

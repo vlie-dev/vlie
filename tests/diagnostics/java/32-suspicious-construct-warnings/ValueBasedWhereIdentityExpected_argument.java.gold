@@ -1,0 +1,67 @@
+## Source
+//! tests: J32006 argument-to-identity-parameter
+//! verdict: javac 25.0.5 accept h=ed080bcad4a0e278 compiler.warn.attempt.to.use.value.based.where.identity.expected@12:35 compiler.warn.attempt.to.use.value.based.where.identity.expected@14:35 compiler.warn.attempt.to.use.value.based.where.identity.expected@16:47 compiler.warn.attempt.to.use.value.based.where.identity.expected@18:26 compiler.warn.attempt.to.use.value.based.where.identity.expected@20:35 compiler.warn.attempt.to.use.value.based.where.identity.expected@22:37 compiler.warn.attempt.to.use.value.based.where.identity.expected@24:50 compiler.warn.attempt.to.use.value.based.where.identity.expected@26:50 compiler.warn.attempt.to.use.value.based.where.identity.expected@28:35 compiler.warn.attempt.to.use.value.based.where.identity.expected@30:26 compiler.warn.attempt.to.use.value.based.where.identity.expected@30:26 compiler.warn.attempt.to.use.value.based.where.identity.expected@30:36 compiler.warn.attempt.to.use.value.based.where.identity.expected@30:43 compiler.warn.attempt.to.use.value.based.where.identity.expected@39:19
+import java.lang.ref.Cleaner;
+import java.lang.ref.WeakReference;
+import java.util.Optional;
+import java.util.WeakHashMap;
+
+class Arguments {
+    Integer field;
+
+    void body(Integer boxed, boolean c, Number n, Optional<String> name, Cleaner cleaner, Runnable r) {
+        new WeakReference<Object>(boxed);
+        //~^ J32006 argument-to-identity-parameter
+        new WeakReference<Object>(name);
+        //~^ J32006 argument-to-identity-parameter
+        new WeakHashMap<Object, String>().put(boxed, "x");
+        //~^ J32006 argument-to-identity-parameter
+        cleaner.register(boxed, r);
+        //~^ J32006 argument-to-identity-parameter
+        new WeakReference<Object>((boxed));
+        //~^ J32006 argument-to-identity-parameter
+        new WeakReference<Object>(c ? boxed : boxed);
+        //~^ J32006 argument-to-identity-parameter
+        new WeakReference<Object>(Integer.valueOf(1));
+        //~^ J32006 argument-to-identity-parameter
+        new WeakReference<Object>(new Arguments().field);
+        //~^ J32006 argument-to-identity-parameter
+        new WeakReference<Object>((Integer) n);
+        //~^ J32006 argument-to-identity-parameter
+        new WeakReference<Integer>(boxed) {};
+        //~^ J32006 written-expression-type
+        //~^^ J32006 written-expression-type
+        //~^^^ J32006 argument-to-identity-parameter
+        //~^^^^ J32006 argument-to-identity-parameter
+    }
+
+    static class Sub extends WeakReference<Object> {
+        Sub(Integer i) {
+            super(i);
+            //~^ J32006 argument-to-identity-parameter
+        }
+    }
+}
+
+## Diagnostics
+  (count: 14)
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  12:35..12:40  "boxed"
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Optional<String>' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  14:35..14:39  "name"
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  16:47..16:52  "boxed"
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  18:26..18:31  "boxed"
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  20:35..20:42  "(boxed)"
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  22:35..22:52  "c ? boxed : boxed"
+          reported  22:37
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  24:35..24:53  "Integer.valueOf(1)"
+          reported  24:50
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  26:35..26:56  "new Arguments().field"
+          reported  26:50
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  28:35..28:46  "(Integer) n"
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  30:13..30:35  "WeakReference<Integer>"
+          reported  30:26
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  30:13..30:35  "WeakReference<Integer>"
+          reported  30:26
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  30:36..30:41  "boxed"
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  30:43..30:45  "{}"
+          reported  30:42
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  39:19..39:20  "i"

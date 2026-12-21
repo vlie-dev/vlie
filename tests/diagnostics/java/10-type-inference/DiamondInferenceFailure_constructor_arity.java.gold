@@ -1,0 +1,23 @@
+## Source
+//! verdict: javac 25.0.5 reject h=1cb697a261cc3a1a compiler.err.cant.apply.diamond.1(compiler.misc.diamond,-)@12:22 compiler.err.cant.apply.diamond.1(compiler.misc.diamond,-)@14:26
+class Boxes {
+    static class Box<T> {
+        Box(T value) {
+        }
+    }
+
+    static class Empty<T> {
+    }
+
+    void make() {
+        Box<?> box = new Box<>();
+        //~^ J10001 constructor-arity
+        Empty<?> empty = new Empty<>(1);
+        //~^ J10001 constructor-arity
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J10001    DiamondInferenceFailure              Cannot infer type arguments for the diamond '<>'. Supply explicit type arguments.  12:22..12:33  "new Box<>()"
+J10001    DiamondInferenceFailure              Cannot infer type arguments for the diamond '<>'. Supply explicit type arguments.  14:26..14:40  "new Empty<>(1)"

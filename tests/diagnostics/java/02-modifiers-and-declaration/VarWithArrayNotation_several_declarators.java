@@ -1,0 +1,10 @@
+//! tests: J02003 hides-several-declarators
+//! verdict: javac 25.0.5 reject h=9b9bdb1d4756cee6 compiler.err.restricted.type.not.allowed.array@5:9 compiler.err.restricted.type.not.allowed.array@7:9 compiler.err.cant.infer.local.var.type(compiler.misc.local.missing.init,-)@7:18
+class C {
+    void m() {
+        var h[] = {1}, i = 2;
+        //~^ J02003 hides-several-declarators
+        var j[], k;
+        //~^ J02003 hides-several-declarators
+    }
+}

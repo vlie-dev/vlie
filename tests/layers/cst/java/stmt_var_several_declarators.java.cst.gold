@@ -1,0 +1,140 @@
+## Source
+class C {
+    void m() {
+        var a = 1, b[] = { 2 }, c;
+        var d = 1, ;
+        try (var e = f(), g = e) { }
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            VAR_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              IDENT "var"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "a"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "1"
+            COMMA ","
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "b"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+              WHITESPACE " "
+              EQ "="
+              ARRAY_INIT_EXPR
+                WHITESPACE " "
+                L_BRACE "{"
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "2"
+                WHITESPACE " "
+                R_BRACE "}"
+            COMMA ","
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "c"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            VAR_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              IDENT "var"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "d"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "1"
+            COMMA ","
+            DECLARATOR
+            WHITESPACE " "
+            SEMICOLON ";"
+          TRY_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            TRY_KW "try"
+            RESOURCE_LIST
+              WHITESPACE " "
+              L_PAREN "("
+              LOCAL_VAR_DECL
+                VAR_TYPE
+                  IDENT "var"
+                DECLARATOR
+                  NAME
+                    WHITESPACE " "
+                    IDENT "e"
+                  WHITESPACE " "
+                  EQ "="
+                  CALL_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "f"
+                    ARG_LIST
+                      L_PAREN "("
+                      R_PAREN ")"
+            BLOCK
+              COMMA ","
+              EXPR_STMT
+                ASSIGN_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "g"
+                  WHITESPACE " "
+                  EQ "="
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "e"
+              R_PAREN ")"
+              BLOCK
+                WHITESPACE " "
+                L_BRACE "{"
+                WHITESPACE " "
+                R_BRACE "}"
+              NEWLINE "\n"
+              WHITESPACE "    "
+              R_BRACE "}"
+          NEWLINE "\n"
+          R_BRACE "}"
+  NEWLINE "\n"

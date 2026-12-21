@@ -1,0 +1,68 @@
+---
+id: SPC-1720
+artifact: spec
+status: live
+revised: 2026-12-20
+states: [REQ-6601, REQ-6602, REQ-6603]
+---
+
+# Kotlin definite-assignment and finality diagnostics (K21)
+
+## Status
+
+| Metric            | Value                                                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                 |
+| Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                              |
+| Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                         |
+| Gold fixtures     | `18` (`K21001`: 2, `K21002`: 2, `K21003`: 7, clean: 7)                                                                   |
+| Emitting crates   | `vlie-cfg` (`src/flow_diagnostics.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`) |
+
+## Scope
+
+Theme `21` covers Kotlin definite-assignment and finality errors: reading a local variable before it is definitely assigned, reassigning an immutable `val` or parameter, and assigning to a non-lvalue expression. Three error codes (`K21001` through `K21003`) are defined.
+
+## Boundary
+
+- `K21001` and `K21002` run in flow analysis (`crates/vlie-cfg/src/flow_diagnostics.rs`) over each function body's CFG (`builder::kotlin_cfg`), reusing the shared `vlie-cfg` definite-assignment and finality passes rather than separate Kotlin-only dataflow passes because those passes consume only `CfgOp::Declare`, `CfgOp::Read`, and `CfgOp::Write` operations without depending on `clean_parse`. `builder::kotlin_cfg` stays free of `InferenceResult`, taking a compound-assignment rebinding predicate computed in `flow_diagnostics` from `InferenceResult` as an explicit side input so in-place `*Assign` mutations do not emit local writes. Conditions that the shared CFG cannot detect soundly without risking false positives (such as uninitialized properties, uninitialized enum entries, and captured `val` initialization inside closures) are omitted from this stage rather than approximated with heuristics.
+- Kotlin flow analysis diverges from the shared Java CFG only when a Kotlin HIR construct is mis-modeled by Java CFG semantics (for example, `when` break targets, elvis control flow, or inline scope-function lambdas) or when a Kotlin flow rule requires type-model facts inside CFG construction; type and exhaustiveness facts are consumed after `cfg` so CFG construction remains type-free.
+- `K21003` runs in two complementary passes: syntax analysis (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`) checks simple assignments (`=`) whose CST left-hand-side shape can never be an assignable variable, and type inference (`crates/vlie-infer/src/walk/expr.rs` using `walk/call.rs::value_lacks_operators`) checks augmented assignments (`+=`, `-=`, `*=`, `/=`, `%=`) whose non-lvalue target type provably lacks a matching `*Assign` member or in-scope extension operator. Parenthesized left-hand sides report `K01066` WrappedLhsInAssignment and bare `super` reports `K01064` SuperIsNotAnExpression (theme `01`).
+
+## Behaviour
+
+Every implemented code in this theme has default severity `Error`, no lint category, and `Counterpart::Kotlinc` in `crates/vlie-common/src/diagnostics/kind.rs`.
+
+| Code     | Variant                  | Level | Lint | Counterpart (`kind.rs`)                                                                             | Stage                      |
+| -------- | ------------------------ | ----- | ---- | --------------------------------------------------------------------------------------------------- | -------------------------- |
+| `K21001` | `KUninitializedVariable` | Error | none | `kotlinc["UNINITIALIZED_VARIABLE", "UNINITIALIZED_PARAMETER", "INITIALIZATION_BEFORE_DECLARATION"]` | flow analysis              |
+| `K21002` | `KValReassignment`       | Error | none | `kotlinc["VAL_REASSIGNMENT", "VAL_REASSIGNMENT_VIA_BACKING_FIELD_ERROR"]`                           | flow analysis              |
+| `K21003` | `KVariableExpected`      | Error | none | `kotlinc["VARIABLE_EXPECTED"]`                                                                      | syntax analysis, inference |
+
+### K21001 UninitializedVariable
+
+- **Trigger** — `vlie_cfg::definite_assignment` reports a `CfgOp::Read` when the binding is absent from the intersection of assigned bindings on incoming paths. A dead statement after a jump inherits the assignment facts at that jump. When every arm of a `when` jumps, the dead continuation intersects the facts at those jumps. Reading an unassigned local there still fires (`REQ-6601`). Reads include every `when` condition, even a later alternative of the same entry.
+- **Stage and range**: flow analysis (`crates/vlie-cfg/src/flow_diagnostics.rs`); anchored on the read expression.
+- **Message template**: `"Variable '{0}' is read before it is assigned. Assign it on every path before this use."`
+- **Counterpart**: `kotlinc["UNINITIALIZED_VARIABLE", "UNINITIALIZED_PARAMETER", "INITIALIZATION_BEFORE_DECLARATION"]` in `kind.rs`.
+
+### K21002 ValReassignment
+
+- **Trigger**: `vlie_cfg::final_write_violations` over the function body's CFG, classifying immutable bindings from HIR (`!binding.is_mutable` for `val` locals and parameters), reports every `FinalViolation` (`Param`, `Initialized`, `MightAlreadyBeAssigned`, `AssignedInLoop`) on a `CfgOp::Write`. A deferred `val x: Int` assigned once on each path without reassignment is accepted. An assignment after a jump still sees writes before the jump, including an assignment to a deferred `val`. A dead predecessor cannot change a live join (`REQ-6602`). For a compound assignment, an inferred value operator (`plus`, …) writes the local. An inferred assignment operator (`plusAssign`, …) only reads it. Flow treats an undecided operator on a `val` as a read (`SPC-0620`).
+- **Stage and range**: flow analysis (`crates/vlie-cfg/src/flow_diagnostics.rs`); anchored on the write expression.
+- **Message template**: `"'{0}' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment."`
+- **Counterpart**: `kotlinc["VAL_REASSIGNMENT", "VAL_REASSIGNMENT_VIA_BACKING_FIELD_ERROR"]` in `kind.rs`.
+
+### K21003 VariableExpected
+
+- **Trigger**: Checked in two complementary passes:
+  - Syntax analysis (`VariableExpected` in `crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`) visits every simple assignment (`KT_ASSIGNMENT_STMT` or `KT_BINARY_EXPR` carrying `=`) whose left-hand side is one of the definitely non-lvalue expression shapes (`KT_LITERAL_EXPR`, `KT_STRING_TEMPLATE_EXPR`, `KT_CALL_EXPR`, `KT_BINARY_EXPR`, `KT_UNARY_EXPR`, `KT_POSTFIX_EXPR`, `KT_INFIX_EXPR`, `KT_IF_EXPR`, `KT_WHEN_EXPR`, `KT_TRY_EXPR`, `KT_LAMBDA_EXPR`, `KT_ANONYMOUS_FUN_EXPR`, `KT_THIS_EXPR`, `KT_IS_EXPR`, `KT_AS_EXPR`, `KT_IN_EXPR`, `KT_ELVIS_EXPR`, `KT_RANGE_EXPR`, or `KT_COLLECTION_LITERAL_EXPR`).
+  - Type inference (`check_kotlin_compound_assignment` in `crates/vlie-infer/src/walk/expr.rs`) visits Kotlin `Expr::CompoundAssign` (`+=`, `-=`, `*=`, `/=`, `%=`) whose target is a definitely non-lvalue HIR expression and uses `value_lacks_operators` (`crates/vlie-infer/src/walk/call.rs`) to verify that neither the target's type closure nor any applicable in-scope extension declares the corresponding `*Assign` convention (`plusAssign`, `minusAssign`, `timesAssign`, `divAssign`, `remAssign`/`modAssign`), staying silent whenever the supertype closure is incomplete or an operator cannot be ruled out. Source candidates must declare or inherit `operator`. The call resolver checks visibility, arity, the right operand and the extension receiver together with any generic constraints. A known non-`Unit` result disqualifies an assignment operator.
+  - Assignable forms (bare names, member accesses `a.b`, index accesses `a[i]`), parenthesized LHS (`K01066`), and bare `super` (`K01064`) are skipped. (REQ-6603)
+- **Stage and range**: syntax analysis (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`) for simple assignments and type inference (`crates/vlie-infer/src/walk/expr.rs`) for augmented assignments; anchored on the left-hand-side expression.
+- **Message template**: `"The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property."`
+- **Counterpart**: `kotlinc["VARIABLE_EXPECTED"]` in `kind.rs`.
+
+## Failure paths
+
+- `K21001` and `K21002`: run even when `Expr::Missing` recovery nodes appear elsewhere in the body because `Expr::Missing` lowers as an inert `CfgOp::Expr` and a malformed `Stmt::Let` initializer still records its `CfgOp::Write`, avoiding spurious cascades.
+- `K21003`: the assignment remains in the CST so its operands continue lowering and type checking.

@@ -1,0 +1,66 @@
+## Source
+class F { void f(BigDecimal[] tc) { for(BigDecimal tc[] : tc) {} } }
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "F"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "f"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            ARRAY_TYPE
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "BigDecimal"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+            NAME
+              WHITESPACE " "
+              IDENT "tc"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          FOR_EACH_STMT
+            WHITESPACE " "
+            FOR_KW "for"
+            L_PAREN "("
+            CLASS_TYPE
+              NAME_REF
+                IDENT "BigDecimal"
+            NAME
+              WHITESPACE " "
+              IDENT "tc"
+            L_BRACKET "["
+            R_BRACKET "]"
+            WHITESPACE " "
+            COLON ":"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "tc"
+            R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              R_BRACE "}"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

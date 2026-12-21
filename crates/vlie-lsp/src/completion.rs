@@ -1,0 +1,542 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Completion, adapted from `vlie-service` (SPC-0300).
+//!
+//! Each item replaces the typed prefix through a text edit and carries its
+//! import as an additional edit. Its [`ResolveData`] names the symbol it
+//! inserts, or a local's declaration in the same text, so
+//! `completionItem/resolve` fills the documentation lazily, in the
+//! requesting document's language.
+//!
+//! A newer completion request for a document supersedes the one in flight
+//! for it (REQ-1355), through the executor's `Superseding` tracker that
+//! `ServerState::completions` holds.
+//!
+//! Inline completion offers the first-ranked candidate as inline text
+//! (REQ-9836), through `vlie_service::inline_completion`.
+
+use gen_lsp_types::{
+    CompletionItem, CompletionItemKind, CompletionItemTag, CompletionItemTextEdit, CompletionList,
+    CompletionRequest, CompletionResolveRequest, CompletionResponse, Documentation,
+    InlineCompletionItem, InlineCompletionRequest, InlineCompletionResponse, InsertText,
+    InsertTextFormat, MarkupContent, MarkupKind, TextEdit,
+};
+use vlie_service::CompletionKind;
+
+use crate::convert::Converter;
+use crate::executor::{on_document, on_document_superseding};
+use crate::resolve::{ResolveData, ResolveItem};
+use crate::router::Router;
+use crate::server::ServerState;
+
+fn kind(kind: CompletionKind) -> CompletionItemKind {
+    match kind {
+        CompletionKind::Method => CompletionItemKind::Method,
+        CompletionKind::Function => CompletionItemKind::Function,
+        CompletionKind::Field => CompletionItemKind::Field,
+        CompletionKind::Property => CompletionItemKind::Property,
+        CompletionKind::Variable | CompletionKind::Parameter => CompletionItemKind::Variable,
+        CompletionKind::Class => CompletionItemKind::Class,
+        CompletionKind::Interface => CompletionItemKind::Interface,
+        CompletionKind::Enum => CompletionItemKind::Enum,
+        CompletionKind::EnumMember => CompletionItemKind::EnumMember,
+        CompletionKind::Module => CompletionItemKind::Module,
+        CompletionKind::Keyword => CompletionItemKind::Keyword,
+    }
+}
+
+/// Register the completion handlers.
+pub fn register(router: &mut Router<ServerState>) {
+    router.request::<InlineCompletionRequest, _>(|state, params| {
+        let at = params.text_document_position_params;
+        on_document::<InlineCompletionRequest, _, _>(
+            state,
+            &at.text_document.uri,
+            None,
+            move |db, document, text| {
+                let file = document.workspace()?;
+                let found = vlie_service::inline_completion(db, file, text.offset(at.position))?;
+                Some(InlineCompletionResponse::InlineCompletionItemList(vec![
+                    InlineCompletionItem {
+                        insert_text: InsertText::String(found.text),
+                        filter_text: None,
+                        range: Some(text.range(found.replace)),
+                        command: None,
+                    },
+                ]))
+            },
+        )
+    });
+
+    router.request::<CompletionRequest, _>(|state, params| {
+        let at = params.text_document_position_params;
+        let snippets = state.client.filter().negotiated().completion_snippets;
+        let lazy_imports = state
+            .client
+            .filter()
+            .negotiated()
+            .completion_resolve_imports;
+        let uri = at.text_document.uri.clone();
+        let uris = state.uri_mapper();
+        let ticket = state.completions.begin(&at.text_document.uri);
+        #[cfg(test)]
+        let hold = parking_lot::Mutex::new(state.completions.hold_next.take());
+        let completed = on_document_superseding::<CompletionRequest, _, _>(
+            state,
+            &at.text_document.uri,
+            Ok(None),
+            ticket,
+            move |db, document, text, cancel| {
+                // A library document is read-only, so nothing is typed in it.
+                let Some(file) = document.workspace() else {
+                    return Ok(None);
+                };
+                #[cfg(test)]
+                tests::hold_first_run(&hold, db, cancel);
+                if cancel.is_cancelled() {
+                    return Ok(None);
+                }
+                let found = vlie_service::completion(db, file, text.offset(at.position));
+                if cancel.is_cancelled() {
+                    return Ok(None);
+                }
+                let content = file.content(db);
+                let hash = vlie_common::ContentHash::of(content);
+                let replace = text.range(found.replace);
+                let mut convert = Converter::new(db, &uris, text.encoding);
+                let mut items = Vec::with_capacity(found.items.len());
+                for (rank, item) in found.items.into_iter().enumerate() {
+                    if cancel.is_cancelled() {
+                        return Ok(None);
+                    }
+                    let snippet = item.snippet.filter(|_| snippets);
+                    let new_text = snippet
+                        .clone()
+                        .or_else(|| item.insert.clone())
+                        .unwrap_or_else(|| item.label.to_string());
+                    // The import is a validated transaction of this one
+                    // file. A client that resolves additional edits gets
+                    // it on resolve, for the item the user picks; any
+                    // other gets it now, and an item whose import the
+                    // transaction refuses isn't offered, since its name
+                    // alone wouldn't resolve.
+                    let lazy_import = item
+                        .import
+                        .as_ref()
+                        .filter(|_| lazy_imports)
+                        .map(|fqn| fqn.to_string());
+                    let import = match item.import.as_ref().filter(|_| !lazy_imports) {
+                        Some(fqn) => match vlie_service::import_transaction(db, file, fqn) {
+                            Ok(transaction) => match transaction.file_edits.first() {
+                                Some(edit) => Some(crate::edits::text_edits(&mut convert, edit)?),
+                                None => None,
+                            },
+                            Err(_) => continue,
+                        },
+                        None => None,
+                    };
+                    // A local's declaration is in this text; any other
+                    // item is named by its symbol.
+                    let local = item
+                        .target
+                        .as_ref()
+                        .filter(|_| item.symbol.is_none())
+                        .filter(|target| target.file == file.file_id(db))
+                        .map(|target| u32::from(target.focus_range.start()));
+                    let data = (item.symbol.is_some() || local.is_some() || lazy_import.is_some())
+                        .then(|| {
+                            ResolveData::new(
+                                &uri,
+                                &hash,
+                                ResolveItem::Completion {
+                                    symbol: item.symbol.clone(),
+                                    local,
+                                    import: lazy_import,
+                                },
+                            )
+                            .to_value()
+                        })
+                        .flatten();
+                    items.push(CompletionItem {
+                        label: item.label.to_string(),
+                        kind: Some(kind(item.kind)),
+                        tags: item.deprecated.then(|| vec![CompletionItemTag::Deprecated]),
+                        detail: item.detail,
+                        // The server's own order, which the client keeps.
+                        sort_text: Some(format!("{rank:04}")),
+                        filter_text: Some(item.label.to_string()),
+                        insert_text_format: Some(if snippet.is_some() {
+                            InsertTextFormat::Snippet
+                        } else {
+                            InsertTextFormat::PlainText
+                        }),
+                        text_edit: Some(CompletionItemTextEdit::TextEdit(TextEdit {
+                            range: replace,
+                            new_text,
+                        })),
+                        additional_text_edits: import,
+                        data,
+                        ..CompletionItem::default()
+                    });
+                }
+                Ok(Some(CompletionResponse::CompletionList(CompletionList {
+                    is_incomplete: found.incomplete,
+                    item_defaults: None,
+                    items,
+                    ..CompletionList::default()
+                })))
+            },
+        );
+        async move { completed.await? }
+    });
+
+    router.request::<CompletionResolveRequest, _>(|state, mut item| {
+        let data = ResolveData::from_value(item.data.as_ref());
+        let uris = state.uri_mapper();
+        let resolved = data.map(|data| {
+            on_document::<CompletionResolveRequest, _, _>(
+                state,
+                &data.document(),
+                None,
+                move |db, document, text| {
+                    let file = document.workspace()?;
+                    let ResolveItem::Completion {
+                        symbol,
+                        local,
+                        import,
+                    } = &data.item
+                    else {
+                        return None;
+                    };
+                    let documentation = if let Some(symbol) = symbol {
+                        // A symbol resolves on any text, until it's gone.
+                        // A symbol id resolves among the pool's copies, so
+                        // its member index counts theirs.
+                        symbol.resolve(db).and_then(|symbol| {
+                            vlie_service::hover::symbol_documentation(
+                                db,
+                                vlie_def::ClassViewKey::POOL,
+                                &symbol,
+                                file.language(db),
+                            )
+                        })
+                    } else {
+                        // A local's offset means nothing on a changed text.
+                        local
+                            .filter(|_| data.is_current(file.content(db)))
+                            .and_then(|offset| vlie_service::hover(db, file, offset.into()))
+                            .map(|found| found.markdown)
+                    };
+                    // The import is made on the text as it is now, which the
+                    // client applies the edit to.
+                    let import = import.as_ref().and_then(|fqn| {
+                        let transaction = vlie_service::import_transaction(db, file, fqn).ok()?;
+                        let edit = transaction.file_edits.first()?;
+                        let mut convert = Converter::new(db, &uris, text.encoding);
+                        crate::edits::text_edits(&mut convert, edit).ok()
+                    });
+                    Some((documentation, import))
+                },
+            )
+        });
+        async move {
+            if let Some(resolved) = resolved
+                && let Some((documentation, import)) = resolved.await?
+            {
+                if let Some(markdown) = documentation {
+                    item.documentation = Some(Documentation::MarkupContent(MarkupContent {
+                        kind: MarkupKind::Markdown,
+                        value: markdown,
+                    }));
+                }
+                if import.is_some() {
+                    item.additional_text_edits = import;
+                }
+            }
+            Ok(item)
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use async_lsp::ErrorCode;
+    use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
+    use parking_lot::Mutex;
+    use salsa::Database;
+    use serde_json::{Value, json};
+    use tokio::sync::oneshot;
+
+    use crate::cancellation::SERVER_CANCELLED;
+    use crate::executor::CancelHandle;
+    use crate::guard::tests::Wire;
+    use crate::router::Router;
+    use crate::server::ServerState;
+
+    /// How long a test waits for the held completion to reach its thread.
+    const ENTERED_WITHIN: Duration = Duration::from_secs(10);
+
+    /// How long the held completion holds its thread at most, so a broken
+    /// supersede fails the test instead of hanging it.
+    const HELD_AT_MOST: Duration = Duration::from_secs(30);
+
+    /// How many documents have a completion in flight.
+    enum InFlight {}
+
+    impl Request for InFlight {
+        type Params = Value;
+        type Result = usize;
+        const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/inFlight");
+        const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+    }
+
+    /// Hold the next real completion on this server until it sees cancellation.
+    fn register_held(router: &mut Router<ServerState>, entered: oneshot::Sender<CancelHandle>) {
+        router.state_mut().completions.hold_next = Some(entered);
+        router.request::<InFlight, _>(|state, _| {
+            std::future::ready(Ok(state.completions.in_flight()))
+        });
+    }
+
+    pub(super) fn hold_first_run(
+        entered: &Mutex<Option<oneshot::Sender<CancelHandle>>>,
+        db: &vlie_salsa::VlieDatabase,
+        cancel: &CancelHandle,
+    ) {
+        // Only take the sender once. Release the lock before Salsa can unwind.
+        let sender = entered.lock().take();
+        let Some(sender) = sender else { return };
+        let _ = sender.send(cancel.clone());
+        let deadline = Instant::now() + HELD_AT_MOST;
+        while !cancel.is_cancelled() && Instant::now() < deadline {
+            db.unwind_if_revision_cancelled();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// The position just past `needle` in `text`.
+    fn after(text: &str, needle: &str) -> Value {
+        let offset = text.find(needle).expect("needle in test source") + needle.len();
+        position_at(text, offset)
+    }
+
+    /// The position of `needle` in `text`.
+    fn at(text: &str, needle: &str) -> Value {
+        position_at(text, text.find(needle).expect("needle in test source"))
+    }
+
+    fn position_at(text: &str, offset: usize) -> Value {
+        let line = text[..offset].matches('\n').count();
+        let character = offset - text[..offset].rfind('\n').map_or(0, |n| n + 1);
+        json!({"line": line, "character": character})
+    }
+
+    async fn open(wire: &mut Wire, uri: &str, language: &str, text: &str) {
+        let document = json!({"uri": uri, "languageId": language, "version": 1, "text": text});
+        wire.notify("textDocument/didOpen", json!({"textDocument": document}))
+            .await;
+    }
+
+    async fn entered(receiver: oneshot::Receiver<CancelHandle>) -> CancelHandle {
+        tokio::time::timeout(ENTERED_WITHIN, receiver)
+            .await
+            .expect("the held completion reaches its thread")
+            .expect("the held completion signals once")
+    }
+
+    fn offers(answer: &Value, label: &str) -> bool {
+        answer["result"]["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["label"] == label))
+    }
+
+    /// REQ-1355, REQ-9816, REQ-9930: a completion on another document and
+    /// hover, definition and diagnostic requests on the same one leave the
+    /// completion in flight alone, while a newer completion for its document
+    /// supersedes it with `-32800 RequestCancelled`, never `-32802`, answers
+    /// itself, and leaves nothing tracked. Java and Kotlin alike.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_newer_completion_supersedes_the_one_in_flight_for_its_document() {
+        let cases = [
+            (
+                "java",
+                ["file:///comp/A.java", "file:///comp/B.java"],
+                [
+                    "class A { int alpha; void f() { int x = alpha; int y = al; } }\n",
+                    "class B { int beta; void g() { int z = be; } }\n",
+                ],
+            ),
+            (
+                "kotlin",
+                ["file:///comp/A.kt", "file:///comp/B.kt"],
+                [
+                    "class A { val alpha = 1; fun f() { val x = alpha; val y = al } }\n",
+                    "class B { val beta = 1; fun g() { val z = be } }\n",
+                ],
+            ),
+        ];
+        for (language, [uri_a, uri_b], [text_a, text_b]) in cases {
+            let (sender, receiver) = oneshot::channel();
+            let mut wire = Wire::serve(move |router| register_held(router, sender));
+            wire.initialize_full(json!({"textDocument": {"diagnostic": {}}}))
+                .await;
+            open(&mut wire, uri_a, language, text_a).await;
+            open(&mut wire, uri_b, language, text_b).await;
+            wire.wait_for_usage_collection().await;
+
+            let completing_a =
+                json!({"textDocument": {"uri": uri_a}, "position": after(text_a, "= al")});
+            wire.send_request(1, "textDocument/completion", completing_a.clone())
+                .await;
+            let held = entered(receiver).await;
+
+            let completing_b =
+                json!({"textDocument": {"uri": uri_b}, "position": after(text_b, "= be")});
+            wire.send_request(2, "textDocument/completion", completing_b)
+                .await;
+            let other = wire.response(2).await;
+            assert!(offers(&other, "beta"), "{language}: {other}");
+
+            let alpha = json!({"textDocument": {"uri": uri_a}, "position": at(text_a, "alpha;")});
+            wire.send_request(3, "textDocument/hover", alpha.clone())
+                .await;
+            wire.send_request(4, "textDocument/definition", alpha).await;
+            wire.send_request(
+                5,
+                "textDocument/diagnostic",
+                json!({"textDocument": {"uri": uri_a}}),
+            )
+            .await;
+            let hover = wire.response(3).await;
+            assert!(!hover["result"].is_null(), "{language}: {hover}");
+            let definition = wire.response(4).await;
+            assert!(!definition["result"].is_null(), "{language}: {definition}");
+            let pulled = wire.response(5).await;
+            assert_eq!(pulled["result"]["kind"], "full", "{language}: {pulled}");
+            assert!(
+                !held.is_cancelled(),
+                "{language}: other requests left it alone"
+            );
+
+            wire.send_request(6, "textDocument/completion", completing_a)
+                .await;
+            let superseded = wire.response(1).await;
+            let code = &superseded["error"]["code"];
+            assert_eq!(
+                code,
+                &json!(ErrorCode::REQUEST_CANCELLED.0),
+                "{language}: {superseded}"
+            );
+            assert_ne!(code, &json!(SERVER_CANCELLED.0), "{language}: {superseded}");
+            assert!(
+                held.is_cancelled(),
+                "{language}: its worker was told to stop"
+            );
+            let newer = wire.response(6).await;
+            assert!(offers(&newer, "alpha"), "{language}: {newer}");
+
+            wire.send_request(7, "test/inFlight", Value::Null).await;
+            let tracked = wire.response(7).await;
+            assert_eq!(tracked["result"], json!(0), "{language}: {tracked}");
+        }
+    }
+
+    /// REQ-1355: two spellings of one document's URI, `file:///` and
+    /// `file://localhost/`, name the same document, so the second's
+    /// completion supersedes the first's.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn another_spelling_of_the_uri_supersedes_the_same_document() {
+        let (sender, receiver) = oneshot::channel();
+        let mut wire = Wire::serve(move |router| register_held(router, sender));
+        wire.initialize().await;
+        let text = "class Alias { int alpha; void f() { int y = al; } }\n";
+        open(&mut wire, "file:///comp/Alias.java", "java", text).await;
+
+        wire.send_request(
+            1,
+            "textDocument/completion",
+            json!({"textDocument": {"uri": "file:///comp/Alias.java"}, "position": after(text, "= al")}),
+        )
+        .await;
+        entered(receiver).await;
+        let respelled = json!({
+            "textDocument": {"uri": "file://localhost/comp/Alias.java"},
+            "position": after(text, "= al"),
+        });
+        wire.send_request(2, "textDocument/completion", respelled)
+            .await;
+        let superseded = wire.response(1).await;
+        let code = &superseded["error"]["code"];
+        assert_eq!(code, &json!(ErrorCode::REQUEST_CANCELLED.0), "{superseded}");
+        let newer = wire.response(2).await;
+        assert!(offers(&newer, "alpha"), "{newer}");
+    }
+
+    /// REQ-1355: closing the document ends its completion in flight, which
+    /// answers `-32800 RequestCancelled` rather than running on, so after
+    /// the document reopens, a second completion for it starts with
+    /// nothing earlier left to supersede and answers.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn closing_the_document_ends_its_completion_in_flight() {
+        let (sender, receiver) = oneshot::channel();
+        let mut wire = Wire::serve(move |router| register_held(router, sender));
+        wire.initialize().await;
+        let uri = "file:///comp/Closed.java";
+        let text = "class Closed { int alpha; void f() { int y = al; } }\n";
+        open(&mut wire, uri, "java", text).await;
+
+        let params = json!({"textDocument": {"uri": uri}, "position": after(text, "= al")});
+        wire.send_request(1, "textDocument/completion", params)
+            .await;
+        let held = entered(receiver).await;
+        wire.notify(
+            "textDocument/didClose",
+            json!({"textDocument": {"uri": uri}}),
+        )
+        .await;
+        let closed = wire.response(1).await;
+        let code = &closed["error"]["code"];
+        assert_eq!(code, &json!(ErrorCode::REQUEST_CANCELLED.0), "{closed}");
+        assert!(held.is_cancelled());
+
+        open(&mut wire, uri, "java", text).await;
+        let completing = json!({"textDocument": {"uri": uri}, "position": after(text, "= al")});
+        wire.send_request(2, "textDocument/completion", completing)
+            .await;
+        let reopened = wire.response(2).await;
+        assert!(offers(&reopened, "alpha"), "{reopened}");
+        wire.send_request(3, "test/inFlight", Value::Null).await;
+        let tracked = wire.response(3).await;
+        assert_eq!(tracked["result"], json!(0), "{tracked}");
+    }
+
+    /// REQ-9818: an edit with no newer completion behind it cancels the
+    /// tracked completion's run, which runs again on the edited text and
+    /// answers from it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_edit_alone_reruns_the_completion_in_flight() {
+        let (sender, receiver) = oneshot::channel();
+        let mut wire = Wire::serve(move |router| register_held(router, sender));
+        wire.initialize_full(json!({})).await;
+        let uri = "file:///comp/Edit.java";
+        let text = "class Edit { int alpha; void f() { int x = al; } }\n";
+        open(&mut wire, uri, "java", text).await;
+        wire.wait_for_usage_collection().await;
+        let params = json!({"textDocument": {"uri": uri}, "position": after(text, "= al")});
+        wire.send_request(1, "textDocument/completion", params)
+            .await;
+        let held = entered(receiver).await;
+        let edit = json!({
+            "textDocument": {"uri": uri, "version": 2},
+            "contentChanges": [{"text": text.replace("alpha", "algae")}],
+        });
+        wire.notify("textDocument/didChange", edit).await;
+        let answered = wire.response(1).await;
+        assert!(offers(&answered, "algae"), "{answered}");
+        assert!(!offers(&answered, "alpha"), "{answered}");
+        assert!(!held.is_cancelled(), "an edit is no supersede");
+    }
+}

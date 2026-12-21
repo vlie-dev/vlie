@@ -1,0 +1,9 @@
+## Source
+fun g(x: Int) {}
+
+fun f() { g() }
+       // ^^^ K11002
+
+## Diagnostics
+  (count: 1)
+K11002    KInvalidArgumentCount                'g' expects 1 argument(s), but 0 were supplied. Correct the number of arguments.  3:11..3:14    "g()"

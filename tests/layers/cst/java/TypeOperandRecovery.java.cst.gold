@@ -1,0 +1,114 @@
+## Source
+class TypeOperandRecovery {
+    void f() {
+        Object ref = int::new;
+        Object literal = int @A [].class;
+        Object value = @A C.field;
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "TypeOperandRecovery"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "f"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Object"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "ref"
+              WHITESPACE " "
+              EQ "="
+              METHOD_REF_EXPR
+                PRIMITIVE_TYPE
+                  WHITESPACE " "
+                  INT_KW "int"
+                COLON_COLON "::"
+                NEW_KW "new"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Object"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "literal"
+              WHITESPACE " "
+              EQ "="
+              CLASS_LITERAL_EXPR
+                ARRAY_TYPE
+                  PRIMITIVE_TYPE
+                    WHITESPACE " "
+                    INT_KW "int"
+                  DIMENSIONS
+                    ANNOTATION
+                      WHITESPACE " "
+                      AT "@"
+                      NAME_REF
+                        IDENT "A"
+                    WHITESPACE " "
+                    L_BRACKET "["
+                    R_BRACKET "]"
+                DOT "."
+                CLASS_KW "class"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Object"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "value"
+              WHITESPACE " "
+              EQ "="
+              NAME_EXPR
+                CLASS_TYPE
+                  ANNOTATION
+                    WHITESPACE " "
+                    AT "@"
+                    NAME_REF
+                      IDENT "A"
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "C"
+                  DOT "."
+                  NAME_REF
+                    IDENT "field"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

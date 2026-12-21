@@ -1,0 +1,23 @@
+## Source
+//! tests: J30001 call-of-member-for-removal
+//! verdict: javac 25.0.5 accept h=c382cf324c40e58d compiler.warn.has.been.deprecated.for.removal@5:15 compiler.warn.has.been.deprecated.for.removal@7:29 compiler.warn.has.been.deprecated.for.removal@13:15
+class Workers {
+    void stop(Thread thread) {
+        thread.stop();
+        //~^ J30001 call-of-member-for-removal
+        Runtime.getRuntime().runFinalization();
+        //~^ J30001 call-of-member-for-removal
+    }
+
+    @Deprecated
+    void old(Thread thread) {
+        thread.stop();
+        //~^ J30001 call-of-member-for-removal
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J30001    ForRemovalApiUse                     'stop()' in 'java.lang.Thread' is deprecated and marked for removal. Move off it before it is removed.  5:15..5:20    ".stop"
+J30001    ForRemovalApiUse                     'runFinalization()' in 'java.lang.Runtime' is deprecated and marked for removal. Move off it before it is removed.  7:29..7:45    ".runFinalization"
+J30001    ForRemovalApiUse                     'stop()' in 'java.lang.Thread' is deprecated and marked for removal. Move off it before it is removed.  13:15..13:20  ".stop"

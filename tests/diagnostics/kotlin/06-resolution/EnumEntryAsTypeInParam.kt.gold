@@ -1,0 +1,9 @@
+## Source
+enum class Color { RED, GREEN }
+
+fun paint(c: Color.RED) {}
+                // ^^^ K06003
+
+## Diagnostics
+  (count: 1)
+K06003    KEnumEntryAsType                     Use of an enum entry name as a type is prohibited. Use the enum type 'Color' instead.  3:20..3:23    "RED"

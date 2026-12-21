@@ -1,0 +1,64 @@
+## Source
+class C {
+    int[] v;
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "C"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+WHITESPACE                   1  " "
+IDENT                        1  "v"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        ARRAY_TYPE
+          PRIMITIVE_TYPE
+            NEWLINE "\n"
+            WHITESPACE "    "
+            INT_KW "int"
+          DIMENSIONS
+            L_BRACKET "["
+            R_BRACKET "]"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "v"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

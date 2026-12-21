@@ -1,0 +1,113 @@
+---
+id: SPC-0170
+artifact: spec
+status: live
+revised: 2026-12-20
+states:
+  [
+    REQ-1155,
+    REQ-1156,
+    REQ-1157,
+    REQ-1158,
+    REQ-1160,
+    REQ-1162,
+    REQ-8250,
+    REQ-8251,
+    REQ-8252,
+    REQ-8263,
+    REQ-8624,
+    REQ-8627,
+    REQ-8628,
+    REQ-8629,
+    REQ-8632,
+    REQ-8633,
+    REQ-8634,
+    REQ-8635,
+  ]
+---
+
+# Library stub disk cache and incremental reparse
+
+## Status
+
+| Field                | Value                                                                                                                                   |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Partially implemented                                                                                                                   |
+| Owning crates        | `vlie-stubs` (`disk_cache.rs`, `queries.rs`, `prefetch.rs`), `vlie-store` (`lib.rs`), `vlie-parser` (`parser/reparse.rs`, `queries.rs`) |
+
+## Scope
+
+This specification defines two startup and edit-latency optimizations: persistent disk caching and background prefetching of library `ClassStub`s and archive indexes in `vlie-stubs`/`vlie-store`, and body-level incremental subtree reparsing in `vlie-parser`. General persistent workspace storage is specified in SPC-0175 (persistent store), parse query semantics are specified in SPC-0470, and workspace warm-start benchmarking and CI gates are specified in SPC-0830.
+
+## Boundary
+
+### Library cache API (`vlie-stubs::disk_cache` and `vlie-stubs::prefetch`)
+
+`default_cache_dir(Some(root))` places the LMDB stub cache under `<root>/.vlie/cache/stubs`. Without a project root, `vlie_common::user_cache_dir` uses an absolute `XDG_CACHE_HOME` when supplied. Windows falls back to `LOCALAPPDATA`, then `USERPROFILE/.cache`. Other platforms use `HOME/.cache`. Empty and relative environment paths are ignored. The final fallback is `std::env::temp_dir()`. Vlie appends `vlie/stubs` to the chosen user cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-1` (`STORE_FORMAT_VERSION = 1`).
+
+| Surface                                                        | Owning module            | Role                                                                                                                                                                    |
+| -------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read_class_stub_from_cache` / `write_class_stubs_to_cache`    | `vlie-stubs::disk_cache` | Reads and writes rkyv-archived `ClassStub` entries in `Table::Stubs` (`CACHE_FORMAT_VERSION = 59`). Reading a missing directory returns `Ok(None)` without creating it. |
+| `read_archive_index` / `write_archive_indexes`                 | `vlie-stubs::disk_cache` | Reads and writes rkyv-encoded `JarClassIndex` entries in `Table::DeclIndex` (`CACHE_FORMAT_VERSION = 59`).                                                              |
+| `read_jdk_module_descriptors` / `write_jdk_module_descriptors` | `vlie-stubs::disk_cache` | Reads and writes rkyv-archived `Vec<ModuleDescriptor>` entries for one JDK archive in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 57`).                            |
+| `invalidate_stale_cache` / `clear_cache`                       | `vlie-stubs::disk_cache` | Drops stubs whose archive hash is absent from `valid_hashes` (REQ-1155) or clears `Table::Stubs` and `Table::DeclIndex` for this build's declared format version.       |
+| `prefetch_archives`                                            | `vlie-stubs::prefetch`   | Warms archive class indexes in priority order on a dedicated I/O thread pool (up to `MAX_PREFETCH_THREADS = 4`, capped by `analysis_jobs`).                             |
+
+### Incremental reparse API (`vlie-parser::parser::reparse` and `vlie-parser::queries`)
+
+| Surface                 | Role                                                                                                                                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `edit_open_document`    | Records `ReparseBase` (previous full and diet green trees, diagnostics, old text, edit range, and inserted text) on `SourceFile` before updating `content` and `content_hash`.        |
+| `incremental_reparse`   | Attempts body-scoped reparse and green-tree splicing for `ParseMode::Full` or `ParseMode::Diet`, returning `None` whenever equivalence to a fresh parse is not guaranteed (REQ-1157). |
+| `full_cst` / `diet_cst` | Consult `file.reparse_base(db)` via `reparse_from`; fall back to a full lex/parse on decline or mismatch.                                                                             |
+
+## Behaviour
+
+### Library stub cache
+
+- **Storage tables and keys**:
+- `Table::Stubs`: Stores one rkyv-encoded `ClassStub` per entry, keyed by `vlie_store::archive_key(&jar_hash, class_path)` — the archive's 16-byte hash followed by its internal class entry path (such as `java/lang/String.class` or `/java.base/java/lang/String.class`). In `vlie-project::resolve::compute_jar_hash`, archive files are hashed over their full file bytes with `xxh3` (64-bit digest duplicated into 16 bytes), and class directories are digested from sorted `.class` relative paths, sizes, and mtimes.
+- `Table::DeclIndex`: Stores one rkyv-encoded `JarClassIndex` per archive and release it is read at, keyed by `b"archive:"` plus the big-endian `u64` `archive_fingerprint` (path, `INDEX_SCHEMA_VERSION = 26`, the stub table's `CACHE_FORMAT_VERSION`, optional `--release`, file size and nanosecond mtime, or sorted `.class` metadata for directories).
+- **Lazy persistence and cross-process sharing**: `lookup_class_stub` checks `Table::Stubs` on miss of the per-database Salsa memo, parses raw `.class` bytes on cache miss, zeroes `read_notes.major`/`minor` for synthetic `ct.sym` entries, and writes each stub back in its own atomic LMDB write transaction (REQ-8624). `.kotlin_builtins` classes are served directly from `JarClassIndex::builtin_stub`.
+- **Archive-index two-layer cache and prefetch**: `jar_class_index` uses a process-global single-flight `OnceLock<Arc<JarClassIndex>>` memo layered over `Table::DeclIndex`. Concurrent misses for the same archive block only on that archive's slot, while `prefetch_archives` warms high-priority archives (JDK, Kotlin stdlib) ahead of analysis workers.
+- **Format versioning**: Each process registers `CACHE_FORMAT_VERSION` and `DECL_INDEX_FORMAT_VERSION` through `Store::use_table_version`. Keys are prefixed by their declared table version, so entries from older or newer builds read as misses without clearing each other (REQ-1156, REQ-1162). `Store` retains up to 4 recently used versions per table.
+- **Checksums and crash safety**: Every `vlie-store` value is prefixed with an 8-byte `xxHash3-64` checksum. `vlie-store::unframe` explicitly rejects truncated values shorter than the 8-byte checksum via `split_at_checked(8)` as well as checksum mismatches; either failure returns a miss, marks the store corrupt so subsequent reads in the process miss, and causes the next `Store::open_new` to clear and rebuild the store (REQ-8628). LMDB commits write transactions atomically and serializes cross-process writers with its own lock (REQ-8250).
+- **Persistence boundary**: Workspace item trees and search/declaration indexes persist in the workspace `vlie-store` environment (SPC-0175, REQ-8263 for `vlie check`). Parse trees (CSTs), HIR bodies, type-inference results, and the Salsa dependency graph are never written to disk.
+
+### Subtree incremental reparse
+
+```mermaid
+flowchart LR
+ E["edit_open_document (stores ReparseBase)"] --> Q["full_cst / diet_cst"]
+ Q --> R{"reparse_from -> incremental_reparse"}
+ R -->|"inside valid body & balanced"| S["Splice GreenNode + shift diagnostics"]
+ R -->|"declined (None)"| F["Full lex + parse fallback"]
+```
+
+Every spliced tree and diagnostic list must be byte-for-byte and error-for-error identical to a fresh parse of the same text (REQ-8081). Subtree splicing exists because keystroke profiling measures it faster than a full reparse.
+
+1. **Base capture**: When an editor applies a single edit to an open document, `edit_open_document` snapshots the current `full_cst` and `diet_cst` trees and diagnostics into `SourceFile::reparse_base` (with `Durability::LOW`) before updating `content`. Disk reloads and multi-edit batches clear `reparse_base` so the next parse starts fresh.
+2. **Boundary selection (`find_reparse_boundary`)**: Walks upward from the token at `edit.range.start` to find the innermost reparse boundary whose `brace_interior` (strictly between its `{` and `}` tokens, excluding the braces themselves) contains `edit.range`:
+
+- `ParseMode::Full`: `BLOCK` whose parent is `METHOD_DECL` or `CONSTRUCTOR_DECL` (Java); `KT_BLOCK` whose parent is `KT_FUN_DECL` or `KT_SECONDARY_CONSTRUCTOR` (Kotlin).
+- `ParseMode::Diet`: `BLOCK_STUB` (elided bodies) or `KT_BLOCK` under `KT_FUN_DECL` (Kotlin `inline` functions whose bodies are parsed in diet mode).
+
+1. **Delimiter balance and isolated parse (`parse_body`)**: Re-lexes only the edited body slice, checks `delimiters_pair_within_body` (starts with `{`, every `{`, `(`, `[` pairs cleanly, and the opening `{` closes only at the final significant token), parses with the matching grammar entry (`parse_body`, `parse_block`, or `diet_skip_block`), and verifies `p.at_end`, expected root `SyntaxKind`, and exact byte length.
+2. **Splice and diagnostic merge**: Calls `boundary.replace_with(body_green)` so unchanged subtrees share their `Arc` allocations, verifies total tree byte length matches the edited text length, keeps prior diagnostics before the body, shifts prior diagnostics after the body by `delta`, and inserts the body's new diagnostics shifted by `body_start`.
+3. **Backdating**: `ParseResult` implements structural `PartialEq`/`Eq` over `GreenNode` and `errors`, so Salsa backdates whenever a reparse produces an identical tree and error list.
+
+### Asynchronous stub cache writer
+
+The background cache writer batches up to 1,024 queued class stubs and archive indexes. It commits stubs in one transaction per cache directory and indexes in a separate transaction in the shared store. Both paths check archive retirement in the write transaction. `flush_stub_cache` waits up to two seconds for earlier writes. The checker calls it after analysis and the server calls it at exit. The same writer queues and persists JDK module descriptors.
+
+## Failure paths
+
+`incremental_reparse` returns `None` and falls back to a full file parse whenever equivalence to a fresh parse is uncertain (REQ-1157):
+
+| Case                                                                           | Mechanism                                                                                                                                                                         |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Edit touches `{` / `}` or sits outside any method/constructor/function body    | `find_reparse_boundary` / `brace_interior` returns `None` (signature edits, imports, and class-body member edits always fall back to a full parse).                               |
+| Unbalanced `{`, `(`, or `[` inside the edited body, or premature closing `}`   | `delimiters_pair_within_body` returns `false`.                                                                                                                                    |
+| Subtree parser leaves trailing tokens or wrong root `SyntaxKind` / byte length | `parse_body` returns `None`.                                                                                                                                                      |
+| `ReparseBase` does not match the current `SourceFile` content                  | `reparse_from` prefix/infix/suffix check returns `None`.                                                                                                                          |
+| Stub cache I/O, encoding, or checksum error                                    | Logged at `debug` level; `lookup_class_stub` falls through to parsing `.class` bytes from the archive and `Store` marks corrupt environments for rebuild on next open (REQ-8628). |

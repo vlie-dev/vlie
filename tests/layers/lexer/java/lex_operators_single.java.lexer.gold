@@ -1,0 +1,10 @@
+## Source
++-*/%
+
+## Lexer
+PLUS                         1  "+"
+MINUS                        1  "-"
+STAR                         1  "*"
+SLASH                        1  "/"
+PERCENT                      1  "%"
+NEWLINE                      1  "\n"

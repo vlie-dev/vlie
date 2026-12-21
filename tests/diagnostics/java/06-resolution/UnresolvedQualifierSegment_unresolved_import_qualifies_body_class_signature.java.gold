@@ -1,0 +1,23 @@
+## Source
+//! tests: J06001 unresolved-import-qualifies-body-class-signature
+//! verdict: javac 25.0.5 reject h=47f384ecd203db22 compiler.err.doesnt.exist@6:12 compiler.err.doesnt.exist@12:14
+// A single-type import of a class that doesn't exist imports no type, so
+// `X.Y` in a local class's signature reads `X` as a package, which doesn't
+// exist either (JLS 6.5.5.2, 7.5.1).
+import nope.X;
+//~^ J03001
+
+class Holder {
+    void method() {
+        class Local {
+            X.Y field;
+//          ^ J06001 unresolved-import-qualifies-body-class-signature
+        }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J03001    UnresolvedImport                     Cannot resolve import 'nope.X'. Check the name and spelling, add the dependency that provides it, or remove the import.  6:1..6:15     "import nope.X;"
+J06001    UnresolvedQualifierSegment           Cannot resolve the qualifier 'X'. Check the package or type name, add the dependency, or import the type.  12:13..12:14  "X"
+          reported  12:14

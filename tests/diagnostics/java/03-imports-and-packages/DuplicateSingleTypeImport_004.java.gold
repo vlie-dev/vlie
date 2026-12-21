@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=31317465413f6c57 compiler.err.already.defined.single.import@3:1
+import java.util.List; //~ J50001
+import java.awt.List; //~ J50001
+//~^ J03003 two-jdk-types
+class C {}
+
+## Diagnostics
+  (count: 3)
+J50001    UnusedImport                         Import 'java.util.List' is never used. Remove it.   2:1..2:23     "import java.util.List;"
+J03003    DuplicateSingleTypeImport            The simple name 'List' is already imported from another type. Remove one import, or fully qualify one of the uses.  3:1..3:22     "import java.awt.List;"
+J50001    UnusedImport                         Import 'java.awt.List' is never used. Remove it.    3:1..3:22     "import java.awt.List;"

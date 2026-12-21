@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7271051821e77f85 compiler.err.sealed.class.must.have.subclasses@2:8
+sealed class S {}
+//~^ J14017 sealed-class-without-subclass
+
+## Diagnostics
+  (count: 1)
+J14017    SealedTypeWithoutSubtypes            Sealed type 'S' permits no subtype. Declare a subtype that extends it, or remove 'sealed'.  2:1..2:15     "sealed class S"
+          reported  2:8

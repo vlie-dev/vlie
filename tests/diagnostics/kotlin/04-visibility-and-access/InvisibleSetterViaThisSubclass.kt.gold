@@ -1,0 +1,16 @@
+## Source
+open class Base {
+    var value: Int = 0
+        private set
+}
+
+class Sub : Base() {
+    fun update() {
+        this.value = 3
+          // ^^^^^ K04003
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K04003    KInvisibleSetter                     Cannot assign to 'value': its setter is private in 'Base'. Widen the setter visibility, or assign within 'Base'.  8:14..8:19    "value"

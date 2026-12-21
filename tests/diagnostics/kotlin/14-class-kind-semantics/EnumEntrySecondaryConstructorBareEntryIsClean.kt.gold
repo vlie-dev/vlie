@@ -1,0 +1,9 @@
+## Source
+//! expect: none
+enum class Status(val code: Int) {
+    ACTIVE;
+    constructor() : this(0)
+}
+
+## Diagnostics
+  (count: 0)

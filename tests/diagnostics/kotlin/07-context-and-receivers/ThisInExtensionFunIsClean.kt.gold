@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+fun String.ext() = this
+
+## Diagnostics
+  (count: 0)

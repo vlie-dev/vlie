@@ -1,0 +1,32 @@
+## Source
+class CaptureKeepsTypeVariable {
+    interface Node {}
+
+    interface Stream<T extends Node> {
+        T head();
+    }
+
+    <B> B first(Stream<? extends B> upstream) {
+        var head = upstream.head();
+        return head;
+    }
+
+    <B extends Node> B firstWithNarrowerBound(Stream<? extends B> upstream) {
+        var head = upstream.head();
+        return head;
+    }
+}
+
+## Inference: CaptureKeepsTypeVariable.first
+  186..195    " upstream"           Path                Stream<capture of T0! & Node!!!>!
+  186..202    " upstream.head()"    Call                capture of T0! & Node!!!
+  218..223    " head"               Path                T0! & Node!!
+  203..224    ""                    Return              Nothing
+  165..230    " {"                  Block               Unit
+
+## Inference: CaptureKeepsTypeVariable.firstWithNarrowerBound
+  328..337    " upstream"           Path                Stream<capture of T0!!>!
+  328..344    " upstream.head()"    Call                capture of T0!!
+  360..365    " head"               Path                T0!
+  345..366    ""                    Return              Nothing
+  307..372    " {"                  Block               Unit

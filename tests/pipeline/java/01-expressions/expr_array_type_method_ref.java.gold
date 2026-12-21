@@ -1,0 +1,181 @@
+## Source
+class C {
+    void m() {
+        java.util.function.IntFunction<Class<?>[]> v = Class[]::new;
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "C"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "m"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        8  "function"
+DOT                          1  "."
+IDENT                       11  "IntFunction"
+LT                           1  "<"
+IDENT                        5  "Class"
+LT                           1  "<"
+QUESTION                     1  "?"
+GT                           1  ">"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        1  "v"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        5  "Class"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+COLON_COLON                  2  "::"
+NEW_KW                       3  "new"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "java"
+              DOT "."
+              NAME_REF
+                IDENT "util"
+              DOT "."
+              NAME_REF
+                IDENT "function"
+              DOT "."
+              NAME_REF
+                IDENT "IntFunction"
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  ARRAY_TYPE
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "Class"
+                      TYPE_ARG_LIST
+                        LT "<"
+                        TYPE_ARG
+                          WILDCARD_TYPE
+                            QUESTION "?"
+                        GT ">"
+                    DIMENSIONS
+                      L_BRACKET "["
+                      R_BRACKET "]"
+                GT ">"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "v"
+              WHITESPACE " "
+              EQ "="
+              METHOD_REF_EXPR
+                ARRAY_TYPE
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "Class"
+                  DIMENSIONS
+                    L_BRACKET "["
+                    R_BRACKET "]"
+                COLON_COLON "::"
+                NEW_KW "new"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (C.m)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "v" @Some(CstPtr { range: 75..92, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 75..92, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [Name("java"), Name("util"), Name("function")], name: Name("IntFunction"), type_args: [Array { element: Named { qualifier: [], name: Name("Class"), type_args: [Wildcard { bound: None }], qualifier_args: [], nullable: Unknown } }], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 75..92, kind: DECLARATOR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::MethodRef(type_ref: Some(Array { element: Named { qualifier: [], name: Name("Class"), type_args: [], qualifier_args: [], nullable: Unknown } }), method: "new") @Some(CstPtr { range: 79..92, kind: METHOD_REF_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 22..99, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(1))
+}
+
+## Scopes (C.m)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## Inference: C.m
+  79..92      " Class[]::new"       MethodRef           (Int) -> Array<Class!>!
+  22..99      " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

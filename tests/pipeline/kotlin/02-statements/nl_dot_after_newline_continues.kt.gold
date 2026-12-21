@@ -1,0 +1,149 @@
+## Source
+fun f() {
+    val x = "hello"
+    .uppercase()
+    .trim()
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         5  "hello"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+DOT                          1  "."
+IDENT                        9  "uppercase"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+DOT                          1  "."
+IDENT                        4  "trim"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "x"
+        WHITESPACE " "
+        EQ "="
+        KT_CALL_EXPR
+          KT_DOT_EXPR
+            KT_CALL_EXPR
+              KT_DOT_EXPR
+                KT_STRING_TEMPLATE_EXPR
+                  WHITESPACE " "
+                  STRING_TEMPLATE_START "\""
+                  STRING_TEMPLATE_PART "hello"
+                  STRING_TEMPLATE_END "\""
+                NEWLINE "\n"
+                WHITESPACE "    "
+                DOT "."
+                KT_NAME_REF
+                  IDENT "uppercase"
+              KT_VALUE_ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            DOT "."
+            KT_NAME_REF
+              IDENT "trim"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            R_PAREN ")"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 9..58, kind: KT_PROPERTY_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..58, kind: KT_PROPERTY_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(3)), mut: false) @Some(CstPtr { range: 9..58, kind: KT_PROPERTY_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: String("hello") }) @None
+    Idx::<Expr<'_>>(1) = Expr::StringConcat([Idx::<Expr<'_>>(0)]) @Some(CstPtr { range: 21..29, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Call(recv: Idx::<Expr<'_>>(1), method: "uppercase", args: [], type_args: []) @Some(CstPtr { range: 21..46, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(2), method: "trim", args: [], type_args: []) @Some(CstPtr { range: 21..58, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..60, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## Inference: f
+  <no range>  <?>                   Literal             String
+  21..29      " \"hello\""          StringConcat        String
+  21..46      " \"hello\""          Call                String
+  21..58      " \"hello\""          Call                String
+  7..60       " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! `vlie-project`'s integration tests, built as one test binary so a change
+//! relinks one executable instead of one per file.
+//!
+//! The sync tests stand a shell script in for the build tool, so they run
+//! where a shell does.
+
+#[cfg(unix)]
+mod concurrency;
+#[cfg(unix)]
+mod freshness;
+#[cfg(unix)]
+mod snapshot;
+#[cfg(unix)]
+mod support;
+#[cfg(unix)]
+mod trust_gate;
+
+use vlie_project::{SyncError, SyncOptions, sync};
+
+/// REQ-8704: an Ant build is no build `vlie sync` reads, so a directory
+/// with only a `build.xml` gets no model.
+#[test]
+fn a_directory_with_only_an_ant_build_gets_no_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(
+        root.join("build.xml"),
+        r#"<project><javac srcdir="src"/></project>"#,
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+
+    let synced = sync(root, &SyncOptions::new(root.to_path_buf()));
+
+    assert!(matches!(synced, Err(SyncError::NoBuild)), "{synced:?}");
+    assert!(!root.join(".vlie/project.json").exists());
+}

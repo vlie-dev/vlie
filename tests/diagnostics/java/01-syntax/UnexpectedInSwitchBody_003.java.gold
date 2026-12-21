@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=684afde003df3174 compiler.err.expected3@2:44
+class Foo { void bar(int x) { switch (x) { ++ } } }
+                                        // ^^ J01042 operator-in-switch-body
+
+## Diagnostics
+  (count: 1)
+J01042    JUnexpectedInSwitchBody              This token cannot appear directly in a switch body. Use 'case' or 'default' labels.  2:44..2:46    "++"

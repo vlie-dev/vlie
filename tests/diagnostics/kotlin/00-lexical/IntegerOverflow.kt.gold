@@ -1,0 +1,7 @@
+## Source
+val n = 99999999999999999999
+     // ^^^^^^^^^^^^^^^^^^^^ K00016
+
+## Diagnostics
+  (count: 1)
+K00016    KIntegerOverflow                     integer number too large                            1:9..1:29     "99999999999999999999"

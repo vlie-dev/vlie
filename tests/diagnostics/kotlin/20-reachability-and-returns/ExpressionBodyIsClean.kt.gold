@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+fun twice(x: Int): Int = x
+
+## Diagnostics
+  (count: 0)

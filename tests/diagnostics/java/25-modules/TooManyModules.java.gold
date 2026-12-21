@@ -1,0 +1,12 @@
+## Source
+//! module-source-path: none
+//! verdict: javac 25.0.5 reject h=5bce031c5c2b39d1 compiler.err.too.many.modules@6:1
+// ===== file: p1/module-info.java =====
+module first {}
+// ===== file: p2/module-info.java =====
+module second {}
+//~^ J25038 two-descriptors-in-one-compilation
+
+## Diagnostics
+  (count: 1)
+J25038    TooManyModules                       This compilation already holds a module declaration, and without a module source path it compiles one module. Compile each module apart, or use a module source path.  6:1..6:7      "module"

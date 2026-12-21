@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=c2fa187739fba280 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@8:31
+// ===== file: a/Owner.java =====
+package a;
+class Owner { public static int VALUE = 1; }
+// ===== file: b/User.java =====
+package b;
+import a.*;
+class User { int f() { return Owner.VALUE; } }
+                           // ^^^^^ J06001 inaccessible-type-through-on-demand-import
+
+## Diagnostics
+  (count: 1)
+J06001    UnresolvedQualifierSegment           Cannot resolve the qualifier 'Owner'. Check the package or type name, add the dependency, or import the type.  8:31..8:36    "Owner"

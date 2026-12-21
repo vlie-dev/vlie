@@ -1,0 +1,24 @@
+## Source
+val `my
+//~^ K02026
+ // ^ K00033
+ // ^ K01009
+  // ^^ K01020
+identifier` = 1
+//~^ K01020
+       // ^ K00031
+       // ^ K01020
+         // ^ K01020
+           // ^ K01020
+
+## Diagnostics
+  (count: 9)
+K02026    KVariableWithNoTypeNoInitializer     A 'val' or 'var' needs either a declared type or an initializer. Add ': Type' or '= value'.  1:1..1:4      "val"
+K00033    KNewlineInBacktickIdentifier         newline inside backtick identifier                  1:5..1:6      "`"
+K01009    KExpectedIdentifier                  An identifier (name) is required here. Provide a valid name.  1:5..1:6      "`"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:6..1:8      "my"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  6:1..6:11     "identifier"
+K00031    KUnterminatedBacktickIdentifier      unterminated backtick identifier                    6:11..6:12    "`"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  6:11..6:12    "`"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  6:13..6:14    "="
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  6:15..6:16    "1"

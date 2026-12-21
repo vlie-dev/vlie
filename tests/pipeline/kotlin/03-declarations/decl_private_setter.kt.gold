@@ -1,0 +1,68 @@
+## Source
+var x: Int = 0
+  private set
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_VAR_KW                    3  "var"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+NEWLINE                      1  "\n"
+WHITESPACE                   2  "  "
+IDENT                        7  "private"
+WHITESPACE                   1  " "
+IDENT                        3  "set"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAR_KW "var"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "x"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "0"
+    KT_SETTER
+      KT_MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "  "
+        IDENT "private"
+      WHITESPACE " "
+      IDENT "set"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

@@ -1,0 +1,28 @@
+## Source
+//! verdict: javac 25.0.5 reject h=1a5236e3457078e7 compiler.err.cant.apply.symbols(-,kindname.method)@10:9 compiler.err.cant.apply.symbols(-,kindname.method)@15:9
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+class Use {
+    void get(Supplier<Integer> task) {}
+    void get(Function<Integer, Integer> task) {}
+
+    void run(int i) {
+        get(() -> { //~ J11002 completing-switch-lambda
+            switch (i) {
+                case 0: throw new IllegalStateException();
+            }
+        });
+        get(() -> { //~ J11002 completing-switch-lambda
+            switch (i) {
+                case 0: if (i == 0) break;
+                default: throw new IllegalArgumentException();
+            }
+        });
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J11002    NoApplicableOverload                 No suitable method 'get' found for 'get(lambda)'. Adjust the argument types, or add a matching overload.  10:9..14:11   "get(() -> { //~ J11002 completing-switch-lambda\n            switch (i) {\n                case 0: throw new IllegalStateException();\n            }\n        })"
+J11002    NoApplicableOverload                 No suitable method 'get' found for 'get(lambda)'. Adjust the argument types, or add a matching overload.  15:9..20:11   "get(() -> { //~ J11002 completing-switch-lambda\n            switch (i) {\n                case 0: if (i == 0) break;\n                default: throw new IllegalArgumentException();\n            }\n        })"

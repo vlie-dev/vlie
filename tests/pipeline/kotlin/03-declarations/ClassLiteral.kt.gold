@@ -1,0 +1,124 @@
+## Source
+fun intClass(): kotlin.reflect.KClass<Int> {
+    return Int::class
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        8  "intClass"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "kotlin"
+DOT                          1  "."
+IDENT                        7  "reflect"
+DOT                          1  "."
+IDENT                        6  "KClass"
+LT                           1  "<"
+IDENT                        3  "Int"
+GT                           1  ">"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+COLON_COLON                  2  "::"
+KT_CLASS_KW                  5  "class"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "intClass"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "kotlin"
+      DOT "."
+      KT_NAME_REF
+        IDENT "reflect"
+      DOT "."
+      KT_NAME_REF
+        IDENT "KClass"
+      KT_TYPE_ARG_LIST
+        LT "<"
+        KT_TYPE_PROJECTION
+          KT_USER_TYPE
+            KT_NAME_REF
+              IDENT "Int"
+        GT ">"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_CALLABLE_REF
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+          COLON_COLON "::"
+          KT_CLASS_KW "class"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (intClass)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["Int"] }) @Some(CstPtr { range: 55..59, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::MethodRef(recv: Idx::<Expr<'_>>(0), type_ref: None, method: "ref") @Some(CstPtr { range: 55..66, kind: KT_CALLABLE_REF })
+    Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 44..66, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(2)), ) @Some(CstPtr { range: 42..68, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (intClass)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## Inference: intClass
+  55..59      " Int"                Path                Int
+  55..66      " Int::class"         MethodRef           Object
+  44..66      ""                    Return              Nothing
+  42..68      " {"                  Block               Nothing
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

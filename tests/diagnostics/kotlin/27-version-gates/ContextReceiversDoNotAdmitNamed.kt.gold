@@ -1,0 +1,10 @@
+## Source
+//! language-version: 2.2
+//! options: -Xcontext-receivers
+//! verdict: kotlinc 2.4.20 reject h=eef1cdb80858d24f
+context(value: String) //~ K27006 named-parameter-on-receiver-flag
+fun consume() {}
+
+## Diagnostics
+  (count: 1)
+K27006    KContextReceiverBelowMinVersion      Context parameters require Kotlin 2.4+ for the stable form. Set 'languageVersion' to 2.4 or higher, or pass dependencies as explicit parameters.  4:1..4:23     "context(value: String)"

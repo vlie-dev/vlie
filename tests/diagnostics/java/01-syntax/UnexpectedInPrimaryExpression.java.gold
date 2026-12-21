@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=830b3aeb2888cdcb compiler.err.illegal.start.of.expr@2:28
+class C { void m() { foo(@A); } }
+                      // ^ J01059 annotation-as-argument
+//~^^ J06005
+
+## Diagnostics
+  (count: 2)
+J06005    UnresolvedMethod                     Cannot find method 'foo'. Check the name, the argument types, or the receiver's type.  2:22..2:29    "foo(@A)"
+J01059    JUnexpectedInPrimaryExpression       This token cannot start or continue a primary expression. Provide a valid literal, name, or parenthesized expression.  2:26..2:28    "@A"
+          reported  2:28

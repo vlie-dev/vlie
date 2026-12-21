@@ -1,0 +1,23 @@
+## Source
+//! tests: J30005 class-of-a-larger-compact-profile
+//! release: 8
+//! compilation: J33005 J33006 J33007
+//! options: -profile compact1
+//! verdict: javac 25.0.5 reject h=98035ea667782811 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.err.not.in.profile@6:16 compiler.err.not.in.profile@10:5
+import java.sql.Connection;
+//~^ J30005 class-of-a-larger-compact-profile
+
+class NotInProfile_larger_profile {
+    Connection connection;
+    //~^ J30005 class-of-a-larger-compact-profile
+}
+
+## Diagnostics
+  (count: 2)
+J30005    NotInProfile                         'java.sql.Connection' is not in profile 'compact1', which this compilation is limited to. Use a class of that profile, or compile for a larger one.  6:16..6:27    ".Connection"
+J30005    NotInProfile                         'java.sql.Connection' is not in profile 'compact1', which this compilation is limited to. Use a class of that profile, or compile for a larger one.  10:5..10:15   "Connection"
+
+## Compilation diagnostics
+J33005 Source level 8 is obsolete, and a future javac will refuse it. Compile at a newer level.
+J33006 Target level 8 is obsolete, and a future javac will refuse it. Compile for a newer release.
+J33007 This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.

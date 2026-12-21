@@ -1,0 +1,7 @@
+## Source
+fun compute(): Int = missingHelper()
+                  // ^^^^^^^^^^^^^^^ K06004
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'missingHelper'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  1:22..1:37    "missingHelper()"

@@ -1,0 +1,690 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! `cargo xtask oracle` — compare `vlie check` with `javac` and `kotlinc`
+//! on the same files (ADR-0395).
+//!
+//! The oracle copies the given Java and Kotlin files into a scratch
+//! directory under `target/oracle`, compiles them in one `javac -Xlint:all`
+//! run per set of distinct file names and one `kotlinc` run, runs
+//! `vlie check` at warning level on the copy inside a generated
+//! `.vlie/project.json`, and writes one report that pairs the errors and
+//! warnings by file and line. It reads its inputs where they are and copies
+//! nothing into the repository.
+
+mod examples;
+mod keymap;
+mod kotlin_testdata;
+mod parse;
+mod project;
+mod report;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result, bail};
+use clap::Args;
+use rayon::prelude::*;
+use vlie_project::sync::{
+    DependencyConfig, ModuleConfig, ProjectConfig, SourceRootConfig, write_project_config,
+};
+use walkdir::WalkDir;
+
+pub(crate) use keymap::KeyMap;
+use parse::{ToolDiagnostic, parse_javac_line, parse_kotlinc_line, parse_version, parse_vlie_line};
+
+/// The `-Xdiags:` option that gives a javac run of the oracle the form of
+/// method resolution errors javac gives under `args`, the compilation's own
+/// arguments: the build's, or an example's options. `Resolve`'s constructor
+/// sets `compactMethodDiags` under `-Xdiags:compact`, or with no `-Xdiags:`
+/// and no `-XDrawDiagnostics`; the oracle's runs print diagnostics in a form
+/// of their own, `-XDrawDiagnostics` in a project's run, so each run names
+/// the form explicitly, read by the rule the analysis reads it by
+/// (`vlie_salsa::JavacOptions`), and javac and Vlie compare the same form
+/// (SPC-0815, ADR-0586).
+pub(crate) fn diagnostics_form(args: &[String]) -> &'static str {
+    if vlie_salsa::JavacOptions::parse(args).compact_method_diags() {
+        "-Xdiags:compact"
+    } else {
+        "-Xdiags:verbose"
+    }
+}
+
+/// The `.vlie.toml` each generated project carries. It turns every lint on,
+/// so each warning that mirrors a compiler warning is reported, and the
+/// oracle passes it with `--config` so no `.vlie.toml` above the scratch
+/// directory changes what Vlie reports. The file names every javac warning
+/// at its default level, as `-Xlint:all` turns on each category, because
+/// only a `[lint.rules]` entry turns a warning on whatever the compilation's
+/// own `-Xlint` options and release say (ADR-0670). A diagnostic javac reports only
+/// under an option of its own names that option as its category, such as
+/// `-XDfind=diamond` or `-Xdoclint`, and stays off, because `-Xlint:all`
+/// doesn't turn it on.
+fn all_lints_toml() -> String {
+    lints_toml(&[], &[])
+}
+
+/// [`all_lints_toml`] with the javac lint categories in `disabled` off, as
+/// `-Xlint:-<category>` turns one off after `-Xlint:all`, and each
+/// diagnostic whose category is one of the javac `options` on, as javac
+/// reports it under that option or the option with a value,
+/// `-Xdoclint:all/private`.
+fn lints_toml(disabled: &[String], options: &[String]) -> String {
+    let mut toml = String::from("[lint]\nenabled = true\n\n[lint.rules]\n");
+    for kind in vlie_common::DiagnosticKind::ALL {
+        let Some(category) = kind.javac_lint() else {
+            continue;
+        };
+        let passed = options
+            .iter()
+            .any(|o| o == category || o.starts_with(&format!("{category}:")));
+        if disabled.iter().any(|d| d == category) || (category.starts_with('-') && !passed) {
+            if kind.configurable() {
+                toml.push_str(&format!("{} = \"off\"\n", kind.code()));
+            }
+        } else if kind.configurable() {
+            let level = match kind.default_severity() {
+                vlie_common::Severity::Error => "error",
+                vlie_common::Severity::Warning => "warning",
+                vlie_common::Severity::Information => "information",
+                vlie_common::Severity::Hint => "hint",
+            };
+            toml.push_str(&format!("{} = \"{level}\"\n", kind.code()));
+        }
+    }
+    toml
+}
+
+#[derive(Args)]
+pub struct OracleArgs {
+    /// Files or directories holding the Java and Kotlin sources to compare,
+    /// or with `--project` the synced projects to compare whole.
+    #[arg(required = true)]
+    paths: Vec<PathBuf>,
+    /// Compare each path as a whole project: every module compilation its
+    /// `.vlie/project.json` names, with javac run as the build runs it, at
+    /// javac's default lints and at `-Xlint:all` (ADR-0416).
+    #[arg(long, conflicts_with_all = ["kotlin_testdata", "isolate"])]
+    project: bool,
+    /// The JDK home whose javac `--project` and `--javac-examples` run. It
+    /// must be the version
+    /// `tests/oracle/reference.toml` pins; without it, the oracle finds one
+    /// installed or downloads it into the user cache.
+    #[arg(long)]
+    java: Option<PathBuf>,
+    /// Treat the one path as javac's diagnostic examples directory,
+    /// `test/langtools/tools/javac/diags/examples`, and compile each example
+    /// at the options its comments name (ADR-0394, ADR-0395).
+    #[arg(long, conflicts_with_all = ["project", "kotlin_testdata", "isolate"])]
+    javac_examples: bool,
+    /// Treat the inputs as Kotlin compiler diagnostic tests: strip their
+    /// `<!NAME!>` markers, split `// FILE:` / `// MODULE:` bundles (including
+    /// mixed `.kt` and `.java` tests), and honor compiler directives
+    /// (REQ-9707, REQ-9713).
+    #[arg(long)]
+    kotlin_testdata: bool,
+    /// Which subset of `--kotlin-testdata` tests to run: `all`, `kotlin`
+    /// (pure Kotlin), or `mixed` (tests holding both `.kt` and `.java` files).
+    #[arg(long, value_enum, default_value_t = kotlin_testdata::KotlinSuite::All)]
+    suite: kotlin_testdata::KotlinSuite,
+    /// With `--kotlin-testdata`, run only shard `K` of `N` (`K/N`): every
+    /// `N`th matching test, starting with the `K`th, in file-name order, so
+    /// `N` runs on separate machines cover the suite once between them.
+    #[arg(long, default_value_t = kotlin_testdata::Shard::ALL, requires = "kotlin_testdata")]
+    shard: kotlin_testdata::Shard,
+    /// Analyze each file on its own: one generated project per file for Vlie
+    /// and one compiler run per file. On by default with `--kotlin-testdata`,
+    /// because each compiler test is written to compile alone.
+    #[arg(long)]
+    isolate: bool,
+    /// The `vlie` binary to run. Defaults to `target/release/vlie`, then
+    /// `target/debug/vlie`.
+    #[arg(long)]
+    vlie: Option<PathBuf>,
+    /// Where to write the JSON report.
+    #[arg(long, default_value = "target/oracle/report.json")]
+    out: PathBuf,
+}
+
+/// One input file copied into the scratch directory.
+struct Staged {
+    /// The name the report uses, relative to the scratch source root.
+    name: String,
+    /// The copy's absolute path.
+    path: PathBuf,
+    /// The generated project the copy belongs to.
+    project: PathBuf,
+    /// The source root of the copy's module: one module per input, so an
+    /// input sees no other input's types (ADR-0387).
+    root: PathBuf,
+    java: bool,
+}
+
+/// One generated project and the staged files in it.
+struct Project<'a> {
+    dir: &'a Path,
+    /// The source root of each module, one per input, in staging order.
+    roots: Vec<&'a Path>,
+    files: Vec<&'a Staged>,
+}
+
+pub fn run(args: OracleArgs) -> Result<()> {
+    let root = workspace_root()?;
+    let vlie = find_vlie(&root, args.vlie.as_deref())?;
+    if args.project {
+        let version = crate::jdk::pinned_version(&root)?;
+        let jdk = crate::jdk::reference_jdk(args.java.as_deref(), &version)?;
+        let out = root.join("target/oracle/project");
+        return project::run(&args.paths, &jdk, &version, &vlie, &out);
+    }
+    if args.javac_examples {
+        let [dir] = args.paths.as_slice() else {
+            bail!("--javac-examples takes one directory, javac's diags/examples");
+        };
+        let version = crate::jdk::pinned_version(&root)?;
+        let jdk = crate::jdk::reference_jdk(args.java.as_deref(), &version)?;
+        let out = root.join("target/oracle/examples/report.json");
+        let work = root.join("target/oracle/examples/run");
+        let helper = root.join(crate::verdict::HELPER);
+        return examples::run(dir, &jdk, &version, &vlie, &helper, &work, &out);
+    }
+    if args.kotlin_testdata {
+        let out = if args.out.is_absolute() {
+            args.out.clone()
+        } else {
+            root.join(&args.out)
+        };
+        let work = root.join("target/oracle/kotlin-testdata");
+        return kotlin_testdata::run(&args.paths, args.suite, args.shard, &vlie, &work, &out);
+    }
+    let work = root.join("target/oracle/run");
+    if work.exists() {
+        fs::remove_dir_all(&work).with_context(|| format!("clearing {}", work.display()))?;
+    }
+    fs::create_dir_all(&work)?;
+
+    let isolate = args.isolate;
+    let staged = stage_inputs(&args.paths, &work, isolate)?;
+    if staged.is_empty() {
+        bail!("no .java or .kt files under the given paths");
+    }
+    let stdlib = if staged.iter().any(|s| !s.java) {
+        Some(kotlin_stdlib()?)
+    } else {
+        None
+    };
+    let projects = group_projects(&staged);
+    for project in &projects {
+        write_project(project, stdlib.as_ref())?;
+    }
+
+    let version = crate::jdk::pinned_version(&root)?;
+    let javac = if staged.iter().any(|s| s.java) {
+        Some(crate::jdk::javac(&crate::jdk::reference_jdk(
+            args.java.as_deref(),
+            &version,
+        )?))
+    } else {
+        None
+    };
+    let compiler = run_compilers(&work, &staged, isolate, javac.as_deref())?;
+    let vlie_diagnostics = run_vlie(&vlie, &projects, stdlib.as_ref().map(|s| s.jar.as_path()))?;
+
+    let mut versions = BTreeMap::new();
+    versions.insert(
+        "javac".to_string(),
+        if javac.is_some() {
+            version
+        } else {
+            "not run".to_string()
+        },
+    );
+    versions.insert(
+        "kotlinc".to_string(),
+        tool_version("kotlinc", &["-version"]),
+    );
+
+    let key_map = KeyMap::from_descriptors();
+    let names: Vec<String> = staged.iter().map(|s| s.name.clone()).collect();
+    let report = report::compare(&names, &compiler, &vlie_diagnostics, &key_map, versions);
+
+    let out = if args.out.is_absolute() {
+        args.out
+    } else {
+        root.join(&args.out)
+    };
+    if let Some(parent) = out.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&out, serde_json::to_string_pretty(&report)?)
+        .with_context(|| format!("writing {}", out.display()))?;
+
+    let s = &report.summary;
+    println!(
+        "oracle: {} file(s); javac {}; kotlinc {}",
+        names.len(),
+        report
+            .versions
+            .get("javac")
+            .map_or("unknown", String::as_str),
+        report
+            .versions
+            .get("kotlinc")
+            .map_or("unknown", String::as_str)
+    );
+    println!(
+        "acceptance: {} agree, {} false positive, {} false negative ({} file(s) the compiler accepts form the false-positive measure)",
+        s.acceptance_agree,
+        s.acceptance_false_positive,
+        s.acceptance_false_negative,
+        s.files_compiler_accepts
+    );
+    println!(
+        "position: {} paired, {} compiler only, {} Vlie only",
+        s.position_paired, s.position_compiler_only, s.position_vlie_only
+    );
+    println!(
+        "code: {} match, {} differ, {} unmapped ({} distinct compiler key(s) no descriptor names)",
+        s.code_match,
+        s.code_differ,
+        s.code_unmapped,
+        report.unmapped_keys.len()
+    );
+    println!(
+        "level: {} agree, {} false positive (compiler warns, Vlie errs), {} false negative (compiler errs, Vlie warns)",
+        s.level_agree, s.level_false_positive, s.level_false_negative
+    );
+    println!(
+        "vlie-only: {} diagnostic(s) with no compiler counterpart, outside every figure",
+        report.vlie_only.len()
+    );
+    println!("report: {}", out.display());
+    Ok(())
+}
+
+pub(crate) fn workspace_root() -> Result<PathBuf> {
+    Ok(Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .context("locating workspace root from CARGO_MANIFEST_DIR")?
+        .to_path_buf())
+}
+
+/// Finds the `vlie` binary. A given path is made absolute against the
+/// current directory, because `vlie` runs from each generated project's
+/// directory and a relative path would name a file there.
+fn find_vlie(root: &Path, given: Option<&Path>) -> Result<PathBuf> {
+    if let Some(path) = given {
+        return fs::canonicalize(path)
+            .with_context(|| format!("no vlie binary at {}", path.display()));
+    }
+    for candidate in ["target/release/vlie", "target/debug/vlie"] {
+        let path = root.join(candidate);
+        if path.exists() {
+            return Ok(path);
+        }
+    }
+    bail!("no vlie binary found — run `cargo build -p vlie` first, or pass --vlie")
+}
+
+/// Copies every Java and Kotlin file under `paths` into a generated project
+/// under `work`, keeping each file's path relative to the input it came
+/// from. Without `isolate`, every file goes into one project at `work`; with
+/// it, each file gets a project of its own, because a module in a shared
+/// project still sees its sibling modules, and an input written to compile
+/// alone would then resolve names from another input.
+fn stage_inputs(paths: &[PathBuf], work: &Path, isolate: bool) -> Result<Vec<Staged>> {
+    let mut staged = Vec::new();
+    for (index, input) in paths.iter().enumerate() {
+        let base = if input.is_file() {
+            input.parent().unwrap_or(Path::new("."))
+        } else {
+            input.as_path()
+        };
+        for entry in WalkDir::new(input).sort_by_file_name() {
+            let entry = entry.with_context(|| format!("reading {}", input.display()))?;
+            let path = entry.path();
+            let java = match path.extension().and_then(|e| e.to_str()) {
+                Some("java") => true,
+                Some("kt") => false,
+                _ => continue,
+            };
+            let text =
+                fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+            let rel = path.strip_prefix(base).unwrap_or(path);
+            let rel = if paths.len() > 1 {
+                Path::new(&index.to_string()).join(rel)
+            } else {
+                rel.to_path_buf()
+            };
+            let project = if isolate {
+                work.join("projects").join(format!("p{}", staged.len()))
+            } else {
+                work.to_path_buf()
+            };
+            let target = project.join("src").join(&rel);
+            let root = if !isolate && paths.len() > 1 {
+                project.join("src").join(index.to_string())
+            } else {
+                project.join("src")
+            };
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&target, text)?;
+            staged.push(Staged {
+                name: rel.to_string_lossy().replace('\\', "/"),
+                path: target,
+                project,
+                root,
+                java,
+            });
+        }
+    }
+    Ok(staged)
+}
+
+/// Groups the staged files by their generated project, in staging order.
+fn group_projects(staged: &[Staged]) -> Vec<Project<'_>> {
+    let mut projects: Vec<Project<'_>> = Vec::new();
+    for file in staged {
+        match projects.iter_mut().find(|p| p.dir == file.project) {
+            Some(project) => {
+                if !project.roots.contains(&file.root.as_path()) {
+                    project.roots.push(&file.root);
+                }
+                project.files.push(file);
+            }
+            None => projects.push(Project {
+                dir: &file.project,
+                roots: vec![&file.root],
+                files: vec![file],
+            }),
+        }
+    }
+    projects
+}
+
+/// The Kotlin standard library of the `kotlinc` the oracle runs.
+struct KotlinStdlib {
+    jar: PathBuf,
+    version: String,
+}
+
+/// Finds `kotlin-stdlib.jar` in the `lib` directory of the `kotlinc` on
+/// `PATH`, following symbolic links to the install, so Vlie analyzes each
+/// Kotlin input against the standard library kotlinc compiles it against
+/// (REQ-9723).
+fn kotlin_stdlib() -> Result<KotlinStdlib> {
+    let path = std::env::var_os("PATH").context("PATH is not set, so kotlinc can't be found")?;
+    let kotlinc = std::env::split_paths(&path)
+        .map(|dir| dir.join("kotlinc"))
+        .find(|candidate| candidate.is_file())
+        .context("kotlinc is not on PATH")?;
+    let real =
+        fs::canonicalize(&kotlinc).with_context(|| format!("resolving {}", kotlinc.display()))?;
+    let home = real
+        .parent()
+        .and_then(Path::parent)
+        .with_context(|| format!("{} is not inside a kotlinc install", real.display()))?;
+    let jar = home.join("lib").join("kotlin-stdlib.jar");
+    if !jar.is_file() {
+        bail!(
+            "no Kotlin standard library at {} for kotlinc at {}; put the bin directory of a kotlinc install on PATH",
+            jar.display(),
+            real.display()
+        );
+    }
+    let version = fs::read_to_string(home.join("build.txt"))
+        .map(|text| text.trim().to_string())
+        .unwrap_or_else(|_| "unknown".to_string());
+    Ok(KotlinStdlib { jar, version })
+}
+
+/// Writes a project model so `vlie check` treats the copy as a project with
+/// a complete classpath; a bare directory hides resolution errors. The
+/// project has one module per input, holding its source root, with no edge
+/// between them, so one run reports what a run per input reports
+/// (ADR-0387), with kotlinc's standard library on each module's classpath
+/// when the run has Kotlin inputs, and a `.vlie.toml` that turns every lint
+/// on.
+fn write_project(project: &Project<'_>, stdlib: Option<&KotlinStdlib>) -> Result<()> {
+    let source_root = |root: &Path, language: &str| SourceRootConfig {
+        path: root.to_string_lossy().into_owned(),
+        kind: "source".to_string(),
+        language: Some(language.to_string()),
+        generated: false,
+        package_prefix: None,
+        excludes: Vec::new(),
+    };
+    let dependencies: Vec<DependencyConfig> = stdlib
+        .map(|stdlib| DependencyConfig {
+            id: format!("org.jetbrains.kotlin:kotlin-stdlib:{}", stdlib.version),
+            group: "org.jetbrains.kotlin".to_string(),
+            artifact: "kotlin-stdlib".to_string(),
+            version: stdlib.version.clone(),
+            classifier: None,
+            path: stdlib.jar.to_string_lossy().into_owned(),
+            source_path: None,
+            scope: "compile".to_string(),
+            direct: true,
+        })
+        .into_iter()
+        .collect();
+    let config = ProjectConfig {
+        module_edges_complete: None,
+        included_builds: Vec::new(),
+        failed_builds: Vec::new(),
+        build_files: None,
+        version: 1,
+        synced_at: None,
+        build_system: Some("oracle".to_string()),
+        working_set: Vec::new(),
+        modules: project
+            .roots
+            .iter()
+            .enumerate()
+            .map(|(index, root)| ModuleConfig {
+                id: format!(":oracle{index}"),
+                display_name: Some(format!("oracle{index}")),
+                path: Some(root.to_string_lossy().into_owned()),
+                source_roots: vec![source_root(root, "java"), source_root(root, "kotlin")],
+                dependencies: dependencies.clone(),
+                dependency_refs: Vec::new(),
+                module_deps: Vec::new(),
+                compiler: None,
+                compilations: Vec::new(),
+                java_module: None,
+                declared_java_module: None,
+                coordinates: None,
+                exported_classpath: Vec::new(),
+                unresolved_dependencies: Vec::new(),
+            })
+            .collect(),
+        jar_pool: Vec::new(),
+    };
+    write_project_config(project.dir, &config).context("writing .vlie/project.json")?;
+    let toml = project.dir.join(".vlie.toml");
+    fs::write(&toml, all_lints_toml()).with_context(|| format!("writing {}", toml.display()))
+}
+
+/// Splits the files into compiler runs and runs them in parallel.
+///
+/// With `isolate`, each file is its own run. Otherwise Java files share runs
+/// as far as their file names allow, because `-XDrawDiagnostics` prints a
+/// file name without its directory, and Kotlin files share one run.
+fn run_compilers(
+    work: &Path,
+    staged: &[Staged],
+    isolate: bool,
+    javac: Option<&Path>,
+) -> Result<Vec<ToolDiagnostic>> {
+    let mut batches: Vec<(bool, Vec<&Staged>)> = Vec::new();
+    for file in staged {
+        let shared = (!isolate).then(|| {
+            batches.iter().position(|(java, batch)| {
+                *java == file.java
+                    && (!file.java
+                        || batch
+                            .iter()
+                            .all(|other| other.path.file_name() != file.path.file_name()))
+            })
+        });
+        match shared.flatten() {
+            Some(index) => batches[index].1.push(file),
+            None => batches.push((file.java, vec![file])),
+        }
+    }
+
+    let results: Vec<Result<Vec<ToolDiagnostic>>> = batches
+        .par_iter()
+        .enumerate()
+        .map(|(index, (java, batch))| {
+            let classes = work.join("classes").join(index.to_string());
+            fs::create_dir_all(&classes)?;
+            if *java {
+                run_javac(javac.context("a Java batch needs javac")?, &classes, batch)
+            } else {
+                run_kotlinc(&classes, batch)
+            }
+        })
+        .collect();
+    let mut diagnostics = Vec::new();
+    for result in results {
+        diagnostics.extend(result?);
+    }
+    Ok(diagnostics)
+}
+
+/// Runs `javac -Xlint:all` over files whose names are distinct, so every
+/// warning javac can give is reported and compared.
+fn run_javac(javac: &Path, classes: &Path, batch: &[&Staged]) -> Result<Vec<ToolDiagnostic>> {
+    let output = Command::new(javac)
+        .args([
+            "-XDrawDiagnostics",
+            "-Xlint:all",
+            "-proc:none",
+            "-Xmaxerrs",
+            "1000000",
+            "-Xmaxwarns",
+            "1000000",
+            "-d",
+        ])
+        .arg(classes)
+        .args(batch.iter().map(|s| &s.path))
+        .output()
+        .with_context(|| format!("running {}", javac.display()))?;
+    let mut diagnostics = Vec::new();
+    for line in String::from_utf8_lossy(&output.stderr).lines() {
+        if let Some(mut diagnostic) = parse_javac_line(line)
+            && let Some(file) = batch.iter().find(|s| {
+                s.path
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy() == diagnostic.file)
+            })
+        {
+            diagnostic.file = file.name.clone();
+            diagnostics.push(diagnostic);
+        }
+    }
+    Ok(diagnostics)
+}
+
+/// Runs `kotlinc` with its default flags over Kotlin files.
+fn run_kotlinc(classes: &Path, batch: &[&Staged]) -> Result<Vec<ToolDiagnostic>> {
+    let output = Command::new("kotlinc")
+        .arg("-Xrender-internal-diagnostic-names")
+        .arg("-d")
+        .arg(classes)
+        .args(batch.iter().map(|s| &s.path))
+        .output()
+        .context("running kotlinc — is it on PATH?")?;
+    let mut diagnostics = Vec::new();
+    for line in String::from_utf8_lossy(&output.stderr).lines() {
+        if let Some(mut diagnostic) = parse_kotlinc_line(line)
+            && let Some(file) = find_staged(batch, &diagnostic.file)
+        {
+            diagnostic.file = file.name.clone();
+            diagnostics.push(diagnostic);
+        }
+    }
+    Ok(diagnostics)
+}
+
+/// Finds the staged file a tool's printed path names. A tool may print the
+/// path absolute, relative to its working directory or relative to the
+/// project root, so a path is matched by its trailing components.
+fn find_staged<'a>(staged: &[&'a Staged], printed: &str) -> Option<&'a Staged> {
+    let printed = printed.replace('\\', "/");
+    staged.iter().copied().find(|s| {
+        s.path
+            .to_string_lossy()
+            .replace('\\', "/")
+            .ends_with(&printed)
+    })
+}
+
+/// Runs `vlie check` at warning level on each generated project, in
+/// parallel, and names each diagnostic by its staged file.
+///
+/// `KOTLIN_STDLIB` points Vlie's own standard library detection at the jar
+/// the project model names, so Vlie loads no second copy from elsewhere.
+/// With several projects each run gets one analysis thread, because the runs
+/// already execute in parallel.
+fn run_vlie(
+    vlie: &Path,
+    projects: &[Project<'_>],
+    stdlib: Option<&Path>,
+) -> Result<Vec<ToolDiagnostic>> {
+    let jobs = if projects.len() > 1 { "1" } else { "0" };
+    let results: Vec<Result<Vec<ToolDiagnostic>>> = projects
+        .par_iter()
+        .map(|project| {
+            let mut command = Command::new(vlie);
+            command
+                .args(["check", "--format", "json", "--min-severity", "warning"])
+                .args(["--jobs", jobs])
+                .arg("--config")
+                .arg(project.dir.join(".vlie.toml"))
+                .arg(project.dir)
+                .current_dir(project.dir);
+            if let Some(stdlib) = stdlib {
+                command.env("KOTLIN_STDLIB", stdlib);
+            }
+            let output = command
+                .output()
+                .with_context(|| format!("running {}", vlie.display()))?;
+            let mut diagnostics = Vec::new();
+            for line in String::from_utf8_lossy(&output.stdout).lines() {
+                if let Some(mut diagnostic) = parse_vlie_line(line)
+                    && let Some(file) = find_staged(&project.files, &diagnostic.file)
+                {
+                    diagnostic.file = file.name.clone();
+                    diagnostics.push(diagnostic);
+                }
+            }
+            Ok(diagnostics)
+        })
+        .collect();
+    let mut diagnostics = Vec::new();
+    for result in results {
+        diagnostics.extend(result?);
+    }
+    Ok(diagnostics)
+}
+
+fn tool_version(tool: &str, args: &[&str]) -> String {
+    match Command::new(tool).args(args).output() {
+        Ok(output) => {
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            parse_version(&text).unwrap_or_else(|| "unknown".to_string())
+        }
+        Err(_) => "not found".to_string(),
+    }
+}

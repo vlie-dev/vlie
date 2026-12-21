@@ -1,0 +1,45 @@
+## Source
+object Singleton {}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_OBJECT_KW                 6  "object"
+WHITESPACE                   1  " "
+IDENT                        9  "Singleton"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_OBJECT_DECL
+    KT_OBJECT_KW "object"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Singleton"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

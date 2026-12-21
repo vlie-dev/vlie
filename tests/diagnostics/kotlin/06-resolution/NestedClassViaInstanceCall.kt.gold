@@ -1,0 +1,13 @@
+## Source
+class Container {
+    class Item
+}
+
+fun make(c: Container) {
+    c.Item()
+ // ^^^^^^^^ K06006
+}
+
+## Diagnostics
+  (count: 1)
+K06006    KNestedClassViaInstance              Nested class 'Item' accessed via an instance reference. Qualify it with the class name: 'Container.Item'.  6:5..6:13     "c.Item()"

@@ -1,0 +1,1003 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! VlieDatabase struct and Db trait implementation.
+
+mod rebuild;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+use dashmap::DashMap;
+use parking_lot::Mutex;
+use salsa::{Database, Setter};
+use vlie_common::FileId;
+
+use crate::{
+    AvailabilityLevel, ClasspathCompleteness, ClasspathInput, CompilerOptions, CompletionStats,
+    DefaultBuild, DiagnosticsConfig, FileCompilations, IncrementalParseCache, LanguageVersions,
+    ModuleAssignments, ModulePlacements, ProjectConfig, SourceFile, SourcePaths, Workspace,
+};
+
+/// A source file's input handle and the durability its text was last set
+/// at. Salsa keeps a field's durability only to report a write and gives no
+/// way to read it back, so the database records it here for a rebuild to
+/// give each file the durability it had (ADR-0871).
+#[derive(Copy, Clone)]
+struct FileSlot {
+    file: SourceFile,
+    durability: salsa::Durability,
+}
+
+#[salsa::db]
+pub struct VlieDatabase {
+    storage: salsa::Storage<Self>,
+    files: Arc<DashMap<FileId, FileSlot>>,
+    availability: Arc<AtomicU8>,
+    parse_cache: Arc<IncrementalParseCache>,
+    /// The handles of the singleton inputs, which every database built by
+    /// [`VlieDatabase::from_storage`] has.
+    handles: Option<Handles>,
+}
+
+/// The handles of the database's singleton inputs, each `None` until set.
+///
+/// They live in a Salsa input of their own, so a query that reads a handle,
+/// or reads that it isn't set yet, depends on it and runs again when the
+/// handle is set or replaced (REQ-0400). Held in plain fields, a query that
+/// ran before indexing set the workspace kept its empty answer for the whole
+/// session. The handles change only when the workspace loads, so they're
+/// `HIGH` durability, and a keystroke never revalidates what reads them.
+#[salsa::input]
+struct Handles {
+    #[returns(copy)]
+    classpath: Option<ClasspathInput>,
+    #[returns(copy)]
+    project_config: Option<ProjectConfig>,
+    #[returns(copy)]
+    workspace: Option<Workspace>,
+    #[returns(copy)]
+    language_versions: Option<LanguageVersions>,
+    #[returns(copy)]
+    module_assignments: Option<ModuleAssignments>,
+    #[returns(copy)]
+    file_compilations: Option<FileCompilations>,
+    #[returns(copy)]
+    completion_stats: Option<CompletionStats>,
+    #[returns(copy)]
+    classpath_completeness: Option<ClasspathCompleteness>,
+    #[returns(copy)]
+    default_build: Option<DefaultBuild>,
+    #[returns(copy)]
+    module_placements: Option<ModulePlacements>,
+    #[returns(copy)]
+    source_paths: Option<SourcePaths>,
+    #[returns(copy)]
+    compiler_options: Option<CompilerOptions>,
+    #[returns(copy)]
+    external_diagnostics: Option<crate::ExternalDiagnostics>,
+    #[returns(copy)]
+    diagnostics_config: Option<DiagnosticsConfig>,
+    #[returns(copy)]
+    extension_set: Option<crate::ExtensionSet>,
+    #[returns(copy)]
+    extension_config_files: Option<crate::ExtensionConfigFiles>,
+}
+
+impl VlieDatabase {
+    pub fn new() -> Self {
+        Self::from_storage(salsa::Storage::new(None))
+    }
+
+    pub fn with_logs(logs: Arc<Mutex<Option<Vec<String>>>>) -> Self {
+        Self::from_storage(salsa::Storage::new(Some(Box::new({
+            move |event| {
+                let mut guard = logs.lock();
+                if let Some(logs) = guard.as_mut()
+                    && let salsa::EventKind::WillExecute { .. } = event.kind
+                {
+                    logs.push(format!("Event: {event:?}"));
+                }
+            }
+        }))))
+    }
+
+    /// A database over `storage`, with every singleton handle unset.
+    fn from_storage(storage: salsa::Storage<Self>) -> Self {
+        let mut db = Self {
+            storage,
+            files: Arc::new(DashMap::new()),
+            availability: Arc::new(AtomicU8::new(AvailabilityLevel::Lexical as u8)),
+            parse_cache: Arc::new(IncrementalParseCache::new()),
+            handles: None,
+        };
+        let handles = Handles::builder(
+            None, None, None, None, None, None, None, None, None, None, None, None, None, None,
+            None, None,
+        )
+        .durability(salsa::Durability::HIGH)
+        .new(&db);
+        db.handles = Some(handles);
+        db
+    }
+
+    /// The singleton handles, set by [`VlieDatabase::from_storage`].
+    fn handles(&self) -> Option<Handles> {
+        self.handles
+    }
+
+    pub fn gc_sweep(&mut self) {
+        self.trigger_lru_eviction();
+    }
+
+    pub fn lookup_file(&self, id: FileId) -> Option<crate::SourceFile> {
+        self.files.get(&id).map(|entry| entry.value().file)
+    }
+
+    /// The durability `id`'s text was last set at, `LOW`, Salsa's default,
+    /// until [`VlieDatabase::set_file_durability`] says otherwise; `None`
+    /// for a file the database doesn't hold.
+    pub fn file_durability(&self, id: FileId) -> Option<salsa::Durability> {
+        self.files.get(&id).map(|entry| entry.value().durability)
+    }
+
+    pub fn availability(&self) -> AvailabilityLevel {
+        AvailabilityLevel::from_u8(self.availability.load(Ordering::Acquire))
+    }
+
+    /// Registers `file` under `id` at `LOW`, the durability
+    /// [`SourceFile::new`] gives a new handle, until
+    /// [`VlieDatabase::set_file_durability`] records its first write.
+    pub fn insert_file(&mut self, id: FileId, file: crate::SourceFile) {
+        self.files.insert(
+            id,
+            FileSlot {
+                file,
+                durability: salsa::Durability::LOW,
+            },
+        );
+    }
+
+    /// Records that `id`'s text was set at `durability`, which a rebuild
+    /// gives it again.
+    pub fn set_file_durability(&mut self, id: FileId, durability: salsa::Durability) {
+        if let Some(mut slot) = self.files.get_mut(&id) {
+            slot.durability = durability;
+        }
+    }
+
+    pub fn remove_file(&mut self, id: &FileId) {
+        self.files.remove(id);
+    }
+
+    /// Advance availability to `level`. Ignores the call if `level` is below the current value.
+    ///
+    /// Availability is monotonic: it only ever increases. The spec invariant (#5 in
+    /// salsa-database.md §3) requires that availability never regresses, because request
+    /// handlers gate features on the current level and assume it stays >= what they observed.
+    pub fn set_availability(&mut self, level: AvailabilityLevel) {
+        let new = level.as_u8();
+        let mut current = self.availability.load(Ordering::Relaxed);
+        loop {
+            if new <= current {
+                return;
+            }
+            match self.availability.compare_exchange_weak(
+                current,
+                new,
+                Ordering::Release,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return,
+                Err(actual) => current = actual,
+            }
+        }
+    }
+
+    /// Returns the shared incremental parse cache used for open-file reparsing.
+    pub fn parse_cache(&self) -> &IncrementalParseCache {
+        &self.parse_cache
+    }
+
+    /// Returns the stored classpath input, if one has been set.
+    pub fn classpath(&self) -> Option<ClasspathInput> {
+        self.handles()?.classpath(self)
+    }
+
+    /// Store the classpath input handle in the database.
+    pub fn set_classpath(&mut self, classpath: ClasspathInput) {
+        if let Some(handles) = self.handles() {
+            handles
+                .set_classpath(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(Some(classpath));
+        }
+    }
+
+    /// Returns the stored project config input, if one has been set.
+    pub fn project_config(&self) -> Option<ProjectConfig> {
+        self.handles()?.project_config(self)
+    }
+
+    /// Store the project config input handle in the database.
+    pub fn set_project_config(&mut self, config: ProjectConfig) {
+        if let Some(handles) = self.handles() {
+            handles
+                .set_project_config(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(Some(config));
+        }
+    }
+
+    /// Returns the stored workspace input, if one has been set.
+    pub fn workspace_handle(&self) -> Option<Workspace> {
+        self.handles()?.workspace(self)
+    }
+
+    /// Store or replace the workspace input singleton.
+    pub fn set_workspace_handle(&mut self, w: Workspace) {
+        if let Some(handles) = self.handles() {
+            handles
+                .set_workspace(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(Some(w));
+        }
+    }
+
+    /// Returns the stored language-versions input handle, if one has been set.
+    pub fn language_versions(&self) -> Option<LanguageVersions> {
+        self.handles()?.language_versions(self)
+    }
+
+    /// Store the language-versions input handle in the database.
+    pub fn set_language_versions(&mut self, versions: LanguageVersions) {
+        if let Some(handles) = self.handles() {
+            handles
+                .set_language_versions(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(Some(versions));
+        }
+    }
+
+    /// Returns the stored module-assignments input handle, if one has been set.
+    pub fn module_assignments(&self) -> Option<ModuleAssignments> {
+        self.handles()?.module_assignments(self)
+    }
+
+    /// Store the module-assignments input handle in the database.
+    pub fn set_module_assignments(&mut self, assignments: ModuleAssignments) {
+        if let Some(handles) = self.handles() {
+            handles
+                .set_module_assignments(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(Some(assignments));
+        }
+    }
+
+    /// Returns the stored file-compilations input handle, if one has been set.
+    pub fn file_compilations(&self) -> Option<FileCompilations> {
+        self.handles()?.file_compilations(self)
+    }
+
+    /// Store the file-compilations input handle in the database.
+    pub fn set_file_compilations(&mut self, compilations: FileCompilations) {
+        if let Some(handles) = self.handles() {
+            handles
+                .set_file_compilations(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(Some(compilations));
+        }
+    }
+
+    /// Returns the stored usage-counts input handle, if one has been set.
+    pub fn completion_stats(&self) -> Option<CompletionStats> {
+        self.handles()?.completion_stats(self)
+    }
+
+    /// Store the usage-counts input handle in the database.
+    pub fn set_completion_stats(&mut self, stats: CompletionStats) {
+        if let Some(handles) = self.handles() {
+            handles
+                .set_completion_stats(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(Some(stats));
+        }
+    }
+
+    /// Returns the stored classpath-completeness input handle, if one has been set.
+    pub fn classpath_completeness(&self) -> Option<ClasspathCompleteness> {
+        self.handles()?.classpath_completeness(self)
+    }
+
+    /// Store the classpath-completeness input handle in the database.
+    pub fn set_classpath_completeness(&mut self, completeness: ClasspathCompleteness) {
+        if let Some(handles) = self.handles() {
+            handles
+                .set_classpath_completeness(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(Some(completeness));
+        }
+    }
+
+    /// Returns the stored default-build input handle, if one has been set.
+    pub fn default_build(&self) -> Option<DefaultBuild> {
+        self.handles()?.default_build(self)
+    }
+
+    /// Store the default-build input handle in the database.
+    pub fn set_default_build(&mut self, default_build: DefaultBuild) {
+        if let Some(handles) = self.handles() {
+            handles
+                .set_default_build(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(Some(default_build));
+        }
+    }
+
+    /// Returns the stored module-placements input handle, if one has been set.
+    pub fn module_placements(&self) -> Option<ModulePlacements> {
+        self.handles()?.module_placements(self)
+    }
+
+    /// Store the module-placements input handle in the database.
+    pub fn set_module_placements(&mut self, placements: ModulePlacements) {
+        if let Some(handles) = self.handles() {
+            handles
+                .set_module_placements(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(Some(placements));
+        }
+    }
+
+    /// Returns the stored source-paths input handle, if one has been set.
+    pub fn source_paths(&self) -> Option<SourcePaths> {
+        self.handles()?.source_paths(self)
+    }
+
+    /// Store the source-paths input handle in the database.
+    pub fn set_source_paths(&mut self, paths: SourcePaths) {
+        if let Some(handles) = self.handles() {
+            handles
+                .set_source_paths(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(Some(paths));
+        }
+    }
+
+    /// Returns the stored compiler-options input handle, if one has been set.
+    pub fn compiler_options(&self) -> Option<CompilerOptions> {
+        self.handles()?.compiler_options(self)
+    }
+
+    /// Store the compiler-options input handle in the database.
+    pub fn set_compiler_options(&mut self, options: CompilerOptions) {
+        if let Some(handles) = self.handles() {
+            handles
+                .set_compiler_options(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(Some(options));
+        }
+    }
+
+    /// Returns the stored outside-diagnostics input handle, if one has been set.
+    pub fn external_diagnostics(&self) -> Option<crate::ExternalDiagnostics> {
+        self.handles()?.external_diagnostics(self)
+    }
+
+    /// Store the outside-diagnostics input handle in the database.
+    pub fn set_external_diagnostics(&mut self, diagnostics: crate::ExternalDiagnostics) {
+        if let Some(handles) = self.handles() {
+            handles
+                .set_external_diagnostics(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(Some(diagnostics));
+        }
+    }
+
+    /// Returns the stored diagnostics-configuration input handle, if one has been set.
+    pub fn diagnostics_config(&self) -> Option<DiagnosticsConfig> {
+        self.handles()?.diagnostics_config(self)
+    }
+
+    /// Store the diagnostics-configuration input handle in the database.
+    pub fn set_diagnostics_config(&mut self, config: DiagnosticsConfig) {
+        if let Some(handles) = self.handles() {
+            handles
+                .set_diagnostics_config(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(Some(config));
+        }
+    }
+
+    /// Returns the stored extension-set input handle, if one has been set.
+    pub fn extension_set(&self) -> Option<crate::ExtensionSet> {
+        self.handles()?.extension_set(self)
+    }
+
+    /// Store the extension-set input handle in the database.
+    pub fn set_extension_set(&mut self, set: crate::ExtensionSet) {
+        if let Some(handles) = self.handles() {
+            handles
+                .set_extension_set(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(Some(set));
+        }
+    }
+
+    /// Returns the stored extension configuration files input, if one has
+    /// been set.
+    pub fn extension_config_files(&self) -> Option<crate::ExtensionConfigFiles> {
+        self.handles()?.extension_config_files(self)
+    }
+
+    /// Store the extension configuration files input handle.
+    pub fn set_extension_config_files(&mut self, files: crate::ExtensionConfigFiles) {
+        if let Some(handles) = self.handles() {
+            handles
+                .set_extension_config_files(self)
+                .with_durability(salsa::Durability::MEDIUM)
+                .to(Some(files));
+        }
+    }
+}
+
+impl Default for VlieDatabase {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[salsa::db]
+impl salsa::Database for VlieDatabase {}
+
+#[salsa::db]
+impl crate::Db for VlieDatabase {
+    fn lookup_file(&self, id: FileId) -> Option<SourceFile> {
+        VlieDatabase::lookup_file(self, id)
+    }
+
+    fn availability(&self) -> AvailabilityLevel {
+        AvailabilityLevel::from_u8(self.availability.load(Ordering::Acquire))
+    }
+
+    fn set_availability(&mut self, level: AvailabilityLevel) {
+        VlieDatabase::set_availability(self, level);
+    }
+
+    fn insert_file(&mut self, id: FileId, file: SourceFile) {
+        VlieDatabase::insert_file(self, id, file);
+    }
+
+    fn file_durability(&self, id: FileId) -> Option<salsa::Durability> {
+        VlieDatabase::file_durability(self, id)
+    }
+
+    fn set_file_durability(&mut self, id: FileId, durability: salsa::Durability) {
+        VlieDatabase::set_file_durability(self, id, durability);
+    }
+
+    fn remove_file(&mut self, id: &FileId) {
+        self.files.remove(id);
+    }
+
+    fn workspace(&self) -> Option<Workspace> {
+        VlieDatabase::workspace_handle(self)
+    }
+
+    fn set_workspace(&mut self, w: Workspace) {
+        VlieDatabase::set_workspace_handle(self, w);
+    }
+
+    fn language_versions(&self) -> Option<LanguageVersions> {
+        VlieDatabase::language_versions(self)
+    }
+
+    fn set_language_versions(&mut self, versions: LanguageVersions) {
+        VlieDatabase::set_language_versions(self, versions);
+    }
+
+    fn classpath(&self) -> Option<ClasspathInput> {
+        VlieDatabase::classpath(self)
+    }
+
+    fn set_classpath(&mut self, cp: ClasspathInput) {
+        VlieDatabase::set_classpath(self, cp);
+    }
+
+    fn module_assignments(&self) -> Option<ModuleAssignments> {
+        VlieDatabase::module_assignments(self)
+    }
+
+    fn set_module_assignments(&mut self, assignments: ModuleAssignments) {
+        VlieDatabase::set_module_assignments(self, assignments);
+    }
+
+    fn file_compilations(&self) -> Option<FileCompilations> {
+        VlieDatabase::file_compilations(self)
+    }
+
+    fn set_file_compilations(&mut self, compilations: FileCompilations) {
+        VlieDatabase::set_file_compilations(self, compilations);
+    }
+
+    fn completion_stats(&self) -> Option<CompletionStats> {
+        VlieDatabase::completion_stats(self)
+    }
+
+    fn set_completion_stats(&mut self, stats: CompletionStats) {
+        VlieDatabase::set_completion_stats(self, stats);
+    }
+
+    fn classpath_completeness(&self) -> Option<ClasspathCompleteness> {
+        VlieDatabase::classpath_completeness(self)
+    }
+
+    fn set_classpath_completeness(&mut self, completeness: ClasspathCompleteness) {
+        VlieDatabase::set_classpath_completeness(self, completeness);
+    }
+
+    fn default_build(&self) -> Option<DefaultBuild> {
+        VlieDatabase::default_build(self)
+    }
+
+    fn set_default_build(&mut self, default_build: DefaultBuild) {
+        VlieDatabase::set_default_build(self, default_build);
+    }
+
+    fn module_placements(&self) -> Option<ModulePlacements> {
+        VlieDatabase::module_placements(self)
+    }
+
+    fn set_module_placements(&mut self, placements: ModulePlacements) {
+        VlieDatabase::set_module_placements(self, placements);
+    }
+
+    fn source_paths(&self) -> Option<SourcePaths> {
+        VlieDatabase::source_paths(self)
+    }
+
+    fn set_source_paths(&mut self, paths: SourcePaths) {
+        VlieDatabase::set_source_paths(self, paths);
+    }
+
+    fn compiler_options(&self) -> Option<CompilerOptions> {
+        VlieDatabase::compiler_options(self)
+    }
+
+    fn set_compiler_options(&mut self, options: CompilerOptions) {
+        VlieDatabase::set_compiler_options(self, options);
+    }
+
+    fn external_diagnostics(&self) -> Option<crate::ExternalDiagnostics> {
+        VlieDatabase::external_diagnostics(self)
+    }
+
+    fn set_external_diagnostics(&mut self, diagnostics: crate::ExternalDiagnostics) {
+        VlieDatabase::set_external_diagnostics(self, diagnostics);
+    }
+
+    fn diagnostics_config(&self) -> Option<DiagnosticsConfig> {
+        VlieDatabase::diagnostics_config(self)
+    }
+
+    fn set_diagnostics_config(&mut self, config: DiagnosticsConfig) {
+        VlieDatabase::set_diagnostics_config(self, config);
+    }
+
+    fn extension_set(&self) -> Option<crate::ExtensionSet> {
+        VlieDatabase::extension_set(self)
+    }
+
+    fn set_extension_set(&mut self, set: crate::ExtensionSet) {
+        VlieDatabase::set_extension_set(self, set);
+    }
+
+    fn extension_config_files(&self) -> Option<crate::ExtensionConfigFiles> {
+        VlieDatabase::extension_config_files(self)
+    }
+
+    fn set_extension_config_files(&mut self, files: crate::ExtensionConfigFiles) {
+        VlieDatabase::set_extension_config_files(self, files);
+    }
+}
+
+impl Clone for VlieDatabase {
+    fn clone(&self) -> Self {
+        Self {
+            storage: self.storage.clone(),
+            files: Arc::clone(&self.files),
+            availability: Arc::clone(&self.availability),
+            parse_cache: Arc::clone(&self.parse_cache),
+            handles: self.handles,
+        }
+    }
+}
+
+// The concurrency contract for the database, asserted at its definition.
+//
+// `VlieDatabase` is `Send + Clone` and deliberately **not** `Sync`. That is
+// Salsa's parallel model, not an oversight: `salsa::Storage` embeds a
+// `ZalsaLocal` holding the *current thread's* query stack (a
+// `RefCell<QueryStack>`) and its page cache, while the shared query graph lives
+// behind an `Arc<Zalsa>` inside it. So a database handle is a per-thread view
+// onto shared state, and the way to analyze on N threads is N cloned handles —
+// `db.clone()` per worker — never one `&VlieDatabase` shared across them.
+//
+// Anything that tries to hold `&VlieDatabase` across a thread boundary, or to
+// bound a parallel driver on `D: Db + Sync`, is therefore a design error rather
+// than a missing impl, and no amount of work on this struct will make it
+// compile. The `Sync` assertions below apply only to the input handles, which
+// are plain interned ids and genuinely are shareable.
+//
+// The rest of the struct is chosen to preserve `Send + Clone`: `Arc<DashMap>`
+// and `Arc<AtomicU8>` rather than `Rc<RefCell<_>>`, and `Copy` input handles.
+// Nothing enforced that before these assertions, so an `Rc` introduced here
+// would have compiled fine and surfaced much later as an unexplained error in
+// the analysis driver.
+//
+// See `project/adrs/ADR-1011-database-send-clone-not-sync.md`.
+const _: fn() = || {
+    fn assert_send_sync<T: Send + Sync>() {}
+    // The bound every parallel consumer of the database must use.
+    fn assert_parallel_handle<T: Send + Clone>() {}
+
+    assert_parallel_handle::<VlieDatabase>();
+    // Input handles are interned ids and do cross threads freely.
+    assert_send_sync::<crate::SourceFile>();
+    assert_send_sync::<crate::ClasspathInput>();
+    assert_send_sync::<crate::Workspace>();
+    assert_send_sync::<crate::DiagnosticsConfig>();
+    assert_send_sync::<vlie_common::FileId>();
+};
+
+/// Cycle recovery: converges to `cap` by counting up from 0.
+///
+/// Demonstrates that `cycle_initial` prevents a panic on self-referential queries.
+#[salsa::tracked(cycle_initial = cycle_counter_initial, returns(copy))]
+fn cycle_counter(db: &dyn salsa::Database, input: CycleCounterInput) -> u32 {
+    let prev = cycle_counter(db, input);
+    std::cmp::min(prev + 1, input.cap(db))
+}
+
+fn cycle_counter_initial(
+    _db: &dyn salsa::Database,
+    _id: salsa::Id,
+    _previous: Option<&u32>,
+    _input: CycleCounterInput,
+) -> u32 {
+    0
+}
+
+#[salsa::input]
+struct CycleCounterInput {
+    #[returns(clone)]
+    cap: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::{ContentHash, TargetVersions};
+
+    use crate::{Language, SourceFile};
+
+    use super::*;
+
+    #[test]
+    fn database_new() {
+        let db = VlieDatabase::new();
+        assert_eq!(db.availability(), AvailabilityLevel::Lexical);
+    }
+
+    #[salsa::tracked(returns(copy))]
+    fn workspace_size(db: &dyn crate::Db) -> usize {
+        crate::Db::workspace(db).map_or(0, |w| w.files(db).len())
+    }
+
+    /// REQ-0400: a query that read the workspace handle, or its absence,
+    /// runs again when the handle is set or replaced, as an editor asks
+    /// before indexing ends and again after it.
+    #[test]
+    fn a_query_follows_the_workspace_handle_it_read() {
+        let mut db = VlieDatabase::new();
+        assert_eq!(workspace_size(&db), 0);
+        let first = crate::Workspace::new(&db, Arc::from([FileId::new(0)]));
+        crate::Db::set_workspace(&mut db, first);
+        assert_eq!(workspace_size(&db), 1);
+        let second = crate::Workspace::new(&db, Arc::from([FileId::new(0), FileId::new(1)]));
+        crate::Db::set_workspace(&mut db, second);
+        assert_eq!(workspace_size(&db), 2);
+    }
+
+    #[test]
+    fn lookup_file_empty() {
+        let db = VlieDatabase::new();
+        assert!(db.lookup_file(FileId::new(0)).is_none());
+    }
+
+    #[test]
+    fn availability_level_conversion() {
+        assert_eq!(AvailabilityLevel::from_u8(0), AvailabilityLevel::Lexical);
+        assert_eq!(
+            AvailabilityLevel::from_u8(3),
+            AvailabilityLevel::FullSemantic
+        );
+    }
+
+    #[test]
+    fn database_with_logs() {
+        let logs: Arc<Mutex<Option<Vec<String>>>> = Arc::new(Mutex::new(Some(Vec::new())));
+        let db = VlieDatabase::with_logs(logs);
+        assert_eq!(db.availability(), AvailabilityLevel::Lexical);
+    }
+
+    #[test]
+    fn set_availability_all_levels() {
+        let mut db = VlieDatabase::new();
+        assert_eq!(db.availability(), AvailabilityLevel::Lexical);
+
+        db.set_availability(AvailabilityLevel::OpenFilesParsed);
+        assert_eq!(db.availability(), AvailabilityLevel::OpenFilesParsed);
+
+        db.set_availability(AvailabilityLevel::FullyParsed);
+        assert_eq!(db.availability(), AvailabilityLevel::FullyParsed);
+
+        db.set_availability(AvailabilityLevel::FullSemantic);
+        assert_eq!(db.availability(), AvailabilityLevel::FullSemantic);
+    }
+
+    #[test]
+    fn set_availability_monotonic_rejects_regression() {
+        let mut db = VlieDatabase::new();
+        db.set_availability(AvailabilityLevel::FullSemantic);
+        assert_eq!(db.availability(), AvailabilityLevel::FullSemantic);
+
+        // Attempting to regress is silently ignored.
+        db.set_availability(AvailabilityLevel::Lexical);
+        assert_eq!(
+            db.availability(),
+            AvailabilityLevel::FullSemantic,
+            "availability must never regress"
+        );
+    }
+
+    #[test]
+    fn availability_level_as_u8() {
+        assert_eq!(AvailabilityLevel::Lexical.as_u8(), 0);
+        assert_eq!(AvailabilityLevel::OpenFilesParsed.as_u8(), 1);
+        assert_eq!(AvailabilityLevel::FullyParsed.as_u8(), 2);
+        assert_eq!(AvailabilityLevel::FullSemantic.as_u8(), 3);
+    }
+
+    #[test]
+    fn insert_file_and_lookup() {
+        let mut db = VlieDatabase::new();
+        let file_id = FileId::new(42);
+
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from("class Foo {}"),
+            ContentHash::of("class Foo {}"),
+            Language::Java,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+
+        let found = db.lookup_file(file_id);
+        assert!(found.is_some());
+        assert_eq!(found.unwrap().file_id(&db), file_id);
+    }
+
+    #[test]
+    fn remove_file() {
+        let mut db = VlieDatabase::new();
+        let file_id = FileId::new(99);
+
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from("content"),
+            ContentHash::of("content"),
+            Language::Java,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+        assert!(db.lookup_file(file_id).is_some());
+
+        db.remove_file(&file_id);
+        assert!(db.lookup_file(file_id).is_none());
+    }
+
+    #[test]
+    fn clone_shares_files() {
+        let mut db = VlieDatabase::new();
+        let file_id = FileId::new(1);
+
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from("test"),
+            ContentHash::of("test"),
+            Language::Java,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+
+        let db2 = db.clone();
+        assert!(db2.lookup_file(file_id).is_some());
+
+        assert_eq!(db.availability(), db2.availability());
+    }
+
+    #[test]
+    fn clone_shares_availability() {
+        let db1 = VlieDatabase::new();
+        let db2 = db1.clone();
+
+        assert_eq!(db1.availability(), db2.availability());
+
+        let mut db1_mut = VlieDatabase::new();
+        let db2 = db1_mut.clone();
+        db1_mut.set_availability(AvailabilityLevel::FullSemantic);
+
+        assert_eq!(db1_mut.availability(), AvailabilityLevel::FullSemantic);
+        assert_eq!(db2.availability(), AvailabilityLevel::FullSemantic);
+    }
+
+    #[test]
+    fn clone_shares_parse_cache() {
+        let db = VlieDatabase::new();
+        let file_id = FileId::new(5);
+        let node: Arc<rowan::GreenNode> = Arc::new(rowan::GreenNode::new(
+            rowan::SyntaxKind(0),
+            std::iter::empty::<rowan::NodeOrToken<rowan::GreenNode, rowan::GreenToken>>(),
+        ));
+
+        let db2 = db.clone();
+        db.parse_cache().insert(file_id, node.clone());
+
+        let retrieved = db2.parse_cache().get(file_id);
+        assert!(
+            retrieved.is_some(),
+            "a clone taken before the insert must see it through the shared parse cache"
+        );
+        assert!(Arc::ptr_eq(&retrieved.unwrap(), &node));
+    }
+
+    #[test]
+    fn default_database() {
+        let db = VlieDatabase::default();
+        assert_eq!(db.availability(), AvailabilityLevel::Lexical);
+    }
+
+    #[test]
+    fn incremental_parse_cache_new() {
+        let cache = IncrementalParseCache::new();
+        assert!(cache.get(FileId::new(0)).is_none());
+    }
+
+    #[test]
+    fn incremental_parse_cache_insert_and_get() {
+        let cache = IncrementalParseCache::new();
+        let file_id = FileId::new(5);
+        let node: Arc<rowan::GreenNode> = Arc::new(rowan::GreenNode::new(
+            rowan::SyntaxKind(0),
+            std::iter::empty::<rowan::NodeOrToken<rowan::GreenNode, rowan::GreenToken>>(),
+        ));
+
+        cache.insert(file_id, node.clone());
+        let retrieved = cache.get(file_id);
+        assert!(retrieved.is_some());
+        assert_eq!(retrieved.unwrap().as_ref(), node.as_ref());
+    }
+
+    #[test]
+    fn incremental_parse_cache_remove() {
+        let cache = IncrementalParseCache::new();
+        let file_id = FileId::new(7);
+        let node: Arc<rowan::GreenNode> = Arc::new(rowan::GreenNode::new(
+            rowan::SyntaxKind(0),
+            std::iter::empty::<rowan::NodeOrToken<rowan::GreenNode, rowan::GreenToken>>(),
+        ));
+
+        cache.insert(file_id, node);
+        assert!(cache.get(file_id).is_some());
+
+        cache.remove(file_id);
+        assert!(cache.get(file_id).is_none());
+    }
+
+    #[test]
+    fn classpath_starts_none() {
+        let db = VlieDatabase::new();
+        assert!(db.classpath().is_none());
+    }
+
+    #[test]
+    fn set_classpath_stores_handle() {
+        let mut db = VlieDatabase::new();
+        use crate::ClasspathInput;
+        use std::sync::Arc;
+        let cp = ClasspathInput::new(&db, Arc::from(vec![].as_slice()));
+        db.set_classpath(cp);
+        assert!(db.classpath().is_some());
+    }
+
+    #[test]
+    fn project_config_starts_none() {
+        let db = VlieDatabase::new();
+        assert!(db.project_config().is_none());
+    }
+
+    #[test]
+    fn set_project_config_stores_handle() {
+        let mut db = VlieDatabase::new();
+        use crate::{ProjectConfig, ProjectModel};
+        let cfg = ProjectConfig::new(&db, ProjectModel::default());
+        db.set_project_config(cfg);
+        assert!(db.project_config().is_some());
+    }
+
+    #[test]
+    fn module_assignments_starts_none() {
+        let db = VlieDatabase::new();
+        assert!(db.module_assignments().is_none());
+    }
+
+    #[test]
+    fn set_module_assignments_stores_handle() {
+        let mut db = VlieDatabase::new();
+        use crate::ModuleAssignments;
+        use std::collections::BTreeMap;
+        let assignments = ModuleAssignments::new(&db, BTreeMap::new(), BTreeMap::new());
+        db.set_module_assignments(assignments);
+        assert!(db.module_assignments().is_some());
+    }
+
+    #[test]
+    fn module_assignments_module_of() {
+        let mut db = VlieDatabase::new();
+        use crate::ModuleAssignments;
+        use std::collections::BTreeMap;
+        let mut by_file = BTreeMap::new();
+        by_file.insert(FileId::new(1), smol_str::SmolStr::new("shapes"));
+        let assignments = ModuleAssignments::new(&db, by_file, BTreeMap::new());
+        db.set_module_assignments(assignments);
+
+        let stored = db.module_assignments().unwrap();
+        assert_eq!(
+            stored.module_of(&db, FileId::new(1)),
+            Some(smol_str::SmolStr::new("shapes"))
+        );
+        assert_eq!(stored.module_of(&db, FileId::new(2)), None);
+    }
+
+    #[test]
+    fn language_versions_starts_none() {
+        let db = VlieDatabase::new();
+        assert!(db.language_versions().is_none());
+    }
+
+    #[test]
+    fn set_language_versions_stores_handle() {
+        let mut db = VlieDatabase::new();
+        use crate::LanguageVersions;
+        use std::collections::BTreeMap;
+        let versions = LanguageVersions::new(&db, BTreeMap::new(), TargetVersions::default());
+        db.set_language_versions(versions);
+        assert!(db.language_versions().is_some());
+    }
+
+    /// Verifies that a self-referential tracked query with `cycle_initial` converges
+    /// without panicking. Without cycle_initial, this query would cause Salsa to panic
+    /// with a cycle error.
+    #[test]
+    fn cycle_recovery_converges_without_panic() {
+        let db = VlieDatabase::new();
+        let input = CycleCounterInput::new(&db, 3);
+        // cycle_counter calls itself recursively. With cycle_initial=0 and cap=3,
+        // Salsa fixpoint iteration converges to 3.
+        let result = cycle_counter(&db, input);
+        assert_eq!(result, 3, "cycle must converge to the cap value");
+    }
+}

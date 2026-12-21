@@ -1,0 +1,10 @@
+## Source
+//! expect: none
+fun <T> f() {
+    try {
+    } catch (e: RuntimeException) {
+    }
+}
+
+## Diagnostics
+  (count: 0)

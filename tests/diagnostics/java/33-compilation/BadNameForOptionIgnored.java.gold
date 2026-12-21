@@ -1,0 +1,15 @@
+## Source
+//! tests: J33018 add-exports-and-add-reads-bad-names
+//! source: 25
+//! options: --add-exports Bad!Name/p=java.base --add-reads java.base=m!
+//! compilation: J33018 J33018
+//! verdict: javac 25.0.5 accept h=5cb83450734d647f compiler.warn.bad.name.for.option@0:0 compiler.warn.bad.name.for.option@0:0
+class BadNamesIgnored {
+}
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33018 The compiler option '--add-exports' names 'Bad!Name', which isn't a valid name, so javac ignores the entry. Correct the name.
+J33018 The compiler option '--add-reads' names 'm!', which isn't a valid name, so javac ignores the entry. Correct the name.

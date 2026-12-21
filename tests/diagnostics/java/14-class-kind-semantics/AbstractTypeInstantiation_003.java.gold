@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=85ea4f12b3b7054c compiler.err.enum.cant.be.instantiated@2:52
+enum Color { RED } class T { void f() { Object o = new Color(); } }
+                                                // ^^^^^^^^^^^ J14008 enum
+
+## Diagnostics
+  (count: 1)
+J14008    AbstractTypeInstantiation            'Color' is abstract and cannot be instantiated. Provide a concrete implementation, e.g. an anonymous class or a lambda.  2:52..2:63    "new Color()"

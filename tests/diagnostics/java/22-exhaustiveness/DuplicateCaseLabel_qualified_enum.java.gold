@@ -1,0 +1,17 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8890b6e8e115b2e4 compiler.err.duplicate.case.label@7:18
+class T {
+    enum Color { RED, GREEN }
+    int f(Color c) {
+        return switch (c) {
+            case RED -> 1;
+            case Color.RED -> 2;
+//          ^^^^^^^^^^^^^^ J22004 qualified-and-simple-enum-label
+            default -> 0;
+        };
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J22004    DuplicateCaseLabel                   Duplicate case label: an earlier case of this switch already has this value. Remove one of the labels, or give it a different value.  7:13..7:27    "case Color.RED"

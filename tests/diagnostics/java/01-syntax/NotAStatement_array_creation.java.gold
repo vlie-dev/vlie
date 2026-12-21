@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=a5216c3b6ea48377 compiler.err.not.stmt@4:9 compiler.err.not.stmt@5:9
+class A {
+    void m() {
+        new int[3]; //~ J01073 array-creation
+        new int[] {1}; //~ J01073 array-creation
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  4:9..4:19     "new int[3]"
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  5:9..5:22     "new int[] {1}"

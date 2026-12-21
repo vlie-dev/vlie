@@ -1,0 +1,24 @@
+## Source
+//! tests: J08001 unbounded-wildcard-into-an-invariant-argument
+//! verdict: javac 25.0.5 reject h=fc4bd017d90ac380 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@7:29 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@9:27 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@11:26 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@13:35
+import java.util.List;
+
+class Use {
+    void run(Class<?> type, List<?> list) {
+        Class<Class<?>> a = type;
+//                          ^ J08001 unbounded-wildcard-into-an-invariant-argument
+        List<List<?>> b = list;
+//                        ^ J08001 unbounded-wildcard-into-an-invariant-argument
+        List<Object> c = list;
+//                       ^ J08001 unbounded-wildcard-into-an-invariant-argument
+        List<? super Integer> d = list;
+//                                ^ J08001 unbounded-wildcard-into-an-invariant-argument
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J08001    TypeMismatch                         Incompatible types: 'Class<capture of ?>' cannot be converted to 'Class<Class<?>>'. Convert the value, or change the declared type.  7:29..7:33    "type"
+J08001    TypeMismatch                         Incompatible types: 'List<capture of ?>' cannot be converted to 'List<List<?>>'. Convert the value, or change the declared type.  9:27..9:31    "list"
+J08001    TypeMismatch                         Incompatible types: 'List<capture of ?>' cannot be converted to 'List<Object>'. Convert the value, or change the declared type.  11:26..11:30  "list"
+J08001    TypeMismatch                         Incompatible types: 'List<capture of ?>' cannot be converted to 'List<? super Integer>'. Convert the value, or change the declared type.  13:35..13:39  "list"

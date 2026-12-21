@@ -1,0 +1,9 @@
+## Source
+fun <T : Comparable<T>> sort(values: List<T>): List<T> = values
+
+fun Cursor.advance(): Int = 1
+ // ^^^^^^ K06001
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Cursor' in type position. Import the type, add the dependency, or correct the name.  3:5..3:11     "Cursor"

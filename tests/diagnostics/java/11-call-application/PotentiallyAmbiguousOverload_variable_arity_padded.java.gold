@@ -1,0 +1,31 @@
+## Source
+//! tests: J11009 variable-arity-padded
+//! xlint: overloads
+//! verdict: javac 25.0.5 accept h=f68990707a44c12e compiler.warn.potentially.ambiguous.overload@9:10 compiler.warn.potentially.ambiguous.overload@13:10 compiler.warn.potentially.ambiguous.overload@17:10 compiler.warn.potentially.ambiguous.overload@21:10
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+class Padded {
+    void one(Function<String, Integer>... f) {}
+    void one(Consumer<String> a, Consumer<String> b) {}
+    //~^ J11009 variable-arity-padded
+
+    void three(Function<String, Integer>... f) {}
+    void three(Consumer<String> a, Consumer<String> b, Consumer<String> c) {}
+    //~^ J11009 variable-arity-padded
+
+    void both(Consumer<String> c, Function<String, Integer>... f) {}
+    void both(Function<String, Integer>... f) {}
+    //~^ J11009 variable-arity-padded
+
+    void lead(String s, Function<String, Integer>... f) {}
+    void lead(String s, Consumer<String> a, Consumer<String> b) {}
+    //~^ J11009 variable-arity-padded
+}
+
+## Diagnostics
+  (count: 4)
+J11009    PotentiallyAmbiguousOverload         'one(Consumer<String>, Consumer<String>)' in 'Padded' and 'one(Function<String, Integer>...)' in 'Padded' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  9:10..9:13    "one"
+J11009    PotentiallyAmbiguousOverload         'three(Consumer<String>, Consumer<String>, Consumer<String>)' in 'Padded' and 'three(Function<String, Integer>...)' in 'Padded' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  13:10..13:15  "three"
+J11009    PotentiallyAmbiguousOverload         'both(Function<String, Integer>...)' in 'Padded' and 'both(Consumer<String>, Function<String, Integer>...)' in 'Padded' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  17:10..17:14  "both"
+J11009    PotentiallyAmbiguousOverload         'lead(String, Consumer<String>, Consumer<String>)' in 'Padded' and 'lead(String, Function<String, Integer>...)' in 'Padded' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  21:10..21:14  "lead"

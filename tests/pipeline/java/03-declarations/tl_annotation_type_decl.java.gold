@@ -1,0 +1,39 @@
+## Source
+@interface MyAnnotation {}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+AT                           1  "@"
+INTERFACE_KW                 9  "interface"
+WHITESPACE                   1  " "
+IDENT                       12  "MyAnnotation"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  ANNOTATION_DECL
+    MODIFIER_LIST
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "MyAnnotation"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

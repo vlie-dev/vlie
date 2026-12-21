@@ -1,0 +1,1019 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! A method's parameter types read as a member of a class (JLS 8.2, 8.4.8),
+//! and the comparison javac's `overloads` lint makes between two overloads
+//! of one name (JLS 15.12.2.1, 15.12.2.5).
+
+use rustc_hash::FxHashSet;
+use smol_str::SmolStr;
+use vlie_def::{MemberDeclKind, Modifiers, TypeRef};
+use vlie_resolve::FileImportMap;
+use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_types::{Nullability, Type, TypeArg, TypeFlags, TypeKind};
+
+use crate::context::{resolve_type_ref_with_type_params, substitute_owner_type_params};
+use crate::subtype_checker::SubtypeChecker;
+
+mod overrides;
+mod signatures;
+pub(crate) use overrides::inherited_returns_compatible;
+pub use overrides::{implementation_return_substitutable, member_throws};
+
+/// The parameter types of one method, read as a member of some class.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemberParameters<'db> {
+    /// The declared parameter types, the declaring type's type variables
+    /// replaced by the arguments the class gives it. A variable-arity
+    /// method's last type is its array type.
+    pub types: Box<[Type<'db>]>,
+    /// Whether the last parameter is variable-arity (`T...`).
+    pub varargs: bool,
+    /// The owner of the method's own type variables.
+    pub method_owner: TypeId<'db>,
+    /// The bounds of each of the method's own type variables, substituted
+    /// the same way as [`Self::types`].
+    bounds: Box<[Box<[Type<'db>]>]>,
+    /// The class view of the file whose imports read the method, which
+    /// comparing two methods' types takes (ADR-0620).
+    view: vlie_def::ClassViewKey<'db>,
+}
+
+/// Resolve a source signature type through a Kotlin supertype, preserving
+/// the arguments and nullability written at the point of inheritance.
+pub fn kotlin_member_type<'db>(
+    db: &'db dyn Db,
+    receiver: Type<'db>,
+    reference: &TypeRef,
+) -> Option<Type<'db>> {
+    let TypeKind::Applied { base, args, .. } = receiver.kind(db) else {
+        return None;
+    };
+    let DeclOrigin::Source(file) = base.origin(db) else {
+        return None;
+    };
+    let fim = vlie_resolve::file_import_map(db, db.lookup_file(file)?);
+    let mut ty = crate::context::resolve_type_ref_with_owner(db, &fim, reference, Some(*base));
+    if !args.is_empty() && ty.has_type_param(db) {
+        let arguments = crate::context::type_args_as_types(db, *base, args);
+        ty = substitute_owner_type_params(db, *base, ty, &arguments, None);
+    }
+    (!mentions_error(db, ty)).then_some(ty)
+}
+
+/// A method type parameter's name and its declared bounds.
+pub(crate) type DeclaredTypeParam = (String, Box<[TypeRef]>);
+
+/// The parameter types of the method at `member_index` of `owner`, read as
+/// a member of `class`, a subtype of `owner` or `owner` itself: `owner`'s
+/// type variables take the arguments `class` gives it through its supertype
+/// chain (JLS 4.5.2, 8.4.8). `fim` resolves a class file's signatures,
+/// whose names are qualified; a source method's own file resolves its own.
+///
+/// When `class` reaches `owner` only through a raw type, each parameter type
+/// is the erasure of the declared one, and a generic method's type
+/// parameters are gone (JLS 4.6, 4.8).
+///
+/// `None` when the member isn't a method of a source or class-file type,
+/// when `class` doesn't reach `owner`, or when a parameter type doesn't
+/// resolve.
+pub fn member_parameters<'db>(
+    db: &'db dyn Db,
+    fim: &FileImportMap<'db>,
+    class: TypeId<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Option<MemberParameters<'db>> {
+    let result = clash_parameters(db, fim, class, owner, member_index)?;
+    (!result.types.iter().any(|&ty| mentions_error(db, ty))).then_some(result)
+}
+
+/// Keep unresolved arguments for clash checks that can prove a difference
+/// from the other positions. Bounds must still resolve for alpha-renaming.
+pub fn clash_parameters<'db>(
+    db: &'db dyn Db,
+    fim: &FileImportMap<'db>,
+    class: TypeId<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Option<MemberParameters<'db>> {
+    read_as_member(db, fim, class, owner, member_index, |read| {
+        let types = read
+            .signature
+            .params
+            .iter()
+            .map(|r| (read.resolve_partial)(r))
+            .collect::<Option<Box<[_]>>>()?;
+        let view = vlie_def::ClassViewKey::of_file(db, fim.file);
+        if read.raw {
+            return Some(MemberParameters {
+                types,
+                varargs: read.signature.varargs,
+                method_owner: read.method_owner,
+                bounds: Box::new([]),
+                view,
+            });
+        }
+        let bounds = read
+            .signature
+            .type_params
+            .iter()
+            .map(|(_, bounds)| {
+                bounds
+                    .iter()
+                    .flat_map(|b| match b {
+                        TypeRef::Intersection(parts) => parts.to_vec(),
+                        other => vec![other.clone()],
+                    })
+                    .map(|b| (read.resolve)(&b))
+                    .collect::<Option<Box<[_]>>>()
+            })
+            .collect::<Option<Box<[_]>>>()?;
+        Some(MemberParameters {
+            types,
+            varargs: read.signature.varargs,
+            method_owner: read.method_owner,
+            bounds,
+            view,
+        })
+    })
+}
+
+/// What [`read_as_member`] hands its reader.
+struct MemberRead<'a, 'db> {
+    signature: &'a DeclaredSignature,
+    /// Resolves a type the member's signature names, read as a member of
+    /// the class.
+    resolve: &'a dyn Fn(&TypeRef) -> Option<Type<'db>>,
+    resolve_partial: &'a dyn Fn(&TypeRef) -> Option<Type<'db>>,
+    instantiate: &'a dyn Fn(Type<'db>) -> Option<Type<'db>>,
+    method_owner: TypeId<'db>,
+    /// Whether the class reaches the declaring type raw.
+    raw: bool,
+}
+
+/// Runs `read` over the method at `member_index` of `owner`, its types
+/// resolved as members of `class`.
+fn read_as_member<'db, R>(
+    db: &'db dyn Db,
+    fim: &FileImportMap<'db>,
+    class: TypeId<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+    read: impl FnOnce(MemberRead<'_, 'db>) -> Option<R>,
+) -> Option<R> {
+    let from = fim.file;
+    let view = vlie_def::ClassViewKey::of_file(db, from);
+    let decl = vlie_def::type_decl_in(db, view, owner);
+    let member_name: SmolStr = if let Some(member) = decl.member(db, member_index) {
+        SmolStr::new(member.name.as_str())
+    } else if matches!(
+        owner.origin(db),
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+    ) {
+        let members = vlie_hir::local_or_anon_members(db, owner)?;
+        SmolStr::new(
+            members
+                .get(member_index as usize)?
+                .type_param_owner_name()?,
+        )
+    } else {
+        return None;
+    };
+    let signature = declared_signature(db, view, owner, member_index)?;
+    let reading = OwnerReading::new(db, fim, class, owner)?;
+    let method_owner =
+        vlie_def::method_type_param_owner(db, from, owner, member_index, member_name.as_str());
+    let method_names: Vec<(&str, u16)> = signature
+        .type_params
+        .iter()
+        .enumerate()
+        .map(|(i, (name, _))| (name.as_str(), i as u16))
+        .collect();
+    let class_names = reading.class_names();
+    let resolve_partial = |r: &TypeRef| {
+        reading.instantiate(reading.resolve_declared(r, &class_names, &method_names, method_owner))
+    };
+    let resolve = |r: &TypeRef| resolve_partial(r).filter(|ty| !mentions_error(db, *ty));
+    let instantiate = |ty| reading.instantiate(ty);
+    read(MemberRead {
+        signature: &signature,
+        resolve: &resolve,
+        resolve_partial: &resolve_partial,
+        instantiate: &instantiate,
+        method_owner,
+        raw: reading.args.is_none(),
+    })
+}
+
+/// How `class`, a subtype of `owner` or `owner` itself, reads the types
+/// `owner` declares for its members (JLS 4.5.2, 8.2): through the imports
+/// of `owner`'s own file, `owner`'s type variables taking the arguments
+/// `class` gives it through its supertype chain, or erased where `class`
+/// reaches `owner` raw.
+struct OwnerReading<'a, 'db> {
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    /// The imports of `owner`'s file, for a source, local or anonymous
+    /// `owner`; a class file's types arrive qualified.
+    owner_imports: Option<std::sync::Arc<FileImportMap<'db>>>,
+    /// The imports of the file that reads the member.
+    reader_imports: &'a FileImportMap<'db>,
+    /// `owner`'s type variables, by name and position.
+    class_names: Vec<(String, u16)>,
+    /// The arguments `class` gives `owner`'s type variables, `None` when it
+    /// reaches `owner` raw.
+    args: Option<Vec<Type<'db>>>,
+    /// The enclosing type `class` reaches `owner` through, whose type
+    /// variables a type variable of a class enclosing `owner` takes: `Row.
+    /// put(C, V)` read as a member of `Tree<R, C, V>.TreeRow extends Row`
+    /// names `Tree`'s `C`, so guava's `TreeBasedTable.TreeRow.put`
+    /// overrides it.
+    enclosing: Option<Type<'db>>,
+}
+
+impl<'a, 'db> OwnerReading<'a, 'db> {
+    /// `None` when `class` doesn't reach `owner`, or `owner`'s file is gone.
+    fn new(
+        db: &'db dyn Db,
+        fim: &'a FileImportMap<'db>,
+        class: TypeId<'db>,
+        owner: TypeId<'db>,
+    ) -> Option<Self> {
+        let view = vlie_def::ClassViewKey::of_file(db, fim.file);
+        let owner_imports = match owner.origin(db) {
+            DeclOrigin::Source(file)
+            | DeclOrigin::Local { file, .. }
+            | DeclOrigin::Anonymous { file, .. } => {
+                Some(vlie_resolve::file_import_map(db, db.lookup_file(file)?))
+            }
+            _ => None,
+        };
+        let class_names = vlie_def::type_decl_in(db, view, owner)
+            .type_params(db)
+            .iter()
+            .enumerate()
+            .map(|(i, tp)| (tp.name.to_string(), i as u16))
+            .collect();
+        Some(Self {
+            db,
+            view,
+            owner,
+            owner_imports,
+            reader_imports: fim,
+            class_names,
+            args: owner_arguments(db, view, class, owner)?,
+            enclosing: crate::override_return::owner_enclosing(db, view, class, owner),
+        })
+    }
+
+    /// `owner`'s type variables as [`Self::resolve`] takes them.
+    fn class_names(&self) -> Vec<(&str, u16)> {
+        self.class_names
+            .iter()
+            .map(|(name, i)| (name.as_str(), *i))
+            .collect()
+    }
+
+    /// `r`, a type `owner` declares for a member, read as a member of the
+    /// class; `class_names` are [`Self::class_names`], and `method_names`
+    /// the type variables of the method `r` belongs to, which
+    /// `method_owner` owns. `None` when it doesn't resolve.
+    fn resolve_declared(
+        &self,
+        r: &TypeRef,
+        class_names: &[(&str, u16)],
+        method_names: &[(&str, u16)],
+        method_owner: TypeId<'db>,
+    ) -> Type<'db> {
+        let db = self.db;
+        let fim = self.owner_imports.as_deref().unwrap_or(self.reader_imports);
+        resolve_type_ref_with_type_params(
+            db,
+            fim,
+            r,
+            method_names,
+            method_owner,
+            Some((class_names, self.owner)),
+        )
+    }
+
+    fn instantiate(&self, ty: Type<'db>) -> Option<Type<'db>> {
+        let db = self.db;
+        let ty = match &self.args {
+            Some(args) => crate::context::substitute_enclosing(
+                db,
+                self.enclosing,
+                substitute_owner_type_params(db, self.owner, ty, args, None),
+            ),
+            None => erasure(db, self.view, ty)?,
+        };
+        let ty = crate::platform_reading::canonicalize_type_in_view(db, self.view, ty);
+        Some(ty.with_nullability_stripped(db))
+    }
+}
+
+/// The declared type of the field or property at `member_index` of
+/// `owner`, read as a member of `receiver`, the type of a value whose class
+/// is `owner` or a subtype of it: `owner`'s type variables take the
+/// arguments `receiver` gives it through its supertype chain (JLS 4.5.2,
+/// 8.2), so `value` of `Box<T>` read on a `Box<Timer>` is a `Timer`. A
+/// wildcard argument stands for its upper bound, the type a read of the
+/// field yields. An enum constant is of `owner`'s type.
+///
+/// `None` when the member is no field, property or enum constant, when
+/// `receiver` is no class type or doesn't reach `owner`, or when the type
+/// doesn't resolve.
+pub fn member_field_type<'db>(
+    db: &'db dyn Db,
+    fim: &FileImportMap<'db>,
+    receiver: Type<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Option<Type<'db>> {
+    let TypeKind::Applied {
+        base: class,
+        args: receiver_args,
+        ..
+    } = receiver.kind(db)
+    else {
+        return None;
+    };
+    let view = vlie_def::ClassViewKey::of_file(db, fim.file);
+    let declared = match owner.origin(db) {
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => {
+            match vlie_hir::local_or_anon_members(db, owner)?.get(member_index as usize)? {
+                vlie_def::MemberItem::Field(f) => f.type_ref.clone(),
+                vlie_def::MemberItem::Property(p) => p.type_ref.clone()?,
+                vlie_def::MemberItem::EnumConstant(_) => return Some(enum_type(db, owner)),
+                _ => return None,
+            }
+        }
+        DeclOrigin::Source(_) => {
+            match source_class_item(db, view, owner)?
+                .members
+                .get(member_index as usize)?
+            {
+                vlie_def::MemberItem::Field(f) => f.type_ref.clone(),
+                vlie_def::MemberItem::Property(p) => p.type_ref.clone()?,
+                vlie_def::MemberItem::EnumConstant(_) => return Some(enum_type(db, owner)),
+                _ => return None,
+            }
+        }
+        _ => {
+            let decl = vlie_def::type_decl_in(db, view, owner);
+            match decl.member(db, member_index)?.kind {
+                MemberDeclKind::EnumConstant { .. } => return Some(enum_type(db, owner)),
+                MemberDeclKind::Field { .. } | MemberDeclKind::Property { .. } => {
+                    decl.member_type_ref(db, member_index)?
+                }
+                _ => return None,
+            }
+        }
+    };
+    let reading = OwnerReading::new(db, fim, *class, owner)?;
+    let declared = reading.resolve_declared(&declared, &reading.class_names(), &[], owner);
+    let ty = reading
+        .instantiate(declared)
+        .filter(|ty| !mentions_error(db, *ty))?;
+    if receiver_args.is_empty() {
+        return Some(ty);
+    }
+    // The class's own type variables, which the reading above leaves in
+    // place, take the receiver's arguments.
+    let bounds: Vec<Type<'db>> = receiver_args
+        .iter()
+        .map(|arg| match arg {
+            TypeArg::Invariant(t) | TypeArg::Covariant(t) => *t,
+            TypeArg::Contravariant(_) | TypeArg::Star => Type::new_error(db),
+        })
+        .collect();
+    let ty = substitute_owner_type_params(db, *class, ty, &bounds, None);
+    (!mentions_error(db, ty)).then_some(ty)
+}
+
+/// The type of an enum constant of `owner`: `owner` itself.
+fn enum_type<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Type<'db> {
+    Type::new(
+        db,
+        TypeKind::Applied {
+            base: owner,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    )
+}
+
+/// Whether two overloads of one name are potentially ambiguous, as javac's
+/// `overloads` lint judges them: a call passing an implicitly typed lambda
+/// could find both applicable and neither more specific (JLS 15.12.2.1,
+/// 15.12.2.5).
+///
+/// They are when they take as many parameters, a variable-arity method
+/// taking fewer padded to the other's count with its component type, and at
+/// each position the two types, a variable-arity parameter read by its
+/// component type, are related by subtyping either way (JLS 4.10, primitive
+/// subtyping included, boxing and unchecked conversion not), or are both
+/// functional interfaces whose function types take the same number of
+/// parameters, at least one; and at least one position is of the second
+/// kind. Two generic methods with as many type parameters, of the same
+/// bounds, compare with one's type variables renamed to the other's (JLS
+/// 8.4.4); otherwise a type variable relates to a type only through its
+/// bounds, and is never a functional interface.
+pub fn potentially_ambiguous<'db>(
+    db: &'db dyn Db,
+    a: &MemberParameters<'db>,
+    b: &MemberParameters<'db>,
+) -> bool {
+    let count = a.types.len().max(b.types.len());
+    let (Some(a_types), Some(b_types)) = (positions(db, a, count), positions(db, b, count)) else {
+        return false;
+    };
+    let same_type_params = a.is_generic() && a.matching_bounds(db, b);
+    let mut functional = false;
+    for (s, t) in a_types.into_iter().zip(b_types) {
+        let t = if same_type_params {
+            a.rename(db, b, t)
+        } else {
+            t
+        };
+        if related(db, a.view, s, t) {
+            continue;
+        }
+        match (
+            descriptor_arity(db, a.view, s),
+            descriptor_arity(db, a.view, t),
+        ) {
+            (Some(x), Some(y)) if x == y && x > 0 => functional = true,
+            _ => return false,
+        }
+    }
+    functional
+}
+
+/// Whether two methods' parameter types, read as members of one class, have
+/// the same erasures (JLS 4.6, 8.4.2), so one overrides or hides the other.
+pub fn same_parameter_erasures<'db>(
+    db: &'db dyn Db,
+    a: &MemberParameters<'db>,
+    b: &MemberParameters<'db>,
+) -> bool {
+    let view = a.view;
+    a.types.len() == b.types.len()
+        && a.types.iter().zip(b.types.iter()).all(|(s, t)| {
+            match (erasure(db, view, *s), erasure(db, view, *t)) {
+                (Some(s), Some(t)) => s == t,
+                _ => false,
+            }
+        })
+}
+
+/// A method's signature as its declaration writes it, whichever origin
+/// declares it.
+pub(crate) struct DeclaredSignature {
+    /// The method's name, `<init>` for a constructor.
+    pub(crate) name: String,
+    pub(crate) params: Vec<TypeRef>,
+    /// The method's own type parameters, with their bounds.
+    pub(crate) type_params: Vec<DeclaredTypeParam>,
+    pub(crate) varargs: bool,
+    pub(crate) polymorphic_signature: bool,
+    /// The return type; `None` for `void` or when it can't be read.
+    pub(crate) ret: Option<TypeRef>,
+    /// The types its `throws` clause names.
+    pub(crate) throws: Vec<TypeRef>,
+    /// Whether it is a constructor.
+    pub(crate) constructor: bool,
+    /// Whether it is a Kotlin function whose return type its body gives.
+    pub(crate) expression_body: bool,
+}
+
+/// The signature `f` declares.
+pub(crate) fn source_signature(f: &vlie_def::FunctionItem) -> DeclaredSignature {
+    let varargs = f
+        .params
+        .last()
+        .is_some_and(|p| p.modifiers.contains(Modifiers::VARARG));
+    DeclaredSignature {
+        name: f.name.to_string(),
+        params: f.params.iter().map(|p| p.type_ref.clone()).collect(),
+        type_params: f
+            .type_params
+            .iter()
+            .map(|tp| (tp.name.to_string(), tp.bounds.clone()))
+            .collect(),
+        varargs,
+        polymorphic_signature: false,
+        ret: f.return_type.clone(),
+        throws: f.throws.to_vec(),
+        constructor: false,
+        expression_body: f.has_expression_body,
+    }
+}
+
+/// The declared signature of the source constructor `c`.
+fn constructor_signature(c: &vlie_def::ConstructorItem) -> DeclaredSignature {
+    DeclaredSignature {
+        name: String::from(vlie_def::CONSTRUCTOR_NAME),
+        params: c.params.iter().map(|p| p.type_ref.clone()).collect(),
+        type_params: c
+            .type_params
+            .iter()
+            .map(|tp| (tp.name.to_string(), tp.bounds.clone()))
+            .collect(),
+        varargs: c
+            .params
+            .last()
+            .is_some_and(|p| p.modifiers.contains(Modifiers::VARARG)),
+        polymorphic_signature: false,
+        ret: None,
+        throws: c.throws.to_vec(),
+        constructor: true,
+        expression_body: false,
+    }
+}
+
+/// The declared signature of the method or constructor at `member_index` of
+/// `owner`. `None` when the member is neither, or isn't one of a source,
+/// local, anonymous or class-file type.
+pub(crate) fn declared_signature<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Option<DeclaredSignature> {
+    if matches!(
+        owner.origin(db),
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+    ) {
+        let members = vlie_hir::local_or_anon_members(db, owner)?;
+        return match members.get(member_index as usize)? {
+            vlie_def::MemberItem::Method(f) => Some(source_signature(f)),
+            vlie_def::MemberItem::Constructor(c) => Some(constructor_signature(c)),
+            _ => None,
+        };
+    }
+    let decl = vlie_def::type_decl_in(db, view, owner);
+    let member = decl.member(db, member_index)?;
+    let constructor = match member.kind {
+        MemberDeclKind::Method { .. } => false,
+        MemberDeclKind::Constructor { .. } => true,
+        _ => return None,
+    };
+    match owner.origin(db) {
+        DeclOrigin::Source(_) => match source_class_item(db, view, owner)?
+            .members
+            .get(member_index as usize)?
+        {
+            vlie_def::MemberItem::Method(f) => Some(DeclaredSignature {
+                polymorphic_signature: decl.member_polymorphic_signature(db, member_index),
+                ..source_signature(f)
+            }),
+            vlie_def::MemberItem::Constructor(c) => Some(constructor_signature(c)),
+            _ => None,
+        },
+        DeclOrigin::Bytecode => {
+            let kotlin = view.source_view() == vlie_def::SourceView::Declared;
+            let source_params = kotlin
+                .then(|| decl.kotlin_value_parameters(member_index))
+                .flatten();
+            let source_bounds = kotlin
+                .then(|| decl.kotlin_type_parameters(member_index))
+                .flatten();
+            let source_result = kotlin
+                .then(|| decl.kotlin_return_type(member_index))
+                .flatten();
+            Some(DeclaredSignature {
+                name: if constructor {
+                    String::from(vlie_def::CONSTRUCTOR_NAME)
+                } else {
+                    member.name.to_string()
+                },
+                params: source_params
+                    .unwrap_or_else(|| decl.member_param_type_refs(db, member_index).into_vec()),
+                type_params: source_bounds
+                    .or_else(|| {
+                        decl.member_generic_signature(db, member_index)
+                            .map(|(tps, _)| tps.into_vec())
+                    })
+                    .map(|tps| {
+                        tps.iter()
+                            .map(|tp| (tp.name.to_string(), tp.bounds.clone()))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                varargs: member.modifiers.contains(Modifiers::VARARG),
+                polymorphic_signature: decl.member_polymorphic_signature(db, member_index),
+                ret: (!constructor)
+                    .then(|| source_result.or_else(|| decl.member_type_ref(db, member_index)))
+                    .flatten(),
+                throws: decl
+                    .member_throws(db, member_index)
+                    .map(|t| t.into_vec())
+                    .unwrap_or_default(),
+                constructor,
+                expression_body: false,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The erasures of the parameter types of the method at `member_index` of
+/// `owner`, read as a member of `class`, a subtype of `owner` or `owner`
+/// itself, each named by its canonical name (JLS 4.6, 6.7). Two methods of
+/// one name whose erasures these are have override-equivalent signatures, so
+/// one overrides the other or both are one method of `class` (JLS 8.4.2,
+/// 9.4.1). `owner`'s type variables take the arguments `class` gives them,
+/// or erase to their bounds when `class` reaches `owner` raw (JLS 4.8).
+///
+/// Unlike [`member_parameters`] this needs no file's imports, because it
+/// reads a class file's names as written and a source type's in its own
+/// file. `None` when a type doesn't resolve or `class` doesn't reach
+/// `owner`.
+pub fn erased_parameter_names<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    class: TypeId<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Option<Box<[String]>> {
+    let args = owner_arguments(db, view, class, owner)?;
+    erased_parameter_names_given(db, view, owner, member_index, args.as_deref())
+}
+
+/// The erasures [`erased_parameter_names`] gives, with `owner`'s type
+/// variables taking `args`, or erasing to their bounds when `args` is
+/// `None`, as a member of a type that gives them those arguments, such as
+/// a delegate field's `List<String>` (ADR-0688).
+pub fn erased_parameter_names_given<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+    args: Option<&[Type<'db>]>,
+) -> Option<Box<[String]>> {
+    let signature = declared_signature(db, view, owner, member_index)?;
+    let class_params = vlie_hir::class_type_params(db, view, owner);
+    let eraser = Eraser {
+        db,
+        view,
+        owner,
+        method_params: &signature.type_params,
+        class_params: &class_params,
+        args,
+    };
+    signature
+        .params
+        .iter()
+        .map(|r| eraser.erase_ref(r, 0))
+        .collect()
+}
+
+/// How `class` reaches `owner` through its supertype chain: `None` when it
+/// doesn't, `Some(None)` when it reaches `owner` raw, and otherwise the type
+/// arguments it gives `owner`'s type variables. A supertype of a raw type
+/// arrives with no arguments, being raw too (JLS 4.8); one whose every
+/// argument failed to resolve is still read as raw (#719).
+fn owner_arguments<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    class: TypeId<'db>,
+    owner: TypeId<'db>,
+) -> Option<Option<Vec<Type<'db>>>> {
+    Some(
+        crate::override_return::owner_reach(db, view, class, owner)?.filter(|args| {
+            args.is_empty() || !args.iter().all(|t| matches!(t.kind(db), TypeKind::Error))
+        }),
+    )
+}
+
+/// Erases the type references one method of `owner` declares, read as a
+/// member of some class that gives `owner`'s type variables `args`.
+struct Eraser<'a, 'db> {
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    method_params: &'a [DeclaredTypeParam],
+    class_params: &'a [vlie_def::TypeParamDecl],
+    args: Option<&'a [Type<'db>]>,
+}
+
+impl<'db> Eraser<'_, 'db> {
+    /// The erasure of `r` by name. A method type variable erases to its
+    /// leftmost bound, `depth` stopping a bound cycle only broken code has.
+    fn erase_ref(&self, r: &TypeRef, depth: u8) -> Option<String> {
+        match r {
+            TypeRef::Primitive(p) => Some(format!("{p:?}")),
+            TypeRef::Array { element } => Some(format!("{}[]", self.erase_ref(element, depth)?)),
+            TypeRef::TypeVariable { name, .. } => self.erase_variable(name.as_str(), depth)?,
+            TypeRef::Named {
+                qualifier,
+                name,
+                type_args,
+                ..
+            } => {
+                if qualifier.is_empty()
+                    && type_args.is_empty()
+                    && let Some(erased) = self.erase_variable(name.as_str(), depth)
+                {
+                    return erased;
+                }
+                match self.owner.origin(self.db) {
+                    DeclOrigin::Source(_) => {
+                        let tid = vlie_resolve::resolve_type_ref_in_class_in(
+                            self.db, self.view, self.owner, r,
+                        )?;
+                        Some(canonical_name(
+                            self.db,
+                            self.view.target_platform(self.db),
+                            tid,
+                        ))
+                    }
+                    // A local or anonymous class's simple names resolve to a
+                    // member type it, or a local or anonymous class around
+                    // it, declares or inherits, which shadows an import
+                    // (JLS 6.4.1), and otherwise in the member class around
+                    // it. A name only its declaring body declares, such as
+                    // another local class, doesn't resolve, which leaves the
+                    // erasure unknown.
+                    DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => {
+                        let mut named = self.owner;
+                        while vlie_hir::is_local_or_anonymous(self.db, named) {
+                            if qualifier.is_empty()
+                                && let Some(member) = crate::supertypes::nested_type_in(
+                                    self.db,
+                                    self.view,
+                                    named,
+                                    name.as_str(),
+                                )
+                            {
+                                return Some(canonical_name(
+                                    self.db,
+                                    self.view.target_platform(self.db),
+                                    member,
+                                ));
+                            }
+                            named = crate::supertypes::lexically_enclosing_class(self.db, named)?;
+                        }
+                        let tid = vlie_resolve::resolve_type_ref_in_class_in(
+                            self.db, self.view, named, r,
+                        )?;
+                        Some(canonical_name(
+                            self.db,
+                            self.view.target_platform(self.db),
+                            tid,
+                        ))
+                    }
+                    _ => {
+                        let dotted: Vec<&str> =
+                            qualifier.iter().chain([name]).map(|n| n.as_str()).collect();
+                        Some(
+                            vlie_def::jvm_mapped_name(
+                                &dotted.join("."),
+                                self.view.target_platform(self.db),
+                            )
+                            .to_owned(),
+                        )
+                    }
+                }
+            }
+            TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => {
+                self.erase_ref(inner, depth)
+            }
+            TypeRef::Intersection(parts) => self.erase_ref(parts.first()?, depth),
+            _ => None,
+        }
+    }
+
+    /// The erasure of the type variable `name`, a method's own shadowing the
+    /// class's (JLS 6.4.1): a method type variable's leftmost bound, a class
+    /// type variable's argument or, reached raw, its bound. `None` when
+    /// neither declares `name`.
+    fn erase_variable(&self, name: &str, depth: u8) -> Option<Option<String>> {
+        if let Some((_, bounds)) = self.method_params.iter().find(|(n, _)| n == name) {
+            if depth > 8 {
+                return Some(None);
+            }
+            return Some(match bounds.first() {
+                Some(TypeRef::Intersection(parts)) => parts
+                    .first()
+                    .and_then(|first| self.erase_ref(first, depth + 1)),
+                Some(bound) => self.erase_ref(bound, depth + 1),
+                None => Some("java.lang.Object".to_owned()),
+            });
+        }
+        let index = self
+            .class_params
+            .iter()
+            .position(|tp| tp.name.as_str() == name)?;
+        let ty = match self.args {
+            Some(args) => match args.get(index) {
+                Some(t) => *t,
+                None => return Some(None),
+            },
+            None => Type::new(
+                self.db,
+                TypeKind::TypeParam {
+                    owner: self.owner,
+                    index: index as u16,
+                },
+                Nullability::NotNull,
+            ),
+        };
+        Some(erased_name(self.db, self.view, ty))
+    }
+}
+
+/// The erasure of `ty` by name, as [`Eraser::erase_ref`] names it.
+///
+/// The name reads only the erased class, never its enclosing type, so it
+/// reads the same in every class view.
+fn erased_name<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Option<String> {
+    match erasure(db, view, ty)?.kind(db) {
+        TypeKind::Applied { base, .. } => Some(canonical_name(db, view.target_platform(db), *base)),
+        TypeKind::Array(element) => Some(format!("{}[]", erased_name(db, view, *element)?)),
+        TypeKind::Primitive(p) => Some(format!("{p:?}")),
+        _ => None,
+    }
+}
+
+/// The canonical name of `tid` (JLS 6.7), a Kotlin type by the JVM type it
+/// maps to.
+fn canonical_name(db: &dyn Db, platform: vlie_salsa::TargetPlatform, tid: TypeId<'_>) -> String {
+    let fqn = tid.fqn(db);
+    let dotted: Vec<&str> = (!fqn.package.is_empty())
+        .then_some(fqn.package.as_str())
+        .into_iter()
+        .chain(fqn.class_path.iter().map(|s| s.as_str()))
+        .collect();
+    vlie_def::jvm_mapped_name(&dotted.join("."), platform).to_owned()
+}
+
+/// The source class item that declares `owner`.
+/// The item of the source class `owner`, borrowed from its file's item
+/// tree: a clone copies every nested class too, and signatures are read
+/// once per member, which made reading a large class's closure quadratic.
+fn source_class_item<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+) -> Option<&'db vlie_def::ClassItem> {
+    let DeclOrigin::Source(file) = owner.origin(db) else {
+        return None;
+    };
+    let tree = vlie_def::declarations_in(db, view, db.lookup_file(file)?);
+    let loc = vlie_def::locate_class_path(tree, &owner.fqn(db).class_path)?;
+    vlie_def::navigate_class_item(tree, &loc)
+}
+
+/// The parameter types of `params` a call of `count` arguments meets, one
+/// per argument: a variable-arity parameter read by its component type, and
+/// repeated when the method takes fewer than `count` parameters. `None` when
+/// a call of `count` arguments can't apply the method, because it takes more,
+/// or fewer and isn't variable-arity.
+fn positions<'db>(
+    db: &'db dyn Db,
+    params: &MemberParameters<'db>,
+    count: usize,
+) -> Option<Vec<Type<'db>>> {
+    let len = params.types.len();
+    if len > count || len < count && !params.varargs {
+        return None;
+    }
+    let mut types = params.types.to_vec();
+    if params.varargs
+        && let Some(last) = types.pop()
+    {
+        let component = match last.kind(db) {
+            TypeKind::Array(element) => *element,
+            _ => last,
+        };
+        types.resize(count, component);
+    }
+    Some(types)
+}
+
+/// Whether one of `s` and `t` is a subtype of the other, each type variable
+/// standing for one unknown type (JLS 4.10). Subtyping takes no unchecked
+/// conversion, so a raw `ArrayList` is no `List<String>`, and compares type
+/// arguments by containment, so an `ArrayList<? extends Number>` is no
+/// `List<Number>`.
+fn related<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    s: Type<'db>,
+    t: Type<'db>,
+) -> bool {
+    let mut owners = FxHashSet::default();
+    type_variable_owners(db, s, &mut owners);
+    type_variable_owners(db, t, &mut owners);
+    let mut checker = SubtypeChecker::with_distinct_rigid(db, view, owners).strict();
+    checker.is_subtype_or_primitive_widening(s, t) || checker.is_subtype_or_primitive_widening(t, s)
+}
+
+/// The parameter count of the function type of `ty` when it is a functional
+/// interface type (JLS 9.8, 9.9).
+fn descriptor_arity<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Option<usize> {
+    match ty.kind(db) {
+        TypeKind::Applied { base, .. } => {
+            crate::subtype_checker::functional_arity(db, view, *base, 0)
+        }
+        _ => None,
+    }
+}
+
+/// Adds to `out` the owner of every type variable `ty` names.
+fn type_variable_owners<'db>(db: &'db dyn Db, ty: Type<'db>, out: &mut FxHashSet<TypeId<'db>>) {
+    match ty.kind(db) {
+        TypeKind::TypeParam { owner, .. } => {
+            out.insert(*owner);
+        }
+        TypeKind::Array(element) => type_variable_owners(db, *element, out),
+        TypeKind::Applied { args, outer, .. } => {
+            for arg in args.iter() {
+                if let TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) =
+                    arg
+                {
+                    type_variable_owners(db, *t, out);
+                }
+            }
+            if let Some(outer) = outer {
+                type_variable_owners(db, *outer, out);
+            }
+        }
+        TypeKind::Intersection(parts) => {
+            for part in parts.iter() {
+                type_variable_owners(db, *part, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Whether `ty` mentions a type that didn't resolve, or a variable inference
+/// left unsolved.
+fn mentions_error<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+    ty.flags(db)
+        .intersects(TypeFlags::HAS_ERROR | TypeFlags::HAS_INFER_VAR)
+}
+
+/// The erasure of `ty` (JLS 4.6): a class type without its arguments, an
+/// array of its element's erasure, a type variable's leftmost bound's, or
+/// `Object`'s for an unbounded one. `None` for a type with no erasure here.
+/// A library class is read through `view` (ADR-0620).
+pub fn parameter_erasure<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Option<Type<'db>> {
+    erasure(db, view, ty)
+}
+
+fn erasure<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Option<Type<'db>> {
+    // Erasure changes the class a type names, not its nullness: a Java
+    // return read with the platform nullness erases to one that has it, so
+    // an implementation's `Person` meets the erased `Named` as javac's
+    // nullness-free types do.
+    let nullability = ty.nullability(db);
+    let applied =
+        |base: TypeId<'db>| crate::supertypes::erased_class_type(db, view, base, nullability);
+    match ty.kind(db) {
+        TypeKind::Applied { base, .. } => Some(applied(*base)),
+        TypeKind::Array(element) => Some(Type::new(
+            db,
+            TypeKind::Array(erasure(db, view, *element)?),
+            nullability,
+        )),
+        TypeKind::TypeParam { owner, index } => {
+            match crate::declared_bounds::type_param_bound_classes(db, view, *owner, *index).first()
+            {
+                Some(bound) => Some(applied(*bound)),
+                None if crate::declared_bounds::type_param_bound_siblings(
+                    db, view, *owner, *index,
+                )
+                .is_empty() =>
+                {
+                    vlie_def::resolve_type_id_in_view(db, view, "java.lang", "Object").map(applied)
+                }
+                None => None,
+            }
+        }
+        TypeKind::Primitive(_) => Some(ty.with_nullability_stripped(db)),
+        _ => None,
+    }
+}

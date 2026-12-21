@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8771d9ab8c6fb4c1 compiler.err.illegal.esc.char@2:24
+class A { String s = "\x41"; }
+                  // ^^^^^^ J00024 x-with-hex-digits
+
+## Diagnostics
+  (count: 1)
+J00024    JUnsupportedHexEscape                Java has no \x escape. Use \uXXXX for Unicode code points, e.g. \u0041 for 'A'.  2:22..2:28    ""\x41""

@@ -1,0 +1,197 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Extra `maven-compiler-plugin` executions (`<compileSourceRoots>`) and custom
+//! `<generatedSourcesDirectory>` discovery.
+
+use std::path::{Path, PathBuf};
+
+use super::compiler::{
+    JavaLevel, compiler_plugin_args, has_empty_child, java_level_number, read_compiler_args,
+};
+
+/// An extra `maven-compiler-plugin` execution (other than `default-compile` /
+/// `default-testCompile`) that compiles its own `<compileSourceRoots>`, such as
+/// a multi-release `Java21` execution.
+pub(super) struct ExtraCompileExecution {
+    pub(super) name: String,
+    pub(super) is_test: bool,
+    pub(super) source_roots: Vec<String>,
+    pub(super) level: JavaLevel,
+    pub(super) output: Option<PathBuf>,
+}
+
+pub(super) fn parse_compiler_extras(
+    project: roxmltree::Node,
+    build: roxmltree::Node,
+    module_root: &Path,
+    main_level: &JavaLevel,
+) -> (Vec<(PathBuf, &'static str)>, Vec<ExtraCompileExecution>) {
+    let child_text = |parent: roxmltree::Node, name: &str| -> Option<String> {
+        parent
+            .children()
+            .find(|n| n.has_tag_name(name))
+            .and_then(|n| n.text())
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+    };
+    let resolve_dir = |raw: &str| -> PathBuf {
+        let p = Path::new(raw);
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            module_root.join(p)
+        }
+    };
+    let Some(plugin) = build
+        .children()
+        .filter(|n| n.has_tag_name("plugins"))
+        .flat_map(|p| p.children())
+        .filter(|n| n.has_tag_name("plugin"))
+        .find(|p| child_text(*p, "artifactId").as_deref() == Some("maven-compiler-plugin"))
+    else {
+        return (Vec::new(), Vec::new());
+    };
+    let plugin_config = plugin.children().find(|n| n.has_tag_name("configuration"));
+    let mut custom_gen: Vec<(PathBuf, &'static str)> = Vec::new();
+    let mut collect_gen = |config: roxmltree::Node| {
+        for (tag, kind) in [
+            ("generatedSourcesDirectory", "source"),
+            ("generatedTestSourcesDirectory", "test"),
+        ] {
+            if let Some(raw) = child_text(config, tag) {
+                let path = resolve_dir(&raw);
+                if !custom_gen.iter().any(|(p, _)| p == &path) {
+                    custom_gen.push((path, kind));
+                }
+            }
+        }
+    };
+    if let Some(cfg) = plugin_config {
+        collect_gen(cfg);
+    }
+
+    let mut extra_executions = Vec::new();
+    for execution in plugin
+        .children()
+        .filter(|n| n.has_tag_name("executions"))
+        .flat_map(|e| e.children())
+        .filter(|n| n.has_tag_name("execution"))
+    {
+        let Some(cfg) = execution
+            .children()
+            .find(|n| n.has_tag_name("configuration"))
+        else {
+            continue;
+        };
+        collect_gen(cfg);
+        let id = child_text(execution, "id").unwrap_or_default();
+        if id == "default-compile" || id == "default-testCompile" {
+            continue;
+        }
+        let goals: Vec<&str> = execution
+            .children()
+            .filter(|n| n.has_tag_name("goals"))
+            .flat_map(|g| g.children())
+            .filter(|n| n.has_tag_name("goal"))
+            .filter_map(|g| g.text())
+            .map(str::trim)
+            .collect();
+        let is_compile = goals.contains(&"compile");
+        let is_test = goals.contains(&"testCompile");
+        if !is_compile && !is_test {
+            continue;
+        }
+        let roots: Vec<String> = cfg
+            .children()
+            .filter(|n| n.has_tag_name("compileSourceRoots"))
+            .flat_map(|n| n.children())
+            .filter(|n| n.is_element())
+            .filter_map(|n| n.text())
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(|raw| resolve_dir(raw).to_string_lossy().into_owned())
+            .collect();
+        if roots.is_empty() {
+            continue;
+        }
+        let release = if has_empty_child(cfg, "release") {
+            None
+        } else {
+            child_text(cfg, "release")
+                .and_then(|v| java_level_number(&v))
+                .or(main_level.release)
+        };
+        let source = child_text(cfg, "source")
+            .and_then(|v| java_level_number(&v))
+            .or(main_level.source);
+        let raw_args = read_compiler_args(cfg, "compilerArgs", "compilerArgument");
+        let preview = child_text(cfg, "enablePreview").is_some_and(|v| v == "true")
+            || raw_args.iter().any(|a| a == "--enable-preview");
+        let (args, options, processor_path) = compiler_plugin_args(
+            raw_args,
+            plugin_config,
+            Some(cfg),
+            Some(project),
+            release.is_some(),
+            is_test && !is_compile,
+        );
+        let output = child_text(cfg, "outputDirectory").map(|raw| resolve_dir(&raw));
+        let name = if id.is_empty() {
+            format!("extra-{}", extra_executions.len())
+        } else {
+            id
+        };
+        extra_executions.push(ExtraCompileExecution {
+            name,
+            is_test: is_test && !is_compile,
+            source_roots: roots,
+            level: JavaLevel {
+                release,
+                source,
+                preview,
+                args,
+                options,
+                processor_path,
+            },
+            output,
+        });
+    }
+    (custom_gen, extra_executions)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_java21_extra_execution_and_custom_generated_dir() {
+        let xml = r#"<project><build><plugins><plugin>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <configuration>
+            <generatedSourcesDirectory>target/custom-gen</generatedSourcesDirectory>
+          </configuration>
+          <executions>
+            <execution><id>Java21</id><goals><goal>compile</goal></goals>
+              <configuration>
+                <release>21</release>
+                <compileSourceRoots><compileSourceRoot>src/main/java21</compileSourceRoot>
+                  </compileSourceRoots>
+              </configuration>
+            </execution>
+          </executions>
+        </plugin></plugins></build></project>"#;
+        let doc = roxmltree::Document::parse(xml).unwrap();
+        let project = doc.root_element();
+        let build = project
+            .children()
+            .find(|n| n.has_tag_name("build"))
+            .unwrap();
+        let (custom, extras) =
+            parse_compiler_extras(project, build, Path::new("/m"), &JavaLevel::default());
+        assert_eq!(custom, [(PathBuf::from("/m/target/custom-gen"), "source")]);
+        assert_eq!(extras.len(), 1);
+        assert_eq!(extras[0].name, "Java21");
+        assert_eq!(extras[0].level.release, Some(21));
+    }
+}

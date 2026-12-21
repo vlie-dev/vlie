@@ -1,0 +1,13 @@
+## Source
+//! tests: J33038 proc-only-with-no-processor
+//! options: -proc:only
+//! compilation: J33038
+//! verdict: javac 25.0.5 accept h=2c541a5cd739f879 compiler.warn.proc.proc-only.requested.no.procs@0:0
+class NothingToProcess {
+}
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33038 '-proc:only' asks javac only to run annotation processors, and this compilation has none, so it does nothing. Add a processor, or drop '-proc:only'.

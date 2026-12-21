@@ -1,0 +1,82 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { checkVersion, localPackageName, localPlatform } from "../scripts/package-local.ts";
+
+const root = join(import.meta.dirname, "..");
+
+describe("the local package's platform and name (REQ-0962)", () => {
+  it("maps the machine to its Visual Studio Code target", () => {
+    expect(localPlatform("darwin", "arm64", false)).toBe("darwin-arm64");
+    expect(localPlatform("linux", "x64", false)).toBe("linux-x64");
+    expect(localPlatform("linux", "x64", true)).toBe("alpine-x64");
+    expect(localPlatform("linux", "arm64", true)).toBe("alpine-arm64");
+    expect(localPlatform("win32", "arm64", false)).toBe("win32-arm64");
+    expect(() => localPlatform("freebsd", "x64", false)).toThrow(/freebsd-x64/);
+  });
+
+  it("names a bundled package by platform and the fallback without one, both marked local", () => {
+    expect(localPackageName("0.0.1", "darwin-arm64")).toBe("vlie-0.0.1-darwin-arm64-local.vsix");
+    expect(localPackageName("0.0.1", undefined)).toBe("vlie-0.0.1-local.vsix");
+  });
+});
+
+describe("the bundled binary's version (REQ-0963)", () => {
+  it("accepts a binary of the extension's version", () => {
+    expect(() => checkVersion("vlie 0.0.1\n", "0.0.1")).not.toThrow();
+  });
+
+  it("refuses a binary of another version, naming both", () => {
+    expect(() => checkVersion("vlie 0.1.0\n", "0.0.1")).toThrow(
+      /0\.1\.0.*0\.0\.1|0\.0\.1.*0\.1\.0/,
+    );
+  });
+
+  it("refuses a binary that prints no version line", () => {
+    expect(() => checkVersion("vlie v0.0.1-alpha.0\n", "0.0.1")).toThrow(/vlie <version>/);
+  });
+});
+
+describe("npm run package:local (REQ-0962, REQ-0963)", () => {
+  const run = (args: string[]) =>
+    spawnSync("node", ["scripts/package-local.ts", ...args], { cwd: root, encoding: "utf8" });
+
+  it("bundles a binary of the extension's version for this machine, executable, and cleans up", () => {
+    const out = mkdtempSync(join(tmpdir(), "vlie-local-"));
+    const result = run(["--server", join(root, "test/fixtures/stub-vlie.cjs"), "--out", out]);
+    expect(result.status, result.stderr).toBe(0);
+    const name = localPackageName("0.0.1", localPlatform(process.platform, process.arch, false));
+    const listing = execFileSync("unzip", ["-Z", join(out, name)], { encoding: "utf8" });
+    expect(listing).toMatch(/-rwx.* extension\/server\/vlie\n/);
+    expect(existsSync(join(root, "server"))).toBe(false);
+  }, 120_000);
+
+  it("builds the fallback package with no server when given no binary", () => {
+    const out = mkdtempSync(join(tmpdir(), "vlie-local-"));
+    const result = run(["--out", out]);
+    expect(result.status, result.stderr).toBe(0);
+    const listing = execFileSync("unzip", ["-Z1", join(out, "vlie-0.0.1-local.vsix")], {
+      encoding: "utf8",
+    });
+    expect(listing).not.toMatch(/extension\/server\//);
+  }, 120_000);
+
+  it("stops before packaging when the binary reports another version", () => {
+    const out = mkdtempSync(join(tmpdir(), "vlie-local-"));
+    const result = run([
+      "--server",
+      join(root, "test/fixtures/vlie-other-version.cjs"),
+      "--out",
+      out,
+    ]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/0\.1\.0/);
+    expect(result.stderr).toMatch(/0\.0\.1/);
+    expect(existsSync(join(root, "server"))).toBe(false);
+  }, 60_000);
+});

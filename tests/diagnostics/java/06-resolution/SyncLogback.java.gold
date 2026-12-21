@@ -1,0 +1,18 @@
+## Source
+//! from: qos-ch/logback@021059ef logback-classic
+//! expect: none
+//! verdict: javac 25.0.5 accept h=0cef1b38ae3c22d2
+// ===== file: library/core/Appender.java =====
+// MODULE: :library ->
+package core;
+public class Appender {}
+// ===== file: app/SyncLogback.java =====
+// MODULE: :app -> :library
+import core.Appender;
+
+class SyncLogback {
+    Appender sink;
+}
+
+## Diagnostics
+  (count: 0)

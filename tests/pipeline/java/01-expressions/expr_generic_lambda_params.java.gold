@@ -1,0 +1,506 @@
+## Source
+class GenericLambdaParams {
+    java.util.function.Function<java.util.List<String>, Integer> f1 = (java.util.List<String> list) -> list.size();
+    java.util.function.Function<java.util.Map.Entry<Long, String>, String> f2 = (java.util.Map.Entry<Long, String> e) -> e.toString();
+    java.util.function.Consumer<String> r1 = (final var x) -> {};
+    java.util.function.Consumer<String> r2 = (@Deprecated var x) -> {};
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       19  "GenericLambdaParams"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        8  "function"
+DOT                          1  "."
+IDENT                        8  "Function"
+LT                           1  "<"
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        4  "List"
+LT                           1  "<"
+IDENT                        6  "String"
+GT                           1  ">"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        7  "Integer"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        2  "f1"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        4  "List"
+LT                           1  "<"
+IDENT                        6  "String"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        4  "list"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        4  "list"
+DOT                          1  "."
+IDENT                        4  "size"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        8  "function"
+DOT                          1  "."
+IDENT                        8  "Function"
+LT                           1  "<"
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        3  "Map"
+DOT                          1  "."
+IDENT                        5  "Entry"
+LT                           1  "<"
+IDENT                        4  "Long"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+GT                           1  ">"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        2  "f2"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        3  "Map"
+DOT                          1  "."
+IDENT                        5  "Entry"
+LT                           1  "<"
+IDENT                        4  "Long"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        1  "e"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        1  "e"
+DOT                          1  "."
+IDENT                        8  "toString"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        8  "function"
+DOT                          1  "."
+IDENT                        8  "Consumer"
+LT                           1  "<"
+IDENT                        6  "String"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        2  "r1"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+FINAL_KW                     5  "final"
+WHITESPACE                   1  " "
+IDENT                        3  "var"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        8  "function"
+DOT                          1  "."
+IDENT                        8  "Consumer"
+LT                           1  "<"
+IDENT                        6  "String"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        2  "r2"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+AT                           1  "@"
+IDENT                       10  "Deprecated"
+WHITESPACE                   1  " "
+IDENT                        3  "var"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "GenericLambdaParams"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "java"
+          DOT "."
+          NAME_REF
+            IDENT "util"
+          DOT "."
+          NAME_REF
+            IDENT "function"
+          DOT "."
+          NAME_REF
+            IDENT "Function"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "java"
+                DOT "."
+                NAME_REF
+                  IDENT "util"
+                DOT "."
+                NAME_REF
+                  IDENT "List"
+                TYPE_ARG_LIST
+                  LT "<"
+                  TYPE_ARG
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "String"
+                  GT ">"
+            COMMA ","
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "Integer"
+            GT ">"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "f1"
+          WHITESPACE " "
+          EQ "="
+          LAMBDA_EXPR
+            PARAM_LIST
+              WHITESPACE " "
+              L_PAREN "("
+              PARAM
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "java"
+                  DOT "."
+                  NAME_REF
+                    IDENT "util"
+                  DOT "."
+                  NAME_REF
+                    IDENT "List"
+                  TYPE_ARG_LIST
+                    LT "<"
+                    TYPE_ARG
+                      CLASS_TYPE
+                        NAME_REF
+                          IDENT "String"
+                    GT ">"
+                NAME
+                  WHITESPACE " "
+                  IDENT "list"
+              R_PAREN ")"
+            WHITESPACE " "
+            ARROW "->"
+            CALL_EXPR
+              FIELD_ACCESS_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "list"
+                DOT "."
+                NAME_REF
+                  IDENT "size"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "java"
+          DOT "."
+          NAME_REF
+            IDENT "util"
+          DOT "."
+          NAME_REF
+            IDENT "function"
+          DOT "."
+          NAME_REF
+            IDENT "Function"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "java"
+                DOT "."
+                NAME_REF
+                  IDENT "util"
+                DOT "."
+                NAME_REF
+                  IDENT "Map"
+                DOT "."
+                NAME_REF
+                  IDENT "Entry"
+                TYPE_ARG_LIST
+                  LT "<"
+                  TYPE_ARG
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "Long"
+                  COMMA ","
+                  TYPE_ARG
+                    CLASS_TYPE
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "String"
+                  GT ">"
+            COMMA ","
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "String"
+            GT ">"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "f2"
+          WHITESPACE " "
+          EQ "="
+          LAMBDA_EXPR
+            PARAM_LIST
+              WHITESPACE " "
+              L_PAREN "("
+              PARAM
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "java"
+                  DOT "."
+                  NAME_REF
+                    IDENT "util"
+                  DOT "."
+                  NAME_REF
+                    IDENT "Map"
+                  DOT "."
+                  NAME_REF
+                    IDENT "Entry"
+                  TYPE_ARG_LIST
+                    LT "<"
+                    TYPE_ARG
+                      CLASS_TYPE
+                        NAME_REF
+                          IDENT "Long"
+                    COMMA ","
+                    TYPE_ARG
+                      CLASS_TYPE
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "String"
+                    GT ">"
+                NAME
+                  WHITESPACE " "
+                  IDENT "e"
+              R_PAREN ")"
+            WHITESPACE " "
+            ARROW "->"
+            CALL_EXPR
+              FIELD_ACCESS_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "e"
+                DOT "."
+                NAME_REF
+                  IDENT "toString"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "java"
+          DOT "."
+          NAME_REF
+            IDENT "util"
+          DOT "."
+          NAME_REF
+            IDENT "function"
+          DOT "."
+          NAME_REF
+            IDENT "Consumer"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "String"
+            GT ">"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "r1"
+          WHITESPACE " "
+          EQ "="
+          LAMBDA_EXPR
+            PARAM_LIST
+              WHITESPACE " "
+              L_PAREN "("
+              PARAM
+                FINAL_KW "final"
+                VAR_TYPE
+                  WHITESPACE " "
+                  IDENT "var"
+                NAME
+                  WHITESPACE " "
+                  IDENT "x"
+              R_PAREN ")"
+            WHITESPACE " "
+            ARROW "->"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              R_BRACE "}"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "java"
+          DOT "."
+          NAME_REF
+            IDENT "util"
+          DOT "."
+          NAME_REF
+            IDENT "function"
+          DOT "."
+          NAME_REF
+            IDENT "Consumer"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "String"
+            GT ">"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "r2"
+          WHITESPACE " "
+          EQ "="
+          LAMBDA_EXPR
+            PARAM_LIST
+              WHITESPACE " "
+              L_PAREN "("
+              PARAM
+                ANNOTATION
+                  AT "@"
+                  NAME_REF
+                    IDENT "Deprecated"
+                VAR_TYPE
+                  WHITESPACE " "
+                  IDENT "var"
+                NAME
+                  WHITESPACE " "
+                  IDENT "x"
+              R_PAREN ")"
+            WHITESPACE " "
+            ARROW "->"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              R_BRACE "}"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

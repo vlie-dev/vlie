@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+fun f(): Any {
+    return String
+}
+
+## Diagnostics
+  (count: 0)

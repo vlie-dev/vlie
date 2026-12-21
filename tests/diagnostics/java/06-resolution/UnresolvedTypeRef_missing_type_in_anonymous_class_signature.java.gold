@@ -1,0 +1,36 @@
+## Source
+//! tests: J06007 missing-type-in-anonymous-class-signature
+//! verdict: javac 25.0.5 reject h=2ed481813c744d66 compiler.err.cant.resolve(-,kindname.class)@9:13 compiler.err.cant.resolve(-,kindname.class)@12:13 compiler.err.cant.resolve(-,kindname.class)@17:23 compiler.err.cant.resolve(-,kindname.class)@20:24 compiler.err.cant.resolve(-,kindname.class)@23:32
+// An anonymous class's signatures name types as a named class's do, so a
+// type that resolves to nothing is reported in a field type, a method's
+// return type, parameter, bound and `throws` clause.
+class Holder {
+    Object make() {
+        return new Object() {
+            MissingField field;
+//          ^^^^^^^^^^^^ J06007 missing-type-in-anonymous-class-signature
+
+            MissingReturn make() {
+//          ^^^^^^^^^^^^^ J06007 missing-type-in-anonymous-class-signature
+                return null;
+            }
+
+            void take(MissingParam p) {}
+//                    ^^^^^^^^^^^^ J06007 missing-type-in-anonymous-class-signature
+
+            <U extends MissingMethodBound> void bounded(U u) {}
+//                     ^^^^^^^^^^^^^^^^^^ J06007 missing-type-in-anonymous-class-signature
+
+            void fail() throws MissingThrown {}
+//                             ^^^^^^^^^^^^^ J06007 missing-type-in-anonymous-class-signature
+        };
+    }
+}
+
+## Diagnostics
+  (count: 5)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'MissingField'. Import it, add the dependency, or correct the name.  9:13..9:25    "MissingField"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'MissingReturn'. Import it, add the dependency, or correct the name.  12:13..12:26  "MissingReturn"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'MissingParam'. Import it, add the dependency, or correct the name.  17:23..17:35  "MissingParam"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'MissingMethodBound'. Import it, add the dependency, or correct the name.  20:24..20:42  "MissingMethodBound"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'MissingThrown'. Import it, add the dependency, or correct the name.  23:32..23:45  "MissingThrown"

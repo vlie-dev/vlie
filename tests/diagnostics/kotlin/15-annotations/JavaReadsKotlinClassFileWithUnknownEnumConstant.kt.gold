@@ -1,0 +1,42 @@
+## Source
+//! tests: J33056 enum-class-of-a-kotlin-class-annotation-value-not-found
+//! compilation: J33056 J33057 J33057
+// ===== file: e/p/E.java =====
+// MODULE: :e ->
+package p;
+public enum E { X, Y, Z }
+// ===== file: a/p/Ann.kt =====
+// MODULE: :a -> :e
+package p
+
+annotation class Ann(val e: E = E.X)
+// ===== file: c/p/C.kt =====
+// MODULE: :c -> :a, :e
+package p
+
+import p.E.Z
+
+class C {
+    @Ann(e = E.Y)
+    fun m() {}
+
+    @Ann(e = Z)
+    fun n() {}
+}
+// ===== file: use/U.java =====
+// MODULE: :use -> :a, :c
+// kotlinc compiles `C` and `Ann` before javac reads their class files.
+// `C`'s `@Ann(e = E.Y)` and `@Ann(e = Z)`, the constant named through an
+// import, complete `Ann`, whose default `E.X` javac reads too, and this
+// module holds no class file for `E`.
+class U {
+    p.C c;
+}
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33056 An annotation in the class file 'Ann.class' names the enum constant 'p.E.X', and the class path holds no class file for 'p.E', so the value is dropped. Add the library that declares 'p.E' to the class path.
+J33057 An annotation in the class file 'Ann.class' names the enum constant 'p.E.Y', which the class path doesn't declare, so the value is dropped. Add the library that declares 'p.E', or the version of it that has 'Y', to the class path.
+J33057 An annotation in the class file 'Ann.class' names the enum constant 'p.E.Z', which the class path doesn't declare, so the value is dropped. Add the library that declares 'p.E', or the version of it that has 'Z', to the class path.

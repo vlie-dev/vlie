@@ -1,0 +1,21 @@
+## Source
+interface HasComponentsA {
+    operator fun component1(): Int
+    operator fun component2(): Int
+}
+interface HasComponentsB {
+    operator fun component1(): String
+    operator fun component2(): String
+}
+interface BothComponents : HasComponentsA, HasComponentsB
+
+fun use(x: BothComponents) {
+    val (a, b) = x
+              // ^ K06015
+              // ^ K06015
+}
+
+## Diagnostics
+  (count: 2)
+K06015    KConventionCallAmbiguity             Method 'component1()' is ambiguous for this expression. Disambiguate the receiver type, or remove the conflicting extension.  12:18..12:19  "x"
+K06015    KConventionCallAmbiguity             Method 'component2()' is ambiguous for this expression. Disambiguate the receiver type, or remove the conflicting extension.  12:18..12:19  "x"

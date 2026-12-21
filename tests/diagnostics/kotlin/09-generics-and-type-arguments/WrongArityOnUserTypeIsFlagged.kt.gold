@@ -1,0 +1,9 @@
+## Source
+class Box<T>
+
+fun f(b: Box<Int, String>) {}
+         // ^^^^^^^^^^^^^ K09002
+
+## Diagnostics
+  (count: 1)
+K09002    KWrongNumberOfTypeArguments          1 type argument(s) expected for 'Box'. Supply the correct number of type arguments.  3:13..3:26    "<Int, String>"

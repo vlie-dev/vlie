@@ -1,0 +1,596 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! HIR type inference result and compact immutable side tables (ADR-0774).
+
+use vlie_common::Diagnostic;
+use vlie_types::Type;
+
+use crate::{BindingId, DefId, ExprId, FunctionLoc, PatId};
+
+/// A copyable integer-backed key usable in [`SparseMap`] and [`SparseSet`].
+pub trait SparseKey: Copy + Eq {
+    /// Returns the sortable 32-bit key representation.
+    fn key_u32(self) -> u32;
+}
+
+impl<T> SparseKey for la_arena::Idx<T> {
+    #[inline]
+    fn key_u32(self) -> u32 {
+        self.into_raw().into_u32()
+    }
+}
+
+impl SparseKey for u32 {
+    #[inline]
+    fn key_u32(self) -> u32 {
+        self
+    }
+}
+
+/// Exact-fit, sorted key-value slice keyed by [`SparseKey`].
+///
+/// Replaces dense `ArenaMap<ExprId, Option<V>>` vectors and `FxHashMap`s on
+/// long-lived `InferenceResult` memos: occupies 16 bytes inline, allocates
+/// zero bytes when empty, stores no `None` slots, and has deterministic
+/// `PartialEq` for Salsa backdating.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SparseMap<K, V> {
+    entries: Box<[(K, V)]>,
+}
+
+impl<K, V> Default for SparseMap<K, V> {
+    fn default() -> Self {
+        Self::empty()
+    }
+}
+
+impl<K, V> SparseMap<K, V> {
+    /// Returns an empty map with no heap allocation.
+    #[inline]
+    pub fn empty() -> Self {
+        Self {
+            entries: Box::new([]),
+        }
+    }
+
+    /// Returns the number of stored entries.
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Returns `true` when the map holds no entries.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Iterates over all `(key, value)` pairs in ascending key order.
+    #[inline]
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (K, &V)>
+    where
+        K: Copy,
+    {
+        self.entries.iter().map(|(k, v)| (*k, v))
+    }
+
+    /// Iterates over all stored values in ascending key order.
+    #[inline]
+    pub fn values(&self) -> impl ExactSizeIterator<Item = &V> {
+        self.entries.iter().map(|(_, v)| v)
+    }
+
+    /// Returns the underlying sorted `(key, value)` slice.
+    #[inline]
+    pub fn as_slice(&self) -> &[(K, V)] {
+        &self.entries
+    }
+}
+
+impl<K: SparseKey, V> SparseMap<K, V> {
+    /// Builds a sorted, deduplicated map (keeping the last value for duplicate
+    /// keys) from an arbitrary vector of entries.
+    pub fn from_entries(mut entries: Vec<(K, V)>) -> Self {
+        if entries.is_empty() {
+            return Self::empty();
+        }
+        entries.sort_by_key(|(k, _)| k.key_u32());
+        let mut write = 0;
+        for read in 0..entries.len() {
+            if write > 0 && entries[write - 1].0.key_u32() == entries[read].0.key_u32() {
+                entries.swap(write - 1, read);
+            } else {
+                if write != read {
+                    entries.swap(write, read);
+                }
+                write += 1;
+            }
+        }
+        entries.truncate(write);
+        Self {
+            entries: entries.into_boxed_slice(),
+        }
+    }
+
+    /// Looks up `key` by binary search.
+    #[inline]
+    pub fn get(&self, key: K) -> Option<&V> {
+        let needle = key.key_u32();
+        self.entries
+            .binary_search_by_key(&needle, |(k, _)| k.key_u32())
+            .ok()
+            .map(|idx| &self.entries[idx].1)
+    }
+
+    /// Returns `true` if `key` is present.
+    #[inline]
+    pub fn contains_key(&self, key: K) -> bool {
+        let needle = key.key_u32();
+        self.entries
+            .binary_search_by_key(&needle, |(k, _)| k.key_u32())
+            .is_ok()
+    }
+}
+
+/// Exact-fit, sorted set of [`SparseKey`] values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SparseSet<K> {
+    keys: Box<[K]>,
+}
+
+impl<K> Default for SparseSet<K> {
+    fn default() -> Self {
+        Self::empty()
+    }
+}
+
+impl<K> SparseSet<K> {
+    /// Returns an empty set with no heap allocation.
+    #[inline]
+    pub fn empty() -> Self {
+        Self { keys: Box::new([]) }
+    }
+
+    /// Returns the number of stored keys.
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.keys.len()
+    }
+
+    /// Returns `true` when the set holds no keys.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+
+    /// Iterates over all stored keys in ascending order.
+    #[inline]
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = K> + '_
+    where
+        K: Copy,
+    {
+        self.keys.iter().copied()
+    }
+
+    /// Returns the underlying sorted slice of keys.
+    #[inline]
+    pub fn as_slice(&self) -> &[K] {
+        &self.keys
+    }
+}
+
+impl<K: SparseKey> SparseSet<K> {
+    /// Builds a sorted, deduplicated set from an arbitrary vector of keys.
+    pub fn from_keys(mut keys: Vec<K>) -> Self {
+        if keys.is_empty() {
+            return Self::empty();
+        }
+        keys.sort_by_key(|k| k.key_u32());
+        keys.dedup_by_key(|k| k.key_u32());
+        Self {
+            keys: keys.into_boxed_slice(),
+        }
+    }
+
+    /// Returns `true` if `key` is in the set.
+    #[inline]
+    pub fn contains(&self, key: K) -> bool {
+        let needle = key.key_u32();
+        self.keys
+            .binary_search_by_key(&needle, |k| k.key_u32())
+            .is_ok()
+    }
+}
+
+/// Exact-fit dense table of inferred expression types (`4` bytes per slot).
+///
+/// Trailing `None` slots are trimmed before boxing so empty bodies allocate
+/// nothing and populated bodies carry zero spare vector capacity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExprTypeMap<'db> {
+    slots: Box<[Option<Type<'db>>]>,
+}
+
+impl<'db> Default for ExprTypeMap<'db> {
+    fn default() -> Self {
+        Self::empty()
+    }
+}
+
+impl<'db> ExprTypeMap<'db> {
+    /// Returns an empty expression-type table with no heap allocation.
+    #[inline]
+    pub fn empty() -> Self {
+        Self {
+            slots: Box::new([]),
+        }
+    }
+
+    /// Builds a trimmed, exact-fit table from an indexed slot vector.
+    pub fn from_slots(mut slots: Vec<Option<Type<'db>>>) -> Self {
+        while slots.last().is_some_and(Option::is_none) {
+            slots.pop();
+        }
+        if slots.is_empty() {
+            return Self::empty();
+        }
+        Self {
+            slots: slots.into_boxed_slice(),
+        }
+    }
+
+    /// Returns the inferred type of `id`, if recorded.
+    #[inline]
+    pub fn get(&self, id: ExprId<'db>) -> Option<Type<'db>> {
+        self.slots
+            .get(id.into_raw().into_u32() as usize)
+            .copied()
+            .flatten()
+    }
+
+    /// Iterates over every `(ExprId, Type)` that has a recorded type.
+    #[inline]
+    pub fn iter(&self) -> impl Iterator<Item = (ExprId<'db>, Type<'db>)> + '_ {
+        self.slots.iter().enumerate().filter_map(|(i, ty)| {
+            let ty = (*ty)?;
+            let id = la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(i as u32));
+            Some((id, ty))
+        })
+    }
+
+    /// Iterates over every recorded expression type.
+    #[inline]
+    pub fn values(&self) -> impl Iterator<Item = Type<'db>> + '_ {
+        self.slots.iter().copied().flatten()
+    }
+
+    /// Returns `true` when no expression types are recorded.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.slots.is_empty()
+    }
+}
+
+/// Rare side tables boxed behind `Option<Box<InferenceExtras<'db>>>` so bodies
+/// without method references, constructors, type refs, anonymous classes, or
+/// record patterns pay 8 bytes inline and zero heap allocations (ADR-0774).
+#[derive(Clone, PartialEq)]
+pub struct InferenceExtras<'db> {
+    /// Method reference expression resolutions.
+    pub method_ref_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
+    /// The constructor a Java class instance creation, `this(...)`, or
+    /// `super(...)` invokes when overload selection picks one.
+    pub constructor_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
+    /// Resolved types of explicit type references, sorted by [`TypeRefSource`].
+    pub type_ref_resolutions: Box<[(TypeRefSource<'db>, Type<'db>)]>,
+    /// The type each expression that names a type names (ADR-0762): a bare
+    /// type name, each type segment of a qualified one, `JsonFormat.Shape`
+    /// in `JsonFormat.Shape.ARRAY`, and the type of a class literal.
+    pub type_names: SparseMap<ExprId<'db>, TypeName<'db>>,
+    /// Call expressions structurally resolved to the function that contains
+    /// them — the self-recursion fact `KRecursionInInline` (K11001) and
+    /// `KTailRecursionInTry` (K11010) both key off.
+    pub self_recursive_calls: SparseSet<ExprId<'db>>,
+    /// The Java locals final because a processor plugin names their written
+    /// type as a final inferred local, Lombok's `val`, which flow checks as
+    /// it checks a `final` declaration (ADR-0688, REQ-1496).
+    pub final_bindings: SparseSet<BindingId<'db>>,
+    /// The type of the record component each nested pattern of a Java
+    /// record pattern matches, keyed by the nested pattern, for a record
+    /// pattern whose record and arity resolve.
+    pub record_component_types: SparseMap<PatId<'db>, Type<'db>>,
+    /// The checked exceptions the creation of each anonymous class of the
+    /// body may throw where it is written, by the class's index in
+    /// `Body.anonymous_classes` (JLS 11.2.3, 15.9.5.1).
+    pub anonymous_creation_throws: SparseMap<u32, Option<Box<[vlie_salsa::TypeId<'db>]>>>,
+    /// The class type a Java anonymous class creation of the body gives its
+    /// class as its supertype where only inference knows it, by the class's
+    /// index in `Body.anonymous_classes` (JLS 15.9.3, 15.9.5).
+    pub anonymous_supertypes: SparseMap<u32, Type<'db>>,
+    /// The Java lambdas and method references of the body whose target type
+    /// is serializable (filled only where the `serial` lint can report).
+    pub serializable_functions: SparseSet<ExprId<'db>>,
+    /// The Kotlin functions whose omitted return type the body reads, each
+    /// once, sorted by its interned id: the edges of the implicit-return
+    /// graph that decides `KRecursionInImplicitTypes` (K10001).
+    pub implicit_returns_read: Box<[FunctionLoc<'db>]>,
+    /// The operator each Kotlin compound assignment selects, keyed by the
+    /// assignment, for one whose selection is decided.
+    pub compound_assign_operators: SparseMap<ExprId<'db>, CompoundAssignOperator>,
+}
+
+/// The operator a Kotlin compound assignment `a op= b` selects (Kotlin
+/// specification, "Compound assignments").
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum CompoundAssignOperator {
+    /// The assignment operator, `a.plusAssign(b)`: it mutates the value `a`
+    /// holds and writes nothing to `a`.
+    Assign,
+    /// The value operator, `a = a.plus(b)`: it writes a new value to `a`.
+    Value,
+}
+
+impl<'db> InferenceExtras<'db> {
+    /// Returns `true` when every rare table is empty.
+    pub fn is_empty(&self) -> bool {
+        self.method_ref_resolutions.is_empty()
+            && self.constructor_resolutions.is_empty()
+            && self.type_ref_resolutions.is_empty()
+            && self.type_names.is_empty()
+            && self.self_recursive_calls.is_empty()
+            && self.final_bindings.is_empty()
+            && self.record_component_types.is_empty()
+            && self.anonymous_creation_throws.is_empty()
+            && self.anonymous_supertypes.is_empty()
+            && self.serializable_functions.is_empty()
+            && self.implicit_returns_read.is_empty()
+            && self.compound_assign_operators.is_empty()
+    }
+}
+
+/// Immutable per-function type inference side tables (ADR-0312, ADR-0774).
+#[derive(Clone, PartialEq)]
+pub struct InferenceResult<'db> {
+    /// Inferred types of expressions in the body.
+    pub expr_types: ExprTypeMap<'db>,
+    /// Resolved call targets.
+    pub call_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
+    /// Resolved path targets.
+    pub path_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
+    /// Resolved field access targets.
+    pub field_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
+    /// The type inferred for each local of the body, so a body that captures
+    /// one (e.g. an anonymous class's method) reads it from the declaring body.
+    pub binding_types: SparseMap<BindingId<'db>, Type<'db>>,
+    /// Diagnostics emitted during type inference.
+    pub diagnostics: Box<[Diagnostic]>,
+    extras: Option<Box<InferenceExtras<'db>>>,
+}
+
+impl<'db> InferenceResult<'db> {
+    /// Returns an empty `InferenceResult` with zero heap allocations.
+    pub fn empty() -> Self {
+        Self {
+            expr_types: ExprTypeMap::empty(),
+            call_resolutions: SparseMap::empty(),
+            path_resolutions: SparseMap::empty(),
+            field_resolutions: SparseMap::empty(),
+            binding_types: SparseMap::empty(),
+            diagnostics: Box::new([]),
+            extras: None,
+        }
+    }
+
+    /// Constructs a compact `InferenceResult`, dropping `extras` when all rare
+    /// side tables are empty.
+    pub fn new(
+        expr_types: ExprTypeMap<'db>,
+        call_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
+        path_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
+        field_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
+        binding_types: SparseMap<BindingId<'db>, Type<'db>>,
+        diagnostics: Vec<Diagnostic>,
+        extras: InferenceExtras<'db>,
+    ) -> Self {
+        Self {
+            expr_types,
+            call_resolutions,
+            path_resolutions,
+            field_resolutions,
+            binding_types,
+            diagnostics: diagnostics.into_boxed_slice(),
+            extras: (!extras.is_empty()).then(|| Box::new(extras)),
+        }
+    }
+
+    /// Returns whether the boxed [`InferenceExtras`] allocation is present.
+    #[inline]
+    pub fn has_extras(&self) -> bool {
+        self.extras.is_some()
+    }
+
+    /// Returns the resolved target of method reference `expr`, if any.
+    #[inline]
+    pub fn method_ref_resolution(&self, expr: ExprId<'db>) -> Option<&DefId<'db>> {
+        self.extras.as_deref()?.method_ref_resolutions.get(expr)
+    }
+
+    /// Returns the slice of all resolved method reference `(ExprId, DefId)` pairs.
+    #[inline]
+    pub fn method_ref_resolutions(&self) -> &[(ExprId<'db>, DefId<'db>)] {
+        self.extras
+            .as_deref()
+            .map_or(&[], |e| e.method_ref_resolutions.as_slice())
+    }
+
+    /// Returns the resolved constructor for `expr`, if any.
+    #[inline]
+    pub fn constructor_resolution(&self, expr: ExprId<'db>) -> Option<&DefId<'db>> {
+        self.extras.as_deref()?.constructor_resolutions.get(expr)
+    }
+
+    /// Returns the slice of all resolved constructor `(ExprId, DefId)` pairs.
+    #[inline]
+    pub fn constructor_resolutions(&self) -> &[(ExprId<'db>, DefId<'db>)] {
+        self.extras
+            .as_deref()
+            .map_or(&[], |e| e.constructor_resolutions.as_slice())
+    }
+
+    /// Returns the resolved type for an explicit type reference source, if any.
+    #[inline]
+    pub fn type_ref_resolution(&self, src: &TypeRefSource<'db>) -> Option<Type<'db>> {
+        let entries = &self.extras.as_deref()?.type_ref_resolutions;
+        let needle = src.sort_key();
+        entries
+            .binary_search_by_key(&needle, |(k, _)| k.sort_key())
+            .ok()
+            .map(|idx| entries[idx].1)
+    }
+
+    /// Returns the [`TypeName`] recorded for `expr`, if any.
+    #[inline]
+    pub fn type_name(&self, expr: ExprId<'db>) -> Option<TypeName<'db>> {
+        self.extras.as_deref()?.type_names.get(expr).copied()
+    }
+
+    /// The type `expr` stands for when the expression is a type name and
+    /// not a value, as `P.Kind` is in `P.Kind.INT`. A class literal is a
+    /// value, so it stands for no type.
+    #[inline]
+    pub fn named_type(&self, expr: ExprId<'db>) -> Option<vlie_salsa::TypeId<'db>> {
+        match self.type_name(expr)? {
+            TypeName::Type(tid) => Some(tid),
+            TypeName::ClassLiteral(_) => None,
+        }
+    }
+
+    /// Returns `true` if `expr` is a direct self-recursive call.
+    #[inline]
+    pub fn is_self_recursive_call(&self, expr: ExprId<'db>) -> bool {
+        self.extras
+            .as_deref()
+            .is_some_and(|e| e.self_recursive_calls.contains(expr))
+    }
+
+    /// Returns `true` if `binding` is marked final by an extension plugin.
+    #[inline]
+    pub fn is_final_binding(&self, binding: BindingId<'db>) -> bool {
+        self.extras
+            .as_deref()
+            .is_some_and(|e| e.final_bindings.contains(binding))
+    }
+
+    /// Returns the record component type matched by nested pattern `pat`, if any.
+    #[inline]
+    pub fn record_component_type(&self, pat: PatId<'db>) -> Option<Type<'db>> {
+        self.extras
+            .as_deref()?
+            .record_component_types
+            .get(pat)
+            .copied()
+    }
+
+    /// Returns the checked exceptions recorded at anonymous class creation
+    /// `anon_idx`: `None` if unrecorded, `Some(None)` if unknown, or
+    /// `Some(Some(slice))` when known.
+    #[inline]
+    pub fn anonymous_creation_throws(
+        &self,
+        anon_idx: u32,
+    ) -> Option<Option<&[vlie_salsa::TypeId<'db>]>> {
+        self.extras
+            .as_deref()?
+            .anonymous_creation_throws
+            .get(anon_idx)
+            .map(|opt| opt.as_deref())
+    }
+
+    /// Returns the inferred supertype of anonymous class `anon_idx`, if any.
+    #[inline]
+    pub fn anonymous_supertype(&self, anon_idx: u32) -> Option<Type<'db>> {
+        self.extras
+            .as_deref()?
+            .anonymous_supertypes
+            .get(anon_idx)
+            .copied()
+    }
+
+    /// Returns the sorted slice of lambda/method-reference expressions whose
+    /// target type is serializable.
+    #[inline]
+    pub fn serializable_functions(&self) -> &[ExprId<'db>] {
+        self.extras
+            .as_deref()
+            .map_or(&[], |e| e.serializable_functions.as_slice())
+    }
+
+    /// The Kotlin functions whose omitted return type the body reads, each
+    /// once (see [`InferenceExtras::implicit_returns_read`]).
+    #[inline]
+    pub fn implicit_returns_read(&self) -> &[FunctionLoc<'db>] {
+        self.extras
+            .as_deref()
+            .map_or(&[], |e| &e.implicit_returns_read[..])
+    }
+
+    /// The operator selected for `expr`, when inference can determine one.
+    #[inline]
+    pub fn compound_assign_operator(&self, expr: ExprId<'db>) -> Option<CompoundAssignOperator> {
+        self.extras
+            .as_deref()
+            .and_then(|extras| extras.compound_assign_operators.get(expr).copied())
+    }
+}
+
+/// The type an expression names, and how it names it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum TypeName<'db> {
+    /// The expression is the type's name, so it stands for the type.
+    Type(vlie_salsa::TypeId<'db>),
+    /// A class literal, `Foo.class`, whose value is the `Class` of the type
+    /// its name names, the element type of an array class.
+    ClassLiteral(vlie_salsa::TypeId<'db>),
+}
+
+impl<'db> TypeName<'db> {
+    /// The type the name names.
+    pub fn type_id(self) -> vlie_salsa::TypeId<'db> {
+        match self {
+            TypeName::Type(tid) | TypeName::ClassLiteral(tid) => tid,
+        }
+    }
+}
+
+/// The introducing expression of a resolved explicit type reference.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum TypeRefSource<'db> {
+    /// Type cast expression `(T) x`.
+    Cast { expr: ExprId<'db> },
+    /// Type test expression `x instanceof T` or `x is T`.
+    TypeCheck { expr: ExprId<'db> },
+    /// Class instance creation `new T(...)`.
+    New { expr: ExprId<'db> },
+    /// Array creation `new T[...]`.
+    ArrayNew { expr: ExprId<'db> },
+    /// Explicit lambda return type.
+    LambdaReturn { expr: ExprId<'db> },
+    /// Qualified static field access type qualifier.
+    FieldAccess { expr: ExprId<'db> },
+}
+
+impl<'db> TypeRefSource<'db> {
+    /// Deterministic `(discriminant, expr_raw_u32)` key for sorted storage.
+    #[inline]
+    pub fn sort_key(self) -> (u8, u32) {
+        match self {
+            Self::Cast { expr } => (0, expr.key_u32()),
+            Self::TypeCheck { expr } => (1, expr.key_u32()),
+            Self::New { expr } => (2, expr.key_u32()),
+            Self::ArrayNew { expr } => (3, expr.key_u32()),
+            Self::LambdaReturn { expr } => (4, expr.key_u32()),
+            Self::FieldAccess { expr } => (5, expr.key_u32()),
+        }
+    }
+}

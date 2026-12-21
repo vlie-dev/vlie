@@ -1,0 +1,27 @@
+## Source
+//! release: 8
+//! xlint: dep-ann
+//! compilation: J33005 J33006 J33007
+//! verdict: javac 25.0.5 accept h=a5b720f84c938d78 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.warn.missing.deprecated.annotation@6:1 compiler.warn.missing.deprecated.annotation@9:10 compiler.warn.missing.deprecated.annotation@13:9
+/** @deprecated use Next */
+class Old {
+//~^ J15016 below-release-9-lint-on
+    /** @deprecated use run */
+    void go() {}
+    //~^ J15016 below-release-9-lint-on
+
+    /** @deprecated */
+    int a;
+    //~^ J15016 below-release-9-lint-on
+}
+
+## Diagnostics
+  (count: 3)
+J15016    JMissingDeprecatedAnnotation         This declaration's doc comment has the '@deprecated' tag but the declaration has no '@Deprecated' annotation. Add the annotation.  6:1..6:6      "class"
+J15016    JMissingDeprecatedAnnotation         This declaration's doc comment has the '@deprecated' tag but the declaration has no '@Deprecated' annotation. Add the annotation.  9:10..9:12    "go"
+J15016    JMissingDeprecatedAnnotation         This declaration's doc comment has the '@deprecated' tag but the declaration has no '@Deprecated' annotation. Add the annotation.  13:9..13:10   "a"
+
+## Compilation diagnostics
+J33005 Source level 8 is obsolete, and a future javac will refuse it. Compile at a newer level.
+J33006 Target level 8 is obsolete, and a future javac will refuse it. Compile for a newer release.
+J33007 This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.

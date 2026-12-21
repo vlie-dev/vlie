@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=a81f3263268b930e compiler.err.expected@2:16
+class Foo { int 123 = 5; }
+            // ^ J01019 number-as-member-name
+
+## Diagnostics
+  (count: 1)
+J01019    JExpectedMemberName                  A member name is required here after '.'. Provide a valid field or method name.  2:16..2:16    ""

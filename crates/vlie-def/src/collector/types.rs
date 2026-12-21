@@ -1,0 +1,867 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Type reference extraction from Java and Kotlin CST type nodes.
+
+use rowan::NodeOrToken;
+use vlie_common::SyntaxKind;
+use vlie_parser::ast::{java, kotlin};
+use vlie_parser::{AstNode, SyntaxNode};
+use vlie_types::Nullability;
+
+use super::{Annotation, Name, PrimitiveType, TypeRef, Variance, WildcardBound};
+
+// ── Java type extraction ─────────────────────────────────────────────────────
+
+/// Extract a `TypeRef` from a Java type node.
+/// Handles: PRIMITIVE_TYPE, CLASS_TYPE, ARRAY_TYPE, WILDCARD_TYPE, VAR_TYPE.
+pub fn java_type_ref(node: &SyntaxNode) -> TypeRef {
+    match node.kind() {
+        SyntaxKind::PRIMITIVE_TYPE => java_primitive(node),
+        SyntaxKind::CLASS_TYPE => java_class_type(node),
+        SyntaxKind::ARRAY_TYPE => java_array_type(node),
+        SyntaxKind::WILDCARD_TYPE => java_wildcard_type(node),
+        SyntaxKind::VAR_TYPE => java_var_type(node),
+        _ => TypeRef::Error,
+    }
+}
+
+/// `var` as written: the type name `var`, which [`TypeRef::is_var`] lets the
+/// stage that knows the release read as an inferred type instead.
+fn java_var_type(node: &SyntaxNode) -> TypeRef {
+    let type_args = node
+        .children()
+        .find(|c| c.kind() == SyntaxKind::TYPE_ARG_LIST)
+        .map(|list| java_type_arg_list(&list))
+        .unwrap_or_default();
+    TypeRef::Named {
+        qualifier: Box::new([]),
+        name: Name::new("var"),
+        type_args: type_args.into_boxed_slice(),
+        qualifier_args: Box::default(),
+        nullable: Nullability::Unknown,
+    }
+}
+
+fn java_primitive(node: &SyntaxNode) -> TypeRef {
+    // A leading doc comment before a modifier-less declaration (an interface
+    // abstract method with no `default`/`public`/etc.) has nowhere else to
+    // attach: `MODIFIER_LIST` closes empty (no token bumped), so the
+    // comment's trivia lands as a sibling token *inside* this node instead,
+    // right before the real keyword token — see `PRIMITIVE_TYPE`'s CST shape
+    // for `/** doc */\nboolean isEmpty();`. `node.text()` naively
+    // concatenates every token under the node, comment included, so it never
+    // matched a primitive name and fell back to `TypeRef::Error` — silently
+    // corrupting the return type of any documented, modifier-less interface
+    // method with a primitive return type. Read the primitive keyword's own
+    // token text instead of the whole node's, skipping past any leading
+    // trivia tokens.
+    node.children_with_tokens()
+        .filter_map(|c| c.into_token())
+        .find_map(|t| primitive_from_name(t.text().trim()))
+        .map_or(TypeRef::Error, TypeRef::Primitive)
+}
+
+/// Map a JVM primitive type keyword (`boolean`, `int`, `void`, …) to its
+/// [`PrimitiveType`]. Shared by CST-based extraction ([`java_primitive`])
+/// and bytecode-stub type-ref conversion
+/// (`decl_provider::stub_type_ref_to_def_type_ref`), which both need the
+/// same JVM primitive-name mapping.
+pub(crate) fn primitive_from_name(name: &str) -> Option<PrimitiveType> {
+    Some(match name {
+        "boolean" => PrimitiveType::Boolean,
+        "byte" => PrimitiveType::Byte,
+        "short" => PrimitiveType::Short,
+        "int" => PrimitiveType::Int,
+        "long" => PrimitiveType::Long,
+        "float" => PrimitiveType::Float,
+        "double" => PrimitiveType::Double,
+        "char" => PrimitiveType::Char,
+        "void" => PrimitiveType::Void,
+        _ => return None,
+    })
+}
+
+/// Extract a `CLASS_TYPE` node into `TypeRef::Named`.
+///
+/// A `CLASS_TYPE` contains either NAME_REF segments (with optional DOT
+/// between them) or — for a simple unqualified name, including a bare
+/// generic type-parameter reference like `T` — a direct `IDENT` token with
+/// no `NAME_REF` wrapper, plus an optional `TYPE_ARG_LIST`.
+fn java_class_type(node: &SyntaxNode) -> TypeRef {
+    // Collect the sequence of NAME_REF → segments of a qualified type
+    // e.g. `java.util.List<String>` → qualifier=[java,util], name=List, type_args=[String]
+    let mut segments: Vec<Name> = Vec::new();
+    // The type arguments written after each segment, in step with
+    // `segments`: `Outer<String>.Inner<Integer>` gives `Outer` `[String]`
+    // and `Inner` `[Integer]`, each class's own.
+    let mut segment_args: Vec<Box<[TypeRef]>> = Vec::new();
+    // JSR-308 type-use annotations (`@Nullable String`) are parsed as
+    // ANNOTATION nodes directly inside CLASS_TYPE. Classify them by simple
+    // name (full FQN resolution via imports is a semantic-layer concern —
+    // ItemTree extraction is single-file and parse-only) to decide the
+    // unannotated-vs-explicitly-annotated three-state nullability.
+    let mut nullable = Nullability::Unknown;
+
+    for child in node.children_with_tokens() {
+        match child {
+            NodeOrToken::Node(n) => match n.kind() {
+                SyntaxKind::ANNOTATION => {
+                    if let Some(n) = classify_type_annotation(&n) {
+                        nullable = n;
+                    }
+                }
+                SyntaxKind::NAME_REF => {
+                    if let Some(text) = ident_text(&n) {
+                        segments.push(Name::new(text));
+                        segment_args.push(Box::default());
+                    }
+                }
+                SyntaxKind::CLASS_TYPE | SyntaxKind::FIELD_ACCESS_EXPR | SyntaxKind::NAME_EXPR => {
+                    // Nested/qualified: `Outer<String>.Inner` is a nested
+                    // CLASS_TYPE for `Outer<String>`, whose arguments stay
+                    // with `Outer`. Error-recovery paths that relabel a
+                    // `FIELD_ACCESS_EXPR` as `CLASS_TYPE` may leave inner
+                    // `FIELD_ACCESS_EXPR`/`NAME_EXPR` nodes underneath; recurse
+                    // into them so qualifier segments are never dropped.
+                    if let TypeRef::Named {
+                        name,
+                        qualifier,
+                        type_args: inner_args,
+                        qualifier_args: inner_qualifier_args,
+                        ..
+                    } = java_class_type(&n)
+                    {
+                        for (i, q) in qualifier.iter().enumerate() {
+                            segments.push(q.clone());
+                            segment_args
+                                .push(inner_qualifier_args.get(i).cloned().unwrap_or_default());
+                        }
+                        segments.push(name);
+                        segment_args.push(inner_args);
+                    }
+                }
+                SyntaxKind::TYPE_ARG_LIST => {
+                    if let Some(last) = segment_args.last_mut() {
+                        *last = java_type_arg_list(&n).into_boxed_slice();
+                    }
+                }
+                _ => {}
+            },
+            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
+                // A simple unqualified name (e.g. `String`, or a bare type
+                // parameter `T`) has no NAME_REF wrapper — the IDENT is a
+                // direct token child of CLASS_TYPE.
+                segments.push(Name::new(t.text()));
+                segment_args.push(Box::default());
+            }
+            NodeOrToken::Token(_) => {}
+        }
+    }
+
+    let name = segments.pop().unwrap_or_else(|| Name::new(""));
+    let type_args = segment_args.pop().unwrap_or_default();
+    let qualifier_args = if segment_args.iter().all(|a| a.is_empty()) {
+        Box::default()
+    } else {
+        segment_args.into_boxed_slice()
+    };
+    TypeRef::Named {
+        qualifier: segments.into_boxed_slice(),
+        name,
+        type_args,
+        qualifier_args,
+        nullable,
+    }
+}
+
+/// Classify a JSR-308 type-use `ANNOTATION` node's simple name as asserting
+/// `NotNull`/`Nullable`. Returns `None` for unrecognized annotation names
+/// (e.g. `@NonNls`), leaving the type's nullability as `Unknown`.
+fn classify_type_annotation(node: &SyntaxNode) -> Option<Nullability> {
+    // ANNOTATION: AT (NameRef (DOT NameRef)*) ARG_LIST?
+    // Take the last name segment (NAME_REF, or bare IDENT) as the simple name.
+    let simple_name = node
+        .children_with_tokens()
+        .filter_map(|c| match c {
+            NodeOrToken::Node(n) if n.kind() == SyntaxKind::NAME_REF => n
+                .children_with_tokens()
+                .filter_map(|c| c.into_token())
+                .find(|t| t.kind() == SyntaxKind::IDENT)
+                .map(|t| t.text().to_owned()),
+            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(t.text().to_owned()),
+            _ => None,
+        })
+        .last()?;
+    classify_annotation_name(&simple_name)
+}
+
+/// Apply declaration-level `@Nullable`/`@NonNull`-family annotations to a
+/// Java `TypeRef`'s top-level nullability.
+///
+/// Unlike JSR-308 type-use annotations (`@Nullable String x`, handled inside
+/// [`java_class_type`] because they're nested inside the `CLASS_TYPE` node
+/// itself), the far more common style places the annotation on the
+/// *declaration* — `@Nullable String get() { ... }`,
+/// `@Nullable String field;`, `void m(@Nullable String p)` — where it's a
+/// sibling of the type in the declaration's `MODIFIER_LIST`, not a child of
+/// `CLASS_TYPE`. Those annotations are collected separately as
+/// declaration [`Annotation`]s; this reconciles them with the type-use
+/// classification, preferring an explicit type-use annotation (the rarer,
+/// more specific case) if one is already present.
+pub(crate) fn apply_declaration_nullability(
+    type_ref: TypeRef,
+    annotations: &[Annotation],
+) -> TypeRef {
+    let TypeRef::Named {
+        qualifier,
+        name,
+        type_args,
+        qualifier_args,
+        nullable: Nullability::Unknown,
+    } = type_ref
+    else {
+        return type_ref;
+    };
+    let nullable = annotations
+        .iter()
+        .find_map(|a| classify_annotation_name(a.name.as_str()))
+        .unwrap_or(Nullability::Unknown);
+    TypeRef::Named {
+        qualifier,
+        name,
+        type_args,
+        qualifier_args,
+        nullable,
+    }
+}
+
+/// Classify an annotation's simple name as asserting `NotNull`/`Nullable`.
+/// Shared by both the JSR-308 type-use path ([`classify_type_annotation`])
+/// and the declaration-annotation path ([`apply_declaration_nullability`]).
+fn classify_annotation_name(simple_name: &str) -> Option<Nullability> {
+    match simple_name {
+        "NonNull" | "Nonnull" | "NotNull" => Some(Nullability::NotNull),
+        "Nullable" => Some(Nullability::Nullable),
+        _ => None,
+    }
+}
+
+/// Extract type arguments from `TYPE_ARG_LIST`.
+pub fn java_type_arg_list(node: &SyntaxNode) -> Vec<TypeRef> {
+    fn is_arg_type(kind: SyntaxKind) -> bool {
+        matches!(
+            kind,
+            SyntaxKind::CLASS_TYPE
+                | SyntaxKind::PRIMITIVE_TYPE
+                | SyntaxKind::ARRAY_TYPE
+                | SyntaxKind::WILDCARD_TYPE
+                | SyntaxKind::VAR_TYPE
+        )
+    }
+    node.children()
+        .filter_map(|c| match c.kind() {
+            // Each argument is wrapped in a `TYPE_ARG` node containing the
+            // actual type (or `WILDCARD_TYPE`); descend into it.
+            SyntaxKind::TYPE_ARG => c
+                .children()
+                .find(|g| is_arg_type(g.kind()))
+                .map(|g| java_type_ref(&g)),
+            // Defensive: accept a bare type child too (older/edge shapes).
+            k if is_arg_type(k) => Some(java_type_ref(&c)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn java_array_type(node: &SyntaxNode) -> TypeRef {
+    // Element type is the first type child; Dimensions follow
+    let element = node
+        .children()
+        .find(|c| {
+            matches!(
+                c.kind(),
+                SyntaxKind::CLASS_TYPE
+                    | SyntaxKind::PRIMITIVE_TYPE
+                    | SyntaxKind::ARRAY_TYPE
+                    | SyntaxKind::VAR_TYPE
+            )
+        })
+        .map(|n| java_type_ref(&n))
+        .unwrap_or(TypeRef::Error);
+
+    // Array depth = number of `[]` pairs inside the DIMENSIONS node (`int[][]` → one
+    // DIMENSIONS containing two pairs). Fall back to 1 if no DIMENSIONS node is present.
+    let dims = node
+        .children()
+        .find(|c| c.kind() == SyntaxKind::DIMENSIONS)
+        .map(|d| {
+            d.children_with_tokens()
+                .filter(|t| t.kind() == SyntaxKind::R_BRACKET)
+                .count()
+        })
+        .filter(|n| *n > 0)
+        .unwrap_or(1);
+
+    // Wrap element in dims layers of Array
+    let mut t = element;
+    for _ in 0..dims {
+        t = TypeRef::Array {
+            element: Box::new(t),
+        };
+    }
+    t
+}
+
+fn java_wildcard_type(node: &SyntaxNode) -> TypeRef {
+    let mut bound_dir = None;
+    let mut bound_type = None;
+
+    for child in node.children_with_tokens() {
+        match child {
+            NodeOrToken::Token(t) => match t.kind() {
+                SyntaxKind::EXTENDS_KW => bound_dir = Some(WildcardBound::Extends),
+                SyntaxKind::SUPER_KW => bound_dir = Some(WildcardBound::Super),
+                _ => {}
+            },
+            NodeOrToken::Node(n) => match n.kind() {
+                SyntaxKind::CLASS_TYPE | SyntaxKind::PRIMITIVE_TYPE | SyntaxKind::ARRAY_TYPE => {
+                    bound_type = Some(java_type_ref(&n));
+                }
+                _ => {}
+            },
+        }
+    }
+
+    let bound = match (bound_dir, bound_type) {
+        (Some(dir), Some(t)) => Some((dir, Box::new(t))),
+        _ => None,
+    };
+    TypeRef::Wildcard { bound }
+}
+
+/// Extract intersection type bounds from a Java `TYPE_BOUND` node.
+/// `TYPE_BOUND` contains: primary bound + `& AdditionalBound*`
+pub(crate) fn java_type_bound_types(node: &SyntaxNode) -> Vec<TypeRef> {
+    node.children()
+        .filter_map(|c| match c.kind() {
+            SyntaxKind::CLASS_TYPE | SyntaxKind::PRIMITIVE_TYPE | SyntaxKind::ARRAY_TYPE => {
+                Some(java_type_ref(&c))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+// ── Kotlin type extraction ───────────────────────────────────────────────────
+
+/// Extract a `TypeRef` from a Kotlin type node.
+pub fn kotlin_type_ref(node: &SyntaxNode) -> TypeRef {
+    let inner = kotlin_unannotated_type(node);
+    // A projection owns its annotations outside the variance wrapper.
+    if node
+        .parent()
+        .is_some_and(|p| p.kind() == SyntaxKind::KT_TYPE_PROJECTION)
+    {
+        return inner;
+    }
+    let mut preceding: Vec<_> =
+        std::iter::successors(node.prev_sibling(), SyntaxNode::prev_sibling)
+            .take_while(|n| n.kind() == SyntaxKind::KT_ANNOTATION)
+            .collect();
+    preceding.reverse();
+    let annotations: Box<[_]> = preceding
+        .iter()
+        .flat_map(super::kotlin::annot::kt_annotation_entries)
+        .collect();
+    if annotations.is_empty() {
+        inner
+    } else {
+        TypeRef::Annotated {
+            annotations,
+            inner: Box::new(inner),
+        }
+    }
+}
+
+fn kotlin_unannotated_type(node: &SyntaxNode) -> TypeRef {
+    match node.kind() {
+        SyntaxKind::KT_USER_TYPE => kotlin_user_type(node, false),
+        SyntaxKind::KT_NULLABLE_TYPE => kotlin_nullable_type(node),
+        SyntaxKind::KT_FUNCTION_TYPE => kotlin_function_type(node, false),
+        SyntaxKind::KT_PAREN_TYPE => {
+            // Unwrap the parenthesized type, checking for suspend modifier
+            let suspend = has_suspend_in_modifier_list(node);
+            if let Some(inner) = node.children().find(|c| is_kt_type_kind(c.kind())) {
+                if suspend && inner.kind() == SyntaxKind::KT_FUNCTION_TYPE {
+                    return kotlin_function_type(&inner, true);
+                }
+                return kotlin_type_ref(&inner);
+            }
+            TypeRef::Error
+        }
+        SyntaxKind::KT_DEFINITELY_NON_NULL_TYPE => {
+            if let Some(inner) = node.children().find(|c| is_kt_type_kind(c.kind())) {
+                TypeRef::DefinitelyNonNull(Box::new(kotlin_type_ref(&inner)))
+            } else {
+                TypeRef::Error
+            }
+        }
+        _ => TypeRef::Error,
+    }
+}
+
+fn is_kt_type_kind(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::KT_USER_TYPE
+            | SyntaxKind::KT_NULLABLE_TYPE
+            | SyntaxKind::KT_FUNCTION_TYPE
+            | SyntaxKind::KT_PAREN_TYPE
+            | SyntaxKind::KT_DEFINITELY_NON_NULL_TYPE
+    )
+}
+
+fn kotlin_nullable_type(node: &SyntaxNode) -> TypeRef {
+    // Inner type is the first child that is a type node
+    if let Some(inner) = node.children().find(|c| is_kt_type_kind(c.kind())) {
+        match kotlin_type_ref(&inner) {
+            TypeRef::Named {
+                qualifier,
+                name,
+                type_args,
+                qualifier_args,
+                ..
+            } => TypeRef::Named {
+                qualifier,
+                name,
+                type_args,
+                qualifier_args,
+                nullable: Nullability::Nullable,
+            },
+            TypeRef::Function {
+                context,
+                receiver,
+                params,
+                ret,
+                suspend,
+                ..
+            } => TypeRef::Function {
+                context,
+                receiver,
+                params,
+                ret,
+                suspend,
+                nullable: Nullability::Nullable,
+            },
+            other => other,
+        }
+    } else {
+        TypeRef::Error
+    }
+}
+
+/// Extract `KT_USER_TYPE`: `com.example.List<T>`.
+fn kotlin_user_type(node: &SyntaxNode, _nullable: bool) -> TypeRef {
+    // KT_USER_TYPE contains: qualifier segments (also KT_USER_TYPE) + KT_NAME_REF
+    // + KT_TYPE_ARG_LIST. A simple unqualified name (e.g. `String`, or a bare
+    // type parameter `T`) has no KT_NAME_REF wrapper — the IDENT is a direct
+    // token child of KT_USER_TYPE, so this also walks tokens, not just nodes.
+    let mut segments: Vec<Name> = Vec::new();
+    let mut type_args: Vec<TypeRef> = Vec::new();
+    let mut prefix = Vec::<Box<[TypeRef]>>::new();
+
+    for child in node.children_with_tokens() {
+        match child {
+            NodeOrToken::Node(n) => match n.kind() {
+                SyntaxKind::KT_USER_TYPE => {
+                    // Qualified prefix — recursively collect
+                    if let TypeRef::Named {
+                        qualifier,
+                        name,
+                        qualifier_args,
+                        type_args: args,
+                        ..
+                    } = kotlin_user_type(&n, false)
+                    {
+                        prefix.extend(qualifier_args);
+                        segments.extend(qualifier);
+                        prefix.resize_with(segments.len(), Box::default);
+                        prefix.push(args);
+                        segments.push(name);
+                    }
+                }
+                SyntaxKind::KT_NAME_REF => {
+                    if let Some(text) = ident_text(&n) {
+                        segments.push(Name::new(text));
+                    }
+                }
+                SyntaxKind::KT_TYPE_ARG_LIST => {
+                    type_args.extend(kotlin_type_arg_list(&n));
+                }
+                _ => {}
+            },
+            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
+                segments.push(Name::new(t.text()));
+            }
+            NodeOrToken::Token(t) if t.kind() == SyntaxKind::DOT && !segments.is_empty() => {
+                if prefix.len() < segments.len() {
+                    prefix.push(std::mem::take(&mut type_args).into_boxed_slice());
+                }
+            }
+            NodeOrToken::Token(_) => {}
+        }
+    }
+
+    let name = segments.pop().unwrap_or_else(|| Name::new(""));
+    if prefix.iter().all(|args| args.is_empty()) {
+        prefix.clear();
+    }
+    TypeRef::Named {
+        qualifier: segments.into_boxed_slice(),
+        name,
+        type_args: type_args.into_boxed_slice(),
+        qualifier_args: prefix.into_boxed_slice(),
+        nullable: Nullability::NotNull,
+    }
+}
+
+fn kotlin_type_arg_list(node: &SyntaxNode) -> Vec<TypeRef> {
+    let Some(list) = kotlin::KtTypeArgList::cast(node.clone()) else {
+        return Vec::new();
+    };
+    list.type_projections()
+        .map(|proj| {
+            let c = proj.syntax();
+            // KT_TYPE_PROJECTION contains optional KT_MODIFIER_LIST (for `in`/`out`) + type
+            // STAR projection → Wildcard with no bound
+            let is_star = c.children_with_tokens().any(|t| match t {
+                NodeOrToken::Token(tok) => tok.kind() == SyntaxKind::STAR,
+                _ => false,
+            });
+            if is_star {
+                return TypeRef::Wildcard { bound: None };
+            }
+            // Extract variance from KT_MODIFIER_LIST
+            let variance = c
+                .children()
+                .find(|n| n.kind() == SyntaxKind::KT_MODIFIER_LIST)
+                .map(|ml| kotlin_projection_variance(&ml))
+                .unwrap_or(Variance::Invariant);
+            // Type node
+            let type_node = c.children().find(|n| is_kt_type_kind(n.kind()));
+            let inner = type_node
+                .map(|n| kotlin_type_ref(&n))
+                .unwrap_or(TypeRef::Error);
+            let projected = match variance {
+                Variance::Covariant => TypeRef::Wildcard {
+                    bound: Some((WildcardBound::Extends, Box::new(inner))),
+                },
+                Variance::Contravariant => TypeRef::Wildcard {
+                    bound: Some((WildcardBound::Super, Box::new(inner))),
+                },
+                Variance::Invariant => inner,
+            };
+            let annotations: Box<[_]> = c
+                .children()
+                .filter(|node| node.kind() == SyntaxKind::KT_ANNOTATION)
+                .flat_map(|node| super::kotlin::annot::kt_annotation_entries(&node))
+                .chain(super::kotlin::annot::kt_annotations(c))
+                .collect();
+            if annotations.is_empty() {
+                projected
+            } else {
+                TypeRef::Annotated {
+                    annotations,
+                    inner: Box::new(projected),
+                }
+            }
+        })
+        .collect()
+}
+
+fn kotlin_projection_variance(modifier_list: &SyntaxNode) -> Variance {
+    for child in modifier_list.children_with_tokens() {
+        if let NodeOrToken::Token(t) = child {
+            // `out` is a soft keyword lexed as `IDENT`; `in` is the hard keyword
+            // `KT_IN_KW` (and, in some positions, also accepted as an `IDENT`).
+            match t.kind() {
+                SyntaxKind::KT_IN_KW => return Variance::Contravariant,
+                SyntaxKind::IDENT => match t.text() {
+                    "out" => return Variance::Covariant,
+                    "in" => return Variance::Contravariant,
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+    }
+    Variance::Invariant
+}
+
+/// Extract a `KT_FUNCTION_TYPE` node.
+///
+/// The receiver of `Foo.(A) -> R` is **not** wrapped in a `KT_RECEIVER_TYPE`
+/// node here (unlike a function/property declaration's receiver) — the parser
+/// emits it as a bare type node directly preceding the `DOT` and `KT_PARAM_LIST`
+/// children. A `KT_RECEIVER_TYPE` wrapper is still accepted defensively. Either
+/// way, the grammar guarantees at most one type child appears before the
+/// parameter list (the optional receiver) and exactly one after it (the return
+/// type), so `seen_param_list` alone disambiguates the two without needing to
+/// look at the `DOT` token.
+fn kotlin_function_type(node: &SyntaxNode, force_suspend: bool) -> TypeRef {
+    let mut receiver: Option<Box<TypeRef>> = None;
+    let mut params: Vec<TypeRef> = Vec::new();
+    let mut ret = Box::new(TypeRef::Error);
+    let mut suspend = force_suspend || has_ident_token(node, "suspend");
+    let context = node
+        .children()
+        .filter(|n| n.kind() == SyntaxKind::KT_CONTEXT_RECEIVER_LIST)
+        .flat_map(|list| list.children())
+        .filter_map(|p| {
+            if is_kt_type_kind(p.kind()) {
+                return Some(kotlin_type_ref(&p));
+            }
+            p.children()
+                .find(|n| is_kt_type_kind(n.kind()))
+                .map(|t| kotlin_type_ref(&t))
+                .or_else(|| {
+                    ident_text(&p).map(|name| TypeRef::Named {
+                        qualifier: Box::default(),
+                        name: Name::new(name),
+                        type_args: Box::default(),
+                        qualifier_args: Box::default(),
+                        nullable: Nullability::NotNull,
+                    })
+                })
+        })
+        .collect();
+    let mut seen_param_list = false;
+
+    for child in node.children() {
+        match child.kind() {
+            SyntaxKind::KT_MODIFIER_LIST if has_ident_token(&child, "suspend") => {
+                suspend = true;
+            }
+            SyntaxKind::KT_RECEIVER_TYPE => {
+                if let Some(t) = child.children().find(|n| is_kt_type_kind(n.kind())) {
+                    receiver = Some(Box::new(kotlin_type_ref(&t)));
+                }
+            }
+            SyntaxKind::KT_PARAM_LIST => {
+                seen_param_list = true;
+                // Parameters: `(A, B, C)`
+                for param in child
+                    .children()
+                    .filter(|n| n.kind() == SyntaxKind::KT_PARAM)
+                {
+                    if let Some(t) = param.children().find(|n| is_kt_type_kind(n.kind())) {
+                        params.push(kotlin_type_ref(&t));
+                    }
+                }
+            }
+            k if is_kt_type_kind(k) => {
+                if seen_param_list {
+                    ret = Box::new(kotlin_type_ref(&child));
+                } else {
+                    receiver = Some(Box::new(kotlin_type_ref(&child)));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    TypeRef::Function {
+        context,
+        receiver,
+        params: params.into_boxed_slice(),
+        ret,
+        suspend,
+        nullable: Nullability::NotNull,
+    }
+}
+
+fn has_suspend_in_modifier_list(node: &SyntaxNode) -> bool {
+    if let Some(ml) = node
+        .children()
+        .find(|n| n.kind() == SyntaxKind::KT_MODIFIER_LIST)
+    {
+        has_ident_token(&ml, "suspend")
+    } else {
+        false
+    }
+}
+
+// ── Kotlin type parameter extraction ─────────────────────────────────────────
+
+/// Extract type params from a `KT_TYPE_PARAM_LIST` node.
+pub(crate) fn kotlin_type_params(node: &SyntaxNode) -> Box<[super::TypeParam]> {
+    kotlin::KtTypeParamList::cast(node.clone())
+        .map(|list| {
+            list.type_params()
+                .map(|tp| kotlin_type_param(tp.syntax()))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default()
+        .into_boxed_slice()
+}
+
+/// Merge Kotlin `where`-clause constraints into an already-extracted type-param
+/// list. A `where T : Bound` names a type parameter and appends `Bound` to its
+/// upper bounds — semantically identical to the inline `<T : Bound>` form. A
+/// constraint naming no listed parameter is ignored. Returns the params with the
+/// where-clause bounds folded in.
+pub(crate) fn kotlin_merge_where_constraints(
+    mut params: Vec<super::TypeParam>,
+    constraint_list: &SyntaxNode,
+) -> Vec<super::TypeParam> {
+    use vlie_parser::ast::kotlin::{HasType, KtTypeConstraintList};
+    let Some(list) = KtTypeConstraintList::cast(constraint_list.clone()) else {
+        return params;
+    };
+    for c in list.type_constraints() {
+        // The constrained name is parsed as a `KT_NAME_REF` (it references a
+        // type parameter declared earlier), so read it from that child rather
+        // than via `HasName`.
+        let Some(name) = c
+            .syntax()
+            .children()
+            .find(|n| n.kind() == SyntaxKind::KT_NAME_REF)
+            .and_then(|n| ident_text(&n))
+        else {
+            continue;
+        };
+        let Some(ty) = c.type_() else {
+            continue;
+        };
+        let bound = kotlin_type_ref(ty.syntax());
+        if let Some(tp) = params.iter_mut().find(|p| p.name.as_str() == name) {
+            let mut bounds = tp.bounds.to_vec();
+            bounds.push(bound);
+            tp.bounds = bounds.into_boxed_slice();
+        }
+    }
+    params
+}
+
+fn kotlin_type_param(node: &SyntaxNode) -> super::TypeParam {
+    let mut name = Name::new("");
+    let mut bounds: Vec<TypeRef> = Vec::new();
+    let mut is_reified = false;
+
+    // KT_TYPE_PARAM: KT_MODIFIER_LIST? KT_NAME COLON type?
+    let ml = node
+        .children()
+        .find(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST);
+    let variance = ml
+        .as_ref()
+        .map(kotlin_projection_variance)
+        .unwrap_or(Variance::Invariant);
+    if let Some(ml) = &ml
+        && has_ident_token(ml, "reified")
+    {
+        is_reified = true;
+    }
+
+    for child in node.children() {
+        match child.kind() {
+            SyntaxKind::KT_NAME => {
+                if let Some(t) = ident_text(&child) {
+                    name = Name::new(t);
+                }
+            }
+            k if is_kt_type_kind(k) => {
+                bounds.push(kotlin_type_ref(&child));
+            }
+            _ => {}
+        }
+    }
+
+    super::TypeParam {
+        name,
+        bounds: bounds.into_boxed_slice(),
+        variance,
+        is_reified,
+        annotations: Box::new([]),
+    }
+}
+
+// ── Java type parameter extraction ───────────────────────────────────────────
+
+/// Extract type params from a `TYPE_PARAM_LIST` node.
+pub fn java_type_params(node: &SyntaxNode) -> Box<[super::TypeParam]> {
+    java::TypeParamList::cast(node.clone())
+        .map(|list| {
+            list.type_params()
+                .map(|tp| java_type_param(tp.syntax()))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default()
+        .into_boxed_slice()
+}
+
+fn java_type_param(node: &SyntaxNode) -> super::TypeParam {
+    let mut name = Name::new("");
+    let mut bounds: Vec<TypeRef> = Vec::new();
+    let mut annotations = Vec::new();
+
+    for child in node.children_with_tokens() {
+        match child {
+            // The type-param name is wrapped in a NAME node (or, in recovery, a bare
+            // IDENT). A non-first type param in a list (`<A, B>`'s `B`) carries the
+            // separating whitespace as the NAME node's own leading trivia, so the
+            // IDENT must be found within the node rather than assumed to be its
+            // first token.
+            NodeOrToken::Node(n) if n.kind() == SyntaxKind::NAME && name.as_str().is_empty() => {
+                if let Some(t) = ident_text(&n) {
+                    name = Name::new(t);
+                }
+            }
+            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT && name.as_str().is_empty() => {
+                name = Name::new(t.text());
+            }
+            NodeOrToken::Node(n) if n.kind() == SyntaxKind::TYPE_BOUND => {
+                bounds.extend(super::types::java_type_bound_types(&n));
+            }
+            NodeOrToken::Node(n) if n.kind() == SyntaxKind::ANNOTATION => {
+                annotations.extend(super::java::attr::java_annotation(&n));
+            }
+            _ => {}
+        }
+    }
+
+    // Intersection bound: `T extends A & B` → multiple bounds; store as Intersection if >1
+    let bounds_box = if bounds.len() > 1 {
+        Box::new([TypeRef::Intersection(bounds.into_boxed_slice())]) as Box<[TypeRef]>
+    } else {
+        bounds.into_boxed_slice()
+    };
+
+    super::TypeParam {
+        name,
+        bounds: bounds_box,
+        variance: Variance::Invariant,
+        is_reified: false,
+        annotations: annotations.into_boxed_slice(),
+    }
+}
+
+// ── Shared utilities ─────────────────────────────────────────────────────────
+
+/// Get the text of the first IDENT token inside a NAME_REF or KT_NAME_REF node.
+pub(crate) fn ident_text(node: &SyntaxNode) -> Option<String> {
+    use rowan::NodeOrToken;
+    node.children_with_tokens().find_map(|c| match c {
+        NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(t.text().to_owned()),
+        _ => None,
+    })
+}
+
+/// Check whether a node has an IDENT token child with the given text.
+pub(crate) fn has_ident_token(node: &SyntaxNode, text: &str) -> bool {
+    use rowan::NodeOrToken;
+    node.children_with_tokens().any(|c| match c {
+        NodeOrToken::Token(t) => t.kind() == SyntaxKind::IDENT && t.text() == text,
+        _ => false,
+    })
+}

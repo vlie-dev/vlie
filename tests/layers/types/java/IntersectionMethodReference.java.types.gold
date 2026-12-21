@@ -1,0 +1,41 @@
+## Source
+interface A {}
+interface B<R> { R read(); }
+interface Box<K extends A & B<String>> { K get(); }
+
+class IntersectionMethodReference {
+    <T extends A & B<String>> String read(T t, Box<?> box) {
+        var value = box.get();
+        java.util.function.Function<T, String> unbound = T::read;
+        java.util.function.Supplier<String> bound = t::read;
+        java.util.function.Supplier<String> projected = value::read;
+        return unbound.apply(t) + bound.get() + projected.get();
+    }
+}
+
+## Inference: B.read
+  (no expressions)
+
+## Inference: Box.get
+  (no expressions)
+
+## Inference: IntersectionMethodReference.read
+  213..217    " box"                Path                Box<capture of A! & B<String!>!!!>!
+  213..223    " box.get()"          Call                capture of A! & B<String!>!!!
+  281..283    " T"                  Path                T0!
+  281..289    " T::read"            MethodRef           (T0!) -> String!
+  342..344    " t"                  Path                T0!
+  342..350    " t::read"            MethodRef           Supplier<String!>!
+  407..413    " value"              Path                A! & B<String!>!!
+  407..419    " value::read"        MethodRef           Supplier<String!>!
+  435..443    " unbound"            Path                Function<T0!, String!>!
+  450..451    "t"                   Path                T0!
+  435..452    " unbound.apply(t)"   Call                String!
+  454..460    " bound"              Path                Supplier<String!>!
+  454..466    " bound.get()"        Call                String!
+  435..466    " unbound.apply(t) + bound.get()"  BinaryOp            String!
+  468..478    " projected"          Path                Supplier<String!>!
+  468..484    " projected.get()"    Call                String!
+  435..484    " unbound.apply(t) + bound.get() + projected.get()"  BinaryOp            String!
+  420..485    ""                    Return              Nothing
+  191..491    " {"                  Block               Unit

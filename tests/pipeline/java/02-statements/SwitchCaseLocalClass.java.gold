@@ -1,0 +1,375 @@
+## Source
+class SwitchCaseLocalClass {
+    void test(int value) {
+        switch (value) {
+            case 0:
+                final int k;
+                k = 12;
+                class Local {
+                    int j = k;
+                }
+                Object o = new Local();
+            case 1:
+                break;
+        }
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       20  "SwitchCaseLocalClass"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        4  "test"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        5  "value"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+SWITCH_KW                    6  "switch"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        5  "value"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+CASE_KW                      4  "case"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+COLON                        1  ":"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+FINAL_KW                     5  "final"
+WHITESPACE                   1  " "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "k"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+IDENT                        1  "k"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "12"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        5  "Local"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  20  "                    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "j"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        1  "k"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+NEW_KW                       3  "new"
+WHITESPACE                   1  " "
+IDENT                        5  "Local"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+CASE_KW                      4  "case"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+COLON                        1  ":"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+BREAK_KW                     5  "break"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "SwitchCaseLocalClass"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "test"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "value"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          SWITCH_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            SWITCH_KW "switch"
+            WHITESPACE " "
+            L_PAREN "("
+            NAME_EXPR
+              NAME_REF
+                IDENT "value"
+            R_PAREN ")"
+            SWITCH_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              SWITCH_CASE
+                NEWLINE "\n"
+                WHITESPACE "            "
+                CASE_KW "case"
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "0"
+                COLON ":"
+                LOCAL_VAR_DECL
+                  MODIFIER_LIST
+                    NEWLINE "\n"
+                    WHITESPACE "                "
+                    FINAL_KW "final"
+                  PRIMITIVE_TYPE
+                    WHITESPACE " "
+                    INT_KW "int"
+                  DECLARATOR
+                    NAME
+                      WHITESPACE " "
+                      IDENT "k"
+                  SEMICOLON ";"
+                EXPR_STMT
+                  ASSIGN_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        NEWLINE "\n"
+                        WHITESPACE "                "
+                        IDENT "k"
+                    WHITESPACE " "
+                    EQ "="
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "12"
+                  SEMICOLON ";"
+                CLASS_DECL
+                  MODIFIER_LIST
+                  NEWLINE "\n"
+                  WHITESPACE "                "
+                  CLASS_KW "class"
+                  NAME
+                    WHITESPACE " "
+                    IDENT "Local"
+                  CLASS_BODY
+                    WHITESPACE " "
+                    L_BRACE "{"
+                    FIELD_DECL
+                      MODIFIER_LIST
+                      PRIMITIVE_TYPE
+                        NEWLINE "\n"
+                        WHITESPACE "                    "
+                        INT_KW "int"
+                      DECLARATOR
+                        NAME
+                          WHITESPACE " "
+                          IDENT "j"
+                        WHITESPACE " "
+                        EQ "="
+                        NAME_EXPR
+                          NAME_REF
+                            WHITESPACE " "
+                            IDENT "k"
+                      SEMICOLON ";"
+                    NEWLINE "\n"
+                    WHITESPACE "                "
+                    R_BRACE "}"
+                LOCAL_VAR_DECL
+                  CLASS_TYPE
+                    NAME_REF
+                      NEWLINE "\n"
+                      WHITESPACE "                "
+                      IDENT "Object"
+                  DECLARATOR
+                    NAME
+                      WHITESPACE " "
+                      IDENT "o"
+                    WHITESPACE " "
+                    EQ "="
+                    NEW_EXPR
+                      WHITESPACE " "
+                      NEW_KW "new"
+                      CLASS_TYPE
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "Local"
+                      ARG_LIST
+                        L_PAREN "("
+                        R_PAREN ")"
+                  SEMICOLON ";"
+              SWITCH_CASE
+                NEWLINE "\n"
+                WHITESPACE "            "
+                CASE_KW "case"
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "1"
+                COLON ":"
+                BREAK_STMT
+                  NEWLINE "\n"
+                  WHITESPACE "                "
+                  BREAK_KW "break"
+                  SEMICOLON ";"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (SwitchCaseLocalClass.test)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "value" @Some(CstPtr { range: 43..52, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "k" @Some(CstPtr { range: 126..128, kind: DECLARATOR })
+    Idx::<Binding<'_>>(2) = "o" @Some(CstPtr { range: 255..271, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 43..52, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 97..99, kind: LITERAL_EXPR })
+    Idx::<Pat<'_>>(2) = Pat::Literal(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 289..291, kind: LITERAL_EXPR })
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 126..128, kind: DECLARATOR })
+    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 255..271, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(3), type_ref: Primitive(Int), init: None, mut: false) @Some(CstPtr { range: 126..128, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(3)) @None
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(6)) @None
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(7)) @None
+    Idx::<Stmt<'_>>(4) = Stmt::Let(pat: Idx::<Pat<'_>>(4), type_ref: Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(8)), mut: true) @Some(CstPtr { range: 255..271, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(9)) @None
+    Idx::<Stmt<'_>>(6) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
+    Idx::<Stmt<'_>>(7) = Stmt::Expr(Idx::<Expr<'_>>(13)) @Some(CstPtr { range: 55..325, kind: SWITCH_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["value"] }) @Some(CstPtr { range: 72..77, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 97..99, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 289..291, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 100..129, kind: LOCAL_VAR_DECL })
+    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["k"] }) @Some(CstPtr { range: 129..147, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: Int(12) }) @Some(CstPtr { range: 149..152, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Assign(Idx::<Expr<'_>>(4), Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 129..152, kind: ASSIGN_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 153..232, kind: CLASS_DECL })
+    Idx::<Expr<'_>>(8) = Expr::New(Named { qualifier: [], name: Name("Local"), type_args: [], qualifier_args: [], nullable: Unknown }, [], []) @Some(CstPtr { range: 259..271, kind: NEW_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4)], tail: None, ) @Some(CstPtr { range: 232..272, kind: LOCAL_VAR_DECL })
+    Idx::<Expr<'_>>(10) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(5)], tail: None, ) @None
+    Idx::<Expr<'_>>(11) = Expr::Break(, value: None) @Some(CstPtr { range: 292..315, kind: BREAK_STMT })
+    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(6)], tail: None, ) @None
+    Idx::<Expr<'_>>(13) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(10), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(12), falls_through: false }]) @Some(CstPtr { range: 55..325, kind: SWITCH_STMT })
+    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(7)], tail: None, ) @Some(CstPtr { range: 53..331, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(14))
+  local_classes: [
+    [0] "Local" methods: []
+  ]
+}
+
+## Scopes (SwitchCaseLocalClass.test)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(3) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(4) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(5) = Declaration (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(6) = Declaration (parent: Idx::<ScopeData<'_>>(5), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(7) = Declaration (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1), Idx::<Binding<'_>>(2)])
+}
+
+## Inference: SwitchCaseLocalClass.test
+  72..77      "value"               Path                Int
+  97..99      " 0"                  Literal             Int
+  289..291    " 1"                  Literal             Int
+  100..129    ""                    Block               Unit
+  129..147    ""                    Path                Int
+  149..152    " 12"                 Literal             Int
+  129..152    ""                    Assign              Int
+  153..232    ""                    Block               Unit
+  259..271    " new Local()"        New                 Local
+  232..272    ""                    Block               Unit
+  <no range>  <?>                   Block               Unit
+  292..315    ""                    Break               Nothing
+  <no range>  <?>                   Block               Unit
+  55..325     ""                    Match               Unit
+  53..331     " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)
+
+## Resolution
+value -> Local
+k -> Local
+
+## VisibleNames (Value)
+  value (Local)
+  test (Member(#0))
+
+## VisibleNames (Type)
+  SwitchCaseLocalClass (Type)

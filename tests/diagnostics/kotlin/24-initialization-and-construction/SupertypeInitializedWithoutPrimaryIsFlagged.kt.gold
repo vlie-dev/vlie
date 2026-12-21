@@ -1,0 +1,11 @@
+## Source
+open class Base(val n: Int)
+
+class D : Base(1) {
+       // ^^^^^^^ K24004
+    constructor() : super(2)
+}
+
+## Diagnostics
+  (count: 1)
+K24004    KSupertypeInitializedWithoutPrimaryConstructor  A supertype is initialized here, but the class has no primary constructor. Add a primary constructor, or initialize the supertype from each secondary constructor with 'super(...)'.  3:11..3:18    "Base(1)"

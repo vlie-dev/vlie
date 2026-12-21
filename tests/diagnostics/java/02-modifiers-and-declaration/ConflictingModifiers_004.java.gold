@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=650cce2cf95bd3ea compiler.err.illegal.combination.of.modifiers@3:26 compiler.err.illegal.combination.of.modifiers@5:27
+abstract class Foo {
+    abstract static void f();
+//           ^^^^^^ J02009 abstract-static-method
+    abstract private void g();
+//           ^^^^^^^ J02009 abstract-private-method
+}
+
+## Diagnostics
+  (count: 2)
+J02009    JConflictingModifiers                These modifiers conflict (e.g. 'public' with 'private'). Keep only one of them.  3:14..3:20    "static"
+          reported  3:26
+J02009    JConflictingModifiers                These modifiers conflict (e.g. 'public' with 'private'). Keep only one of them.  5:14..5:21    "private"
+          reported  5:27

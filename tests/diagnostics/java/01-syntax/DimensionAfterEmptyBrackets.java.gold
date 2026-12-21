@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=1e72129758c3f893 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@3:20 compiler.err.expected@3:30
+class Arrays {
+    int[][] grid = new int[][2];
+//~^ J01091 size-after-empty-brackets
+}
+
+## Diagnostics
+  (count: 1)
+J01091    JDimensionAfterEmptyBrackets         A dimension size cannot follow an empty pair of brackets. Give the sizes from the first dimension on.  3:30..3:31    "2"

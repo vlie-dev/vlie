@@ -1,0 +1,8 @@
+## Source
+//! tests: J13010 class-overrides-conflict
+//! expect: none
+//! verdict: javac 25.0.5 accept h=a7c243d5eac5a5e5
+interface A { default void m() {} } interface B { default void m() {} } class C implements A, B { public void m() {} }
+
+## Diagnostics
+  (count: 0)

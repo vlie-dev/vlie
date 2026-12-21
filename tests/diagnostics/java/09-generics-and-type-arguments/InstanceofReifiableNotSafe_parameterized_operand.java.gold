@@ -1,0 +1,19 @@
+## Source
+//! verdict: javac 25.0.5 reject h=ac95c70b460de3fd compiler.err.instanceof.reifiable.not.safe@7:16
+import java.util.ArrayList;
+import java.util.List;
+
+class Inspector {
+    <T> boolean test(List<T> list) {
+        return list instanceof ArrayList<String>;
+        //~^ J09020 parameterized-operand
+    }
+
+    <T> boolean safe(List<T> list) {
+        return list instanceof ArrayList<T>;
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J09020    InstanceofReifiableNotSafe           A 'List<T>' can't be safely tested against 'ArrayList<String>', whose type arguments aren't checked at run time. Test against 'ArrayList<String>' with wildcards, or narrow the operand first.  7:16..7:49    "list instanceof ArrayList<String>"

@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=bcee73a26afc167b compiler.err.except.never.thrown.in.try@3:49
+class Ex extends java.lang.Exception {}
+class A { void ok() {} void f() { try { ok(); } catch (Ex e) {} } }
+//~^ J23003 nothing-thrown
+
+## Diagnostics
+  (count: 1)
+J23003    ExceptionNeverThrownInTry            Exception 'Ex' is never thrown in the try body. Remove the catch clause, or throw the exception.  3:49..3:61    "catch (Ex e)"

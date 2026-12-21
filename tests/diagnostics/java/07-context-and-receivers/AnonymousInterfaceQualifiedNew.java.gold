@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=98adfd9f430c9619 compiler.err.anon.class.impl.intf.no.qual.for.new@5:23
+class Outer {
+    interface Listener {}
+    Outer other;
+    Object listener = other.new Listener() {};
+//~^ J07008 anonymous-class-of-member-interface
+}
+
+## Diagnostics
+  (count: 1)
+J07008    AnonymousInterfaceQualifiedNew       An anonymous class of the interface 'Listener' takes no enclosing instance, because an interface is never inner. Remove the qualifier before 'new'.  5:23..5:28    "other"

@@ -1,0 +1,8 @@
+## Source
+\\u0041
+
+## Lexer
+ERROR                        1  "\"
+ERROR                        1  "\"
+IDENT                        5  "u0041"
+NEWLINE                      1  "\n"

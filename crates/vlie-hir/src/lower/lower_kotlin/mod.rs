@@ -1,0 +1,646 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Kotlin CST → HIR lowering.
+
+use rowan::NodeOrToken;
+use smol_str::SmolStr;
+use vlie_common::SyntaxKind;
+use vlie_parser::ast::kotlin::KtParamList;
+use vlie_parser::{AstNode, SyntaxNode};
+
+use super::{LoweringCtx, child_node, node_ident_range, node_ident_text, ptr_of};
+use crate::{Binding, Expr, ExprId, Pat, PatId, Stmt, StmtId};
+
+mod expr;
+mod kind;
+pub(crate) mod sites;
+mod stmt;
+
+// ── Entry points ──────────────────────────────────────────────────────────────
+
+/// Lower Kotlin function parameters to HIR PatId list.
+pub(crate) fn lower_params<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    func_node: &SyntaxNode,
+) -> Box<[PatId<'db>]> {
+    let Some(param_list) =
+        child_node(func_node, SyntaxKind::KT_PARAM_LIST).and_then(KtParamList::cast)
+    else {
+        return Box::new([]);
+    };
+    param_list
+        .params()
+        .map(|p| lower_param(ctx, p.syntax()))
+        .collect::<Vec<_>>()
+        .into_boxed_slice()
+}
+
+/// Each parameter's own declared type — `Some` for a KT_PARAM's explicit
+/// `: Type` (Kotlin requires this for a named function's parameters, unlike
+/// a lambda literal's implicit-typed `x -> ...` form), `None` if absent.
+/// One entry per parameter — see [`lower_kt_fun_decl_as_lambda`]'s doc
+/// comment for why this must line up with `params.len()`.
+pub(crate) fn lower_param_types(func_node: &SyntaxNode) -> Box<[Option<vlie_def::TypeRef>]> {
+    let Some(param_list) =
+        child_node(func_node, SyntaxKind::KT_PARAM_LIST).and_then(KtParamList::cast)
+    else {
+        return Box::new([]);
+    };
+    param_list
+        .params()
+        .map(|p| {
+            p.syntax()
+                .children()
+                .find(|c| kind::is_kt_type(c.kind()))
+                .map(|t| kind::kt_type_ref(&t))
+        })
+        .collect::<Vec<_>>()
+        .into_boxed_slice()
+}
+
+pub(super) fn lower_param<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> PatId<'db> {
+    let name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("_"));
+    let binding = ctx.alloc_binding(
+        Binding {
+            name,
+            is_mutable: false,
+            annotations: Box::new([]),
+        },
+        Some(ptr_of(node)),
+        node_ident_range(node),
+    );
+    ctx.alloc_pat_with_ptr(
+        Pat::Bind {
+            binding,
+            subpat: None,
+        },
+        node,
+    )
+}
+
+/// Lower the body of a Kotlin function.
+/// Returns `None` for declaration-only functions (abstract, `expect`, primary constructors,
+/// operator declarations, etc. — no block or expression body in the CST).
+/// Returns `Some(id)` when a body was found and lowered.
+pub(crate) fn lower_function_body<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    func_node: &SyntaxNode,
+    has_expression_body: bool,
+) -> Option<ExprId<'db>> {
+    // In diet mode, expression body is EXPRESSION_BODY_STUB as direct child.
+    if let Some(stub) = child_node(func_node, SyntaxKind::EXPRESSION_BODY_STUB) {
+        return Some(if let Some(child) = stub.children().next() {
+            expr::lower_expr(ctx, &child)
+        } else {
+            ctx.missing_expr()
+        });
+    }
+    // Full parse: expression body has EQ and expression as direct children of function.
+    if has_expression_body {
+        let mut after_eq = false;
+        for child in func_node.children_with_tokens() {
+            match child {
+                NodeOrToken::Token(t) if t.kind() == SyntaxKind::EQ => {
+                    after_eq = true;
+                }
+                NodeOrToken::Node(n) if after_eq => {
+                    return Some(expr::lower_expr(ctx, &n));
+                }
+                NodeOrToken::Token(t) if after_eq && t.kind() != SyntaxKind::EQ => {
+                    // For simple literals, the expression might be a token
+                    // but we only handle Node children here
+                }
+                _ => {}
+            }
+        }
+        return Some(ctx.missing_expr());
+    }
+    // Fallback: KT_BLOCK directly as child (can happen in some CST variants).
+    if let Some(block) = child_node(func_node, SyntaxKind::KT_BLOCK) {
+        return Some(lower_kt_block(ctx, &block));
+    }
+    // No KT_BLOCK or expression body found.
+    // If there is an ERROR node child, the parser marked this as a no-body function;
+    // return Some(Missing) so the HIR reflects the absent-but-expected-body position.
+    if let Some(error) = func_node
+        .children()
+        .find(|child| child.kind() == SyntaxKind::ERROR)
+    {
+        return Some(ctx.alloc_expr_with_ptr(Expr::Missing, &error));
+    }
+    // No body marker at all — truly declaration-only (abstract / expect / etc.) or
+    // CST mismatch. Return None.
+    None
+}
+
+// ── Constructor-init body (Cap 5) ─────────────────────────────────────────────
+
+/// Lower a Kotlin class body's initialization sequence — its property
+/// declarations and `init` blocks, in source order — into a single synthetic
+/// block expression. This is the constructor-init "body" the flow analysis runs
+/// over: definite-assignment on properties, unreachable code in `init` blocks,
+/// and `val`-property reassignment all read this block.
+///
+/// Each property declaration is lowered exactly as a block-local `let` (via
+/// [`lower_kt_property_decl`]), so it introduces a binding in the block scope;
+/// each `init` block's statements are then spliced in at their position, so a
+/// bare property reference inside an `init` block resolves to the property's
+/// binding through ordinary block scoping. `init`-block tail expressions are kept
+/// as expression statements (an `init` block yields no value).
+pub(super) fn lower_class_init_body<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    class_body: &SyntaxNode,
+) -> ExprId<'db> {
+    let mut stmts: Vec<StmtId<'db>> = Vec::new();
+    for child in class_body.children() {
+        match child.kind() {
+            SyntaxKind::KT_PROPERTY_DECL => {
+                if child_node(&child, SyntaxKind::KT_DESTRUCTURING_DECL).is_some() {
+                    lower_kt_property_decl_destructuring(ctx, &child, &mut stmts);
+                } else {
+                    lower_kt_property_decl(ctx, &child, &mut stmts);
+                }
+            }
+            SyntaxKind::KT_INIT_BLOCK => {
+                let Some(block) = child_node(&child, SyntaxKind::KT_BLOCK) else {
+                    continue;
+                };
+                let (mut block_stmts, tail) = lower_kt_block_contents(ctx, &block);
+                stmts.append(&mut block_stmts);
+                if let Some(tail_expr) = tail {
+                    let stmt = ctx.alloc_stmt_with_ptr(Stmt::Expr(tail_expr), &block);
+                    stmts.push(stmt);
+                }
+            }
+            _ => {}
+        }
+    }
+    ctx.alloc_expr_with_ptr(
+        Expr::Block {
+            stmts: stmts.into_boxed_slice(),
+            tail: None,
+            label: None,
+        },
+        class_body,
+    )
+}
+
+// ── Block ─────────────────────────────────────────────────────────────────────
+
+pub(super) fn lower_kt_block<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
+    let stmts_and_tail = lower_kt_block_contents(ctx, node);
+    ctx.alloc_expr_with_ptr(
+        Expr::Block {
+            stmts: stmts_and_tail.0.into_boxed_slice(),
+            tail: stmts_and_tail.1,
+            label: None,
+        },
+        node,
+    )
+}
+
+/// Returns (stmts, tail_expr).
+pub(super) fn lower_kt_block_contents<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+) -> (Vec<StmtId<'db>>, Option<ExprId<'db>>) {
+    let (stmts, tail, ()) = lower_kt_block_contents_then(ctx, node, |_| ());
+    (stmts, tail)
+}
+
+/// Lower a block's statements, then run `in_scope` while the locals the
+/// block declares are still in scope, and return (stmts, tail_expr, its
+/// result). A `do`-`while` lowers its condition this way, because the
+/// condition sees the locals of the loop's body.
+pub(super) fn lower_kt_block_contents_then<'db, R>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+    in_scope: impl FnOnce(&mut LoweringCtx<'db>) -> R,
+) -> (Vec<StmtId<'db>>, Option<ExprId<'db>>, R) {
+    let children: Vec<SyntaxNode> = node.children().collect();
+    let mut stmts: Vec<StmtId<'db>> = Vec::new();
+    let mut tail: Option<ExprId<'db>> = None;
+    // Each `val`/`var` declaration below opens one new scope of its own
+    // (see `lower_kt_property_decl`'s doc comment) that stays open for every
+    // statement after it — closed here, all at once, once the block ends.
+    let mut opened_for_locals = 0usize;
+
+    for (i, child) in children.iter().enumerate() {
+        let is_last = i == children.len() - 1;
+        match child.kind() {
+            SyntaxKind::KT_PROPERTY_DECL => {
+                // `val (x, y) = expr` parses as KT_PROPERTY_DECL wrapping KT_DESTRUCTURING_DECL.
+                // Detect and delegate so the components are bound correctly.
+                if child_node(child, SyntaxKind::KT_DESTRUCTURING_DECL).is_some() {
+                    lower_kt_property_decl_destructuring(ctx, child, &mut stmts);
+                } else {
+                    lower_kt_property_decl(ctx, child, &mut stmts);
+                }
+                opened_for_locals += 1;
+            }
+            SyntaxKind::KT_DESTRUCTURING_DECL => {
+                lower_kt_destructuring_decl(ctx, child, &mut stmts);
+                opened_for_locals += 1;
+            }
+            // Local function declarations — lower as `let name = fun(...) { body }`.
+            // The binding makes the name visible in scope for subsequent expressions.
+            SyntaxKind::KT_FUN_DECL => {
+                // A statement-scope declaration is available from its own
+                // body onward. Earlier statements still see outer names.
+                ctx.push_scope(crate::scopes::ScopeKind::Block);
+                opened_for_locals += 1;
+                lower_kt_local_fun(ctx, child, &mut stmts);
+            }
+            // Local class/object/typealias declarations are items, not expressions. Skip them
+            // silently — type inference resolves `Local()` via the name in scope.
+            SyntaxKind::KT_CLASS_DECL
+            | SyntaxKind::KT_TYPEALIAS_DECL
+            | SyntaxKind::KT_OBJECT_DECL => ctx.record_unlowered_capture_names(child),
+            _ => {
+                let expr = lower_stmt_or_expr(ctx, child);
+                if is_last {
+                    // The last expression in a Kotlin block is the tail (return value).
+                    tail = Some(expr);
+                } else {
+                    let stmt = ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), child);
+                    stmts.push(stmt);
+                }
+            }
+        }
+    }
+    let result = in_scope(ctx);
+    for _ in 0..opened_for_locals {
+        ctx.pop_scope();
+    }
+    (stmts, tail, result)
+}
+
+/// Lower a Kotlin local function declaration (`fun a(x: Int) = x + 1` inside a block)
+/// as a `Stmt::Let` binding: `let a = fun(x) { x + 1 }`.
+/// The block walk opens the declaration scope before lowering the lambda.
+fn lower_kt_local_fun<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+    stmts: &mut Vec<StmtId<'db>>,
+) {
+    let name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("_"));
+    // A caller can omit any defaulted argument. Its expression runs at
+    // the call, outside the graph for the local function's body.
+    if let Some(params) = child_node(node, SyntaxKind::KT_PARAM_LIST).and_then(KtParamList::cast) {
+        for param in params.params() {
+            if let Some(default) = param
+                .syntax()
+                .children_with_tokens()
+                .skip_while(|child| child.kind() != SyntaxKind::EQ)
+                .find_map(|child| child.into_node())
+            {
+                ctx.record_unlowered_capture_names(&default);
+            }
+        }
+    }
+    let lambda = lower_kt_fun_decl_as_lambda(ctx, node);
+    let binding = ctx.alloc_binding(
+        Binding {
+            name,
+            is_mutable: false,
+            annotations: Box::new([]),
+        },
+        Some(ptr_of(node)),
+        node_ident_range(node),
+    );
+    let pat = ctx.alloc_pat_with_ptr(
+        Pat::Bind {
+            binding,
+            subpat: None,
+        },
+        node,
+    );
+    let stmt = ctx.alloc_stmt_with_ptr(
+        Stmt::Let {
+            pat,
+            type_ref: None,
+            initializer: Some(lambda),
+            delegate: None,
+            is_mutable: false,
+        },
+        node,
+    );
+    stmts.push(stmt);
+}
+
+/// Lower a `KT_FUN_DECL` (named or anonymous) to an `Expr::Lambda`. Used both for
+/// local function declarations in blocks (`lower_kt_local_fun`) and for named
+/// function literals used directly in expression position, e.g.
+/// `val x = fun named(x: Int): Int { return 1 }` — legal but unusual Kotlin syntax
+/// that the real compiler flags as an error; the parser still produces a plain
+/// `KT_FUN_DECL` node in the initializer slot.
+pub(super) fn lower_kt_fun_decl_as_lambda<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+) -> ExprId<'db> {
+    // Pushed here, not around the caller's own-name binding: `lower_kt_local_fun`
+    // allocates that binding after this call returns, so the function's own name
+    // lands in the enclosing scope (visible to sibling statements), while params
+    // and the body land in this Lambda scope.
+    ctx.push_scope(crate::scopes::ScopeKind::Lambda);
+    let params = lower_params(ctx, node);
+    let param_types = lower_param_types(node);
+    // Detect expression body from the CST directly (no ItemTree for local fns):
+    // a `= expr` body has an EQ token as a direct child of the function node.
+    let has_expression_body = node
+        .children_with_tokens()
+        .any(|c| c.kind() == SyntaxKind::EQ);
+    let body = lower_function_body(ctx, node, has_expression_body).unwrap_or_else(|| {
+        // External / abstract local function with no body; recover as an empty block.
+        ctx.alloc_expr_with_ptr(
+            Expr::Block {
+                stmts: Box::new([]),
+                tail: None,
+                label: None,
+            },
+            node,
+        )
+    });
+    let result = ctx.alloc_expr_with_ptr(
+        Expr::Lambda {
+            params,
+            param_types,
+            return_type: None,
+            body,
+        },
+        node,
+    );
+    ctx.pop_scope(); // Lambda scope
+    result
+}
+
+pub(super) fn lower_stmt_or_expr<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+) -> ExprId<'db> {
+    match node.kind() {
+        SyntaxKind::KT_FOR_STMT => stmt::lower_kt_for_stmt(ctx, node),
+        SyntaxKind::KT_WHILE_STMT => stmt::lower_kt_while_stmt(ctx, node),
+        SyntaxKind::KT_DO_WHILE_STMT => stmt::lower_kt_do_while_stmt(ctx, node),
+        SyntaxKind::KT_ASSIGNMENT_STMT => stmt::lower_kt_assignment_stmt(ctx, node),
+        SyntaxKind::KT_IF_EXPR => stmt::lower_kt_if_expr(ctx, node),
+        SyntaxKind::KT_WHEN_EXPR => stmt::lower_kt_when_expr(ctx, node),
+        SyntaxKind::KT_TRY_EXPR => stmt::lower_kt_try_expr(ctx, node),
+        SyntaxKind::KT_JUMP_EXPR => stmt::lower_kt_jump_expr(ctx, node),
+        SyntaxKind::KT_LABELED_EXPR => stmt::lower_kt_labeled_expr(ctx, node),
+        SyntaxKind::KT_BLOCK => lower_kt_block(ctx, node),
+        _ => expr::lower_expr(ctx, node),
+    }
+}
+
+// ── Local declarations ────────────────────────────────────────────────────────
+
+pub(super) fn lower_kt_property_decl<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+    stmts: &mut Vec<StmtId<'db>>,
+) {
+    let is_var = node
+        .children_with_tokens()
+        .any(|it| matches!(&it, rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::KT_VAR_KW));
+    let name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("_"));
+    let type_ref = kind::kt_type_after_colon(node);
+    let initializer = node
+        .children()
+        .find(|c| {
+            !matches!(
+                c.kind(),
+                // Skip structural metadata: modifiers, name, accessors, delegate.
+                SyntaxKind::KT_MODIFIER_LIST
+                    | SyntaxKind::KT_NAME
+                    | SyntaxKind::KT_GETTER
+                    | SyntaxKind::KT_SETTER
+                    | SyntaxKind::KT_PROPERTY_DELEGATE
+                    // Annotations on the type position appear as bare KT_ANNOTATION siblings
+                    // outside KT_MODIFIER_LIST.
+                    | SyntaxKind::KT_ANNOTATION
+                    // Illegal but structurally-representable type parameter list on a local
+                    // property (M6: `val <T> x = 0`). Skip the list to reach the initializer.
+                    | SyntaxKind::KT_TYPE_PARAM_LIST
+            ) && !kind::is_kt_type(c.kind())
+        })
+        .map(|c| expr::lower_expr(ctx, &c));
+    let delegate = node
+        .children()
+        .find(|c| c.kind() == SyntaxKind::KT_PROPERTY_DELEGATE)
+        .and_then(|d| delegate_expr_node(&d))
+        .map(|e| expr::lower_expr(ctx, &e));
+
+    // Unlike Java's `int x = x;` (JLS §6.3: a local's scope begins at its own
+    // declarator, so a self-reference resolves to the local itself, then
+    // fails definite assignment), Kotlin's `val x = x` — with no other `x`
+    // already in scope — is an unresolved reference: a `val`/`var`'s own
+    // initializer must never see the binding it declares. Pushed only now,
+    // after the initializer and delegate are already lowered against the
+    // scope as it stood *before* this declaration, so only the statements
+    // that follow see the new binding — popped by the block-lowering loop
+    // in `lower_kt_block_contents` once the block ends. Without this, every
+    // local shared the block's one flat scope, so `val mock = mock(x)`
+    // resolved the call `mock(...)` to the local `mock` being declared
+    // instead of the imported function `mock` — mockito's own
+    // `mock(SomeType::class.java)` idiom, in every test method using it.
+    ctx.push_scope(crate::scopes::ScopeKind::Block);
+    let binding = ctx.alloc_binding(
+        Binding {
+            name,
+            is_mutable: is_var,
+            annotations: Box::new([]),
+        },
+        Some(ptr_of(node)),
+        node_ident_range(node),
+    );
+    let pat = ctx.alloc_pat_with_ptr(
+        Pat::Bind {
+            binding,
+            subpat: None,
+        },
+        node,
+    );
+    let stmt = ctx.alloc_stmt_with_ptr(
+        Stmt::Let {
+            pat,
+            type_ref,
+            initializer,
+            delegate,
+            is_mutable: is_var,
+        },
+        node,
+    );
+    stmts.push(stmt);
+}
+
+/// The delegate expression inside a `KT_PROPERTY_DELEGATE` (`by <expr>`) — its
+/// first non-token child (skipping the `by` soft-keyword token itself).
+fn delegate_expr_node(property_delegate: &SyntaxNode) -> Option<SyntaxNode> {
+    property_delegate.children().next()
+}
+
+fn lower_kt_destructuring_decl<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+    stmts: &mut Vec<StmtId<'db>>,
+) {
+    // val (a, b) = pair → multiple Stmt::Let with destructured components
+    let is_var = node
+        .children_with_tokens()
+        .any(|it| matches!(&it, rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::KT_VAR_KW));
+    let initializer_expr = node
+        .children()
+        .find(|c| {
+            !matches!(
+                c.kind(),
+                SyntaxKind::KT_MODIFIER_LIST | SyntaxKind::KT_DESTRUCTURING_COMPONENT
+            ) && !kind::is_kt_type(c.kind())
+        })
+        .map(|c| expr::lower_expr(ctx, &c));
+
+    // See `lower_kt_property_decl`'s identical push: the initializer must
+    // resolve against the pre-declaration scope, and only the components
+    // bound below (plus later statements) see the new one.
+    ctx.push_scope(crate::scopes::ScopeKind::Block);
+    for (i, comp) in node
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::KT_DESTRUCTURING_COMPONENT)
+        .enumerate()
+    {
+        lower_kt_destructuring_component(ctx, &comp, initializer_expr, i, is_var, stmts);
+    }
+}
+
+/// Lower `KT_PROPERTY_DECL` that wraps a `KT_DESTRUCTURING_DECL`:
+///   `val (x, y, z) = D(1, 2, 3)` →
+///   `KT_PROPERTY_DECL(KT_DESTRUCTURING_DECL, EQ, KT_CALL_EXPR)`
+///
+/// The parser creates a `KT_PROPERTY_DECL` wrapper so the accessor loop can check
+/// for `get`/`set`. The initializer (`D(1, 2, 3)`) is a direct child of
+/// `KT_PROPERTY_DECL`, not of `KT_DESTRUCTURING_DECL`.
+pub(super) fn lower_kt_property_decl_destructuring<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+    stmts: &mut Vec<StmtId<'db>>,
+) {
+    let is_var = node
+        .children_with_tokens()
+        .any(|it| matches!(&it, rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::KT_VAR_KW));
+    // The initializer is in the property node, skipping the destructuring pattern and types.
+    // `by` delegation is not a valid initializer for a destructuring declaration — Kotlin
+    // requires `INITIALIZER_REQUIRED_FOR_DESTRUCTURING_DECLARATION` even when a (structurally
+    // complete but semantically invalid) `KT_PROPERTY_DELEGATE` is present. Skip it like a
+    // missing initializer so components get `init: None`, not `Expr::Missing`.
+    let initializer_expr = node
+        .children()
+        .find(|c| {
+            !matches!(
+                c.kind(),
+                SyntaxKind::KT_MODIFIER_LIST
+                    | SyntaxKind::KT_DESTRUCTURING_DECL
+                    | SyntaxKind::KT_PROPERTY_DELEGATE
+            ) && !kind::is_kt_type(c.kind())
+        })
+        .map(|c| expr::lower_expr(ctx, &c));
+
+    let Some(destr) = child_node(node, SyntaxKind::KT_DESTRUCTURING_DECL) else {
+        return;
+    };
+    // See `lower_kt_property_decl`'s identical push.
+    ctx.push_scope(crate::scopes::ScopeKind::Block);
+    for (i, comp) in destr
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::KT_DESTRUCTURING_COMPONENT)
+        .enumerate()
+    {
+        lower_kt_destructuring_component(ctx, &comp, initializer_expr, i, is_var, stmts);
+    }
+}
+
+pub(super) fn lower_kt_destructuring_component<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    component: &SyntaxNode,
+    initializer: Option<ExprId<'db>>,
+    index: usize,
+    declaration_is_mutable: bool,
+    stmts: &mut Vec<StmtId<'db>>,
+) {
+    // The binding name is a KT_NAME node and the optional rename target a KT_NAME_REF
+    // node (`a = selectedProperty`); fall back to bare IDENT tokens for recovery shapes.
+    let mut names = component
+        .children_with_tokens()
+        .filter_map(|child| match child {
+            rowan::NodeOrToken::Node(n)
+                if matches!(n.kind(), SyntaxKind::KT_NAME | SyntaxKind::KT_NAME_REF) =>
+            {
+                n.children_with_tokens()
+                    .filter_map(|c| c.into_token())
+                    .find(|t| t.kind() == SyntaxKind::IDENT)
+                    .map(|t| SmolStr::new(t.text()))
+            }
+            rowan::NodeOrToken::Token(token) if token.kind() == SyntaxKind::IDENT => {
+                Some(SmolStr::new(token.text()))
+            }
+            _ => None,
+        });
+    let Some(binding_name) = names.next() else {
+        return;
+    };
+
+    // `_` suppresses both the binding and the corresponding component access.
+    if binding_name == "_" {
+        return;
+    }
+
+    let selected_name = names.next();
+    let is_mutable = declaration_is_mutable
+        || component.descendants_with_tokens().any(|child| {
+            matches!(child, rowan::NodeOrToken::Token(token) if token.kind() == SyntaxKind::KT_VAR_KW)
+        });
+    let binding = ctx.alloc_binding(
+        Binding {
+            name: binding_name,
+            is_mutable,
+            annotations: Box::new([]),
+        },
+        Some(ptr_of(component)),
+        node_ident_range(component),
+    );
+    let pat = ctx.alloc_pat_with_ptr(
+        Pat::Bind {
+            binding,
+            subpat: None,
+        },
+        component,
+    );
+    // `initializer` is `None` for a destructuring declaration with no `= expr` at all
+    // (e.g. `val (a, b)`, missing INITIALIZER_REQUIRED_FOR_DESTRUCTURING_DECLARATION).
+    // The CST is structurally complete — a syntax-analysis diagnostic owns that error, not
+    // HIR — so each component's `Stmt::Let` gets `initializer: None`, not `Expr::Missing`.
+    let value = initializer.map(|receiver| match selected_name {
+        Some(name) => ctx.alloc_expr(Expr::FieldAccess { receiver, name }, None),
+        None => ctx.alloc_expr(
+            Expr::Call {
+                receiver: Some(receiver),
+                method_name: SmolStr::new(format!("component{}", index + 1)),
+                args: Box::new([]),
+                arg_names: Box::new([]),
+                type_args: Box::new([]),
+                outer: None,
+            },
+            None,
+        ),
+    });
+    stmts.push(ctx.alloc_stmt_with_ptr(
+        Stmt::Let {
+            pat,
+            type_ref: kind::kt_type_after_colon(component),
+            initializer: value,
+            delegate: None,
+            is_mutable,
+        },
+        component,
+    ));
+}

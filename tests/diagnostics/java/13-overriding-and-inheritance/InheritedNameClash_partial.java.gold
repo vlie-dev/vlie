@@ -1,0 +1,17 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8605379fa02f817d compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@5:14 compiler.err.name.clash.same.erasure.no.override@8:10 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@8:25
+class Pair<A, B> {}
+class Base {
+    void put(Pair<String, Integer> pair) {}
+    void put(Missing a) {} //~ J06007
+}
+class Child extends Base {
+    void put(Pair<Long, Unknown> pair) {} //~ J06007
+    //~^ J13023 resolved-argument-mismatch
+}
+
+## Diagnostics
+  (count: 3)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  5:14..5:21    "Missing"
+J13023    InheritedNameClash                   'put' has the same erasure as the 'put' it inherits from 'Base' but not the same signature, so it doesn't override it, and the two clash. Rename one, or give both the same parameter types.  8:10..8:13    "put"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Unknown'. Import it, add the dependency, or correct the name.  8:25..8:32    "Unknown"

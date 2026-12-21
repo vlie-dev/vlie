@@ -1,0 +1,23 @@
+## Source
+//! tests: J08001 in-static-initializer
+//! tests: J08001 in-instance-initializer
+//! verdict: javac 25.0.5 reject h=7d451c7a7e832bd4 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@9:17 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@14:17
+class Settings {
+    static int limit;
+    int depth;
+
+    static {
+        limit = "ten";
+//~^ J08001 in-static-initializer
+    }
+
+    {
+        depth = "two";
+//~^ J08001 in-instance-initializer
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  9:17..9:22    ""ten""
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  14:17..14:22  ""two""

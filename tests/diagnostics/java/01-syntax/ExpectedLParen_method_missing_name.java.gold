@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=52bbdd343340de3b compiler.err.expected@4:9 compiler.err.expected@4:10
+class A {
+    void m() {}
+    void = 3;
+//      ^ J01019
+//       ^ J01022 method-name-without-parameter-list
+}
+
+## Diagnostics
+  (count: 2)
+J01019    JExpectedMemberName                  A member name is required here after '.'. Provide a valid field or method name.  4:9..4:9      ""
+J01022    JExpectedLParen                      An opening parenthesis '(' is required here. Add '('.  4:10..4:11    "="

@@ -1,0 +1,13 @@
+## Source
+fun uninitialized(n: Int): Int {
+    val limit: Int
+    return when (n) {
+        0, limit -> 1
+        // ^ K21001
+        else -> 0
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K21001    KUninitializedVariable               Variable 'limit' is read before it is assigned. Assign it on every path before this use.  4:12..4:17    "limit"

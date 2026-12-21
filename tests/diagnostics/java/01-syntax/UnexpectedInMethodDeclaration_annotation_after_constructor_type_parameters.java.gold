@@ -1,0 +1,19 @@
+## Source
+//! tests: J01048 annotation-after-constructor-type-parameters
+//! verdict: javac 25.0.5 reject h=5d5356bedb31cee6 compiler.err.illegal.start.of.expr@12:9
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Target;
+
+@Target({ElementType.METHOD, ElementType.CONSTRUCTOR})
+@interface OnMember {}
+
+class Box {
+    // A constructor has no result, so nothing may stand between its type
+    // parameters and its name.
+    <U> @OnMember Box() {}
+//      ^ J01048 annotation-after-constructor-type-parameters
+}
+
+## Diagnostics
+  (count: 1)
+J01048    JUnexpectedInMethodDeclaration       This token cannot appear in a method declaration. Fix the return type, name, or parameter list.  12:9..12:10   "@"

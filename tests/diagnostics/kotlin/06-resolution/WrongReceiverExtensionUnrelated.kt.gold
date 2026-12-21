@@ -1,0 +1,12 @@
+## Source
+class Json
+class Xml
+
+val Xml.root: Int get() = 0
+
+fun parse(j: Json): Int = j.root
+                       // ^^^^^^ K06011
+
+## Diagnostics
+  (count: 1)
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'root' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  6:27..6:33    "j.root"

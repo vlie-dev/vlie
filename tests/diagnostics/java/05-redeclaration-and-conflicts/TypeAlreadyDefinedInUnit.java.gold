@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=9952ae42532cb637 compiler.err.duplicate.class@3:1
+class Widget {}
+class Widget {}
+//~^ J05002 two-top-level-types
+
+## Diagnostics
+  (count: 1)
+J05002    TypeAlreadyDefinedInUnit             Type 'Widget' is already defined in this file. Rename one of the types.  3:1..3:13     "class Widget"
+          related  2:7..2:13  "first declared here"

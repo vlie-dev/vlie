@@ -1,0 +1,129 @@
+## Source
+class Foo(val x: Int) { constructor(s: String) : this(s.length) {} }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        3  "Foo"
+L_PAREN                      1  "("
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                       11  "constructor"
+L_PAREN                      1  "("
+IDENT                        1  "s"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+COLON                        1  ":"
+WHITESPACE                   1  " "
+KT_THIS_KW                   4  "this"
+L_PAREN                      1  "("
+IDENT                        1  "s"
+DOT                          1  "."
+IDENT                        6  "length"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    KT_PRIMARY_CONSTRUCTOR
+      KT_CLASS_PARAM_LIST
+        L_PAREN "("
+        KT_CLASS_PARAM
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "x"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+        R_PAREN ")"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_SECONDARY_CONSTRUCTOR
+        WHITESPACE " "
+        IDENT "constructor"
+        KT_PARAM_LIST
+          L_PAREN "("
+          KT_PARAM
+            KT_NAME
+              IDENT "s"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "String"
+          R_PAREN ")"
+        WHITESPACE " "
+        COLON ":"
+        KT_CONSTRUCTOR_DELEGATION_CALL
+          WHITESPACE " "
+          KT_THIS_KW "this"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            KT_VALUE_ARG
+              KT_DOT_EXPR
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    IDENT "s"
+                DOT "."
+                KT_NAME_REF
+                  IDENT "length"
+            R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## Inference: Foo.<init>
+  (no expressions)
+
+## Inference: Foo.<init>
+  63..66      " {}"                 Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

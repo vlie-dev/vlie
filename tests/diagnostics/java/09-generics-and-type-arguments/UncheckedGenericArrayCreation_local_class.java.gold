@@ -1,0 +1,26 @@
+## Source
+//! tests: J09016 local-class-member
+//! xlint: unchecked
+//! verdict: javac 25.0.5 accept h=15b6926924b5a85a compiler.warn.unchecked.generic.array.creation@13:21 compiler.warn.unchecked.generic.array.creation@15:21
+import java.util.List;
+
+class Calls {
+    void run(List<String> a) {
+        class Local {
+            @SuppressWarnings("unchecked")
+            void each(List<String>... ls) {}
+
+            void again() {
+                each(a, a);
+                //~^ J09016 local-class-member
+                each();
+                //~^ J09016 local-class-member
+            }
+        }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J09016    UncheckedGenericArrayCreation        This varargs call creates an array of the non-reifiable type 'List<String>[]', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe.  13:21..13:22  "("
+J09016    UncheckedGenericArrayCreation        This varargs call creates an array of the non-reifiable type 'List<String>[]', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe.  15:21..15:22  "("

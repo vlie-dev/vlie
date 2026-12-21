@@ -1,0 +1,7 @@
+## Source
+fun length(s: String?): Int = s.length
+                           // ^ K12004
+
+## Diagnostics
+  (count: 1)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  1:31..1:32    "s"

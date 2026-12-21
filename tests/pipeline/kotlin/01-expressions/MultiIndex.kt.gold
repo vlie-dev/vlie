@@ -1,0 +1,220 @@
+## Source
+fun cell(grid: Map<Pair<Int, Int>, String>, r: Int, c: Int): String? {
+    return grid[r to c]
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        4  "cell"
+L_PAREN                      1  "("
+IDENT                        4  "grid"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Map"
+LT                           1  "<"
+IDENT                        4  "Pair"
+LT                           1  "<"
+IDENT                        3  "Int"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+GT                           1  ">"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+GT                           1  ">"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "r"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "c"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+QUESTION                     1  "?"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+IDENT                        4  "grid"
+L_BRACKET                    1  "["
+IDENT                        1  "r"
+WHITESPACE                   1  " "
+IDENT                        2  "to"
+WHITESPACE                   1  " "
+IDENT                        1  "c"
+R_BRACKET                    1  "]"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "cell"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "grid"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Map"
+          KT_TYPE_ARG_LIST
+            LT "<"
+            KT_TYPE_PROJECTION
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "Pair"
+                KT_TYPE_ARG_LIST
+                  LT "<"
+                  KT_TYPE_PROJECTION
+                    KT_USER_TYPE
+                      KT_NAME_REF
+                        IDENT "Int"
+                  COMMA ","
+                  KT_TYPE_PROJECTION
+                    KT_USER_TYPE
+                      KT_NAME_REF
+                        WHITESPACE " "
+                        IDENT "Int"
+                  GT ">"
+            COMMA ","
+            KT_TYPE_PROJECTION
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "String"
+            GT ">"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "r"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "c"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      R_PAREN ")"
+    COLON ":"
+    KT_NULLABLE_TYPE
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "String"
+      QUESTION "?"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_INDEX_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "grid"
+          L_BRACKET "["
+          KT_INFIX_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                IDENT "r"
+            WHITESPACE " "
+            IDENT "to"
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "c"
+          R_BRACKET "]"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (cell)
+Body {
+  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1), Idx::<Pat<'_>>(2)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "grid" @Some(CstPtr { range: 9..42, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "r" @Some(CstPtr { range: 43..50, kind: KT_PARAM })
+    Idx::<Binding<'_>>(2) = "c" @Some(CstPtr { range: 51..58, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..42, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 43..50, kind: KT_PARAM })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 51..58, kind: KT_PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["grid"] }) @Some(CstPtr { range: 81..86, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["r"] }) @Some(CstPtr { range: 87..88, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["c"] }) @Some(CstPtr { range: 91..93, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(1), method: "to", args: [Idx::<Expr<'_>>(2)], type_args: []) @Some(CstPtr { range: 87..93, kind: KT_INFIX_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Index(Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 81..94, kind: KT_INDEX_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Return(value: Idx::<Expr<'_>>(4), target: None) @Some(CstPtr { range: 70..94, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(5)), ) @Some(CstPtr { range: 68..96, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(6))
+}
+
+## Scopes (cell)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1), Idx::<Binding<'_>>(2)])
+}
+
+## Inference: cell
+  81..86      " grid"               Path                Map<Pair<Int, Int>, String>
+  87..88      "r"                   Path                Int
+  91..93      " c"                  Path                Int
+  87..93      "r to c"              Call                Pair<Int, Int>
+  81..94      " grid[r to c]"       Index               Object
+  70..94      ""                    Return              Nothing
+  68..96      " {"                  Block               Nothing
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

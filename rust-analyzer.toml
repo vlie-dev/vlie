@@ -1,0 +1,8 @@
+[files]
+excludeDirs = [
+    ".claude",
+    ".github",
+    "docs",
+    "tests/.cache",
+    "target",
+]

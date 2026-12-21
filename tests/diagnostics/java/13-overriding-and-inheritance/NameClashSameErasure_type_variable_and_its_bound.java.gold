@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=fe5f73ab6cf49f9d compiler.err.name.clash.same.erasure@5:10
+class Clash<T> {
+    void put(T value) {}
+
+    void put(Object value) {}
+      // ^^^ J13009 type-variable-and-its-bound
+}
+
+## Diagnostics
+  (count: 1)
+J13009    NameClashSameErasure                 Name clash: both 'put' methods have the same erasure. Rename one, or change the parameter types.  5:10..5:13    "put"

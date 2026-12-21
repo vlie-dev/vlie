@@ -1,0 +1,14 @@
+## Source
+object Cell {
+    operator fun getValue(thisRef: Int, property: Int): Int = 1
+    operator fun setValue(thisRef: Int, property: Int, value: Int): Int = value
+}
+
+fun f() {
+    var x by Cell
+          // ^^^^ K16006
+}
+
+## Diagnostics
+  (count: 1)
+K16006    KDelegateOperatorContractError       Delegate operator 'setValue' on this property: its return type must be 'Unit', not 'Int'.  7:14..7:18    "Cell"

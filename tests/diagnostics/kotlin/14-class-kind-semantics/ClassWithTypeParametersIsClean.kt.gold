@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+class Box<T>(val x: T)
+
+## Diagnostics
+  (count: 0)

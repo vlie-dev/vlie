@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=4660bc985cfa2bb4 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@2:42 compiler.err.expected@2:50 compiler.err.not.stmt@2:51
+class C { void m(Object o) { Object x = (A & 123) o; } }
+                                          // ^^^ J01063 number-after-ampersand
+//~^^ J06007
+
+## Diagnostics
+  (count: 2)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'A'. Import it, add the dependency, or correct the name.  2:41..2:52    "(A & 123) o"
+J01063    JUnexpectedInIntersectionType        This token cannot appear in an intersection type. Separate type bounds with '&'.  2:46..2:49    "123"
+          reported  2:50

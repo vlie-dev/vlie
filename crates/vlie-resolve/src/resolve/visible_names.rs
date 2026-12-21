@@ -1,0 +1,504 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use std::sync::Arc;
+
+use rustc_hash::FxHashSet;
+use smol_str::SmolStr;
+use vlie_hir::{BodyWithSourceMap, FunctionLoc, ImplicitReceiverKind, ScopeIdx};
+use vlie_salsa::{Db, Language};
+
+use crate::import_map::FileImportMap;
+use crate::receivers;
+use crate::types::{
+    CompletionCandidate, CompletionCandidateKind, Namespace, ResolvedName, StarImport,
+    StarImportSource,
+};
+
+use super::shared::{join_package, package_to_string};
+use super::{enclosing_type_id, visible_by_origin};
+
+/// Collect all names visible at a given scope position — the foundation for
+/// completion.
+///
+/// Returns every `CompletionCandidate` of namespace `ns` visible from `scope`
+/// inside `func`, ordered by priority (locals > implicit receivers >
+/// enclosing class members > explicit imports > same-package types > star
+/// imports > implicit imports > module imports). Within the same priority
+/// level the order is deterministic but unspecified.
+///
+/// `scope` is a scope of [`vlie_hir::function_body`]`(db, func)`, which
+/// lowers one body for each address: a Kotlin class's initialization body
+/// has a [`vlie_hir::BodyOwner::ClassInit`] address of its own (REQ-9107).
+///
+/// Deduplication: when the same name is visible from multiple sources, only the
+/// highest-priority occurrence is returned. For example, a local `foo` shadows
+/// an enclosing-class member `foo` — only the local is included. A candidate
+/// of another namespace than `ns` neither appears nor hides a lower-priority
+/// candidate of `ns` with its name.
+///
+/// When `prefix` is `Some(s)`, only candidates whose name starts with `s` are
+/// returned. Pass `None` to collect all candidates.
+pub fn visible_names_at<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    scope: ScopeIdx<'db>,
+    ns: Namespace,
+    prefix: Option<&str>,
+) -> Vec<CompletionCandidate<'db>> {
+    // The candidate set depends on the scope, not on the prefix: `prefix` only
+    // narrows an already-computed answer. Memoizing on `(func, scope, ns)` and
+    // filtering afterwards means typing another character re-filters instead of
+    // re-walking the scope tower, the enclosing class's member closure, and the
+    // import map.
+    let all = visible_names_in_scope(db, func, scope, ns);
+    match prefix {
+        None => all.to_vec(),
+        Some(p) => all
+            .iter()
+            .filter(|c| c.name.starts_with(p))
+            .cloned()
+            .collect(),
+    }
+}
+
+/// How many scopes' candidate lists [`visible_names_in_scope`] keeps: two
+/// per worker for every file a long editing session has open would never
+/// be reached, and a list is cheap to rebuild from the memoized body, import
+/// map and member closures, so the cap bounds a long session's memory
+/// without costing a keystroke more than one rebuild.
+const VISIBLE_NAMES_LRU: usize = 256;
+
+/// Size [`visible_names_in_scope`]'s memos for `budget`, from its declared
+/// `lru` of [`VISIBLE_NAMES_LRU`].
+pub(super) fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
+    if let Some(cap) = budget.capacity(VISIBLE_NAMES_LRU, 16) {
+        visible_names_in_scope::set_lru_capacity(db, cap);
+    }
+}
+
+/// Every name visible at `scope`, unfiltered — the memoized half of
+/// [`visible_names_at`].
+///
+/// Keyed on the body's address, the scope and the namespace rather than on
+/// the name being looked up, so memo entries are bounded by the number of
+/// scopes, a structural quantity, instead of by the number of name
+/// occurrences (REQ-8554), and the `lru` cap bounds them across a long
+/// session.
+///
+/// The import map is re-derived here rather than passed in: it is a pure
+/// function of the file, so taking it as an argument would put a non-key value
+/// in a memoized signature.
+// SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
+// retention check for this query's arguments and output. The check cannot be
+// satisfied because `ScopeIdx` and a candidate's `BindingId` are
+// `la_arena::Idx<T>`, a foreign type the orphan rule forbids this crate or
+// Salsa from implementing the trait for. The requirement itself holds: an
+// `Idx<T>` is a `u32` plus a `PhantomData<fn() -> T>` with no borrow, and every
+// other part of a candidate is owned data (`SmolStr`, `PackageName`) or an
+// interned handle (`TypeId`). Backdating runs on the derived `PartialEq`.
+#[salsa::tracked(lru = 256, returns(clone), unsafe(non_salsa_values))]
+fn visible_names_in_scope<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    scope: ScopeIdx<'db>,
+    ns: Namespace,
+) -> Arc<[CompletionCandidate<'db>]> {
+    let _span = vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::Resolution);
+    crate::counters::SCOPES_ENUMERATED.incr();
+    let file = func.file(db);
+    let Some(sf) = db.lookup_file(file) else {
+        return Arc::from(Vec::new());
+    };
+    let file_import_map = crate::import_map::file_import_map(db, sf);
+    let bws = vlie_hir::function_body(db, func);
+    Arc::from(visible_names_uncached(
+        db,
+        &file_import_map,
+        func,
+        &bws,
+        scope,
+        ns,
+    ))
+}
+
+/// The candidates of [`visible_names_in_scope`], computed.
+fn visible_names_uncached<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    bws: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    ns: Namespace,
+) -> Vec<CompletionCandidate<'db>> {
+    // Layer 1: locals and parameters — walk scope tower from innermost outward.
+    // Locals are always in the Value namespace.
+    // Then, in a member of a local or anonymous class, the locals of each
+    // body around it that the class captures, inner body first.
+    let layer1 = if ns != Namespace::Type {
+        let mut locals = collect_locals(db, file_import_map, func, bws, scope);
+        locals.extend(collect_captured(db, file_import_map, func));
+        locals
+    } else {
+        Vec::new()
+    };
+
+    // Layer 2: Kotlin implicit receiver members, in a Kotlin source or
+    // script file alike.
+    let is_kotlin = matches!(
+        file_import_map.language,
+        Language::Kotlin | Language::KotlinScript
+    );
+    let layer2: Vec<CompletionCandidate<'db>> = if is_kotlin && ns != Namespace::Type {
+        collect_implicit_receiver_members(db, file_import_map, func, bws, scope)
+    } else {
+        Vec::new()
+    };
+
+    // Layer 3: enclosing class members.
+    let layer3: Vec<CompletionCandidate<'db>> =
+        collect_enclosing_class_members(db, file_import_map, func, ns);
+
+    // Layer 4-8: import-based candidates.
+    let layer4_8 = collect_import_candidates(db, file_import_map, ns);
+
+    // Merge in priority order, deduplicating by name. Every layer yields only
+    // candidates of `ns`, so a name of the other namespace never claims a
+    // name here.
+    let mut seen: FxHashSet<SmolStr> = FxHashSet::default();
+    let mut all = Vec::new();
+    for candidate in layer1
+        .into_iter()
+        .chain(layer2)
+        .chain(layer3)
+        .chain(layer4_8)
+    {
+        if seen.insert(candidate.name.clone()) {
+            all.push(candidate);
+        }
+    }
+    all
+}
+
+/// Whether a candidate of `kind` belongs to the namespace `ns` asks for.
+fn in_namespace(kind: &CompletionCandidateKind<'_>, ns: Namespace) -> bool {
+    let own = match kind {
+        CompletionCandidateKind::Type(_) | CompletionCandidateKind::Package(_) => Namespace::Type,
+        CompletionCandidateKind::Local(_)
+        | CompletionCandidateKind::Captured { .. }
+        | CompletionCandidateKind::TopLevel { .. }
+        | CompletionCandidateKind::Member { .. }
+        | CompletionCandidateKind::Extension { .. } => Namespace::Value,
+    };
+    ns == Namespace::Both || own == ns
+}
+
+// ── visible_names_at helpers ────────────────────────────────────────────────
+
+/// Layer 1: walk the scope tower collecting all binding names, leaving out
+/// a pattern variable whose statement doesn't introduce it at `scope` (JLS
+/// 6.3.2), as name resolution does.
+fn collect_locals<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    bws: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+) -> Vec<CompletionCandidate<'db>> {
+    let mut result = Vec::new();
+    let mut seen: FxHashSet<SmolStr> = FxHashSet::default();
+    let mut current = Some(scope);
+    while let Some(idx) = current {
+        let Some(data) = bws.scopes.get(idx) else {
+            break;
+        };
+        current = data.parent;
+        if data.introduced_by.as_ref().is_some_and(|introduction| {
+            !crate::completion::introduction_in_force(db, file_import_map, func, bws, introduction)
+        }) {
+            continue;
+        }
+        for &binding_id in data.bindings.iter().rev() {
+            let binding = &bws.body.bindings[binding_id];
+            if seen.insert(binding.name.clone()) {
+                result.push(CompletionCandidate {
+                    name: binding.name.clone(),
+                    kind: CompletionCandidateKind::Local(binding_id),
+                });
+            }
+        }
+    }
+    result
+}
+
+/// A local or anonymous class consults each class layer before capturing
+/// the declaring body's locals (JLS 15.9.5, 6.3). Ask the same lookup as a
+/// variable use to settle shadowing, including inherited fields.
+fn collect_captured<'db>(
+    db: &'db dyn Db,
+    map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+) -> Vec<CompletionCandidate<'db>> {
+    let mut result = Vec::new();
+    let mut seen = FxHashSet::default();
+    let mut current = func;
+    while let Some((creator, body, scope)) = super::captured_locals_scope(db, current) {
+        for local in collect_locals(db, map, creator, &body, scope) {
+            let name = local.name;
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            let targets = super::anonymous_class_scope(
+                db,
+                map,
+                func,
+                &name,
+                true,
+                &super::WrittenSupertypes,
+                &|c| super::shared::filter_variables(db, map.file, c),
+            );
+            if let Some(kind) = targets.first().and_then(value_candidate) {
+                result.push(CompletionCandidate { name, kind });
+            }
+        }
+        current = creator;
+    }
+    result
+}
+
+/// Preserve the owner of the declaration selected by simple-name lookup.
+fn value_candidate<'db>(target: &ResolvedName<'db>) -> Option<CompletionCandidateKind<'db>> {
+    Some(match *target {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        } => CompletionCandidateKind::Member {
+            owner,
+            member_index,
+        },
+        ResolvedName::Captured { owner, binding } => {
+            CompletionCandidateKind::Captured { owner, binding }
+        }
+        ResolvedName::TopLevelFn { file, item_index }
+        | ResolvedName::ScriptProperty { file, item_index } => {
+            CompletionCandidateKind::TopLevel { file, item_index }
+        }
+        _ => return None,
+    })
+}
+
+/// Layer 2: collect all members from Kotlin implicit receivers across the
+/// scope tower, in the order [`receivers::receivers_in_force`] walks them,
+/// which leaves out a receiver a DSL marker hides.
+fn collect_implicit_receiver_members<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    bws: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+) -> Vec<CompletionCandidate<'db>> {
+    let package = package_to_string(&file_import_map.package);
+    let static_receivers = receivers::compute_static_receivers(db, file_import_map, func);
+    let mut result = Vec::new();
+    let mut seen: FxHashSet<SmolStr> = FxHashSet::default();
+    for receiver in
+        receivers::receivers_in_force(db, file_import_map, bws, scope, &static_receivers)
+    {
+        let decl = vlie_def::type_decl_from(db, file_import_map.file, receiver.type_id);
+        for m in decl.members(db).iter() {
+            if !visible_by_origin(
+                db,
+                receiver.type_id,
+                m.visibility,
+                file_import_map.file,
+                &package,
+            ) {
+                continue;
+            }
+            let name = SmolStr::new(m.name.as_str());
+            if seen.insert(name.clone()) {
+                let kind = match receiver.kind {
+                    ImplicitReceiverKind::Extension => CompletionCandidateKind::Extension {
+                        receiver: receiver.type_id,
+                        member_index: m.member_index,
+                    },
+                    ImplicitReceiverKind::Dispatch => CompletionCandidateKind::Member {
+                        owner: receiver.type_id,
+                        member_index: m.member_index,
+                    },
+                };
+                result.push(CompletionCandidate { name, kind });
+            }
+        }
+    }
+    result
+}
+
+/// Layer 3: collect all members of the function's enclosing class.
+///
+/// For `Namespace::Type`, returns nothing — the only enclosing-class members in
+/// the Type namespace would be nested types, which are not yet backed by
+/// `DeclProvider`.
+fn collect_enclosing_class_members<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    ns: Namespace,
+) -> Vec<CompletionCandidate<'db>> {
+    if ns == Namespace::Type {
+        return Vec::new();
+    }
+    let Some(owner) = enclosing_type_id(db, func) else {
+        return Vec::new();
+    };
+    let decl = vlie_def::type_decl_from(db, file_import_map.file, owner);
+    let from_file = func.file(db);
+    let from_package = package_to_string(&file_import_map.package);
+    let mut result = Vec::new();
+    for m in decl.members(db).iter() {
+        if !visible_by_origin(db, owner, m.visibility, from_file, &from_package) {
+            continue;
+        }
+        result.push(CompletionCandidate {
+            name: SmolStr::new(m.name.as_str()),
+            kind: CompletionCandidateKind::Member {
+                owner,
+                member_index: m.member_index,
+            },
+        });
+    }
+    result
+}
+
+/// Layers 4-8: collect candidates from explicit imports, same-package types,
+/// star imports, implicit imports and module imports, each of namespace
+/// `ns`, the first tier with a name winning.
+///
+/// Types come from the workspace type index as the file sees it
+/// ([`vlie_def::ScopedTypeIndex`]), so a type of a module the file's module
+/// can't read is no candidate (REQ-9726), and neither is a Kotlin file facade
+/// in a Kotlin file.
+fn collect_import_candidates<'db>(
+    db: &'db dyn Db,
+    map: &FileImportMap<'db>,
+    ns: Namespace,
+) -> Vec<CompletionCandidate<'db>> {
+    let mut result = Vec::new();
+    let mut seen: FxHashSet<SmolStr> = FxHashSet::default();
+    // A candidate of another namespace is left out before it claims its
+    // name, so it never hides a lower tier's candidate of `ns`.
+    let mut offer = |name: &SmolStr, kind: CompletionCandidateKind<'db>| {
+        if in_namespace(&kind, ns) && seen.insert(name.clone()) {
+            result.push(CompletionCandidate {
+                name: name.clone(),
+                kind,
+            });
+        }
+    };
+
+    let package = package_to_string(&map.package);
+    let accessible = |target: &ResolvedName<'db>| {
+        super::is_resolved_name_visible(db, target, map.file, &package, true)
+    };
+    for (name, targets) in &map.explicit {
+        for target in targets
+            .iter()
+            .filter_map(super::import_target_to_resolved)
+            .map(|r| super::source_facade_member_as_name(db, r))
+            .filter(&accessible)
+        {
+            match target {
+                ResolvedName::Type(t) => offer(name, CompletionCandidateKind::Type(t)),
+                _ => {
+                    if let Some(kind) = value_candidate(&target) {
+                        offer(name, kind);
+                    }
+                }
+            }
+        }
+    }
+
+    let index = vlie_def::ScopedTypeIndex::new(db, map.file);
+    // A Kotlin file facade is a class only to Java (REQ-9913): Kotlin names
+    // its top-level declarations directly.
+    let kotlin = matches!(map.language, Language::Kotlin | Language::KotlinScript);
+    if kotlin && ns != Namespace::Type {
+        super::own_file_top_level_names(db, map.file, |name, target| {
+            if let Some(kind) = value_candidate(&target) {
+                offer(&SmolStr::new(name), kind);
+            }
+        });
+    }
+    let types_in = |imported: &str| -> Vec<(SmolStr, vlie_salsa::TypeId<'db>)> {
+        if ns == Namespace::Value {
+            return Vec::new();
+        }
+        let mut types = index.types_in_package(imported);
+        types.retain(|(_, tid)| {
+            super::type_is_visible(db, *tid, map.file, &package)
+                && !(kotlin
+                    && vlie_def::type_decl_from(db, map.file, *tid).is_kotlin_file_facade(db))
+        });
+        types
+    };
+
+    // Layer 5: same-package types (including the default/unnamed package).
+    for (type_name, type_id) in types_in(&package) {
+        offer(&type_name, CompletionCandidateKind::Type(type_id));
+    }
+
+    // Kotlin's builtins outrank every default import, as in type-reference
+    // resolution, so `String` is `kotlin.String` and never `java.lang`'s.
+    // They need not be class files a package listing would find.
+    if kotlin && ns != Namespace::Value {
+        for builtin in vlie_def::kotlin_builtin_names() {
+            if let Some(type_id) = vlie_def::kotlin_builtin_type_id(db, builtin) {
+                offer(
+                    &SmolStr::new_static(builtin),
+                    CompletionCandidateKind::Type(type_id),
+                );
+            }
+        }
+    }
+
+    // Layers 6-7: star imports and implicit imports (both in `on_demand`),
+    // then layer 8: module imports (JLS 7.5.5), which every other import
+    // shadows.
+    let stars: Vec<&StarImport<'db>> = map.on_demand.iter().chain(&map.module_on_demand).collect();
+    for star in stars {
+        match &star.source {
+            StarImportSource::Package(pkg) => {
+                for (type_name, type_id) in types_in(join_package(pkg).as_str()) {
+                    offer(&type_name, CompletionCandidateKind::Type(type_id));
+                }
+            }
+            // JLS 7.5.2: a Java type-import-on-demand imports member types
+            // only, which `DeclProvider` doesn't list yet.
+            StarImportSource::Type(_) if map.language == Language::Java => {}
+            StarImportSource::Type(type_id) | StarImportSource::Static(type_id) => {
+                if ns == Namespace::Type {
+                    continue;
+                }
+                let decl = vlie_def::type_decl_from(db, map.file, *type_id);
+                for m in decl.members(db).iter() {
+                    let target = ResolvedName::Member {
+                        owner: *type_id,
+                        member_index: m.member_index,
+                    };
+                    if matches!(star.source, StarImportSource::Static(_))
+                        && !super::is_static_imported_member(db, map.file, &target)
+                    {
+                        continue;
+                    }
+                    if accessible(&target)
+                        && let Some(kind) = value_candidate(&target)
+                    {
+                        offer(&SmolStr::new(m.name.as_str()), kind);
+                    }
+                }
+            }
+        }
+    }
+
+    result
+}

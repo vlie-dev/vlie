@@ -1,0 +1,11 @@
+## Source
+abstract class Task {
+    abstract fun run()
+}
+
+class NoopTask : Task()
+   // ^^^^^^^^ K13005
+
+## Diagnostics
+  (count: 1)
+K13005    KAbstractMemberNotImplemented        Class 'NoopTask' is not abstract and does not implement abstract member 'run'. Implement it, or mark 'NoopTask' abstract.  5:7..5:15     "NoopTask"

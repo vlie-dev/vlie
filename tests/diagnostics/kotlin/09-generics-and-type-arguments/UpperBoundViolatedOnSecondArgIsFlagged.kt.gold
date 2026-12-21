@@ -1,0 +1,9 @@
+## Source
+class Pair<A, B : Number>(val first: A, val second: B)
+
+fun f(): Pair<String, String>? = null
+                   // ^^^^^^ K09006
+
+## Diagnostics
+  (count: 1)
+K09006    KUpperBoundViolated                  Type argument 'String' is not within the bound of type parameter 'B': it must be a subtype of 'Number'. Use a conforming type.  3:23..3:29    "String"

@@ -1,0 +1,18 @@
+## Source
+//! tests: J05012 varargs-after-array
+//! tests: J05012 array-after-varargs
+//! verdict: javac 25.0.5 reject h=2b887566f5bcca5f compiler.err.array.and.varargs@6:10 compiler.err.array.and.varargs@10:5
+class Buffers {
+    void fill(int[] values) {}
+    void fill(int... values) {}
+//~^ J05012 varargs-after-array
+
+    Buffers(String... names) {}
+    Buffers(String[] names) {}
+//~^ J05012 array-after-varargs
+}
+
+## Diagnostics
+  (count: 2)
+J05012    ArrayAndVarargs                      'fill' is declared both with an array parameter and with a varargs parameter of the same type, which is one signature. Remove one, or change its parameters.  6:10..6:14    "fill"
+J05012    ArrayAndVarargs                      'Buffers' is declared both with an array parameter and with a varargs parameter of the same type, which is one signature. Remove one, or change its parameters.  10:5..10:12   "Buffers"

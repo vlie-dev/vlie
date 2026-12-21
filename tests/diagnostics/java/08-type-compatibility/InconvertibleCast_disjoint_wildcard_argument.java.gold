@@ -1,0 +1,21 @@
+## Source
+//! verdict: javac 25.0.5 reject h=0f84444e79741b9e compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:56 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:45
+import java.util.List;
+
+class Casts {
+    class Outer<S> {
+        class Inner<T> {}
+    }
+
+    void run(Outer<Integer>.Inner<Long> inner, List<Integer> ints) {
+        Object a = (Outer<? super Number>.Inner<Long>) inner;
+        //~^ J08007 disjoint-wildcard-argument
+        Object b = (List<? extends String>) ints;
+        //~^ J08007 disjoint-wildcard-argument
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08007    InconvertibleCast                    Inconvertible types: 'Outer<Integer>.Inner<Long>' cannot be cast to 'Outer<? super Number>.Inner<Long>'. Cast to a related type, or convert the value.  10:20..10:61  "(Outer<? super Number>.Inner<Long>) inner"
+J08007    InconvertibleCast                    Inconvertible types: 'List<Integer>' cannot be cast to 'List<? extends String>'. Cast to a related type, or convert the value.  12:20..12:49  "(List<? extends String>) ints"

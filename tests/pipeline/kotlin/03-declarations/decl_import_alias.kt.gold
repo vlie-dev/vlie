@@ -1,0 +1,58 @@
+## Source
+import com.example.Foo as Bar
+
+## Diagnostics
+  (count: 1)
+K03001    KUnresolvedImport                    Unresolved import 'com.example.Foo': the target is not on the classpath or in the project. Check the spelling, add the dependency, or remove the import.  1:1..1:30     "import com.example.Foo as Bar"
+
+## Lexer
+IDENT                        6  "import"
+WHITESPACE                   1  " "
+IDENT                        3  "com"
+DOT                          1  "."
+IDENT                        7  "example"
+DOT                          1  "."
+IDENT                        3  "Foo"
+WHITESPACE                   1  " "
+KT_AS_KW                     2  "as"
+WHITESPACE                   1  " "
+IDENT                        3  "Bar"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_IMPORT_DIRECTIVE
+    IDENT "import"
+    KT_NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    KT_NAME_REF
+      IDENT "example"
+    DOT "."
+    KT_NAME_REF
+      IDENT "Foo"
+    WHITESPACE " "
+    KT_AS_KW "as"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Bar"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

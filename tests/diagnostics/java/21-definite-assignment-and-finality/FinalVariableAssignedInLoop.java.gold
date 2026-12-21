@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=2a04bdaa99307c3f compiler.err.var.might.be.assigned.in.loop@2:76
+class T { void f(int n) { final int x; for (int i = 0; i < n; i = i + 1) { x = i; } } }
+                                                                        // ^^^^^ J21003 assigned-in-for-loop
+
+## Diagnostics
+  (count: 1)
+J21003    FinalVariableAssignedInLoop          Variable 'x' might be assigned more than once — its assignment is inside a loop. A 'final' variable can be assigned only once.  2:76..2:81    "x = i"

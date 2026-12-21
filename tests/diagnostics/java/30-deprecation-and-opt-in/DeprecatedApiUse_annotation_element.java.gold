@@ -1,0 +1,56 @@
+## Source
+//! tests: J30002 use-of-a-deprecated-annotation-element
+//! xlint: deprecation
+//! verdict: javac 25.0.5 accept h=c3cf88227ae0289f compiler.warn.has.been.deprecated@27:10 compiler.warn.has.been.deprecated@31:10 compiler.warn.has.been.deprecated@35:10
+// javac resolves each element name of an annotation and checks its
+// deprecation (`Annotate.attributeAnnotationNameValuePair`): at the name,
+// or at the value where `value =` is left out. An element that isn't
+// deprecated, and one of an annotation interface this outermost class
+// declares, report nothing.
+// ===== file: p/Ann.java =====
+package p;
+
+public @interface Ann {
+    @Deprecated
+    int value() default 0;
+
+    @Deprecated
+    String name() default "";
+
+    int size() default 0;
+}
+// ===== file: q/Use.java =====
+package q;
+
+import p.Ann;
+
+class Use {
+    @Ann(value = 1, size = 2)
+    //~^ J30002 use-of-a-deprecated-annotation-element
+    void named() {}
+
+    @Ann(2)
+    //~^ J30002 use-of-a-deprecated-annotation-element
+    void elided() {}
+
+    @Ann(name = "x")
+    //~^ J30002 use-of-a-deprecated-annotation-element
+    void other() {}
+
+    @Ann(size = 3)
+    void plain() {}
+
+    @Own(1)
+    void own() {}
+
+    @interface Own {
+        @Deprecated
+        int value();
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J30002    DeprecatedApiUse                     'value()' in 'p.Ann' is deprecated. Move to its replacement.  27:10..27:15  "value"
+J30002    DeprecatedApiUse                     'value()' in 'p.Ann' is deprecated. Move to its replacement.  31:10..31:11  "2"
+J30002    DeprecatedApiUse                     'name()' in 'p.Ann' is deprecated. Move to its replacement.  35:10..35:14  "name"

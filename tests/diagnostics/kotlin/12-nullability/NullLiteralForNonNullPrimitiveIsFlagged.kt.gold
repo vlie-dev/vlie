@@ -1,0 +1,9 @@
+## Source
+fun f() {
+    val n: Int = null
+              // ^^^^ K12002
+}
+
+## Diagnostics
+  (count: 1)
+K12002    KNullForNonNullType                  Null cannot be a value of the non-null type 'Int'. Make the type nullable ('Int?'), or provide a non-null value.  2:18..2:22    "null"

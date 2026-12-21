@@ -1,0 +1,23 @@
+## Source
+//! tests: J20008 after-failed-parse
+//! xlint: finally
+//! verdict: javac 25.0.5 reject h=ddcb64cac81c5840 compiler.warn.finally.cannot.complete@12:9 compiler.err.illegal.start.of.expr@15:17
+// javac checks how a `finally` completes while it analyzes flow, which it
+// never does once the parse failed.
+class Cleanup {
+    int value() {
+        try {
+            return 1;
+        } finally {
+            throw new IllegalStateException();
+        }
+//~^ J20008
+    }
+    int x = 1 + ;
+//~^ J01008
+}
+
+## Diagnostics
+  (count: 2)
+J20008    FinallyCannotComplete                This 'finally' block cannot complete normally, so it discards the exception or value of its 'try'. Let it complete.  12:9..12:10   "}"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  15:17..15:18  ";"

@@ -1,0 +1,11 @@
+## Source
+class A {
+    private val secret: Int = 0
+}
+
+fun use(a: A) = a.secret
+               // ^^^^^^ K04002
+
+## Diagnostics
+  (count: 1)
+K04002    KInvisibleReference                  Cannot access 'secret': it is private in 'A'. Widen its visibility, or move the access into scope.  5:19..5:25    "secret"

@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=4808396457fc9692 compiler.err.does.not.override.abstract@2:29
+interface I { void run(); } class C implements I {}
+                         // ^^^^^^^ J13008 interface-method
+
+## Diagnostics
+  (count: 1)
+J13008    AbstractMethodNotImplemented         'C' is not abstract and does not override abstract method 'run' in 'I'. Implement 'run', or declare 'C' abstract.  2:29..2:36    "class C"

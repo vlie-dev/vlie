@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7a1030fe38d83e43 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.method)@4:20
+class A {
+  static int sum(int... xs) { return 0; }
+  int m() { return sum(1, "x", 3); }
+                // ^^^^^^^^^^^^^^ J11004 varargs-only-parameter
+}
+
+## Diagnostics
+  (count: 1)
+J11004    VarargsArgumentMismatch              Varargs element 2 of 'sum' requires 'int' but 'String' was passed. Adjust the argument, or its type.  4:20..4:34    "sum(1, "x", 3)"

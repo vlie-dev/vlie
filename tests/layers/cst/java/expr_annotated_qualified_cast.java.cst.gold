@@ -1,0 +1,278 @@
+## Source
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Target;
+
+class AnnotatedQualifiedCast {
+    static class Outer {
+        static class Inner {}
+    }
+
+    void m(Object o) {
+        Object x = (Outer. @A Inner) o;
+        Object y = (java. @TA lang. @TB Object) o;
+    }
+}
+
+@Target(ElementType.TYPE_USE) @interface A {}
+@Target(ElementType.TYPE_USE) @interface TA {}
+@Target(ElementType.TYPE_USE) @interface TB {}
+
+## CST
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "lang"
+    DOT "."
+    NAME_REF
+      IDENT "annotation"
+    DOT "."
+    NAME_REF
+      IDENT "ElementType"
+    SEMICOLON ";"
+  IMPORT_DECL
+    NEWLINE "\n"
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "lang"
+    DOT "."
+    NAME_REF
+      IDENT "annotation"
+    DOT "."
+    NAME_REF
+      IDENT "Target"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "AnnotatedQualifiedCast"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CLASS_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          STATIC_KW "static"
+        WHITESPACE " "
+        CLASS_KW "class"
+        NAME
+          WHITESPACE " "
+          IDENT "Outer"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          CLASS_DECL
+            MODIFIER_LIST
+              NEWLINE "\n"
+              WHITESPACE "        "
+              STATIC_KW "static"
+            WHITESPACE " "
+            CLASS_KW "class"
+            NAME
+              WHITESPACE " "
+              IDENT "Inner"
+            CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "o"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Object"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "x"
+              WHITESPACE " "
+              EQ "="
+              CAST_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "Outer"
+                  DOT "."
+                  ANNOTATION
+                    WHITESPACE " "
+                    AT "@"
+                    NAME_REF
+                      IDENT "A"
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "Inner"
+                R_PAREN ")"
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "o"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Object"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "y"
+              WHITESPACE " "
+              EQ "="
+              CAST_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "java"
+                  DOT "."
+                  ANNOTATION
+                    WHITESPACE " "
+                    AT "@"
+                    NAME_REF
+                      IDENT "TA"
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "lang"
+                  DOT "."
+                  ANNOTATION
+                    WHITESPACE " "
+                    AT "@"
+                    NAME_REF
+                      IDENT "TB"
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "Object"
+                R_PAREN ")"
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "o"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "Target"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          FIELD_ACCESS_EXPR
+            NAME_EXPR
+              NAME_REF
+                IDENT "ElementType"
+            DOT "."
+            NAME_REF
+              IDENT "TYPE_USE"
+        R_PAREN ")"
+    WHITESPACE " "
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "A"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "Target"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          FIELD_ACCESS_EXPR
+            NAME_EXPR
+              NAME_REF
+                IDENT "ElementType"
+            DOT "."
+            NAME_REF
+              IDENT "TYPE_USE"
+        R_PAREN ")"
+    WHITESPACE " "
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "TA"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "Target"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          FIELD_ACCESS_EXPR
+            NAME_EXPR
+              NAME_REF
+                IDENT "ElementType"
+            DOT "."
+            NAME_REF
+              IDENT "TYPE_USE"
+        R_PAREN ")"
+    WHITESPACE " "
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "TB"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"

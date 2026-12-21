@@ -1,0 +1,20 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b34407ac789b4c7f compiler.err.invalid.repeatable.annotation.retention@6:1 compiler.err.invalid.repeatable.annotation.retention@10:1
+import java.lang.annotation.Repeatable;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+@Retention(RetentionPolicy.RUNTIME)
+@Repeatable(Tags.class)
+//~^ J15022 shorter-default-retention
+@interface Tag {}
+@interface Tags { Tag[] value(); }
+@Repeatable(Notes.class)
+//~^ J15022 shorter-explicit-retention
+@interface Note {}
+@Retention(RetentionPolicy.SOURCE)
+@interface Notes { Note[] value(); }
+
+## Diagnostics
+  (count: 2)
+J15022    RepeatableContainerRetention         Containing annotation interface 'Tags' has retention CLASS, shorter than the RUNTIME retention of 'Tag'. Give 'Tags' at least the retention of 'Tag'.  6:1..6:24     "@Repeatable(Tags.class)"
+J15022    RepeatableContainerRetention         Containing annotation interface 'Notes' has retention SOURCE, shorter than the CLASS retention of 'Note'. Give 'Notes' at least the retention of 'Note'.  10:1..10:25   "@Repeatable(Notes.class)"

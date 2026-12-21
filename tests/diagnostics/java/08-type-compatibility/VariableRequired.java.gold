@@ -1,0 +1,28 @@
+## Source
+//! tests: J08032 literal-assigned
+//! tests: J08032 invocation-assigned
+//! tests: J08032 operator-result-incremented
+//! verdict: javac 25.0.5 reject h=09ebbf974b845dc3 compiler.err.unexpected.type@11:9 compiler.err.unexpected.type@13:13 compiler.err.unexpected.type@15:12 compiler.err.unexpected.type@17:14
+class Counters {
+    int next() {
+        return 1;
+    }
+
+    void run(int x) {
+        5 = x;
+//~^ J08032 literal-assigned
+        next() = 2;
+//~^ J08032 invocation-assigned
+        (x + 1)++;
+//~^ J08032 operator-result-incremented
+        --(x * 2);
+//~^ J08032 operator-result-incremented
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J08032    VariableRequired                     A variable is required here, but this is a value. Assign to a variable, a field or an array element.  11:9..11:10   "5"
+J08032    VariableRequired                     A variable is required here, but this is a value. Assign to a variable, a field or an array element.  13:9..13:15   "next()"
+J08032    VariableRequired                     A variable is required here, but this is a value. Assign to a variable, a field or an array element.  15:10..15:15  "x + 1"
+J08032    VariableRequired                     A variable is required here, but this is a value. Assign to a variable, a field or an array element.  17:12..17:17  "x * 2"

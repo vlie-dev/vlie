@@ -1,0 +1,1779 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Config types and IO for the resolved project model.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use rustc_hash::FxHashSet;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use super::options::SyncError;
+
+static PROJECT_CONFIG_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn default_scope() -> String {
+    "compile".into()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Deserialized from .vlie/project.json. Raw config layer.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ProjectConfig {
+    pub version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub synced_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build_system: Option<String>,
+    pub modules: Vec<ModuleConfig>,
+    /// Every distinct dependency, referenced by index from
+    /// [`ModuleConfig::dependency_refs`].
+    ///
+    /// In a large multi-project build the modules' classpaths overlap almost
+    /// entirely — elasticsearch produced 44,189 dependency entries naming 709
+    /// distinct jars, the same absolute paths written 62 times over. Pooling
+    /// them keeps the model proportional to the *dependencies* rather than to
+    /// modules times dependencies.
+    ///
+    /// Empty for a model written before this existed; those carry their jars
+    /// inline in [`ModuleConfig::dependencies`] instead, and both are read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub jar_pool: Vec<DependencyConfig>,
+    /// The modules whose bodies are analyzed and whose diagnostics are
+    /// reported, as module ids or `*` glob patterns (REQ-9907). Empty means
+    /// every module. Modules outside it are still indexed, so names resolve
+    /// into them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub working_set: Vec<String>,
+    /// Whether the sync recorded every module edge, so each module sees
+    /// only the modules its `module_deps` name (ADR-0387). `None`, in a model
+    /// written before a sync stated it, falls back to the build system: the
+    /// Gradle sync and the oracle always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub module_edges_complete: Option<bool>,
+    /// The builds the Gradle build includes with `includeBuild`, as paths
+    /// relative to its root, which sync merges as nested builds (REQ-9762).
+    /// Keep these paths so freshness checks hash the same files after reload,
+    /// even when the settings script computes a build path (REQ-0678).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub included_builds: Vec<String>,
+    /// The builds whose sync failed, so a measurement over the model can name
+    /// them (REQ-7067): a nested build that keeps the outer model, or the
+    /// root build itself, at path `.`, when its model was salvaged from a
+    /// build that failed or was interrupted (REQ-8698).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed_builds: Vec<FailedBuild>,
+    /// xxHash3 digests of the build files read by the last sync, keyed by
+    /// workspace-relative `/`-separated path (or canonical path for files
+    /// outside the workspace). `None` for models written before build-file
+    /// hashing existed, which count as current until the next explicit
+    /// `vlie sync` writes them (REQ-0678).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_files: Option<BTreeMap<String, String>>,
+}
+
+/// A build whose sync failed: where it is, relative to the root, and the
+/// start of the error its build tool gave.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FailedBuild {
+    /// The build's directory, relative to the root, `.` for the root build.
+    pub path: String,
+    /// The first lines of the error its build tool gave.
+    pub error: String,
+}
+
+impl ProjectConfig {
+    /// Keep a build's source paths independent of its checkout location.
+    pub(super) fn relativize_sources(&mut self, root: &Path) {
+        let canonical_root = root.canonicalize().ok();
+        for module in &mut self.modules {
+            let paths = module.source_roots.iter_mut().map(|r| &mut r.path).chain(
+                module
+                    .compilations
+                    .iter_mut()
+                    .flat_map(|c| &mut c.source_roots),
+            );
+            for path in paths {
+                if path.is_empty() {
+                    path.push('.');
+                    continue;
+                }
+                let candidate = Path::new(path);
+                let relative = candidate
+                    .strip_prefix(root)
+                    .ok()
+                    .map(Path::to_path_buf)
+                    .or_else(|| {
+                        let canonical_root = canonical_root.as_ref()?;
+                        if !candidate.is_absolute() {
+                            return None;
+                        }
+                        if let Ok(relative) = candidate.strip_prefix(canonical_root) {
+                            return Some(relative.to_path_buf());
+                        }
+                        candidate
+                            .canonicalize()
+                            .ok()?
+                            .strip_prefix(canonical_root)
+                            .ok()
+                            .map(Path::to_path_buf)
+                    });
+                if let Some(relative) = relative {
+                    *path = if relative.as_os_str().is_empty() {
+                        ".".into()
+                    } else {
+                        relative.to_string_lossy().into_owned()
+                    };
+                }
+            }
+        }
+    }
+
+    /// Whether module `id` is in the working set.
+    pub fn in_working_set(&self, id: &str) -> bool {
+        self.working_set.is_empty() || self.working_set.iter().any(|p| glob_matches(p, id))
+    }
+
+    /// Whether every build of the project synced: no nested build failed and
+    /// the root build's model wasn't salvaged from a failed or interrupted
+    /// run, so the model may be reported as synced (REQ-8698).
+    pub fn is_complete(&self) -> bool {
+        self.failed_builds.is_empty()
+    }
+
+    /// Whether the model was written in a schema newer than this reader's
+    /// [`PROJECT_CONFIG_VERSION`], so the fields it doesn't know were
+    /// ignored (REQ-1127).
+    pub fn from_newer_schema(&self) -> bool {
+        self.version > PROJECT_CONFIG_VERSION
+    }
+}
+
+/// Whether `text` matches `pattern`, where `*` matches any run of characters,
+/// including none, and every other character matches itself.
+fn glob_matches(pattern: &str, text: &str) -> bool {
+    let (p, t): (Vec<char>, Vec<char>) = (pattern.chars().collect(), text.chars().collect());
+    let (mut pi, mut ti) = (0, 0);
+    // The last `*` seen and the text position it was tried at, so a failed
+    // match backs up and lets that star swallow one more character.
+    let mut star: Option<(usize, usize)> = None;
+    while ti < t.len() {
+        if pi < p.len() && p[pi] == '*' {
+            star = Some((pi, ti));
+            pi += 1;
+        } else if pi < p.len() && p[pi] == t[ti] {
+            pi += 1;
+            ti += 1;
+        } else if let Some((sp, st)) = star {
+            pi = sp + 1;
+            ti = st + 1;
+            star = Some((sp, st + 1));
+        } else {
+            return false;
+        }
+    }
+    p[pi..].iter().all(|&c| c == '*')
+}
+
+#[cfg(test)]
+mod working_set_tests {
+    use super::*;
+
+    #[test]
+    fn a_glob_matches_module_ids() {
+        assert!(glob_matches(":core:*", ":core:api"));
+        assert!(glob_matches("*api", ":core:api"));
+        assert!(glob_matches(":core", ":core"));
+        assert!(!glob_matches(":core", ":core:api"));
+        assert!(!glob_matches(":web:*", ":core:api"));
+        assert!(glob_matches("*", ""));
+    }
+
+    #[test]
+    fn a_resync_keeps_the_working_set_on_disk() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut config: ProjectConfig =
+            serde_json::from_str(r#"{"version": 2, "modules": []}"#).unwrap();
+        config.working_set = vec![":core".into()];
+        write_project_config(dir.path(), &config).unwrap();
+
+        config.working_set.clear();
+        write_project_config(dir.path(), &config).unwrap();
+        let loaded = load_project_config(dir.path()).unwrap().unwrap();
+        assert_eq!(loaded.working_set, [":core"]);
+    }
+
+    /// REQ-9907: the model a sync gets back from its write is the one on
+    /// disk: it carries the working set the earlier model named, and keeps
+    /// one of its own.
+    #[test]
+    fn a_synced_model_is_returned_as_written() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut earlier: ProjectConfig =
+            serde_json::from_str(r#"{"version": 2, "modules": []}"#).unwrap();
+        earlier.working_set = vec![":core".into()];
+        write_project_config(dir.path(), &earlier).unwrap();
+
+        let mut synced = earlier.clone();
+        synced.working_set.clear();
+        let written = write_synced(dir.path(), synced).unwrap();
+        assert_eq!(written.working_set, [":core"]);
+
+        let mut synced = earlier;
+        synced.working_set = vec![":web".into()];
+        let written = write_synced(dir.path(), synced).unwrap();
+        assert_eq!(written.working_set, [":web"]);
+        let loaded = load_project_config(dir.path()).unwrap().unwrap();
+        assert_eq!(loaded.working_set, [":web"]);
+    }
+
+    /// REQ-8698, REQ-9907: a resync removes the model it discards and keeps
+    /// the working set it named.
+    #[test]
+    fn a_discarded_model_is_removed_and_gives_its_working_set() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut config: ProjectConfig = serde_json::from_str(
+            r#"{"version": 2, "modules": [{"id": ":stale", "path": "stale", "source_roots": []}]}"#,
+        )
+        .unwrap();
+        config.working_set = vec![":core".into()];
+        write_project_config(dir.path(), &config).unwrap();
+
+        assert_eq!(discard_project_config(dir.path()).unwrap(), [":core"]);
+        assert!(load_project_config(dir.path()).unwrap().is_none());
+    }
+
+    /// REQ-8698: a model that doesn't load is removed all the same, with no
+    /// working set to keep, and no model is nothing to discard.
+    #[test]
+    fn a_model_that_doesnt_load_is_discarded_with_no_working_set() {
+        let dir = tempfile::TempDir::new().unwrap();
+        assert!(discard_project_config(dir.path()).unwrap().is_empty());
+
+        let path = dir.path().join(PROJECT_CONFIG_PATH);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, r#"{"version": 2, "mod"#).unwrap();
+        assert!(discard_project_config(dir.path()).unwrap().is_empty());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn an_empty_working_set_holds_every_module() {
+        let mut config: ProjectConfig =
+            serde_json::from_str(r#"{"version": 2, "modules": []}"#).unwrap();
+        assert!(config.in_working_set(":anything"));
+        config.working_set = vec![":core:*".into()];
+        assert!(config.in_working_set(":core:api"));
+        assert!(!config.in_working_set(":web"));
+    }
+}
+
+impl ProjectConfig {
+    /// Whether each module's [`ModuleConfig::module_deps`] names every module
+    /// it is compiled against, so its type lookups can see only those
+    /// modules (ADR-0387): what the sync states in
+    /// [`Self::module_edges_complete`], or for a model that states nothing,
+    /// whether it came from the Gradle sync or the oracle, which record every
+    /// edge.
+    pub fn module_deps_complete(&self) -> bool {
+        self.module_edges_complete.unwrap_or(matches!(
+            self.build_system.as_deref(),
+            Some("gradle" | "oracle")
+        ))
+    }
+
+    /// The build file that states `module`'s compiler options, under
+    /// `workspace_root`: a Maven module's `pom.xml`, a Gradle project's
+    /// `build.gradle.kts` or `build.gradle`, or `.vlie/project.json` where
+    /// the module has no build file of its own (ADR-0545).
+    pub fn descriptor_of(&self, workspace_root: &Path, module: &ModuleConfig) -> PathBuf {
+        let path = Path::new(module.path.as_deref().unwrap_or(""));
+        let dir = workspace_root.join(path.strip_prefix(".").unwrap_or(path));
+        let candidates: &[&str] = match self.build_system.as_deref() {
+            Some("maven") => &["pom.xml"],
+            Some("gradle") => &["build.gradle.kts", "build.gradle"],
+            _ => &[],
+        };
+        candidates
+            .iter()
+            .map(|name| dir.join(name))
+            .find(|path| path.is_file())
+            .unwrap_or_else(|| workspace_root.join(".vlie/project.json"))
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ModuleConfig {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    pub source_roots: Vec<SourceRootConfig>,
+    /// Dependencies carried inline. Written by older syncs and by backends
+    /// with no pool; new Gradle models use [`Self::dependency_refs`].
+    #[serde(default)]
+    pub dependencies: Vec<DependencyConfig>,
+    /// Indices into [`ProjectConfig::jar_pool`], with the scope this module
+    /// uses each at.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dependency_refs: Vec<DependencyRef>,
+    #[serde(default)]
+    pub module_deps: Vec<ModuleDepConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compiler: Option<CompilerConfig>,
+    /// The compilations the build runs for this module (ADR-0437). Empty
+    /// when the sync names none; [`ModuleConfig::effective_compilations`]
+    /// then derives `main` and `test` from the source roots and the
+    /// dependency scopes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compilations: Vec<CompilationConfig>,
+    /// Where javac's module system places the module's Java sources, when
+    /// the build compiles them with a module source path or patches them
+    /// into a module. `None` for javac's usual layout: one module whose
+    /// `module-info.java`, if any, sits at a source root, or the unnamed
+    /// module.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub java_module: Option<JavaModulePlacement>,
+    /// The JPMS module name declared for this module's artifact by a build
+    /// plugin (such as `io.github.dmlloyd.module-info`,
+    /// `moditect-maven-plugin`, or a manifest `Automatic-Module-Name`), when
+    /// the module's compiled sources contain no `module-info.java` (REQ-6964).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declared_java_module: Option<String>,
+    /// The group and artifact the build publishes this module under, which
+    /// another build names it by in a dependency. `None` where the sync
+    /// reads none, as from a model written before syncs recorded them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coordinates: Option<ModuleCoordinates>,
+    /// Consumer-visible compile classpath exported by this module in Gradle's
+    /// `Usage.JAVA_API` (`apiElements`) order (`REQ-9759`, `REQ-9995`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exported_classpath: Vec<ClasspathItem>,
+    /// Dependency coordinates that could not be resolved for this module
+    /// during sync (`REQ-8661`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unresolved_dependencies: Vec<String>,
+}
+
+/// The Maven-style coordinates a module is published under: a Maven
+/// module's `groupId` and `artifactId`, a Gradle project's `group` and its
+/// artifact name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModuleCoordinates {
+    /// The group, empty where the build declares none, as a Gradle project
+    /// without a `group` has.
+    #[serde(default)]
+    pub group: String,
+    /// The artifact name.
+    pub artifact: String,
+}
+
+impl ModuleCoordinates {
+    /// The group, or `None` where the build declares none.
+    pub fn known_group(&self) -> Option<&str> {
+        Some(self.group.as_str()).filter(|g| !g.is_empty())
+    }
+}
+
+/// How a build compiles a module's Java sources into the module system, as
+/// javac's `--module-source-path` and `--patch-module` options state it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum JavaModulePlacement {
+    /// Each source root is the directory of module `name` on a module
+    /// source path, which every module so placed shares: javac compiles
+    /// them together, in its multi-module mode.
+    SourcePath { name: String },
+    /// The sources are patched into module `name`, so each belongs to it.
+    Patch { name: String },
+}
+
+/// One compilation of a module: the source roots compiled together, the
+/// dependency scopes its classpath takes, and the compilations of the same
+/// module whose output it compiles against.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompilationConfig {
+    /// The compilation's name within its module, such as `main`, `test` or
+    /// a Kotlin multiplatform target's `jvmMain`.
+    pub name: String,
+    /// The source root paths it compiles, as [`SourceRootConfig::path`]
+    /// spells them.
+    pub source_roots: Vec<String>,
+    /// The dependency scopes on its classpath, as
+    /// [`DependencyConfig::scope`] and [`DependencyRef::scope`] spell them.
+    pub scopes: Vec<String>,
+    /// The names of the same module's compilations it depends on, as `test`
+    /// depends on `main`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub depends_on: Vec<String>,
+    /// The ABI and platform library set of this compilation.
+    #[serde(default)]
+    pub target_platform: vlie_common::TargetPlatform,
+    /// Local compilation names whose internal declarations this compilation may use.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub friend_compilations: Vec<String>,
+    /// Direct source sets refined by this compilation.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kmp_depends_on: Vec<String>,
+    /// Complete task arguments, including plugin options. Absent inherits the module's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kotlin_compiler_args: Option<Vec<String>>,
+    /// The `--release` its compile task passes, where the sync reads one
+    /// per compilation; with neither this nor [`Self::java_source`], the
+    /// module's [`CompilerConfig`] decides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub java_release: Option<u8>,
+    /// The source level its compile task passes without a `--release`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub java_source: Option<u8>,
+    /// The arguments its compile task passes to javac, where the sync reads
+    /// them per compilation; `None` means the module's
+    /// [`CompilerConfig::java_compiler_args`] apply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub java_compiler_args: Option<Vec<String>>,
+    /// Whether its Gradle `JavaCompile` task sets `options.fork` and a
+    /// `forkOptions.executable`, so it runs javac's command line, which
+    /// takes class name operands among its arguments. The Maven sync decides
+    /// its operands from the compiler plugin's `<fork>` itself and leaves
+    /// this unset.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub java_compiler_command_line: bool,
+    /// The home of the JDK whose javac the build compiles it with, where the
+    /// build picks one by a toolchain, such as Gradle's `javaCompiler` or the
+    /// Maven compiler plugin's `jdkToolchain` (REQ-9985). `None` means the
+    /// JDK the build runs on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub java_home: Option<String>,
+    /// The class directory the build's javac writes for it, as the build
+    /// leaves it, after any step of the build that rewrites the classes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub java_output: Option<String>,
+    /// The class directories compilers other than javac write for it, such
+    /// as kotlinc's or ajc's, which its Java code and its dependents read as
+    /// classes (REQ-9991).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_outputs: Vec<CompilerOutput>,
+    /// Its classpath in the order the build passes it to javac: pooled
+    /// archives and the compilations of this or another module (REQ-9995).
+    /// Empty when the sync doesn't record the order; the scopes and the
+    /// module edges then give the classpath, in the model's order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub classpath: Vec<ClasspathItem>,
+}
+
+impl CompilationConfig {
+    /// Whether it compiles a module's tests: Maven's and a derived model's
+    /// `test`, a Gradle or Kotlin source set named `test` or `<target>Test`,
+    /// or any compilation whose classpath takes the `test` scope.
+    pub fn compiles_tests(&self) -> bool {
+        self.name == "test"
+            || self.name.ends_with("Test")
+            || self.scopes.iter().any(|scope| scope == TEST_SCOPE)
+    }
+}
+
+/// A class directory a compiler other than javac writes for a compilation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompilerOutput {
+    /// The compiler, such as `kotlinc`, `ajc` or `groovyc`.
+    pub compiler: String,
+    /// The directory, absolute.
+    pub path: String,
+}
+
+impl CompilerOutput {
+    /// Whether Vlie analyzes the sources this compiler compiles, so a reader
+    /// takes their declarations from source and not from this directory:
+    /// javac's and kotlinc's, and kapt's Java stubs of Kotlin classes.
+    pub fn analyzed_from_source(&self) -> bool {
+        matches!(self.compiler.as_str(), "javac" | "kotlinc" | "kapt")
+    }
+}
+
+/// One entry of a compilation's ordered classpath (REQ-9995).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ClasspathItem {
+    /// An archive or class directory of [`ProjectConfig::jar_pool`], by
+    /// index.
+    Archive {
+        /// The archive's index in the pool.
+        #[serde(rename = "ref")]
+        index: usize,
+    },
+    /// The output of a compilation of a module, this one or another: its
+    /// classes, and the [`CompilationConfig::other_outputs`] of it.
+    Compilation {
+        /// The module's id.
+        module: String,
+        /// The compilation's name within the module.
+        compilation: String,
+    },
+}
+
+/// The dependency scope a sync writes for a test source set's dependencies.
+const TEST_SCOPE: &str = "test";
+
+/// The source root kind a sync writes for a test source set.
+const TEST_ROOT_KIND: &str = "test";
+
+impl ModuleConfig {
+    /// The module's compilations: the ones the sync names, or else `main`,
+    /// compiling every non-test source root against every dependency scope
+    /// but `test`, and `test`, compiling the test roots against every scope
+    /// and depending on `main`.
+    ///
+    /// A derived compilation with no source root is left out, so a module
+    /// with no tests has `main` alone.
+    pub fn effective_compilations(&self) -> Vec<CompilationConfig> {
+        if !self.compilations.is_empty() {
+            return self.compilations.clone();
+        }
+        let scopes = self.dependency_scopes();
+        let roots = |test: bool| -> Vec<String> {
+            self.source_roots
+                .iter()
+                .filter(|r| r.language.is_some() && (r.kind == TEST_ROOT_KIND) == test)
+                .map(|r| r.path.clone())
+                .collect()
+        };
+        let main = CompilationConfig {
+            name: "main".into(),
+            source_roots: roots(false),
+            scopes: scopes
+                .iter()
+                .filter(|s| s.as_str() != TEST_SCOPE)
+                .cloned()
+                .collect(),
+            depends_on: Vec::new(),
+            target_platform: Default::default(),
+            friend_compilations: Vec::new(),
+            kmp_depends_on: Vec::new(),
+            kotlin_compiler_args: None,
+            java_release: None,
+            java_source: None,
+            java_compiler_args: None,
+            java_compiler_command_line: false,
+            java_home: None,
+            java_output: None,
+            other_outputs: Vec::new(),
+            classpath: Vec::new(),
+        };
+        let has_main = !main.source_roots.is_empty();
+        let test = CompilationConfig {
+            name: "test".into(),
+            source_roots: roots(true),
+            scopes,
+            target_platform: Default::default(),
+            friend_compilations: if has_main {
+                vec!["main".into()]
+            } else {
+                Vec::new()
+            },
+            kmp_depends_on: Vec::new(),
+            kotlin_compiler_args: None,
+            depends_on: if has_main {
+                vec!["main".into()]
+            } else {
+                Vec::new()
+            },
+            java_release: None,
+            java_source: None,
+            java_compiler_args: None,
+            java_compiler_command_line: false,
+            java_home: None,
+            java_output: None,
+            other_outputs: Vec::new(),
+            classpath: Vec::new(),
+        };
+        [main, test]
+            .into_iter()
+            .filter(|c| !c.source_roots.is_empty())
+            .collect()
+    }
+
+    /// Every dependency scope the module's dependencies use, each once, in
+    /// first-use order.
+    fn dependency_scopes(&self) -> Vec<String> {
+        let mut scopes: Vec<String> = Vec::new();
+        let used = self
+            .dependencies
+            .iter()
+            .map(|d| d.scope.as_str())
+            .chain(self.dependency_refs.iter().map(|r| r.scope.as_str()))
+            .chain(self.module_deps.iter().map(|d| d.scope.as_str()));
+        for scope in used {
+            if !scopes.iter().any(|s| s == scope) {
+                scopes.push(scope.to_string());
+            }
+        }
+        scopes
+    }
+
+    /// The home of the JDK whose platform classes `compilation` compiles
+    /// against, where that isn't the JDK Vlie runs with: its toolchain's,
+    /// when it compiles without `--release`, because `--release` reads the
+    /// release's API from the compiling javac's `ct.sym` whatever that JDK
+    /// is (REQ-9985).
+    pub fn platform_home<'a>(&'a self, compilation: &'a CompilationConfig) -> Option<&'a str> {
+        self.release_of(compilation)
+            .is_none()
+            .then_some(compilation.java_home.as_deref())
+            .flatten()
+    }
+
+    /// The `--release` `compilation` compiles with: its own, or the
+    /// module's where it states no level of its own. javac then reads the
+    /// platform classes of that release from `ct.sym` (ADR-0645).
+    pub fn release_of(&self, compilation: &CompilationConfig) -> Option<u8> {
+        if compilation.java_release.is_some() || compilation.java_source.is_some() {
+            return compilation.java_release;
+        }
+        self.compiler.as_ref().and_then(|c| c.java_release)
+    }
+
+    /// The `-source` level `compilation` compiles at: its own, or the
+    /// module's where it states none.
+    pub fn source_of(&self, compilation: &CompilationConfig) -> Option<u8> {
+        compilation
+            .java_source
+            .or_else(|| self.compiler.as_ref().and_then(|c| c.java_source))
+    }
+
+    /// The class directories of compilers whose sources Vlie doesn't
+    /// analyze, such as ajc's, that `compilation` reads (REQ-9993): its own,
+    /// and those of each compilation on its classpath, which its ordered
+    /// [`classpath`](CompilationConfig::classpath) names or else its
+    /// `depends_on` and the module edges its scopes take.
+    pub fn unanalyzed_outputs(
+        &self,
+        config: &ProjectConfig,
+        compilation: &CompilationConfig,
+    ) -> Vec<PathBuf> {
+        let compilation_of = |module: &str, name: &str| -> Option<CompilationConfig> {
+            let module = config.modules.iter().find(|m| m.id == module)?;
+            module
+                .effective_compilations()
+                .into_iter()
+                .find(|c| c.name == name)
+        };
+        let mut read: Vec<CompilationConfig> = vec![compilation.clone()];
+        if compilation.classpath.is_empty() {
+            read.extend(
+                compilation
+                    .depends_on
+                    .iter()
+                    .filter_map(|name| compilation_of(&self.id, name)),
+            );
+            read.extend(
+                self.module_deps
+                    .iter()
+                    .filter(|d| compilation.scopes.contains(&d.scope))
+                    .filter_map(|d| {
+                        compilation_of(&d.id, d.compilation.as_deref().unwrap_or("main"))
+                    }),
+            );
+        } else {
+            read.extend(compilation.classpath.iter().filter_map(|item| match item {
+                ClasspathItem::Compilation {
+                    module,
+                    compilation,
+                } => compilation_of(module, compilation),
+                ClasspathItem::Archive { .. } => None,
+            }));
+        }
+        let mut out: Vec<PathBuf> = Vec::new();
+        for output in read.iter().flat_map(|c| &c.other_outputs) {
+            let path = PathBuf::from(&output.path);
+            if !output.analyzed_from_source() && !out.contains(&path) {
+                out.push(path);
+            }
+        }
+        out
+    }
+
+    /// The paths of the dependency archives a compilation's classpath
+    /// takes, each once: the archives of its ordered
+    /// [`classpath`](CompilationConfig::classpath) in that order where the
+    /// sync recorded one, and otherwise each inline or pooled dependency
+    /// whose scope the compilation lists.
+    pub fn compilation_archives(
+        &self,
+        config: &ProjectConfig,
+        compilation: &CompilationConfig,
+    ) -> Vec<PathBuf> {
+        if !compilation.classpath.is_empty() {
+            let mut seen: FxHashSet<&str> = FxHashSet::default();
+            return compilation
+                .classpath
+                .iter()
+                .filter_map(|item| match item {
+                    ClasspathItem::Archive { index } => config.jar_pool.get(*index),
+                    ClasspathItem::Compilation { .. } => None,
+                })
+                .filter(|dep| seen.insert(dep.path.as_str()))
+                .map(|dep| PathBuf::from(&dep.path))
+                .collect();
+        }
+        self.archives_in_scopes(config, |scope| {
+            compilation.scopes.iter().any(|s| s == scope)
+        })
+    }
+
+    /// The paths of every dependency archive the module names, whichever
+    /// scope names it, each once: what javac's classpath for one of its
+    /// compilations may leave out.
+    pub fn module_archives(&self, config: &ProjectConfig) -> Vec<PathBuf> {
+        self.archives_in_scopes(config, |_| true)
+    }
+
+    fn archives_in_scopes(
+        &self,
+        config: &ProjectConfig,
+        takes: impl Fn(&str) -> bool,
+    ) -> Vec<PathBuf> {
+        let pooled = self
+            .dependency_refs
+            .iter()
+            .filter(|r| takes(&r.scope))
+            .filter_map(|r| config.jar_pool.get(r.index));
+        let mut seen: FxHashSet<&str> = FxHashSet::default();
+        self.dependencies
+            .iter()
+            .filter(|d| takes(&d.scope))
+            .chain(pooled)
+            .filter(|dep| seen.insert(dep.path.as_str()))
+            .map(|dep| PathBuf::from(&dep.path))
+            .collect()
+    }
+}
+
+impl DependencyConfig {
+    /// Resolved Maven identity. Local files have no coordinates.
+    pub fn maven_coordinates(&self) -> Option<String> {
+        [&self.group, &self.artifact, &self.version]
+            .iter()
+            .all(|s| !s.is_empty() && s.as_str() != "unknown")
+            .then(|| format!("{}:{}:{}", self.group, self.artifact, self.version))
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SourceRootConfig {
+    pub path: String,
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(default)]
+    pub generated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub package_prefix: Option<String>,
+    /// Ant-style patterns, relative to the root, of files under it that the
+    /// build's compiler skips, such as `module-info.java` or `**/gwt/**`
+    /// (REQ-9903).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excludes: Vec<String>,
+}
+
+impl SourceRootConfig {
+    /// Whether the build skips `relative`, a path under this root, because
+    /// one of [`excludes`](Self::excludes) matches it.
+    pub fn excludes_path(&self, relative: &Path) -> bool {
+        excluded_by(&self.excludes, relative)
+    }
+}
+
+/// Whether one of a source root's `excludes` patterns matches `relative`, a
+/// path under that root (REQ-9903).
+pub fn excluded_by(excludes: &[String], relative: &Path) -> bool {
+    if excludes.is_empty() {
+        return false;
+    }
+    let segments: Vec<String> = relative
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    excludes
+        .iter()
+        .any(|pattern| ant_pattern_matches(pattern, &segments))
+}
+
+/// Whether the Ant-style `pattern` matches the path `segments`: `**` stands
+/// for any number of directories, `*` for any run of characters within one
+/// segment and `?` for one character, and a pattern ending in `/` matches
+/// everything under that directory, as Maven's and Gradle's source filters
+/// read their patterns.
+fn ant_pattern_matches(pattern: &str, segments: &[String]) -> bool {
+    let mut pattern = pattern.trim().replace('\\', "/");
+    if pattern.ends_with('/') {
+        pattern.push_str("**");
+    }
+    let parts: Vec<&str> = pattern.split('/').filter(|p| !p.is_empty()).collect();
+    match_segments(&parts, segments)
+}
+
+fn match_segments(parts: &[&str], segments: &[String]) -> bool {
+    match parts.split_first() {
+        None => segments.is_empty(),
+        Some((&"**", rest)) => {
+            (0..=segments.len()).any(|skip| match_segments(rest, &segments[skip..]))
+        }
+        Some((part, rest)) => segments.split_first().is_some_and(|(segment, tail)| {
+            match_segment(part, segment) && match_segments(rest, tail)
+        }),
+    }
+}
+
+/// Whether one pattern segment, with `*` and `?`, matches one path segment.
+fn match_segment(part: &str, segment: &str) -> bool {
+    let part: Vec<char> = part.chars().collect();
+    let segment: Vec<char> = segment.chars().collect();
+    fn go(p: &[char], s: &[char]) -> bool {
+        match p.split_first() {
+            None => s.is_empty(),
+            Some(('*', rest)) => (0..=s.len()).any(|skip| go(rest, &s[skip..])),
+            Some(('?', rest)) => !s.is_empty() && go(rest, &s[1..]),
+            Some((c, rest)) => s.first() == Some(c) && go(rest, &s[1..]),
+        }
+    }
+    go(&part, &segment)
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DependencyConfig {
+    pub id: String,
+    pub group: String,
+    pub artifact: String,
+    pub version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub classifier: Option<String>,
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
+    #[serde(default = "default_scope")]
+    pub scope: String,
+    #[serde(default = "default_true")]
+    pub direct: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ModuleDepConfig {
+    pub id: String,
+    #[serde(default = "default_scope")]
+    pub scope: String,
+    #[serde(default)]
+    pub exported: bool,
+    /// The compilation of the dependency whose output is on this module's
+    /// classpath, such as `testFixtures`; `None` means its `main`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compilation: Option<String>,
+}
+
+/// One module's use of a pooled dependency.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DependencyRef {
+    /// Index into [`ProjectConfig::jar_pool`].
+    #[serde(rename = "ref")]
+    pub index: usize,
+    #[serde(default = "default_scope")]
+    pub scope: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CompilerConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub java_release: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub java_source: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub java_target: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kotlin_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kotlin_api_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kotlin_language_version: Option<String>,
+    /// Compiler plugins activated by the build without explicit jar paths.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kotlin_plugin_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub annotation_processors: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub java_compiler_args: Vec<String>,
+    /// Whether the module's Java compile runs javac's command line, as
+    /// [`CompilationConfig::java_compiler_command_line`] says of one
+    /// compilation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub java_compiler_command_line: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kotlin_compiler_args: Vec<String>,
+}
+
+/// The path of the project model under a project root.
+const PROJECT_CONFIG_PATH: &str = ".vlie/project.json";
+
+/// Write `config` to `.vlie/project.json` under `root`.
+///
+/// The working set is the user's, not the build's, so a model that names
+/// none is written with the one the file on disk names (REQ-9907). The model
+/// is written beside the file and renamed over it, so a write killed midway
+/// leaves the previous model whole rather than a truncated one.
+///
+/// # Errors
+///
+/// [`SyncError::IoError`] when the directory or the file can't be written,
+/// and [`SyncError::WriteError`] when the model doesn't serialize.
+pub fn write_project_config(root: &Path, config: &ProjectConfig) -> Result<(), SyncError> {
+    match working_set_on_disk(root, config) {
+        // The caller keeps its model, so the one written is a copy of it
+        // that differs in the working set.
+        Some(working_set) => write_model(
+            root,
+            &ProjectConfig {
+                working_set,
+                ..config.clone()
+            },
+        ),
+        None => write_model(root, config),
+    }
+}
+
+/// Write the model a sync built to `.vlie/project.json` under `root`, as
+/// [`write_project_config`] does, and return it as written: with the working
+/// set the file on disk names when the sync gave it none, so the model a
+/// sync returns is the one it left on disk (REQ-9907).
+///
+/// # Errors
+///
+/// What [`write_project_config`] gives.
+pub(super) fn write_synced(
+    root: &Path,
+    mut config: ProjectConfig,
+) -> Result<ProjectConfig, SyncError> {
+    if let Some(working_set) = working_set_on_disk(root, &config) {
+        config.working_set = working_set;
+    }
+    write_model(root, &config)?;
+    Ok(config)
+}
+
+/// The working set `config` is written with in place of its own: the one the
+/// model on disk under `root` names, when `config` names none and that model
+/// names one.
+fn working_set_on_disk(root: &Path, config: &ProjectConfig) -> Option<Vec<String>> {
+    if !config.working_set.is_empty() {
+        return None;
+    }
+    let previous = load_project_config(root).ok()??;
+    (!previous.working_set.is_empty()).then_some(previous.working_set)
+}
+
+/// Write `config` as it stands to `.vlie/project.json` under `root`, beside
+/// the file and renamed over it.
+fn write_model(root: &Path, config: &ProjectConfig) -> Result<(), SyncError> {
+    let path = root.join(PROJECT_CONFIG_PATH);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| SyncError::WriteError("project.json path has no parent".into()))?;
+    let seq = PROJECT_CONFIG_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = parent.join(format!(".project.json.{}.{seq}.tmp", std::process::id()));
+    let write_res = (|| -> Result<(), SyncError> {
+        let mut file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&tmp)?;
+        serde_json::to_writer_pretty(&mut file, config)
+            .map_err(|e| SyncError::WriteError(e.to_string()))?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err);
+    }
+    if let Err(err) = std::fs::rename(&tmp, &path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(SyncError::IoError(err));
+    }
+    Ok(())
+}
+
+/// Remove the model an earlier sync left under `root`, as a resync does
+/// before anything else, so a resync that fails leaves no model behind
+/// (REQ-8698), and return the working set it named, which is the user's and
+/// goes into the model the resync writes (REQ-9907). A model that doesn't
+/// load names no working set to keep and is removed all the same.
+///
+/// # Errors
+///
+/// [`SyncError::IoError`] when the model is there and can't be removed.
+pub(super) fn discard_project_config(root: &Path) -> Result<Vec<String>, SyncError> {
+    let working_set = match load_project_config(root) {
+        Ok(Some(previous)) => previous.working_set,
+        Ok(None) => return Ok(Vec::new()),
+        Err(error) => {
+            tracing::warn!(
+                root = %root.display(),
+                %error,
+                "the model a resync discards doesn't load, so its working set is lost"
+            );
+            Vec::new()
+        }
+    };
+    match std::fs::remove_file(root.join(PROJECT_CONFIG_PATH)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(working_set),
+    }
+}
+
+/// The `project.json` schema a sync writes. Version 2 keeps a `--release`
+/// level in `java_release` and a `-source` one in `java_source`; version 1
+/// wrote either into `java_release`.
+///
+/// A new version only adds fields and never changes what an existing field
+/// means, so a reader of an older version loads a newer file by ignoring the
+/// fields it doesn't know (REQ-1127).
+pub const PROJECT_CONFIG_VERSION: u32 = 3;
+
+/// Why `.vlie/project.json` exists but gives no model.
+#[derive(Debug, Error)]
+pub enum ProjectConfigError {
+    /// The decoded project violates a model invariant.
+    #[error("invalid project model at {}: {reason}", path.display())]
+    InvalidModel {
+        /// Configuration file containing the invalid model.
+        path: PathBuf,
+        /// The failed model check.
+        reason: &'static str,
+    },
+    /// The file exists but couldn't be read.
+    #[error("can't read {}: {reason}", path.display())]
+    Unreadable {
+        /// The model's path.
+        path: PathBuf,
+        /// What reading it gave.
+        reason: std::io::Error,
+    },
+    /// The file isn't a project model, as one a killed sync truncated or a
+    /// hand edit broke is.
+    #[error("{} isn't a valid project model: {reason}", path.display())]
+    Malformed {
+        /// The model's path.
+        path: PathBuf,
+        /// Where and why it doesn't parse.
+        reason: serde_json::Error,
+    },
+}
+
+/// Load the project model from `.vlie/project.json` under `root`; `None`
+/// where no sync has written one.
+///
+/// A version-1 file's `java_release` may be a `-source` level, so it loads as
+/// one: the module keeps its language level and reads the running JDK, never
+/// the `ct.sym` view of a release it might not compile with. A file of a
+/// version newer than [`PROJECT_CONFIG_VERSION`] loads with every field this
+/// reader knows and keeps its version, so a caller can say so through
+/// [`ProjectConfig::from_newer_schema`] (REQ-1127).
+///
+/// # Errors
+///
+/// [`ProjectConfigError::Unreadable`] when the file exists but can't be read,
+/// and [`ProjectConfigError::Malformed`] when it doesn't parse as a model.
+pub fn load_project_config(root: &Path) -> Result<Option<ProjectConfig>, ProjectConfigError> {
+    let path = root.join(PROJECT_CONFIG_PATH);
+    let contents = match std::fs::read_to_string(&path) {
+        Ok(contents) => contents,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(reason) => return Err(ProjectConfigError::Unreadable { path, reason }),
+    };
+    read_model_at(contents.as_bytes(), Some(root))
+        .map(Some)
+        .map_err(|error| match error {
+            ModelError::Json(reason) => ProjectConfigError::Malformed { path, reason },
+            ModelError::Invalid(reason) => ProjectConfigError::InvalidModel { path, reason },
+        })
+}
+
+#[derive(Debug, Error)]
+pub(super) enum ModelError {
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    #[error("{0}")]
+    Invalid(&'static str),
+}
+
+/// Read a model from either the build or the persistent project file.
+pub(super) fn read_model(reader: impl std::io::Read) -> Result<ProjectConfig, ModelError> {
+    read_model_at(reader, None)
+}
+
+fn read_model_at(
+    reader: impl std::io::Read,
+    root: Option<&Path>,
+) -> Result<ProjectConfig, ModelError> {
+    let mut config: ProjectConfig = serde_json::from_reader(reader)?;
+    if config.version == 0 {
+        return Err(ModelError::Invalid("invalid project schema version"));
+    }
+    if config.version == 1 {
+        // A version-1 model named the language level `java_release` whether
+        // the build passed `--release` or `-source`, so the level reads as a
+        // source level, unless the module's own javac arguments pass
+        // `--release` with it, which says it was one.
+        for compiler in config
+            .modules
+            .iter_mut()
+            .filter_map(|m| m.compiler.as_mut())
+        {
+            let passed_release = compiler
+                .java_release
+                .is_some_and(|level| release_argument(&compiler.java_compiler_args) == Some(level));
+            if !passed_release {
+                compiler.java_source = compiler.java_source.or(compiler.java_release.take());
+            }
+        }
+    }
+    if config.version < 3 {
+        for module in &mut config.modules {
+            let names: rustc_hash::FxHashSet<_> =
+                module.compilations.iter().map(|c| c.name.clone()).collect();
+            for root in &mut module.source_roots {
+                if root.path.is_empty() {
+                    root.path.push('.');
+                }
+            }
+            for c in &mut module.compilations {
+                c.depends_on
+                    .retain(|name| name != &c.name && names.contains(name));
+                for path in &mut c.source_roots {
+                    if path.is_empty() {
+                        path.push('.');
+                    }
+                }
+                if c.compiles_tests() && c.depends_on.iter().any(|name| name == "main") {
+                    c.friend_compilations = vec!["main".into()];
+                }
+            }
+        }
+        config.version = PROJECT_CONFIG_VERSION;
+    }
+    if let Some(root) = root {
+        config.relativize_sources(root);
+    }
+    super::refinement::validate(&config).map_err(ModelError::Invalid)?;
+    Ok(config)
+}
+
+/// The level the last `--release N`, `--release=N` or `-release N` of
+/// javac's arguments `args` names.
+fn release_argument(args: &[String]) -> Option<u8> {
+    let mut level = None;
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        let value = match word.as_str() {
+            "--release" | "-release" => words.next().map(String::as_str),
+            w => w.strip_prefix("--release="),
+        };
+        if let Some(value) = value {
+            level = value.trim().parse().ok().or(level);
+        }
+    }
+    level
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn descriptors_drop_leading_dot_components() {
+        let root = tempfile::tempdir().unwrap();
+        let config: ProjectConfig = serde_json::from_str(
+            r#"{"version":1,"build_system":"maven",
+            "modules":[{"id":"root","path":".","source_roots":[]},
+                       {"id":"child","path":"././child","source_roots":[]}]}"#,
+        )
+        .unwrap();
+        std::fs::create_dir(root.path().join("child")).unwrap();
+        for (module, path) in config.modules.iter().zip(["pom.xml", "child/pom.xml"]) {
+            let expected = root.path().join(path);
+            std::fs::write(&expected, "").unwrap();
+            assert_eq!(
+                config.descriptor_of(root.path(), module).as_os_str(),
+                expected.as_os_str()
+            );
+        }
+    }
+
+    /// A version-1 model's level is a source level, unless the module's
+    /// javac arguments pass `--release` with it.
+    #[test]
+    fn a_version_1_level_is_a_release_only_where_the_arguments_say_so() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(dir.path().join(".vlie")).unwrap();
+        std::fs::write(
+            dir.path().join(".vlie/project.json"),
+            r#"{"version": 1, "modules": [
+              {"id": ":a", "source_roots": [], "compiler": {"java_release": 17}},
+              {"id": ":b", "source_roots": [], "compiler": {"java_release": 21,
+                "java_compiler_args": ["-Xlint:all", "--release", "21"]}},
+              {"id": ":c", "source_roots": [], "compiler": {"java_release": 11,
+                "java_compiler_args": ["--release=11"]}}]}"#,
+        )
+        .unwrap();
+        let config = load_project_config(dir.path()).unwrap().unwrap();
+        let levels: Vec<(Option<u8>, Option<u8>)> = config
+            .modules
+            .iter()
+            .map(|m| {
+                let c = m.compiler.as_ref().unwrap();
+                (c.java_release, c.java_source)
+            })
+            .collect();
+        assert_eq!(
+            levels,
+            [(None, Some(17)), (Some(21), None), (Some(11), None)]
+        );
+        assert_eq!(config.version, PROJECT_CONFIG_VERSION);
+    }
+
+    /// REQ-9903: a root's excludes match as Maven's and Gradle's Ant-style
+    /// source filters do.
+    #[test]
+    fn a_root_excludes_what_its_patterns_match() {
+        let root = |excludes: &[&str]| SourceRootConfig {
+            path: "src".into(),
+            kind: "source".into(),
+            language: Some("java".into()),
+            generated: false,
+            package_prefix: None,
+            excludes: excludes.iter().map(|s| s.to_string()).collect(),
+        };
+        let path = Path::new;
+        let top = root(&["module-info.java"]);
+        assert!(top.excludes_path(path("module-info.java")));
+        assert!(
+            !top.excludes_path(path("a/module-info.java")),
+            "a pattern without a directory names a file at the top of the root"
+        );
+        let deep = root(&["**/module-info.java"]);
+        assert!(deep.excludes_path(path("module-info.java")));
+        assert!(deep.excludes_path(path("a/b/module-info.java")));
+        let dir = root(&["com/google/common/gwt/"]);
+        assert!(dir.excludes_path(path("com/google/common/gwt/A.java")));
+        assert!(!dir.excludes_path(path("com/google/common/A.java")));
+        let glob = root(&["**/*Test?.java"]);
+        assert!(glob.excludes_path(path("p/FooTest1.java")));
+        assert!(!glob.excludes_path(path("p/FooTest.java")));
+        assert!(!root(&[]).excludes_path(path("A.java")));
+    }
+
+    #[test]
+    fn project_config_serialization_roundtrip() {
+        let config = ProjectConfig {
+            module_edges_complete: None,
+            included_builds: Vec::new(),
+            failed_builds: Vec::new(),
+            build_files: None,
+            jar_pool: Vec::new(),
+            working_set: Vec::new(),
+            version: 1,
+            synced_at: Some("2026-06-07T12:00:00Z".to_string()),
+            build_system: Some("gradle".to_string()),
+            modules: vec![ModuleConfig {
+                dependency_refs: Vec::new(),
+                id: ":app".to_string(),
+                display_name: Some("app".to_string()),
+                path: Some("app".to_string()),
+                source_roots: vec![SourceRootConfig {
+                    path: "app/src/main/java".to_string(),
+                    kind: "source".to_string(),
+                    language: Some("java".to_string()),
+                    generated: false,
+                    package_prefix: None,
+                    excludes: vec![],
+                }],
+                dependencies: vec![DependencyConfig {
+                    id: "com.google.guava:guava:33.0.0".to_string(),
+                    group: "com.google.guava".to_string(),
+                    artifact: "guava".to_string(),
+                    version: "33.0.0".to_string(),
+                    classifier: None,
+                    path: "/Users/test/.gradle/guava.jar".to_string(),
+                    source_path: None,
+                    scope: "compile".to_string(),
+                    direct: true,
+                }],
+                module_deps: vec![ModuleDepConfig {
+                    id: ":core".to_string(),
+                    scope: "compile".to_string(),
+                    exported: true,
+                    compilation: None,
+                }],
+                compiler: Some(CompilerConfig {
+                    java_release: Some(17),
+                    java_source: None,
+                    java_target: None,
+                    kotlin_version: None,
+                    kotlin_api_version: None,
+                    kotlin_language_version: None,
+                    kotlin_plugin_ids: Vec::new(),
+                    annotation_processors: vec![],
+                    java_compiler_args: vec!["-Xlint:all".to_string()],
+                    java_compiler_command_line: false,
+                    kotlin_compiler_args: vec![],
+                }),
+                compilations: Vec::new(),
+                java_module: None,
+                declared_java_module: None,
+                coordinates: None,
+                exported_classpath: Vec::new(),
+                unresolved_dependencies: Vec::new(),
+            }],
+        };
+
+        let json = serde_json::to_string_pretty(&config).unwrap();
+        let deserialized: ProjectConfig = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(deserialized.version, 1);
+        assert_eq!(deserialized.modules.len(), 1);
+        assert_eq!(deserialized.modules[0].id, ":app");
+        assert_eq!(deserialized.modules[0].source_roots.len(), 1);
+        assert_eq!(deserialized.modules[0].dependencies.len(), 1);
+        assert_eq!(deserialized.modules[0].module_deps.len(), 1);
+        let compiler = deserialized.modules[0].compiler.as_ref().unwrap();
+        assert_eq!(compiler.java_release, Some(17));
+        assert_eq!(compiler.java_compiler_args, vec!["-Xlint:all"]);
+    }
+
+    #[test]
+    fn project_config_minimal() {
+        let json = r#"{
+            "version": 1,
+            "modules": []
+        }"#;
+        let config: ProjectConfig = serde_json::from_str(json).unwrap();
+        assert_eq!(config.version, 1);
+        assert!(config.modules.is_empty());
+        assert!(config.synced_at.is_none());
+        assert!(config.build_system.is_none());
+    }
+
+    /// A module's coordinates read back as the Gradle init script writes
+    /// them, an empty group as no known group, and a model that records
+    /// none as `None`.
+    #[test]
+    fn module_coordinates_read_back_from_the_model() {
+        let json = r#"{"version": 2, "modules": [
+            {"id": ":core", "source_roots": [],
+             "coordinates": {"group": "org.example", "artifact": "core-lib"}},
+            {"id": ":app", "source_roots": [],
+             "coordinates": {"group": "", "artifact": "app"}},
+            {"id": ":old", "source_roots": []}
+        ]}"#;
+        let config: ProjectConfig = serde_json::from_str(json).unwrap();
+        let coordinates: Vec<_> = config
+            .modules
+            .iter()
+            .map(|m| {
+                m.coordinates
+                    .as_ref()
+                    .map(|c| (c.known_group(), c.artifact.as_str()))
+            })
+            .collect();
+        assert_eq!(
+            coordinates,
+            [
+                Some((Some("org.example"), "core-lib")),
+                Some((None, "app")),
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn write_and_load_project_config() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let config = ProjectConfig {
+            module_edges_complete: None,
+            included_builds: Vec::new(),
+            failed_builds: Vec::new(),
+            build_files: None,
+            jar_pool: Vec::new(),
+            working_set: Vec::new(),
+            version: 1,
+            synced_at: Some("2026-06-07T12:00:00Z".to_string()),
+            build_system: Some("gradle".to_string()),
+            modules: vec![ModuleConfig {
+                dependency_refs: Vec::new(),
+                id: ":app".to_string(),
+                display_name: Some("app".to_string()),
+                path: Some("app".to_string()),
+                source_roots: vec![SourceRootConfig {
+                    path: "app/src/main/java".to_string(),
+                    kind: "source".to_string(),
+                    language: Some("java".to_string()),
+                    generated: false,
+                    package_prefix: None,
+                    excludes: vec![],
+                }],
+                dependencies: vec![],
+                module_deps: vec![],
+                compiler: Some(CompilerConfig {
+                    java_release: Some(17),
+                    java_source: None,
+                    java_target: None,
+                    kotlin_version: None,
+                    kotlin_api_version: None,
+                    kotlin_language_version: None,
+                    kotlin_plugin_ids: Vec::new(),
+                    annotation_processors: vec![],
+                    java_compiler_args: vec![],
+                    java_compiler_command_line: false,
+                    kotlin_compiler_args: vec![],
+                }),
+                compilations: Vec::new(),
+                java_module: None,
+                declared_java_module: None,
+                coordinates: None,
+                exported_classpath: Vec::new(),
+                unresolved_dependencies: Vec::new(),
+            }],
+        };
+
+        write_project_config(dir.path(), &config).unwrap();
+
+        // A version-1 `java_release` may have been a `-source` level, so it
+        // loads as one.
+        let loaded = load_project_config(dir.path()).unwrap().unwrap();
+        assert_eq!(loaded.version, PROJECT_CONFIG_VERSION);
+        assert_eq!(loaded.modules.len(), 1);
+        assert_eq!(loaded.modules[0].id, ":app");
+        let compiler = loaded.modules[0].compiler.as_ref().unwrap();
+        assert_eq!(compiler.java_release, None);
+        assert_eq!(compiler.java_source, Some(17));
+
+        // A current file keeps its release.
+        let current = ProjectConfig {
+            version: PROJECT_CONFIG_VERSION,
+            ..config
+        };
+        write_project_config(dir.path(), &current).unwrap();
+        let loaded = load_project_config(dir.path()).unwrap().unwrap();
+        let compiler = loaded.modules[0].compiler.as_ref().unwrap();
+        assert_eq!(compiler.java_release, Some(17));
+        assert_eq!(compiler.java_source, None);
+    }
+
+    #[test]
+    fn load_project_config_missing() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let loaded = load_project_config(dir.path()).unwrap();
+        assert!(loaded.is_none());
+    }
+
+    /// REQ-1127: a model a newer sync wrote loads with every field this
+    /// reader knows, ignores the ones it doesn't, keeps its version and says
+    /// it came from a newer schema.
+    #[test]
+    fn a_newer_schema_loads_forward_compatibly() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(dir.path().join(".vlie")).unwrap();
+        std::fs::write(
+            dir.path().join(".vlie/project.json"),
+            r#"{"version": 0, "future_field": {"a": [1, 2]}, "modules": [
+              {"id": ":app", "source_roots": [], "future_module_field": true,
+               "compiler": {"java_release": 21, "future_compiler_field": "x"}}]}"#
+                .replace(
+                    "\"version\": 0",
+                    &format!("\"version\": {}", PROJECT_CONFIG_VERSION + 1),
+                ),
+        )
+        .unwrap();
+        let config = load_project_config(dir.path()).unwrap().unwrap();
+        assert_eq!(config.version, PROJECT_CONFIG_VERSION + 1);
+        assert!(config.from_newer_schema());
+        assert_eq!(config.modules[0].id, ":app");
+        let compiler = config.modules[0].compiler.as_ref().unwrap();
+        assert_eq!(
+            compiler.java_release,
+            Some(21),
+            "a newer level stays a release"
+        );
+        assert!(config.is_complete());
+    }
+
+    /// REQ-1127: a model that doesn't parse, as one a killed write truncated,
+    /// is an error the caller reports, not a missing model.
+    #[test]
+    fn a_malformed_model_is_an_error_not_a_missing_one() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(dir.path().join(".vlie")).unwrap();
+        std::fs::write(
+            dir.path().join(".vlie/project.json"),
+            r#"{"version": 2, "modules": [{"id": ":app", "sou"#,
+        )
+        .unwrap();
+        let loaded = load_project_config(dir.path());
+        assert!(
+            matches!(loaded, Err(ProjectConfigError::Malformed { .. })),
+            "{loaded:?}"
+        );
+        let message = loaded.unwrap_err().to_string();
+        assert!(message.contains("isn't a valid project model"), "{message}");
+    }
+
+    /// REQ-1127: an unreadable `.vlie/project.json` (such as a directory at
+    /// that path) surfaces [`ProjectConfigError::Unreadable`] instead of
+    /// reading as absent.
+    #[test]
+    fn an_unreadable_model_is_an_error_not_a_missing_one() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(dir.path().join(".vlie/project.json")).unwrap();
+        let loaded = load_project_config(dir.path());
+        assert!(
+            matches!(loaded, Err(ProjectConfigError::Unreadable { .. })),
+            "{loaded:?}"
+        );
+        let message = loaded.unwrap_err().to_string();
+        assert!(message.contains("can't read"), "{message}");
+    }
+
+    /// A write replaces the model whole and leaves no staging file behind.
+    #[test]
+    fn a_write_replaces_the_model_whole() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut config: ProjectConfig =
+            serde_json::from_str(r#"{"version": 2, "modules": []}"#).unwrap();
+        write_project_config(dir.path(), &config).unwrap();
+        config.synced_at = Some("now".into());
+        write_project_config(dir.path(), &config).unwrap();
+        let loaded = load_project_config(dir.path()).unwrap().unwrap();
+        assert_eq!(loaded.synced_at.as_deref(), Some("now"));
+        assert!(!dir.path().join(".vlie/project.json.tmp").exists());
+    }
+
+    fn root(path: &str, kind: &str) -> SourceRootConfig {
+        SourceRootConfig {
+            path: path.into(),
+            kind: kind.into(),
+            language: Some("java".into()),
+            generated: false,
+            package_prefix: None,
+            excludes: vec![],
+        }
+    }
+
+    fn dependency(path: &str, scope: &str) -> DependencyConfig {
+        DependencyConfig {
+            id: path.into(),
+            group: "g".into(),
+            artifact: path.into(),
+            version: "1".into(),
+            classifier: None,
+            path: path.into(),
+            source_path: None,
+            scope: scope.into(),
+            direct: true,
+        }
+    }
+
+    /// ADR-0437: a module the sync gives no compilations compiles `main`
+    /// without the test-scoped dependencies and `test` with every one, on
+    /// top of `main`.
+    #[test]
+    fn a_module_without_compilations_derives_main_and_test() {
+        let config = ProjectConfig {
+            module_edges_complete: None,
+            included_builds: Vec::new(),
+            failed_builds: Vec::new(),
+            build_files: None,
+            version: PROJECT_CONFIG_VERSION,
+            synced_at: None,
+            build_system: Some("gradle".into()),
+            jar_pool: vec![dependency("/pool/junit.jar", "compile")],
+            working_set: Vec::new(),
+            modules: vec![ModuleConfig {
+                id: ":app".into(),
+                display_name: None,
+                path: None,
+                source_roots: vec![
+                    root("src/main/java", "source"),
+                    root("src/test/java", "test"),
+                    SourceRootConfig {
+                        language: None,
+                        ..root("src/test/resources", "test-resource")
+                    },
+                ],
+                dependencies: vec![dependency("/libs/guava.jar", "compile")],
+                dependency_refs: vec![DependencyRef {
+                    index: 0,
+                    scope: "test".into(),
+                }],
+                module_deps: Vec::new(),
+                compiler: None,
+                compilations: Vec::new(),
+                java_module: None,
+                declared_java_module: None,
+                coordinates: None,
+                exported_classpath: Vec::new(),
+                unresolved_dependencies: Vec::new(),
+            }],
+        };
+        let module = &config.modules[0];
+        let compilations = module.effective_compilations();
+        let names: Vec<&str> = compilations.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["main", "test"]);
+        assert_eq!(compilations[0].source_roots, ["src/main/java"]);
+        assert_eq!(compilations[1].source_roots, ["src/test/java"]);
+        assert_eq!(compilations[1].depends_on, ["main"]);
+
+        let main = module.compilation_archives(&config, &compilations[0]);
+        assert_eq!(main, [PathBuf::from("/libs/guava.jar")]);
+        let test = module.compilation_archives(&config, &compilations[1]);
+        assert_eq!(
+            test,
+            [
+                PathBuf::from("/libs/guava.jar"),
+                PathBuf::from("/pool/junit.jar")
+            ]
+        );
+    }
+
+    /// A compilation compiles tests by its name or by taking the `test`
+    /// scope, and `main` or a platform target's main never does.
+    #[test]
+    fn a_compilation_compiles_tests_by_its_name_or_its_test_scope() {
+        let compilation = |name: &str, scopes: &[&str]| CompilationConfig {
+            name: name.into(),
+            source_roots: Vec::new(),
+            scopes: scopes.iter().map(|s| (*s).to_string()).collect(),
+            depends_on: Vec::new(),
+            target_platform: Default::default(),
+            friend_compilations: Vec::new(),
+            kmp_depends_on: Vec::new(),
+            kotlin_compiler_args: None,
+            java_release: None,
+            java_source: None,
+            java_compiler_args: None,
+            java_compiler_command_line: false,
+            java_home: None,
+            java_output: None,
+            other_outputs: Vec::new(),
+            classpath: Vec::new(),
+        };
+        assert!(compilation("test", &[]).compiles_tests());
+        assert!(compilation("jvmTest", &["jvmTest"]).compiles_tests());
+        assert!(compilation("integration", &["compile", "test"]).compiles_tests());
+        assert!(!compilation("main", &["compile", "provided"]).compiles_tests());
+        assert!(!compilation("jvmMain", &["jvmMain"]).compiles_tests());
+        assert!(!compilation("compile-java11", &["compile"]).compiles_tests());
+    }
+
+    /// A sync that names its compilations keeps them as written.
+    #[test]
+    fn a_module_with_compilations_keeps_them() {
+        let named = CompilationConfig {
+            name: "jvmMain".into(),
+            source_roots: vec!["src/commonMain/kotlin".into(), "src/jvmMain/kotlin".into()],
+            scopes: vec!["jvmMain".into()],
+            depends_on: Vec::new(),
+            target_platform: Default::default(),
+            friend_compilations: Vec::new(),
+            kmp_depends_on: Vec::new(),
+            kotlin_compiler_args: None,
+            java_release: None,
+            java_source: None,
+            java_compiler_args: None,
+            java_compiler_command_line: false,
+            java_home: None,
+            java_output: None,
+            other_outputs: Vec::new(),
+            classpath: Vec::new(),
+        };
+        let module = ModuleConfig {
+            id: ":kmp".into(),
+            display_name: None,
+            path: None,
+            source_roots: vec![root("src/jvmMain/kotlin", "source")],
+            dependencies: Vec::new(),
+            dependency_refs: Vec::new(),
+            module_deps: Vec::new(),
+            compiler: None,
+            compilations: vec![named.clone()],
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+        };
+        assert_eq!(module.effective_compilations(), [named]);
+    }
+
+    /// REQ-9993: a compilation reads the class directories of compilers
+    /// whose sources Vlie doesn't analyze, its own and those of each
+    /// compilation it reads, through its ordered classpath or its edges;
+    /// kotlinc's it reads from source. REQ-9995: an ordered compilation's
+    /// archives are its classpath's, in that order.
+    #[test]
+    fn a_compilation_reads_the_classes_of_compilers_vlie_does_not_analyze() {
+        let config: ProjectConfig = serde_json::from_str(
+            r#"{"version": 2,
+              "jar_pool": [
+                {"id": "b", "group": "g", "artifact": "b", "version": "1", "path": "/r/b.jar"},
+                {"id": "a", "group": "g", "artifact": "a", "version": "1", "path": "/r/a.jar"}],
+              "modules": [
+                {"id": ":aspects", "source_roots": [], "compilations": [
+                  {"name": "main", "source_roots": [], "scopes": ["compile"],
+                   "other_outputs": [{"compiler": "ajc", "path": "/o/aspectj/main"},
+                                     {"compiler": "kotlinc", "path": "/o/kotlin/main"}]},
+                  {"name": "test", "source_roots": [], "scopes": ["test"],
+                   "depends_on": ["main"]}]},
+                {"id": ":app", "source_roots": [], "compilations": [
+                  {"name": "main", "source_roots": [], "scopes": ["compile"],
+                   "classpath": [{"ref": 0}, {"module": ":aspects", "compilation": "main"}, {"ref": 1}]}]}]}"#,
+        )
+        .unwrap();
+        let compilation = |module: usize, name: &str| {
+            config.modules[module]
+                .effective_compilations()
+                .into_iter()
+                .find(|c| c.name == name)
+                .unwrap()
+        };
+        let aspects = &config.modules[0];
+        assert_eq!(
+            aspects.unanalyzed_outputs(&config, &compilation(0, "main")),
+            [PathBuf::from("/o/aspectj/main")]
+        );
+        assert_eq!(
+            aspects.unanalyzed_outputs(&config, &compilation(0, "test")),
+            [PathBuf::from("/o/aspectj/main")]
+        );
+        let app = &config.modules[1];
+        assert_eq!(
+            app.unanalyzed_outputs(&config, &compilation(1, "main")),
+            [PathBuf::from("/o/aspectj/main")]
+        );
+        assert_eq!(
+            app.compilation_archives(&config, &compilation(1, "main")),
+            [PathBuf::from("/r/b.jar"), PathBuf::from("/r/a.jar")]
+        );
+    }
+
+    #[test]
+    fn default_scope_and_true() {
+        assert_eq!(default_scope(), "compile");
+        assert!(default_true());
+    }
+}

@@ -1,0 +1,330 @@
+## Source
+fun consume(block: (Pair<Int, Int>, Pair<Int, Int>) -> Int) {}
+
+fun unclosed() {
+    consume { [x, y], [z, w) -> x + z }
+}
+
+## Diagnostics
+  (count: 2)
+K01035    KUnexpectedInDestructuringPattern    This token is not valid in a destructuring declaration. Components are identifiers or '_', optionally with a type annotation.  4:28..4:29    ")"
+K01002    KExpectedRBracket                    A closing bracket ']' is required to close the '[' opened here. Add ']'.  4:30..4:32    "->"
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        7  "consume"
+L_PAREN                      1  "("
+IDENT                        5  "block"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        4  "Pair"
+LT                           1  "<"
+IDENT                        3  "Int"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+GT                           1  ">"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        4  "Pair"
+LT                           1  "<"
+IDENT                        3  "Int"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+GT                           1  ">"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        8  "unclosed"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        7  "consume"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+L_BRACKET                    1  "["
+IDENT                        1  "x"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+R_BRACKET                    1  "]"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+L_BRACKET                    1  "["
+IDENT                        1  "z"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "w"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+IDENT                        1  "z"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "consume"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "block"
+        COLON ":"
+        KT_FUNCTION_TYPE
+          KT_PARAM_LIST
+            WHITESPACE " "
+            L_PAREN "("
+            KT_PARAM
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "Pair"
+                KT_TYPE_ARG_LIST
+                  LT "<"
+                  KT_TYPE_PROJECTION
+                    KT_USER_TYPE
+                      KT_NAME_REF
+                        IDENT "Int"
+                  COMMA ","
+                  KT_TYPE_PROJECTION
+                    KT_USER_TYPE
+                      KT_NAME_REF
+                        WHITESPACE " "
+                        IDENT "Int"
+                  GT ">"
+            COMMA ","
+            KT_PARAM
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "Pair"
+                KT_TYPE_ARG_LIST
+                  LT "<"
+                  KT_TYPE_PROJECTION
+                    KT_USER_TYPE
+                      KT_NAME_REF
+                        IDENT "Int"
+                  COMMA ","
+                  KT_TYPE_PROJECTION
+                    KT_USER_TYPE
+                      KT_NAME_REF
+                        WHITESPACE " "
+                        IDENT "Int"
+                  GT ">"
+            R_PAREN ")"
+          WHITESPACE " "
+          ARROW "->"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "unclosed"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_CALL_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "consume"
+        KT_LAMBDA_EXPR
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_LAMBDA_PARAM_LIST
+            KT_LAMBDA_PARAM
+              KT_DESTRUCTURING_DECL
+                WHITESPACE " "
+                L_BRACKET "["
+                KT_DESTRUCTURING_COMPONENT
+                  KT_NAME
+                    IDENT "x"
+                COMMA ","
+                KT_DESTRUCTURING_COMPONENT
+                  KT_NAME
+                    WHITESPACE " "
+                    IDENT "y"
+                R_BRACKET "]"
+            COMMA ","
+            KT_LAMBDA_PARAM
+              KT_DESTRUCTURING_DECL
+                WHITESPACE " "
+                L_BRACKET "["
+                KT_DESTRUCTURING_COMPONENT
+                  KT_NAME
+                    IDENT "z"
+                COMMA ","
+                KT_DESTRUCTURING_COMPONENT
+                  KT_NAME
+                    WHITESPACE " "
+                    IDENT "w"
+                R_PAREN ")"
+          WHITESPACE " "
+          ARROW "->"
+          KT_BLOCK
+            KT_BINARY_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "x"
+              WHITESPACE " "
+              PLUS "+"
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "z"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (consume)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "block" @Some(CstPtr { range: 12..58, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 12..58, kind: KT_PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 59..62, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (consume)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## HIR (unclosed)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "$destructured0" @Some(CstPtr { range: 94..101, kind: KT_DESTRUCTURING_DECL })
+    Idx::<Binding<'_>>(1) = "x" @Some(CstPtr { range: 96..97, kind: IDENT })
+    Idx::<Binding<'_>>(2) = "y" @Some(CstPtr { range: 99..100, kind: IDENT })
+    Idx::<Binding<'_>>(3) = "$destructured1" @Some(CstPtr { range: 102..109, kind: KT_DESTRUCTURING_DECL })
+    Idx::<Binding<'_>>(4) = "z" @Some(CstPtr { range: 104..105, kind: IDENT })
+    Idx::<Binding<'_>>(5) = "w" @Some(CstPtr { range: 107..108, kind: IDENT })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 94..101, kind: KT_DESTRUCTURING_DECL })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 96..97, kind: IDENT })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 99..100, kind: IDENT })
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 102..109, kind: KT_DESTRUCTURING_DECL })
+    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 104..105, kind: IDENT })
+    Idx::<Pat<'_>>(5) = Pat::Bind(Idx::<Binding<'_>>(5)) @Some(CstPtr { range: 107..108, kind: IDENT })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(1)), mut: false) @Some(CstPtr { range: 96..97, kind: IDENT })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(2)), mut: false) @Some(CstPtr { range: 99..100, kind: IDENT })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(4), init: Some(Idx::<Expr<'_>>(4)), mut: false) @Some(CstPtr { range: 104..105, kind: IDENT })
+    Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(5), init: Some(Idx::<Expr<'_>>(5)), mut: false) @Some(CstPtr { range: 107..108, kind: IDENT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
+    Idx::<Expr<'_>>(1) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "component1", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(2) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "component2", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(3) = Expr::LocalRef(Idx::<Binding<'_>>(3)) @None
+    Idx::<Expr<'_>>(4) = Expr::Call(recv: Idx::<Expr<'_>>(3), method: "component1", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(5) = Expr::Call(recv: Idx::<Expr<'_>>(3), method: "component2", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(6) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 112..114, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Path(Path { segments: ["z"] }) @Some(CstPtr { range: 116..118, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::BinaryOp(Idx::<Expr<'_>>(6), Add, Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 112..118, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3)], tail: Some(Idx::<Expr<'_>>(8)), ) @Some(CstPtr { range: 112..118, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(10) = Expr::Lambda(params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(3)], param_types: [None, None], return_type: None, body: Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 92..120, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Call(method: "consume", args: [Idx::<Expr<'_>>(10)], type_args: []) @Some(CstPtr { range: 80..120, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(11)), ) @Some(CstPtr { range: 78..122, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(12))
+}
+
+## Scopes (unclosed)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1), Idx::<Binding<'_>>(2), Idx::<Binding<'_>>(3), Idx::<Binding<'_>>(4), Idx::<Binding<'_>>(5)])
+}
+
+## Inference: consume
+  59..62      " {}"                 Block               Unit
+
+## Inference: unclosed
+  <no range>  <?>                   LocalRef            Pair<Int, Int>
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   LocalRef            Pair<Int, Int>
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   Call                Int
+  112..114    " x"                  Path                Int
+  116..118    " z"                  Path                Int
+  112..118    " x + z"              BinaryOp            Int
+  112..118    " x + z"              Block               Int
+  92..120     " { [x, y], [z, w) -> x + z }"  Lambda              (Pair<Int, Int>, Pair<Int, Int>) -> Int
+  80..120     ""                    Call                <error>
+  78..122     " {"                  Block               <error>
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

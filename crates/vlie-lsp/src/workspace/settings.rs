@@ -1,0 +1,364 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Editor settings, schema export, and `workspace/configuration` sync.
+
+use gen_lsp_types::{ConfigurationItem, ConfigurationParams, ConfigurationRequest};
+use serde_json::{Value, json};
+
+use crate::server::ServerState;
+use crate::uri;
+
+/// How a build-file change reaches the project model.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum SyncMode {
+    /// Ask the user first (REQ-9824).
+    #[default]
+    Ask,
+    /// Sync at once, which the user opts into (REQ-9824).
+    Automatic,
+}
+
+/// The editor settings the server reads, from the `vlie` section.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct EditorSettings {
+    /// `vlie.telemetry`: whether telemetry events are sent.
+    pub telemetry: bool,
+    /// `vlie.sync`: `"ask"` or `"automatic"`.
+    pub sync: SyncMode,
+    /// `vlie.inlayHints.types` and `vlie.inlayHints.parameterNames`: the
+    /// kinds of inlay hint shown, each on unless set to `false` (REQ-9937).
+    pub inlay_hints: vlie_service::inlay_hints::HintKinds,
+    /// `vlie.formatOnSave` enables whole-document edits before a save (REQ-9831).
+    pub format_on_save: bool,
+}
+
+impl Default for EditorSettings {
+    fn default() -> Self {
+        EditorSettings::from_sections(&[])
+    }
+}
+
+impl EditorSettings {
+    /// The settings `sections` hold, one `vlie` section per folder in
+    /// folder order; the first folder that sets a key decides it. Each field
+    /// is read through its entry in [`SETTINGS`], so the schema the server
+    /// publishes lists what it reads (REQ-9951).
+    pub fn from_sections(sections: &[Value]) -> EditorSettings {
+        EditorSettings {
+            telemetry: TELEMETRY.flag(sections),
+            sync: match SYNC.choice(sections) {
+                "automatic" => SyncMode::Automatic,
+                _ => SyncMode::Ask,
+            },
+            inlay_hints: vlie_service::inlay_hints::HintKinds {
+                types: INLAY_HINT_TYPES.flag(sections),
+                parameter_names: INLAY_HINT_PARAMETER_NAMES.flag(sections),
+            },
+            format_on_save: FORMAT_ON_SAVE.flag(sections),
+        }
+    }
+}
+
+/// One editor setting the server reads: its key under the `vlie` section,
+/// dotted where it nests, the values it takes with its default, and what it
+/// does.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Setting {
+    /// The key under the `vlie` section, such as `inlayHints.types`.
+    pub key: &'static str,
+    /// The values the setting takes, and its default.
+    pub kind: SettingKind,
+    /// What the setting does, as a settings screen shows it.
+    pub description: &'static str,
+}
+
+/// The values a [`Setting`] takes.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum SettingKind {
+    /// A boolean, with its default.
+    Flag(bool),
+    /// One of `values`, with the default first.
+    Choice(&'static [&'static str]),
+}
+
+impl Setting {
+    /// The value the first folder in `sections` that sets the key gives it.
+    fn value<'v>(
+        &self,
+        sections: &'v [Value],
+        valid: impl Fn(&Value) -> bool,
+    ) -> Option<&'v Value> {
+        sections.iter().find_map(|section| {
+            self.key
+                .split('.')
+                .try_fold(section, |value, key| value.get(key))
+                .filter(|value| valid(value))
+        })
+    }
+
+    /// A flag's value, or its default; a value of another type is ignored.
+    fn flag(&self, sections: &[Value]) -> bool {
+        let SettingKind::Flag(default) = self.kind else {
+            return false;
+        };
+        self.value(sections, Value::is_boolean)
+            .and_then(Value::as_bool)
+            .unwrap_or(default)
+    }
+
+    /// A choice's value, or its default; a value it doesn't list is ignored.
+    fn choice(&self, sections: &[Value]) -> &'static str {
+        let SettingKind::Choice(values) = self.kind else {
+            return "";
+        };
+        let listed = |v: &Value| v.as_str().is_some_and(|v| values.contains(&v));
+        self.value(sections, listed)
+            .and_then(Value::as_str)
+            .and_then(|v| values.iter().find(|listed| **listed == v).copied())
+            .unwrap_or(values[0])
+    }
+
+    /// The setting's default, as JSON.
+    fn default_value(&self) -> Value {
+        match self.kind {
+            SettingKind::Flag(default) => json!(default),
+            SettingKind::Choice(values) => json!(values[0]),
+        }
+    }
+}
+
+const TELEMETRY: Setting = Setting {
+    key: "telemetry",
+    kind: SettingKind::Flag(false),
+    description: concat!(
+        "Send the editor telemetry events, such as how many files indexing read ",
+        "and how long it took.",
+    ),
+};
+
+const SYNC: Setting = Setting {
+    key: "sync",
+    kind: SettingKind::Choice(&["ask", "automatic"]),
+    description: concat!(
+        "What a changed build file does: \"ask\" asks before running the build tool ",
+        "to sync the project model, and \"automatic\" syncs at once. Set \"automatic\" ",
+        "only for a workspace you trust, because a sync runs its build.",
+    ),
+};
+
+const INLAY_HINT_TYPES: Setting = Setting {
+    key: "inlayHints.types",
+    kind: SettingKind::Flag(true),
+    description: "Show the inferred type of a declaration that writes none, as an inlay hint.",
+};
+
+const INLAY_HINT_PARAMETER_NAMES: Setting = Setting {
+    key: "inlayHints.parameterNames",
+    kind: SettingKind::Flag(true),
+    description: "Show the parameter name before a literal or null argument, as an inlay hint.",
+};
+
+const FORMAT_ON_SAVE: Setting = Setting {
+    key: "formatOnSave",
+    kind: SettingKind::Flag(false),
+    description: "Format the document automatically before saving via textDocument/willSaveWaitUntil.",
+};
+
+/// Every editor setting the server reads (REQ-9951).
+pub const SETTINGS: [Setting; 5] = [
+    TELEMETRY,
+    SYNC,
+    INLAY_HINT_TYPES,
+    INLAY_HINT_PARAMETER_NAMES,
+    FORMAT_ON_SAVE,
+];
+
+/// The editor settings as a JSON Schema document, draft 2020-12, keyed by
+/// the dotted names an editor's settings declaration uses, such as
+/// `vlie.inlayHints.types` (REQ-9952).
+pub fn settings_schema() -> Value {
+    let properties: serde_json::Map<String, Value> = SETTINGS
+        .iter()
+        .map(|setting| {
+            let mut property = match setting.kind {
+                SettingKind::Flag(_) => json!({"type": "boolean"}),
+                SettingKind::Choice(values) => json!({"type": "string", "enum": values}),
+            };
+            property["default"] = setting.default_value();
+            property["description"] = json!(setting.description);
+            (format!("vlie.{}", setting.key), property)
+        })
+        .collect();
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Vlie editor settings",
+        "type": "object",
+        "properties": properties,
+    })
+}
+
+/// Editor settings arrived from `workspace/configuration`.
+pub(super) struct SettingsArrived(pub(super) Vec<Value>);
+
+/// Ask the client for the `vlie` settings of each folder (REQ-9863).
+pub fn request_configuration(state: &mut ServerState) {
+    if !state.client.filter().negotiated().configuration {
+        return;
+    }
+    let items: Vec<ConfigurationItem> = if state.roots.is_empty() {
+        vec![ConfigurationItem {
+            scope_uri: None,
+            section: Some("vlie".to_owned()),
+        }]
+    } else {
+        state
+            .roots
+            .iter()
+            .map(|root| ConfigurationItem {
+                scope_uri: Some(uri::from_path(root)),
+                section: Some("vlie".to_owned()),
+            })
+            .collect()
+    };
+    let client = state.client.clone();
+    tokio::spawn(async move {
+        match client
+            .request::<ConfigurationRequest>(ConfigurationParams { items })
+            .await
+        {
+            Ok(sections) => {
+                let _ = client.emit(SettingsArrived(sections));
+            }
+            Err(e) => tracing::warn!("the client sent no configuration: {e}"),
+        }
+    });
+}
+
+pub(super) fn apply_settings(state: &mut ServerState, settings: EditorSettings) {
+    let inlay_hints_changed = state.settings.inlay_hints != settings.inlay_hints;
+    state.settings = settings;
+    state.window.set_telemetry(settings.telemetry);
+    // Of the settings, only the inlay hint kinds change a result the client
+    // holds; telemetry and sync change only what later events do (REQ-9864).
+    if inlay_hints_changed {
+        crate::refresh::request(state, crate::refresh::Cause::InlayHintSettingsChanged);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_folder_that_sets_a_key_decides_it() {
+        let settings = EditorSettings::from_sections(&[
+            json!({"telemetry": null, "sync": "sometimes"}),
+            json!({
+                "telemetry": true,
+                "sync": "automatic",
+                "inlayHints": {"parameterNames": false},
+            }),
+            json!({
+                "telemetry": false,
+                "inlayHints": {"types": false, "parameterNames": true},
+            }),
+        ]);
+        assert_eq!(
+            settings,
+            EditorSettings {
+                telemetry: true,
+                sync: SyncMode::Automatic,
+                inlay_hints: vlie_service::inlay_hints::HintKinds {
+                    types: false,
+                    parameter_names: false,
+                },
+                format_on_save: false,
+            }
+        );
+        let unset = EditorSettings::from_sections(&[]);
+        assert_eq!(unset, EditorSettings::default());
+        assert!(unset.inlay_hints.types && unset.inlay_hints.parameter_names);
+    }
+
+    /// REQ-9951: each table entry drives exactly one field of the settings,
+    /// so a field read past the table, or an entry nothing reads, fails, and
+    /// the schema lists exactly the table's keys.
+    #[test]
+    fn the_settings_table_is_what_the_server_reads() {
+        let defaults = EditorSettings::default();
+        let fields = |s: EditorSettings| {
+            [
+                json!(s.telemetry),
+                json!(match s.sync {
+                    SyncMode::Ask => "ask",
+                    SyncMode::Automatic => "automatic",
+                }),
+                json!(s.inlay_hints.types),
+                json!(s.inlay_hints.parameter_names),
+                json!(s.format_on_save),
+            ]
+        };
+        assert_eq!(
+            fields(defaults),
+            SETTINGS.map(|setting| setting.default_value()),
+            "each field defaults to its entry's default"
+        );
+        for (n, setting) in SETTINGS.iter().enumerate() {
+            let mut section = json!({});
+            let mut value = &mut section;
+            for key in setting.key.split('.') {
+                value = &mut value[key];
+            }
+            *value = match setting.kind {
+                SettingKind::Flag(default) => json!(!default),
+                SettingKind::Choice(values) => json!(values[1]),
+            };
+            let changed: Vec<usize> = fields(EditorSettings::from_sections(&[section]))
+                .iter()
+                .zip(fields(defaults))
+                .enumerate()
+                .filter(|(_, (now, before))| **now != *before)
+                .map(|(i, _)| i)
+                .collect();
+            assert_eq!(changed, [n], "{} drives its own field", setting.key);
+        }
+        let schema = settings_schema();
+        let mut keys: Vec<String> = schema["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        keys.sort();
+        let mut expected: Vec<String> =
+            SETTINGS.iter().map(|s| format!("vlie.{}", s.key)).collect();
+        expected.sort();
+        assert_eq!(keys, expected);
+        assert_eq!(schema["properties"]["vlie.telemetry"]["default"], false);
+        assert_eq!(
+            schema["properties"]["vlie.sync"],
+            json!({
+                "type": "string",
+                "enum": ["ask", "automatic"],
+                "default": "ask",
+                "description": SYNC.description,
+            })
+        );
+    }
+
+    /// REQ-9864: telemetry and sync change no result the client holds, so
+    /// they send no refresh; an inlay hint kind does.
+    #[tokio::test]
+    async fn only_an_inlay_hint_setting_refreshes() {
+        let mut state = ServerState::for_test();
+        let mut settings = state.settings;
+        settings.telemetry = true;
+        settings.sync = SyncMode::Automatic;
+        apply_settings(&mut state, settings);
+        assert!(!state.refresh.is_pending());
+        settings.inlay_hints.types = false;
+        apply_settings(&mut state, settings);
+        assert!(state.refresh.is_pending());
+    }
+}

@@ -1,0 +1,29 @@
+## Source
+// K10009: the anonymous-object facet also fires when the same anonymous
+// instance feeds more than one call inside the builder lambda body - the
+// LUB across bindings for the same anonymous TypeId stays that anonymous
+// type, it does not widen just because there is more than one binding.
+open class Base
+
+class Box<T> {
+    fun set(item: T) {}
+}
+
+fun <T> build(block: Box<T>.() -> Unit): Box<T> {
+    val b = Box<T>()
+    b.block()
+    return b
+}
+
+fun use() {
+    val result = build {
+              // ^^^^^^^ K10009
+        val anon = object : Base() {}
+        set(anon)
+        set(anon)
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K10009    KBuilderInferenceAnonymousType       Builder inference could not complete here: the inferred type is an anonymous object, which has no name to write down. Add an explicit type argument.  18:18..23:6   "build {\n              // ^^^^^^^ K10009\n        val anon = object : Base() {}\n        set(anon)\n        set(anon)\n    }"

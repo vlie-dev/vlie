@@ -1,0 +1,10 @@
+## Source
+//! expect: none
+fun log() {}
+
+fun f() {
+    log()
+}
+
+## Diagnostics
+  (count: 0)

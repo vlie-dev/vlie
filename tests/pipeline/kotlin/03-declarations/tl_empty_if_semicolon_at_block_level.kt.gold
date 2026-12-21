@@ -1,0 +1,92 @@
+## Source
+fun f() { if (false); }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+KT_IF_KW                     2  "if"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+KT_FALSE_KW                  5  "false"
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_IF_EXPR
+        WHITESPACE " "
+        KT_IF_KW "if"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_LITERAL_EXPR
+          KT_FALSE_KW "false"
+        R_PAREN ")"
+      SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (f)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Bool(false) }) @Some(CstPtr { range: 14..19, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [], tail: None, ) @None
+    Idx::<Expr<'_>>(2) = Expr::If(Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1), None) @Some(CstPtr { range: 9..20, kind: KT_IF_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(2)), ) @Some(CstPtr { range: 7..23, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## Inference: f
+  14..19      "false"               Literal             Boolean
+  <no range>  <?>                   Block               Unit
+  9..20       " if (false)"         If                  Unit
+  7..23       " { if (false); }"    Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

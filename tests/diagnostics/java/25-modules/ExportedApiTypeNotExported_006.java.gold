@@ -1,0 +1,47 @@
+## Source
+//! tests: J25021 interface-enum-and-final-class-members
+//! xlint: exports
+//! verdict: javac 25.0.5 accept h=2ecf3ee85df4a5c0 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@18:15 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@21:9 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@23:9 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@25:17 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@30:16 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@34:16
+// ===== file: m/module-info.java =====
+module m {
+    exports m.api;
+}
+// ===== file: m/m/internal/I.java =====
+package m.internal;
+
+public class I {}
+// ===== file: m/m/api/Members.java =====
+package m.api;
+
+import m.internal.I;
+
+public final class Members {
+    protected I kept;
+    //~^ J25021 interface-enum-and-final-class-members
+    public interface Api {
+        I get();
+        //~^ J25021 interface-enum-and-final-class-members
+        I CONSTANT = null;
+        //~^ J25021 interface-enum-and-final-class-members
+        default I fallback() { return null; }
+        //~^ J25021 interface-enum-and-final-class-members
+    }
+    public enum Kind {
+        ONE;
+        public I value() { return null; }
+        //~^ J25021 interface-enum-and-final-class-members
+    }
+    protected static class Prot {
+        public I field;
+        //~^ J25021 interface-enum-and-final-class-members
+    }
+}
+
+## Diagnostics
+  (count: 6)
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  18:15..18:16  "I"
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  21:9..21:10   "I"
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  23:9..23:10   "I"
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  25:17..25:18  "I"
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  30:16..30:17  "I"
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  34:16..34:17  "I"

@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=69f7e5b1b6dea86e compiler.err.cant.assign.initialized.before.ctor.called@2:32
+class A { int n = 1; A() { this.n = 2; super(); } }
+                            // ^^ J24003 qualified-assignment-before-super
+
+## Diagnostics
+  (count: 1)
+J24003    AssignInitializedFieldBeforeConstructor  Assignment to the initialized field 'n' may only appear after an explicit constructor invocation. Move it after 'super()'/'this()'.  2:32..2:34    ".n"

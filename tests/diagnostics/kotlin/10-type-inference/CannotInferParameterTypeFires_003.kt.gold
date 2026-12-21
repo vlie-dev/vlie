@@ -1,0 +1,11 @@
+## Source
+class Holder {
+    fun store() {
+        val h = { y -> y }
+               // ^ K10006
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K10006    KCannotInferParameterType            Cannot infer a type for parameter 'y'. Declare it explicitly.  3:19..3:20    "y"

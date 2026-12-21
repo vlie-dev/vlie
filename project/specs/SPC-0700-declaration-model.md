@@ -1,0 +1,149 @@
+---
+id: SPC-0700
+artifact: spec
+status: live
+revised: 2026-12-20
+states:
+  [
+    REQ-3005,
+    REQ-3006,
+    REQ-3007,
+    REQ-3008,
+    REQ-8361,
+    REQ-8491,
+    REQ-8492,
+    REQ-6216,
+  ]
+---
+
+# The declaration model
+
+## Status
+
+| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Owning crates and modules | `vlie-salsa` (`core_types.rs`, `interned.rs`), `vlie-def` (`item_tree.rs`, `ast_ids.rs`, `decl_provider.rs`, `decl_queries.rs`, `jvm_projection.rs`, `jvm_names.rs`, `extensions.rs`, `persist.rs`), `vlie-hir` (`def_id.rs`, `lib.rs`), `vlie-stubs` (`class_stub.rs`, `queries.rs`, `disk_cache.rs`), `vlie-store` (`lib.rs`), `vlie-starlark`, `vlie-service` (`symbol.rs`, `library.rs`, `workspace_symbols.rs`) |
+
+## Scope
+
+This specification defines the cross-cutting declaration model that turns workspace source files and classpath bytecode into uniform declarations consumed by name resolution, type inference, semantic checks, and IDE services. It owns the declaration identifier taxonomy, the view-scoped declaration boundary, cross-language presentation rules, synthetic member augmentation, and declaration persistence.
+
+Detailed contracts for individual components live in sibling specifications: per-file `ItemTree` extraction (`SPC-0710`), the `DeclProvider` trait and declaration queries (`SPC-0720`), bytecode stubs and Kotlin `@Metadata` decoding (`SPC-0730`), classpath indexing and the stub cache (`SPC-0740`), the persistent LMDB store (`SPC-0175`), and symbol indexing (`SPC-0270`). Name resolution (`SPC-0600`), HIR lowering (`SPC-0610`), and type representation (`SPC-0500`) are out of scope.
+
+## Boundary
+
+Semantic phases read declarations through `vlie-def`'s query boundary rather than inspecting raw source trees or `.class` files directly (`REQ-3006`).
+
+- **Origins (`DeclOrigin`):** `vlie-salsa::DeclOrigin` distinguishes `Source(FileId)`, `Bytecode` (keyed by binary name alone across compilations), `Anonymous`, `Local`, `MethodTypeParams`, `BytecodeMethodTypeParams`, `InnerMethodTypeParams`, and `Error`.
+- **Providers (`TypeDecl`):** `vlie-def` wraps one provider in `TypeDeclKind` alongside a shared, lazily initialized `OnceLock<MemberIndex>` (`all`, `by_index`, `by_name`); `TypeDecl::eq` compares the type index and the provider's contents, never the member cache (`SPC-0720`). Implemented providers are `SourceTypeDecl`, `BytecodeTypeDecl`, `SourceFacadeDecl`, `KotlinBuiltinDecl`, `MethodTypeParamsDecl`, `BytecodeMethodTypeParamsDecl`, and `ErrorDecl`.
+- **View-scoped reads (`ClassViewKey`):** Every declaration read that depends on classpath shadowing or source language passes a `ClassViewKey`, combining:
+- an optional compilation key (`ClassView` selecting the compilation's archive copy of a bytecode class, or `ClassViewKey::POOL` for the pool's first copy), and
+- a `SourceView` (`Declared` for each file's own declarations and for all Kotlin callers; `Jvm` for Java files reading Kotlin source through `jvm_projection`).
+- **Mixed-compilation memoization trade-off**: Java and Kotlin files in a mixed compilation carry distinct `ClassViewKey`s (`SourceView::Jvm` vs. `SourceView::Declared`), duplicating view-keyed memoized reads of shared library classes (single-language compilations pay nothing).
+- **Entry points:** `declarations_in(db, key, file)` returns the file's `ItemTree` in `key`'s view (`jvm_projection` for Kotlin read from Java; `source_declarations` otherwise). `type_decl(db, type_id)` resolves a `TypeId` in the default pool/declared view; `type_decl_in(db, key, tid)` and `type_decl_from(db, from, tid)` resolve it in the caller's view. `workspace_type_index(db)` indexes source top-level types and Kotlin source facades, while `resolve_type_id(db, package, name)` checks `workspace_type_index` first and falls back lazily to `classpath_type_id`.
+- **Supertype traversal** uses `vlie_infer::supertypes::parameterized_supertypes` for both source and `BytecodeTypeDecl` chains. The selected `ClassViewKey` governs both the tracked `supertypes_in_view` query and the untracked walk for types containing invocation-local captures (`SPC-0510`).
+
+### Boundary failure paths
+
+- An unhandled `DeclOrigin` (including `Local`, `Anonymous`, and `InnerMethodTypeParams`), a missing `FileId`, or a missing class path in `type_decl` resolves to `TypeDecl::error(0)` wrapping `ErrorDecl` (zero members, empty FQN), so downstream callers degrade safely without panicking.
+- Type inference reads local and anonymous class members and supertypes directly through `vlie_hir::local_or_anon_members`, `vlie_hir::class_type_params`, and `vlie_infer::supertypes::direct_supertypes` (`SPC-0720`).
+
+## Behaviour
+
+Data classes expose `componentN` and `copy` for their constructor properties. Enums expose `values`, `valueOf` and `entries`. These declarations use the source class or corresponding constructor property for navigation.
+
+Kotlin declarations preserve primary constructor properties, explicit accessors, initializer blocks and type-alias modifiers. Property records distinguish the availability of a setter from an explicit setter declaration. Function types retain context parameters, receiver and suspension. A definitely non-null type wraps its underlying type. Source declarations distinguish value classes and functional interfaces and supply implicit Kotlin supertypes for classes, enums and annotations.
+
+```mermaid
+flowchart LR
+ Src["Source file (Java / Kotlin)"] --> Diet["Diet CST (vlie-parser)"]
+ Diet --> IT["ItemTree (vlie-def::queries::item_tree)"]
+ Store["LMDB workspace store (vlie-store)"] <--> IT
+ IT --> Ext["java_declarations (vlie-def::extensions + vlie-starlark)"]
+ IT --> JvmProj["jvm_projection (vlie-def::jvm_projection)"]
+ Ext --> Boundary["ClassViewKey + type_decl_in / declarations_in"]
+ JvmProj --> Boundary
+
+ CP["Classpath (JAR / jimage / ct.sym)"] --> Stub["ClassStub (vlie-stubs::lookup_class_stub)"]
+ StubCache["LMDB stub cache (vlie-stubs::disk_cache)"] <--> Stub
+ Stub --> Boundary
+
+ Boundary --> Consumers["vlie-resolve, vlie-infer, vlie-analysis, vlie-service"]
+```
+
+### Declaration and symbol identifiers
+
+Downstream phases identify declarations through a layered set of IDs matched to their lifetime and scope:
+
+| Identifier         | Crate and module          | Meaning                                                                                                          | Salsa-interned?            |
+| ------------------ | ------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `TypeId<'db>`      | `vlie-salsa::interned`    | Canonical identity of a type (`DeclOrigin` + `FqName`)                                                           | Yes (`#[salsa::interned]`) |
+| `MemberId<'db>`    | `vlie-hir::def_id`        | Member within a type (`owner: TypeId<'db>`, `index: u32`)                                                        | No (`Copy` struct)         |
+| `MemberId`         | `vlie-salsa::interned`    | Owner-index pair (`owner_id: u32`, `index: u32`)                                                                 | No (plain struct)          |
+| `DefId<'db>`       | `vlie-hir::def_id`        | Any definition via `DefKind<'db>` (type, function, field, property, constructor, local, type parameter, package) | No (plain struct)          |
+| `FunctionLoc<'db>` | `vlie-hir::lib`           | Key for a lowered body (`file`, `item_loc`, `member_index`, optional `inner_path` of `InnerStep`s)               | Yes (`#[salsa::interned]`) |
+| `ItemLoc`          | `vlie-def::decl_provider` | Structural path to a class inside an `ItemTree` (`top_level: u32`, `nesting: Box<[u32]>`)                        | No (plain struct)          |
+| `FileAstId`        | `vlie-def::item_tree`     | Pre-order declaration index within a single file (`pub struct FileAstId(pub u32)`)                               | No (`Copy` `u32` newtype)  |
+| `SymbolId`         | `vlie-service::symbol`    | Persistent, cross-request JVM-key identity (`key` such as `p/Box#put(I)` plus optional hex `archive` hash)       | No (serializable struct)   |
+
+Declaration lookup keys on `TypeId` (`REQ-3007`), and single-request navigation, references, and rename identify definitions by `DefId` / `DefKind` (`REQ-3008`), while stored indexes and client round-trips serialize `SymbolId`. `DefId` carries `TypeId`, positional `MemberId.index` / `TypeParam.index`, and `FunctionLoc` (`ItemLoc` + `member_index`) rather than `FileAstId` directly: it stays stable across body-only incremental edits (`REQ-8361`), whereas structural member or type-parameter insertions shift positional indices and cross-edit/persistent identity is owned by `SymbolId`.
+
+- **Why `DefId` is not Salsa-interned**: `DefId<'db>` is a plain struct deriving `Clone, PartialEq, Eq, Hash` rather than `#[salsa::interned]` because `DefKind<'db>` already wraps Salsa-interned handles (`TypeId<'db>`, `FunctionLoc<'db>`) or small keys (`u32`, `u16`, `BindingId`); adding a second Salsa interning table adds indirection and table overhead for marginal benefit even though Salsa supports interning lifetime-parameterized types (as `vlie-types` does for `Type<'db>`). Because `DefId` is not interned, equality and hashing compare `DefKind` structurally, every `DefKind` variant must derive `PartialEq, Eq, Hash`, and `size_of::<DefId>` stays `<= 16` bytes (enforced in `crates/vlie-hir/src/tests.rs`).
+- **Revision-local `DefKind::Local`**: `DefKind::Local` is scoped to a single `inference` revision (`REQ-2621`) because re-lowering a body can renumber `BindingId` indices. Storing or comparing a `DefKind::Local` beyond the inference revision (and Salsa-tracked queries directly invalidated by that body's `function_body`/`inference`) that produced it is a defect; persistent and cross-request structures (`SymbolId`, `FileUsages`) exclude `DefKind::Local`.
+
+### Cross-language presentation
+
+At the declaration boundary and language-view adapters, declarations adapt to the calling language (`REQ-3005`). Kotlin callers always read `SourceView::Declared`, so `jvm_projection` applies strictly to Java callers.
+
+| Source or bytecode construct                  | Other-language view                                                                                                                                                                    | Owning mechanism                                                             |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Kotlin property `foo`                         | Java getter `getFoo` / setter `setFoo` (or static/instance field for `const`, `@JvmField`, `lateinit`, and companion backing fields)                                                   | `vlie-def::jvm_projection` + `jvm_names`                                     |
+| Kotlin `object` / `companion object`          | Java `final` class with `public static final INSTANCE` field; outer class gains `Companion` (or named) static field, `const`/`@JvmField` static fields, and `@JvmStatic` static copies | `vlie-def::jvm_projection`                                                   |
+| Kotlin top-level functions and properties     | Static members of synthetic `FileKt` (or `@file:JvmName` / `@file:JvmMultifileClass`) facade class                                                                                     | `vlie-def::jvm_projection`, `source_facade_classes`, `SourceFacadeDecl`      |
+| Kotlin `@JvmOverloads` functions/constructors | Additional overloaded Java methods/constructors appended after Kotlin slots                                                                                                            | `vlie-def::jvm_projection`                                                   |
+| Kotlin `suspend` functions                    | Projected with a trailing `kotlin.coroutines.Continuation<? super R>` parameter and `java.lang.Object` return type                                                                     | `vlie-def::jvm_projection`                                                   |
+| Kotlin types read from Java                   | Non-null primitives unboxed (`Int` → `int`), nullable/type-arg primitives boxed (`Integer`), mapped collections (`kotlin.collections.List` → `java.util.List`), `Nothing` → `Void`     | `vlie-def::jvm_projection` + `vlie-infer::java_view`                         |
+| Java field / getter-setter read from Kotlin   | Java field exposed as property; Java getter/setter pairs exposed as synthetic properties; JVM primitives viewed as Kotlin primitive classes (`int` → `kotlin.Int`)                     | `vlie-infer::kotlin_view`, `vlie-resolve`, `vlie-infer`                      |
+| Java platform type (`T`)                      | Flexible type (`T!`) carrying `Nullability::Unknown`, normalized across 9 nullability annotation families                                                                              | `vlie-types::nullability` + `vlie-types::mapping`, `vlie-stubs::nullability` |
+| Compiled Kotlin library properties            | `MemberKind::Property` decoded from `@kotlin.Metadata` and linked to accessors and backing field                                                                                       | `vlie-stubs::kotlin_metadata` (`REQ-9890`)                                   |
+
+Key `jvm_projection` invariants:
+
+- **Slot preservation**: Kotlin classes keep their `ItemLoc` and existing members keep their slot indices. When a Kotlin member has no JVM member at its own slot (such as a companion `@JvmField` lifted to the outer class, an annotation constructor, or a `typealias`), `jvm_projection` places a hidden `MemberItem::Initializer` placeholder in that slot so subsequent member indices never shift. Kotlinc-generated extras (setters, static copies, overloads, `INSTANCE`/companion fields, and file facades) are appended after the class's Kotlin members, carrying the originating Kotlin `FileAstId`. `vlie_def::declared_member` maps any JVM-view member index back to its declared-view `DeclaredMember` for navigation, references, hover, and rename.
+- **`MethodTypeParams` indexing**: `DeclOrigin::MethodTypeParams` always indexes the Kotlin `ItemTree` (via `vlie_def::method_type_param_owner` / `declared_member_loc`), even for appended or facade methods produced by `jvm_projection`.
+- **Single-file `TypeMapper` shadowing**: Unqualified names such as `Int` or `List` map via Kotlin default imports unless shadowed by a class or `typealias` declared in the same file or by an explicit import. Because `jvm_projection` operates per file, a same-package class in another file sharing a Kotlin built-in's name can be misread as the built-in. Types left to inference remain unwritten in the projection and are mapped by `vlie_infer::java_view::kotlin_type_for_java`.
+
+### Annotation-processor plugins (Java)
+
+Java annotation-processor member synthesis is implemented via bundled and in-project Starlark extensions (`REQ-8491`, `REQ-8492`):
+
+- **Runtime and sources:** `vlie-starlark` loads manifest-driven extensions (`vlie-extension.toml` + `.star`, checked against `API_VERSION`) from bundled sources (`extensions/lombok/`, compiled into the binary) and project-local `.vlie/extensions/`, enforcing a deterministic statement budget and 10 MB heap cap.
+- **Declaration augmentation:** `vlie_def::extensions::java_declarations(db, file)` runs enabled plugins on each Java class's `ItemTree` (never mutating the CST; `REQ-8492`), appends synthetic members after source members to preserve source slot indices, supports source modifier/field-type/annotation updates, and records `SyntheticMember` (origin, cause `FileAstId` for go-to-definition, `PluginConstructorInit` for definite-assignment checking, and `Constant` values for `@FieldNameConstants`), `ClassFact` (`SneakyThrows`, `ExtensionMethods`, `ReportUses`, `Delegate`), `ExtensionReport` (`J33059`/`J33060`), and `ExtensionFailure` (`J33058`).
+- **Activation:** A plugin runs on a Java file when not listed in `[extensions].disable` and either listed in `[extensions].enable`, marked `always = true`, or its declared `javax.annotation.processing.Processor` service provider is present on the file's processor path or classpath (unless `-proc:none` is active).
+- **Visibility:** `source_declarations`, `declarations_in`, `type_decl`, and method type-parameter lookups all read Java files through `java_declarations`, so resolution, inference, flow, semantic checks, completion, and navigation see synthetic members uniformly. Kotlin files bypass `java_declarations`.
+
+### Persistence and caching
+
+Declaration and index persistence uses `vlie-store` (LMDB via `heed`, `rkyv` payloads with 8-byte xxHash3 checksums, per-table version prefixes retaining the 4 most recent versions, and atomic write transactions; `SPC-0175`):
+
+| Data                                                                                              | Current storage and lifecycle                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Library `ClassStub`                                                                               | Persisted in the library LMDB store (`Table::Stubs`, format v55) keyed by archive hash + class path via `vlie-stubs::disk_cache`                                                                                                                        |
+| Library archive class index (`JarClassIndex`)                                                     | Persisted in the library LMDB store (`Table::DeclIndex`) keyed by content hash and optional target release                                                                                                                                              |
+| Source `ItemTree`                                                                                 | Persisted in the workspace LMDB store (`.vlie/cache/index`, `Table::ItemTree`, format v15) via `vlie-def::persist::ItemTreeIndex`; probed in one read transaction on startup and decoded lazily in `item_tree(db, file)` only when content hash matches |
+| Per-file IDE indexes (`FileSymbols`, `WordFilter`, `TrigramSet`, `DeclarationHash`, `FileUsages`) | Persisted in the workspace LMDB store (`Table::Symbols`, `Table::WordIndex`, `Table::Trigrams`, `Table::DeclarationHash`, `Table::Usage`) via `vlie-def::persist::PerFileIndex`                                                                         |
+| Workspace type index (`workspace_type_index`)                                                     | Interns names from `Table::TypeIndex` after dropping the read transaction. A miss derives the names from the item tree.                                                                                                                                 |
+| Workspace symbol FST (`UnitIndex`)                                                                | Built per module (`SymbolUnit`) in memory from persisted `file_symbols` (`vlie-service::workspace_symbols`)                                                                                                                                             |
+| Library source navigation                                                                         | Implemented via `vlie-service::library` (`vlie-lib:` URIs): reads source from sibling source JARs / JDK `src.zip` when available, or renders a Java/Kotlin stub from `ClassStub`                                                                        |
+
+### Closed `TypeDeclKind`, structural per-class backdating, and facade index
+
+- **Closed `TypeDecl` / `TypeDeclKind`:** Declarations dispatch through the value type `TypeDecl` wrapping the closed 7-variant `enum TypeDeclKind` (`Source`, `Bytecode`, `KotlinBuiltin`, `Facade`, `Error`, `MethodTypeParams`, `BytecodeMethodTypeParams`) rather than `Arc<dyn DeclProvider>` trait objects, enabling structural `PartialEq` comparison.
+- **Per-class backdating:** `SourceTypeDecl` stores its own `Arc<ClassItem>`, enclosing class FQN/kind metadata, and `file_header(db, file)` (package + imports only) instead of the whole file's `ItemTree`, allowing Salsa to backdate `type_decl(B)` and `supertypes_in_view(B)` when an edit leaves class `B`'s slice unchanged.
+- **Compact `MemberIndex` & property mutability:** `MemberIndex::by_name` and `by_index` store indices into `Arc<[MemberDecl]>` (avoiding duplicate member storage), and `MemberDeclKind::Property` carries `is_var` uniformly for both source and bytecode declarations.
+- **Classpath facade index:** `classpath_facade_members(db, package)` builds a tracked sorted table of public static file-facade members per package from `@Metadata` for O(log N) binary-search lookup.
+
+## Failure paths
+
+Malformed inputs, unresolved symbols, and missing classpath entries degrade gracefully via error sentinel values and targeted diagnostics without panicking. Salsa cancellation unwinds cleanly across query boundaries, and isolated unit panics are caught at the analysis driver boundary.

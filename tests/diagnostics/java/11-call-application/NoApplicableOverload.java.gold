@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8b35be72515a1acd compiler.err.cant.apply.symbols(-,kindname.method)@2:93
+class A {} class B {} class T { static void f(int x) {} static void f(A a) {} void g(B b) { f(b); } }
+                                                                                         // ^^^^ J11002 every-overload-rejects-argument
+
+## Diagnostics
+  (count: 1)
+J11002    NoApplicableOverload                 No suitable method 'f' found for 'f(B)'. Adjust the argument types, or add a matching overload.  2:93..2:97    "f(b)"

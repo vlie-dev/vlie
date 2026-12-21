@@ -1,0 +1,256 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Simple names used in a scope, including negative answers. A body with
+//! many nested declarations pays for the uses in each scope only. Copying
+//! the whole visible environment at each declaration would be quadratic.
+
+use std::sync::Arc;
+
+use rustc_hash::{FxHashMap, FxHashSet};
+use smallvec::{SmallVec, smallvec};
+use smol_str::SmolStr;
+use vlie_hir::{BodyWithSourceMap, Expr, FunctionLoc, ScopeIdx};
+use vlie_salsa::{Db, Language};
+
+use crate::import_map::{FileImportMap, file_import_map};
+use crate::types::{Namespace, ResolvedName};
+
+use super::{
+    InnerClassSupertypes, anonymous_class_scope, enclosing_class_members,
+    resolve_name_via_import_map, shared, walk_implicit_receivers, walk_scope_tower_locals,
+};
+
+type Names<'db> = SmallVec<[ResolvedName<'db>; 1]>;
+type Uses<'db> = FxHashMap<ScopeIdx<'db>, FxHashSet<SmolStr>>;
+type Answers<'db> = FxHashMap<SmolStr, Answer<'db>>;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Mode {
+    Visible(Namespace),
+    Any(Namespace),
+    JavaCallee,
+}
+
+impl Mode {
+    fn namespace(self) -> Namespace {
+        match self {
+            Self::Visible(ns) | Self::Any(ns) => ns,
+            Self::JavaCallee => Namespace::Value,
+        }
+    }
+
+    fn check_access(self) -> bool {
+        !matches!(self, Self::Any(_))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Answer<'db> {
+    Local(vlie_hir::BindingId<'db>),
+    /// A conditional local is judged at the use. Caller-supplied inner
+    /// supertypes also take precedence over these reusable layers.
+    Outer {
+        conditional: bool,
+        names: Names<'db>,
+    },
+}
+
+pub(super) fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
+    if let Some(cap) = budget.capacity(128, 8) {
+        body_uses::set_lru_capacity(db, cap);
+    }
+    if let Some(cap) = budget.capacity(1024, 64) {
+        scope_answers::set_lru_capacity(db, cap);
+    }
+}
+
+// SAFETY: Foreign arena indices are owned integers. The map contains only
+// these indices and owned names, with structural equality for backdating.
+#[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
+fn body_uses<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Uses<'db>> {
+    let body = vlie_hir::function_body(db, func);
+    let mut uses = Uses::default();
+    for (id, expr) in body.body.exprs.iter() {
+        let name = match expr {
+            Expr::Path(path) => path.segments.first(),
+            Expr::Call {
+                receiver: None,
+                method_name,
+                ..
+            } => Some(method_name),
+            _ => None,
+        };
+        if let Some(name) = name {
+            let scope = body
+                .scopes
+                .expr_scopes
+                .get(&id)
+                .copied()
+                .unwrap_or(body.scopes.root);
+            uses.entry(scope).or_default().insert(name.clone());
+        }
+    }
+    Arc::new(uses)
+}
+
+// SAFETY: Scope and binding indices are owned integers from the body
+// addressed by func. Answers retain only these, interned handles and owned
+// names. Neither conditional pattern evaluation nor inference enters here.
+#[salsa::tracked(lru = 1024, returns(clone), unsafe(non_salsa_values))]
+fn scope_answers<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    scope: ScopeIdx<'db>,
+    mode: Mode,
+) -> Arc<Answers<'db>> {
+    let uses = body_uses(db, func);
+    let Some(names) = uses.get(&scope) else {
+        return Arc::default();
+    };
+    let Some(file) = db.lookup_file(func.file(db)) else {
+        return Arc::default();
+    };
+    let body = vlie_hir::function_body(db, func);
+    let imports = file_import_map(db, file);
+    let lookup = Lookup {
+        db,
+        func,
+        body: &body,
+        scope,
+        imports: &imports,
+        mode,
+    };
+    Arc::new(
+        names
+            .iter()
+            .map(|name| (name.clone(), lookup.prepare(name)))
+            .collect(),
+    )
+}
+
+pub(super) struct Lookup<'a, 'db> {
+    pub(super) db: &'db dyn Db,
+    pub(super) func: FunctionLoc<'db>,
+    pub(super) body: &'a BodyWithSourceMap<'db>,
+    pub(super) scope: ScopeIdx<'db>,
+    pub(super) imports: &'a FileImportMap<'db>,
+    pub(super) mode: Mode,
+}
+
+impl<'db> Lookup<'_, 'db> {
+    pub(super) fn resolve(
+        &self,
+        name: &str,
+        supertypes: &dyn InnerClassSupertypes<'db>,
+    ) -> Names<'db> {
+        let db = self.db;
+        let _span =
+            vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::Resolution);
+        crate::counters::NAMES_RESOLVED.incr();
+        // Constant evaluation and temporary scope views may supply their
+        // own arenas. A numeric scope alone cannot identify its owner.
+        let cached = db
+            .lookup_file(self.func.file(db))
+            .filter(|&file| {
+                std::ptr::eq(self.imports, file_import_map(db, file).as_ref())
+                    && std::ptr::eq(self.body, vlie_hir::function_body(db, self.func).as_ref())
+            })
+            .and_then(|_| {
+                scope_answers(db, self.func, self.scope, self.mode)
+                    .get(name)
+                    .cloned()
+            });
+        // Synthesized names need not occur in the HIR.
+        let (conditional, names) = match cached.unwrap_or_else(|| self.prepare(name)) {
+            Answer::Local(binding) => return smallvec![ResolvedName::Local(binding)],
+            Answer::Outer { conditional, names } => (conditional, names),
+        };
+        if conditional {
+            let locals =
+                walk_scope_tower_locals(db, self.imports, self.func, self.body, self.scope, name);
+            if !locals.is_empty() {
+                return locals;
+            }
+        }
+        let inner = anonymous_class_scope(
+            db,
+            self.imports,
+            self.func,
+            name,
+            self.mode.check_access(),
+            supertypes,
+            &|c| self.keep(shared::filter_ns(c, self.mode.namespace())),
+        );
+        if inner.is_empty() { names } else { inner }
+    }
+
+    // JLS 6.5.7.1 separates method lookup from variables at every layer.
+    fn keep(&self, candidates: Names<'db>) -> Names<'db> {
+        if self.mode == Mode::JavaCallee {
+            shared::filter_callable(self.db, self.imports.file, candidates)
+        } else if self.mode.namespace() != Namespace::Type
+            && self.imports.language == Language::Java
+        {
+            shared::filter_variables(self.db, self.imports.file, candidates)
+        } else {
+            candidates
+        }
+    }
+
+    fn prepare(&self, name: &str) -> Answer<'db> {
+        let ns = self.mode.namespace();
+        let scopes = &self.body.scopes;
+        let mut conditional = false;
+        if ns != Namespace::Type
+            && self.mode != Mode::JavaCallee
+            && let Some((declaring, binding)) = scopes.bindings_named(self.scope, name).next()
+        {
+            if scopes.scopes[declaring].introduced_by.is_none() {
+                return Answer::Local(binding);
+            }
+            conditional = true;
+        }
+        Answer::Outer {
+            conditional,
+            names: self.outer(name),
+        }
+    }
+
+    fn outer(&self, name: &str) -> Names<'db> {
+        crate::counters::NONLOCAL_LOOKUPS.incr();
+        let db = self.db;
+        let ns = self.mode.namespace();
+        let access = self.mode.check_access();
+        if self.imports.language != Language::Java && ns != Namespace::Type {
+            let found = walk_implicit_receivers(
+                db,
+                self.imports,
+                self.func,
+                self.body,
+                self.scope,
+                name,
+                access,
+            );
+            let found = self.keep(shared::filter_ns(found, ns));
+            if !found.is_empty() {
+                return found;
+            }
+        }
+        let members = enclosing_class_members(db, self.func, name, access, &|c| {
+            self.keep(shared::filter_ns(c, ns))
+        });
+        if !members.is_empty() {
+            return members;
+        }
+        resolve_name_via_import_map(
+            db,
+            self.imports,
+            self.func.file(db),
+            name,
+            ns,
+            access,
+            &|c| self.keep(c),
+        )
+    }
+}

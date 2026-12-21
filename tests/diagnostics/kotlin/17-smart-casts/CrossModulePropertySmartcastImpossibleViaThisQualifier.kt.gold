@@ -1,0 +1,14 @@
+## Source
+class Failure : Throwable() {
+    fun source(): Throwable {
+        if (this.cause != null) {
+            return this.cause
+                // ^^^^^^^^^^ K17007
+        }
+        return this
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K17007    KCrossModulePropertySmartcastImpossible  Smart cast to 'Throwable' is impossible because 'cause' is a property declared in a separately-compiled module, which could change independently. Copy it to a local 'val' first, then use that.  4:20..4:30    "this.cause"

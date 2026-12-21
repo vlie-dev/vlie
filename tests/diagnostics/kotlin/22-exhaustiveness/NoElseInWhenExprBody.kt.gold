@@ -1,0 +1,10 @@
+## Source
+fun classify(n: Int): String = when {
+                            // ^^^^ K22006
+    n > 0 -> "pos"
+    n < 0 -> "neg"
+}
+
+## Diagnostics
+  (count: 1)
+K22006    KNoElseInWhen                        A 'when' used as an expression must be exhaustive. This subjectless 'when' needs an 'else' branch.  1:32..1:36    "when"

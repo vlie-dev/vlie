@@ -1,0 +1,20 @@
+## Source
+//! tests: J09010 record-pattern-that-infers-nothing
+//! xlint: rawtypes
+//! verdict: javac 25.0.5 reject h=b08521d68a34473a compiler.err.pattern.type.cannot.infer@10:30 compiler.warn.raw.class.use@10:30
+class Patterns {
+    interface Shape<T> { }
+
+    record Measure<T extends Number>() implements Shape<T> { }
+
+    void run(Shape<String> shape) {
+        if (shape instanceof Measure()) { }
+//~^ J09010 record-pattern-that-infers-nothing
+//~^^ J10008 argument-outside-bound
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J10008    PatternTypeCannotInfer               The type arguments of record pattern 'Measure' can't be inferred from the type it matches. Write them out, or match a type they fit.  10:30..10:39  "Measure()"
+J09010    RawTypeUse                           Generic type 'Patterns.Measure' is used raw, without type arguments. Give its type arguments, or '<?>' when any will do.  10:30..10:39  "Measure()"

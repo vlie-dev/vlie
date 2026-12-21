@@ -1,0 +1,9 @@
+## Source
+class Extending : SomeUnknownExternalType() {
+               // ^^^^^^^^^^^^^^^^^^^^^^^ K06001
+    override fun handle() {}
+}
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'SomeUnknownExternalType' in type position. Import the type, add the dependency, or correct the name.  1:19..1:42    "SomeUnknownExternalType"

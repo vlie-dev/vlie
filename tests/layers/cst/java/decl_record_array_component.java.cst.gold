@@ -1,0 +1,39 @@
+## Source
+record Matrix(int rows[], int cols[]) {}
+
+## CST
+SOURCE_FILE
+  RECORD_DECL
+    MODIFIER_LIST
+    IDENT "record"
+    NAME
+      WHITESPACE " "
+      IDENT "Matrix"
+    PARAM_LIST
+      L_PAREN "("
+      RECORD_COMPONENT
+        PRIMITIVE_TYPE
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "rows"
+        DIMENSIONS
+          L_BRACKET "["
+          R_BRACKET "]"
+      COMMA ","
+      RECORD_COMPONENT
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "cols"
+        DIMENSIONS
+          L_BRACKET "["
+          R_BRACKET "]"
+      R_PAREN ")"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"

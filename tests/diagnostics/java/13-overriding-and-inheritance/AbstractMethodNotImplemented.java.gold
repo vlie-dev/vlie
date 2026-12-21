@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f6ea40f42137b103 compiler.err.does.not.override.abstract@2:41
+abstract class A { abstract void m(); } class B extends A {}
+                                     // ^^^^^^^ J13008 abstract-class-method
+
+## Diagnostics
+  (count: 1)
+J13008    AbstractMethodNotImplemented         'B' is not abstract and does not override abstract method 'm' in 'A'. Implement 'm', or declare 'B' abstract.  2:41..2:48    "class B"

@@ -1,0 +1,346 @@
+---
+artifact: requirements
+topic: cst-and-ast
+revised: 2026-12-20
+---
+
+# CST And AST requirements
+
+## REQ-1770
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+Every source byte MUST appear in exactly one leaf of the CST, in both full and diet parses, so the tree's text equals the source.
+
+## REQ-1771
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+`TreeSink` MUST attach each trivia token (whitespace, newline, comment) as leading trivia of the next meaningful token.
+
+## REQ-1772
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+When the root node closes, `TreeSink` MUST attach the trivia remaining at the end of the file to the root.
+
+## REQ-1773
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+Each parse diagnostic `TreeSink` materializes MUST span the next non-trivia token after its start offset, or be zero-length at EOF.
+
+## REQ-1774
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+Every identifier token in the CST MUST sit inside a single-token `NAME` or `NAME_REF` node (`KT_NAME` or `KT_NAME_REF` in Kotlin), `NAME` for a declared or bound name and `NAME_REF` for a use.
+
+## REQ-1775
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+A dotted name MUST appear in the CST as a flat `NameRef ('.' NameRef)*` sibling sequence, with no outer node wrapping the whole path.
+
+## REQ-1776
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+A Java variable declaration MUST yield one `DECLARATOR` node per declared variable, the first included, each holding its own name, dimensions, and initializer.
+
+## REQ-1777
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+`SyntaxKind` MUST NOT declare a node kind that the parser never produces, so consumers never wait for nodes that never arrive.
+
+## REQ-1778
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Diet parse MUST parse `package-info.java` and `module-info.java` in full.
+
+## REQ-1779
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Diet parse MUST keep the expression text of Java and Kotlin annotation arguments, including Kotlin `@file:` annotations.
+
+## REQ-1780
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Diet parse MUST keep the initializer expression of a Java static final field and of a Kotlin `const val`.
+
+## REQ-1781
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+`TreeSink` MUST build the Rowan green tree and the parse diagnostics from the parser event stream and the raw token list alone.
+
+## REQ-1800
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+The files `crates/vlie-parser/src/ast/java/generated.rs` and `crates/vlie-parser/src/ast/kotlin/generated.rs` MUST NOT be edited by hand; a change goes into the `.ungram` grammar and the files are regenerated with `cargo xtask codegen`.
+
+## REQ-1801
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+A typed AST wrapper, or the `SyntaxNode` inside it, MUST NOT be stored in a Salsa-tracked struct or returned from a tracked query; only stable data such as `AstPtr`, `CstPtr`, text, ranges, and owned `ItemTree` data crosses the boundary.
+
+## REQ-1802
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+The AST generator MUST NOT emit a `*_token()` accessor for a punctuation token that occurs more than once in its grammar rule.
+
+## REQ-1803
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+The AST generator MUST emit a `*_token()` accessor for every keyword slot in a grammar rule.
+
+## REQ-1804
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+The AST generator MUST emit a positional accessor such as `lhs()` or `then_branch()` only when no preceding optional or repeated slot of the same type can shift the child's index.
+
+## REQ-1805
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+When a node names a positional element of type `T`, the AST generator MUST NOT also emit a bulk list accessor over all `T` children of that node.
+
+## REQ-1806
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+Typed AST accessor method names MUST omit the language prefix (`KtClassDecl::name()`, not `kt_name()`), while wrapper type names keep their `Kt` prefix.
+
+## REQ-1807
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+A typed AST accessor whose name collides with a Rust keyword MUST take a trailing underscore (`type` becomes `type_()`), so the singular and plural forms share one stem.
+
+## REQ-1808
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+Expression and statement lowering MUST keep the source pointer of an operand or body that recovery wrapped in an `ERROR` node, for `BinaryExpr` operands, call arguments, and `if`, `while`, and `do` bodies.
+
+## REQ-1809
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-parser/tests/it/main.rs]
+
+When the same accessor signature appears on two or more node types, the AST generator MUST expose it through a shared `Has*` trait implemented by each of those types.
+
+## REQ-1860
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+A syntax-analysis check MUST NOT change the shape of the CST it reads.
+
+## REQ-1861
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+A syntax-analysis check MUST NOT call a Salsa tracked query, because checks run inside a Salsa query and a hidden dependency breaks invalidation.
+
+## REQ-1862
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+The output of one syntax-analysis check MUST NOT affect the output of another.
+
+## REQ-1863
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Syntax analysis MUST return the same sorted diagnostics every time it runs on the same CST.
+
+## REQ-1864
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+
+`run_checks` MUST stop collecting diagnostics once it has accumulated 100 for a file.
+
+## REQ-1865
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+
+`run_checks` MUST return its diagnostics sorted by `(range.start(), code)`.
+
+## REQ-1866
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Syntax-analysis checks MUST decide from the finished CST alone, without name resolution or type information.
+
+## REQ-1867
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+
+`run_checks` MUST run every check for a file within a single pre-order traversal of its CST.
+
+## REQ-1912
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Java `break` or `continue` carries a label, the syntax analysis MUST NOT report J19001 or J19003 for it; a labeled `break` or `continue` that crosses a switch expression reports J19002 or J19004 instead, a `continue` whose label names a non-loop statement reports J19009, and an undefined label reports J06002.
+
+## REQ-1950
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Kotlin `break`, `continue`, or `return` carries a label (`break@label`), the syntax analysis MUST NOT report K19001, K19002, or K19003 for it.
+
+## REQ-7080
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-corpus/src/main.rs]
+
+`vlie check` and the LSP server MUST NOT start a JVM.
+
+## REQ-7091
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-corpus/src/corpus/check_common.rs]
+
+The xtask corpus commands MUST detect each file's language from its extension, `.java` as Java, `.kt` as Kotlin and `.kts` as KotlinScript, which they skip as unsupported, and report the language on each file result.
+
+## REQ-7605
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+The CST validator MUST NOT panic on any input tree.

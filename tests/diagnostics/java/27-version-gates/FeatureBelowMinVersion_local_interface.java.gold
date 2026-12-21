@@ -1,0 +1,13 @@
+## Source
+//! release: 15
+//! verdict: javac 25.0.5 reject h=d1ee91e2172a7b8e compiler.err.intf.not.allowed.here@5:9
+class Locals {
+    void local() {
+        interface Shape { }
+//~^ J27014 local-interface-below-release-16
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J27014    JFeatureBelowMinVersion              A local enum, record or interface requires Java 16 or newer. Raise the release, or rewrite the code without it.  5:9..5:24     "interface Shape"

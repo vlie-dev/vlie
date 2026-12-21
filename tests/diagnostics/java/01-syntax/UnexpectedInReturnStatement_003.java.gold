@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=0d6f7cc792e2c402 compiler.err.illegal.start.of.expr@2:35
+class Foo { Object bar() { return @Override null; } }
+                               // ^ J01043 annotation-before-value
+
+## Diagnostics
+  (count: 1)
+J01043    JUnexpectedInReturnStatement         This token cannot appear in a return statement. Fix or remove the return expression.  2:35..2:36    "@"

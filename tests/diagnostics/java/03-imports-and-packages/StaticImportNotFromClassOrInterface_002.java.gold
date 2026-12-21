@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=ef3fdb4aaf21ea3f compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:19
+import static java.io.*;
+//~^ J03006 static-on-demand-from-jdk-package
+class C {}
+
+## Diagnostics
+  (count: 1)
+J03006    StaticImportNotFromClassOrInterface  Static imports may only reference classes and interfaces, and 'java.io' names neither. Use a regular import, or static-import from a type.  2:1..2:25     "import static java.io.*;"

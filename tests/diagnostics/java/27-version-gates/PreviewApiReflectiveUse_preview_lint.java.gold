@@ -1,0 +1,15 @@
+## Source
+//! preview: true
+//! xlint: preview
+//! tests: J27024 reflective-preview-type-with-preview-lint
+//! verdict: javac 25.0.5 accept h=3da220b95bafaa3f compiler.warn.is.preview.reflective@8:5
+import javax.lang.model.util.ElementScannerPreview;
+
+class R {
+    ElementScannerPreview<Void, Void> scanner;
+    //~^ J27024 reflective-preview-type-with-preview-lint
+}
+
+## Diagnostics
+  (count: 1)
+J27024    PreviewApiReflectiveUse              'javax.lang.model.util.ElementScannerPreview' is a reflective preview API, which may change or go away in a future release. Avoid it where a final API serves.  8:5..8:26     "ElementScannerPreview"

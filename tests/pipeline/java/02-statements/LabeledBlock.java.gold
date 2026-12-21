@@ -1,0 +1,386 @@
+## Source
+class LabeledBlock {
+    int search(int[] xs, int target) {
+        outer: {
+            for (int i = 0; i < xs.length; i++) {
+                if (xs[i] == target) break outer;
+            }
+            return 0;
+        }
+        return 1;
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       12  "LabeledBlock"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        6  "search"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+WHITESPACE                   1  " "
+IDENT                        2  "xs"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        6  "target"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        5  "outer"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+FOR_KW                       3  "for"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "i"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+IDENT                        1  "i"
+WHITESPACE                   1  " "
+LT                           1  "<"
+WHITESPACE                   1  " "
+IDENT                        2  "xs"
+DOT                          1  "."
+IDENT                        6  "length"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+IDENT                        1  "i"
+PLUS_PLUS                    2  "++"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+IF_KW                        2  "if"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        2  "xs"
+L_BRACKET                    1  "["
+IDENT                        1  "i"
+R_BRACKET                    1  "]"
+WHITESPACE                   1  " "
+EQ_EQ                        2  "=="
+WHITESPACE                   1  " "
+IDENT                        6  "target"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+BREAK_KW                     5  "break"
+WHITESPACE                   1  " "
+IDENT                        5  "outer"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "LabeledBlock"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "search"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            ARRAY_TYPE
+              PRIMITIVE_TYPE
+                INT_KW "int"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+            NAME
+              WHITESPACE " "
+              IDENT "xs"
+          COMMA ","
+          PARAM
+            PRIMITIVE_TYPE
+              WHITESPACE " "
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "target"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LABELED_STMT
+            NAME
+              NEWLINE "\n"
+              WHITESPACE "        "
+              IDENT "outer"
+            COLON ":"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              FOR_STMT
+                NEWLINE "\n"
+                WHITESPACE "            "
+                FOR_KW "for"
+                WHITESPACE " "
+                L_PAREN "("
+                LOCAL_VAR_DECL
+                  PRIMITIVE_TYPE
+                    INT_KW "int"
+                  DECLARATOR
+                    NAME
+                      WHITESPACE " "
+                      IDENT "i"
+                    WHITESPACE " "
+                    EQ "="
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "0"
+                SEMICOLON ";"
+                BINARY_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "i"
+                  WHITESPACE " "
+                  LT "<"
+                  FIELD_ACCESS_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "xs"
+                    DOT "."
+                    NAME_REF
+                      IDENT "length"
+                SEMICOLON ";"
+                POSTFIX_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "i"
+                  PLUS_PLUS "++"
+                R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  IF_STMT
+                    NEWLINE "\n"
+                    WHITESPACE "                "
+                    IF_KW "if"
+                    WHITESPACE " "
+                    L_PAREN "("
+                    BINARY_EXPR
+                      ARRAY_ACCESS_EXPR
+                        NAME_EXPR
+                          NAME_REF
+                            IDENT "xs"
+                        L_BRACKET "["
+                        NAME_EXPR
+                          NAME_REF
+                            IDENT "i"
+                        R_BRACKET "]"
+                      WHITESPACE " "
+                      EQ_EQ "=="
+                      NAME_EXPR
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "target"
+                    R_PAREN ")"
+                    BREAK_STMT
+                      WHITESPACE " "
+                      BREAK_KW "break"
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "outer"
+                      SEMICOLON ";"
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  R_BRACE "}"
+              RETURN_STMT
+                NEWLINE "\n"
+                WHITESPACE "            "
+                RETURN_KW "return"
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "0"
+                SEMICOLON ";"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "1"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (LabeledBlock.search)
+Body {
+  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "xs" @Some(CstPtr { range: 36..44, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "target" @Some(CstPtr { range: 45..56, kind: PARAM })
+    Idx::<Binding<'_>>(2) = "i" @Some(CstPtr { range: 97..103, kind: DECLARATOR })
+  ]
+  labels: [
+    Idx::<Label>(0) = "outer"
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 36..44, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 45..56, kind: PARAM })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 97..103, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 97..103, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 119..123, kind: POSTFIX_EXPR })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(13)) @Some(CstPtr { range: 126..176, kind: IF_STMT })
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(17)) @None
+    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(14)) @None
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(19)) @None
+    Idx::<Stmt<'_>>(6) = Stmt::Expr(Idx::<Expr<'_>>(20)) @Some(CstPtr { range: 76..190, kind: FOR_STMT })
+    Idx::<Stmt<'_>>(7) = Stmt::Expr(Idx::<Expr<'_>>(22)) @Some(CstPtr { range: 190..212, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(8) = Stmt::Expr(Idx::<Expr<'_>>(23)) @None
+    Idx::<Stmt<'_>>(9) = Stmt::Expr(Idx::<Expr<'_>>(24)) @Some(CstPtr { range: 59..222, kind: LABELED_STMT })
+    Idx::<Stmt<'_>>(10) = Stmt::Expr(Idx::<Expr<'_>>(26)) @Some(CstPtr { range: 222..240, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 101..103, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["i"] }) @Some(CstPtr { range: 104..106, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["xs"] }) @Some(CstPtr { range: 108..111, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::FieldAccess(Idx::<Expr<'_>>(2), "length") @Some(CstPtr { range: 108..118, kind: FIELD_ACCESS_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::BinaryOp(Idx::<Expr<'_>>(1), Lt, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 104..118, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Path(Path { segments: ["i"] }) @Some(CstPtr { range: 119..121, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::PostIncrement(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 119..123, kind: POSTFIX_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Path(Path { segments: ["xs"] }) @Some(CstPtr { range: 147..149, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Path(Path { segments: ["i"] }) @Some(CstPtr { range: 150..151, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Index(Idx::<Expr<'_>>(7), Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 147..152, kind: ARRAY_ACCESS_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::Path(Path { segments: ["target"] }) @Some(CstPtr { range: 155..162, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::BinaryOp(Idx::<Expr<'_>>(9), Eq, Idx::<Expr<'_>>(10)) @Some(CstPtr { range: 147..162, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::Break(label: Idx::<Label>(0), value: None) @Some(CstPtr { range: 163..176, kind: BREAK_STMT })
+    Idx::<Expr<'_>>(13) = Expr::If(Idx::<Expr<'_>>(11), Idx::<Expr<'_>>(12), None) @Some(CstPtr { range: 126..176, kind: IF_STMT })
+    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 124..190, kind: BLOCK })
+    Idx::<Expr<'_>>(15) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(16) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(4)) @None
+    Idx::<Expr<'_>>(17) = Expr::If(Idx::<Expr<'_>>(16), Idx::<Expr<'_>>(15), None) @None
+    Idx::<Expr<'_>>(18) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4), Idx::<Stmt<'_>>(1)], tail: None, ) @None
+    Idx::<Expr<'_>>(19) = Expr::Loop(body: Idx::<Expr<'_>>(18), ) @Some(CstPtr { range: 76..190, kind: FOR_STMT })
+    Idx::<Expr<'_>>(20) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 76..190, kind: FOR_STMT })
+    Idx::<Expr<'_>>(21) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 209..211, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(22) = Expr::Return(value: Idx::<Expr<'_>>(21), target: None) @Some(CstPtr { range: 190..212, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(23) = Expr::Block(stmts: [Idx::<Stmt<'_>>(6), Idx::<Stmt<'_>>(7)], tail: None, ) @Some(CstPtr { range: 74..222, kind: BLOCK })
+    Idx::<Expr<'_>>(24) = Expr::Block(stmts: [Idx::<Stmt<'_>>(8)], tail: None, label: Idx::<Label>(0)) @Some(CstPtr { range: 59..222, kind: LABELED_STMT })
+    Idx::<Expr<'_>>(25) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 237..239, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(26) = Expr::Return(value: Idx::<Expr<'_>>(25), target: None) @Some(CstPtr { range: 222..240, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(27) = Expr::Block(stmts: [Idx::<Stmt<'_>>(9), Idx::<Stmt<'_>>(10)], tail: None, ) @Some(CstPtr { range: 57..246, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(27))
+}
+
+## Scopes (LabeledBlock.search)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(3) = For (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(4) = Block (parent: Idx::<ScopeData<'_>>(3), bindings: [])
+}
+
+## Inference: LabeledBlock.search
+  101..103    " 0"                  Literal             Int
+  104..106    " i"                  Path                Int
+  108..111    " xs"                 Path                Array<Int>!
+  108..118    " xs.length"          FieldAccess         Int
+  104..118    " i < xs.length"      BinaryOp            Boolean
+  119..121    " i"                  Path                Int
+  119..123    " i++"                PostIncrement       Int
+  147..149    "xs"                  Path                Array<Int>!
+  150..151    "i"                   Path                Int
+  147..152    "xs[i]"               Index               Int
+  155..162    " target"             Path                Int
+  147..162    "xs[i] == target"     BinaryOp            Boolean
+  163..176    " break outer;"       Break               Nothing
+  126..176    ""                    If                  Unit
+  124..190    " {"                  Block               Unit
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  76..190     ""                    Loop                Unit
+  76..190     ""                    Block               Unit
+  209..211    " 0"                  Literal             Int
+  190..212    ""                    Return              Nothing
+  74..222     " {"                  Block               Unit
+  59..222     ""                    Block               Unit
+  237..239    " 1"                  Literal             Int
+  222..240    ""                    Return              Nothing
+  57..246     " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

@@ -1,0 +1,236 @@
+## Source
+class ClassLiteralAssign {
+    void f() {
+        Object o1 = StoreClass.class;
+        Object o2 = int.class;
+        Object o3 = int[].class;
+    }
+}
+class StoreClass {}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       18  "ClassLiteralAssign"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        2  "o1"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                       10  "StoreClass"
+DOT                          1  "."
+CLASS_KW                     5  "class"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        2  "o2"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_KW                       3  "int"
+DOT                          1  "."
+CLASS_KW                     5  "class"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        2  "o3"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_KW                       3  "int"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+DOT                          1  "."
+CLASS_KW                     5  "class"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       10  "StoreClass"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "ClassLiteralAssign"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "f"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Object"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "o1"
+              WHITESPACE " "
+              EQ "="
+              CLASS_LITERAL_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "StoreClass"
+                DOT "."
+                CLASS_KW "class"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Object"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "o2"
+              WHITESPACE " "
+              EQ "="
+              CLASS_LITERAL_EXPR
+                PRIMITIVE_TYPE
+                  WHITESPACE " "
+                  INT_KW "int"
+                DOT "."
+                CLASS_KW "class"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Object"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "o3"
+              WHITESPACE " "
+              EQ "="
+              CLASS_LITERAL_EXPR
+                ARRAY_TYPE
+                  PRIMITIVE_TYPE
+                    WHITESPACE " "
+                    INT_KW "int"
+                  DIMENSIONS
+                    L_BRACKET "["
+                    R_BRACKET "]"
+                DOT "."
+                CLASS_KW "class"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "StoreClass"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (ClassLiteralAssign.f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "o1" @Some(CstPtr { range: 56..78, kind: DECLARATOR })
+    Idx::<Binding<'_>>(1) = "o2" @Some(CstPtr { range: 94..109, kind: DECLARATOR })
+    Idx::<Binding<'_>>(2) = "o3" @Some(CstPtr { range: 125..142, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 56..78, kind: DECLARATOR })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 94..109, kind: DECLARATOR })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 125..142, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 56..78, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(1)), mut: true) @Some(CstPtr { range: 94..109, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(2)), mut: true) @Some(CstPtr { range: 125..142, kind: DECLARATOR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::ClassLiteral(Named { qualifier: [], name: Name("StoreClass"), type_args: [], qualifier_args: [], nullable: Unknown }) @Some(CstPtr { range: 61..78, kind: CLASS_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::ClassLiteral(Primitive(Int)) @Some(CstPtr { range: 99..109, kind: CLASS_LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::ClassLiteral(Array { element: Primitive(Int) }) @Some(CstPtr { range: 130..142, kind: CLASS_LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 39..149, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (ClassLiteralAssign.f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(3) = Declaration (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(4) = Declaration (parent: Idx::<ScopeData<'_>>(3), bindings: [Idx::<Binding<'_>>(2)])
+}
+
+## Inference: ClassLiteralAssign.f
+  61..78      " StoreClass.class"   ClassLiteral        Class<StoreClass!>
+  99..109     " int.class"          ClassLiteral        Class<Integer>
+  130..142    " int[].class"        ClassLiteral        Class<Array<Int>!>
+  39..149     " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

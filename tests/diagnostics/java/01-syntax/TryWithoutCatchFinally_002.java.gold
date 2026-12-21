@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=4d252d3185913aaf compiler.err.try.without.catch.finally.or.resource.decls@2:26
+class Foo { void bar() { try { int x = 1; } } }
+                      // ^^^^^^^^^^^^^^^^^^ J01068 no-catch-finally-or-resources
+
+## Diagnostics
+  (count: 1)
+J01068    JTryWithoutCatchFinally              A 'try' block must have at least one 'catch' clause, a 'finally' clause, or a resource declaration. Add one.  2:26..2:44    "try { int x = 1; }"

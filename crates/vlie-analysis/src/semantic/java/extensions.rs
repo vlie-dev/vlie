@@ -1,0 +1,259 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the processor plugins say about a Java file's classes (ADR-0686,
+//! ADR-0687).
+//!
+//! `vlie_def::extensions::java_declarations` runs each enabled plugin on
+//! each candidate class and records a plugin that raised an error, passed
+//! its budget or returned an invalid member or fact, which then gave the
+//! class nothing (J33058, REQ-1448), and each error or warning a plugin
+//! reported as its processor would (J33059, J33060, REQ-1487, REQ-1488).
+//! This check reports each record at the name of the declaration it names.
+
+use smol_str::SmolStr;
+use vlie_common::{Diagnostic, DiagnosticKind, Language, SyntaxKind};
+use vlie_parser::SyntaxNode;
+
+use vlie_def::extensions::ClassFact;
+
+use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+
+/// J33058, J33059 and J33060 for the file's classes.
+pub struct ExtensionFailedCheck;
+
+impl SemanticCheck for ExtensionFailedCheck {
+    fn name(&self) -> &'static str {
+        "ExtensionFailedCheck"
+    }
+
+    fn codes(&self) -> &'static [DiagnosticKind] {
+        &[
+            DiagnosticKind::ExtensionFailed,
+            DiagnosticKind::ExtensionError,
+            DiagnosticKind::ExtensionWarning,
+        ]
+    }
+
+    fn visitor(&self) -> Box<dyn SemanticVisitor> {
+        Box::new(ExtensionFailedVisitor)
+    }
+}
+
+struct ExtensionFailedVisitor;
+
+/// The range of the name of the declaration `node`: its own `NAME` child,
+/// or for a field the first name below it, or the node itself.
+fn name_range(node: &SyntaxNode) -> rowan::TextRange {
+    node.children()
+        .find(|c| c.kind() == SyntaxKind::NAME)
+        .or_else(|| node.descendants().find(|c| c.kind() == SyntaxKind::NAME))
+        .map_or_else(|| node.text_range(), |name| name.text_range())
+}
+
+impl SemanticVisitor for ExtensionFailedVisitor {
+    fn interested_kinds(&self) -> &'static [SyntaxKind] {
+        &[]
+    }
+
+    fn visit(&mut self, _node: &SyntaxNode, _cx: &SemanticContext<'_>, _out: &mut Vec<Diagnostic>) {
+    }
+
+    fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        let enabled = |kind: DiagnosticKind| {
+            let on = cx.check_enabled(kind);
+            if on {
+                vlie_common::counters::record_check(kind);
+            }
+            on
+        };
+        let failed = enabled(DiagnosticKind::ExtensionFailed);
+        let errors = enabled(DiagnosticKind::ExtensionError);
+        let warnings = enabled(DiagnosticKind::ExtensionWarning);
+        let db = cx.db();
+        let decls = vlie_def::extensions::java_declarations(db, cx.file());
+        let uses: Vec<Use<'_>> = decls
+            .facts()
+            .iter()
+            .filter_map(|f| match &f.fact {
+                ClassFact::ReportUses {
+                    name,
+                    message,
+                    error,
+                } if if *error { errors } else { warnings } => Some(Use {
+                    class: f.class_id,
+                    extension: &f.extension,
+                    name,
+                    message,
+                    error: *error,
+                }),
+                _ => None,
+            })
+            .collect();
+        if decls.failures().is_empty() && decls.reports().is_empty() && uses.is_empty() {
+            return;
+        }
+        let root = cx.cst_root();
+        for failure in decls.failures().iter().filter(|_| failed) {
+            let Some(node) = vlie_def::declaration_node(&root, failure.class, Language::Java)
+            else {
+                continue;
+            };
+            out.push(Diagnostic::with_args(
+                DiagnosticKind::ExtensionFailed,
+                name_range(&node),
+                [
+                    failure.extension.clone(),
+                    failure.class_name.clone(),
+                    SmolStr::new(&failure.message),
+                ],
+            ));
+        }
+        let shown = |r: &&vlie_def::extensions::ExtensionReport| {
+            if r.error { errors } else { warnings }
+        };
+        for report in decls.reports().iter().filter(shown) {
+            let Some(node) = vlie_def::declaration_node(&root, report.at, Language::Java) else {
+                continue;
+            };
+            let kind = if report.error {
+                DiagnosticKind::ExtensionError
+            } else {
+                DiagnosticKind::ExtensionWarning
+            };
+            // A processor reports at the annotation that asked for the
+            // feature when the plugin names one, else on a field at its name
+            // and on another declaration where its modifiers start, as
+            // javac's `proc.messager` positions show.
+            let annotation = report
+                .annotation
+                .and_then(|index| annotations_of(&node).nth(index as usize));
+            let range = match annotation {
+                Some(a) => a.text_range(),
+                None if node.kind() == SyntaxKind::FIELD_DECL => name_range(&node),
+                None => node
+                    .children()
+                    .find(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
+                    .map_or_else(|| name_range(&node), |m| m.text_range()),
+            };
+            out.push(Diagnostic::with_args(
+                kind,
+                range,
+                [report.extension.clone(), SmolStr::new(&report.message)],
+            ));
+        }
+        if !uses.is_empty() {
+            report_uses(cx, &root, &uses, out);
+        }
+    }
+}
+
+/// A plugin's request to report each use of a name in one class's bodies
+/// (ADR-0688, REQ-1490).
+struct Use<'a> {
+    class: vlie_def::FileAstId,
+    extension: &'a SmolStr,
+    name: &'a SmolStr,
+    message: &'a str,
+    error: bool,
+}
+
+/// The annotations of the declaration `node`, in source order.
+fn annotations_of(node: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
+    node.children()
+        .filter(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
+        .flat_map(|m| m.children())
+        .filter(|c| c.kind() == SyntaxKind::ANNOTATION)
+}
+
+/// The identifiers a name node writes, `lombok.val` as `["lombok", "val"]`,
+/// or `None` when it carries type arguments.
+fn written_segments(node: &SyntaxNode) -> Option<Vec<String>> {
+    if node
+        .descendants()
+        .any(|d| d.kind() == SyntaxKind::TYPE_ARG_LIST)
+    {
+        return None;
+    }
+    let segments: Vec<String> = node
+        .descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(|t| t.kind() == SyntaxKind::IDENT)
+        .map(|t| t.text().to_string())
+        .collect();
+    (!segments.is_empty()).then_some(segments)
+}
+
+/// J33059 and J33060 at each use the plugins asked to report: a local or
+/// enhanced `for` variable whose written type means a name, at its name,
+/// and an annotation meaning one on a local variable, local class or
+/// parameter, at the annotation, each in the innermost class that asked.
+fn report_uses(
+    cx: &SemanticContext<'_>,
+    root: &SyntaxNode,
+    uses: &[Use<'_>],
+    out: &mut Vec<Diagnostic>,
+) {
+    let names = vlie_def::extensions::WrittenNames::new(cx.db(), cx.file());
+    let classes: Vec<(vlie_def::FileAstId, rowan::TextRange)> = uses
+        .iter()
+        .filter_map(|u| {
+            let node = vlie_def::declaration_node(root, u.class, Language::Java)?;
+            Some((u.class, node.text_range()))
+        })
+        .collect();
+    let meaning = |node: &SyntaxNode| {
+        let segments = written_segments(node)?;
+        let segments: Vec<&str> = segments.iter().map(String::as_str).collect();
+        names.meaning(&segments)
+    };
+    let mut report = |at: &SyntaxNode, range: rowan::TextRange, name: &SmolStr| {
+        let start = at.text_range().start();
+        let Some(class) = classes
+            .iter()
+            .filter(|(_, r)| r.contains(start))
+            .min_by_key(|(_, r)| r.len())
+            .map(|(id, _)| *id)
+        else {
+            return;
+        };
+        for u in uses.iter().filter(|u| u.class == class && u.name == name) {
+            let kind = if u.error {
+                DiagnosticKind::ExtensionError
+            } else {
+                DiagnosticKind::ExtensionWarning
+            };
+            out.push(Diagnostic::with_args(
+                kind,
+                range,
+                [u.extension.clone(), SmolStr::new(u.message)],
+            ));
+        }
+    };
+    for node in root.descendants() {
+        let local_class = node.kind() == SyntaxKind::CLASS_DECL
+            && node.parent().is_some_and(|p| {
+                p.kind() != SyntaxKind::CLASS_BODY && p.kind() != SyntaxKind::SOURCE_FILE
+            });
+        let declares = matches!(
+            node.kind(),
+            SyntaxKind::LOCAL_VAR_DECL | SyntaxKind::FOR_EACH_STMT | SyntaxKind::PARAM
+        ) || local_class;
+        if !declares {
+            continue;
+        }
+        for annotation in annotations_of(&node) {
+            if let Some(name) = meaning(&annotation) {
+                report(&annotation, annotation.text_range(), &name);
+            }
+        }
+        if matches!(
+            node.kind(),
+            SyntaxKind::LOCAL_VAR_DECL | SyntaxKind::FOR_EACH_STMT
+        ) && let Some(ty) = node.children().find(|c| c.kind() == SyntaxKind::CLASS_TYPE)
+            && let Some(name) = meaning(&ty)
+        {
+            report(&node, name_range(&node), &name);
+        }
+    }
+}

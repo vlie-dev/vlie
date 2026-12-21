@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=62f11fa242c4d479 compiler.err.illegal.start.of.type@2:21
+record Bar(String s @Override) { }
+                 // ^ J01037 annotation-after-component-name
+
+## Diagnostics
+  (count: 1)
+J01037    JUnexpectedInRecordComponent         This token cannot appear in a record component. Provide a valid component type and name.  2:21..2:22    "@"

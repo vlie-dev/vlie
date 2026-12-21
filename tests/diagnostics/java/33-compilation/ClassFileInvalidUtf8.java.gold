@@ -1,0 +1,28 @@
+## Source
+//! tests: J33050 malformed-string-below-release-22
+//! release: 21
+//! compilation: J33050
+//! verdict: javac 25.0.5 accept h=3c49fc72064ff7e1 compiler.warn.invalid.utf8.in.classfile(compiler.misc.bad.utf8.byte.sequence.at,-)@0:0
+// A class file whose `SourceFile` string holds the byte 0xF8, which javac
+// reads leniently, with a warning, below source level 22.
+// ===== file: classfiles/Lib.class =====
+cafebabe00000045000f0a000200030700040c000500060100106a6176612f6c
+616e672f4f626a6563740100063c696e69743e0100032829560700080100034c
+6962010004436f646501000f4c696e654e756d6265725461626c650100016601
+000328294901000a536f7572636546696c650100084c69622e6af87661002100
+070002000000000002000100050006000100090000001d00010001000000052a
+b70001b100000001000a000000060001000000010009000b000c000100090000
+001a000100000000000204ac00000001000a000000060001000000010001000d
+00000002000e
+// ===== file: Use.java =====
+class Use {
+    int read() {
+        return Lib.f();
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33050 The class file of 'Lib' holds a string that isn't valid modified UTF-8, which this compiler reads leniently. Rebuild the library that holds it.

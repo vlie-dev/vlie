@@ -1,0 +1,361 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Watched-file and multi-view recovery integration tests (`REQ-8800`, `REQ-9906`).
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use super::document_sync::{close_doc, open_doc, publish_for, write_java_kotlin_model};
+use super::{codes, initialize};
+
+/// A module whose compilations `one` and `two` share the root `shared`, and
+/// each compile a root of their own, `only_one` and `only_two`.
+fn write_shared_model(root_path: &Path) -> (PathBuf, PathBuf, PathBuf) {
+    let shared_dir = root_path.join("shared");
+    let only_one_dir = root_path.join("only_one");
+    let only_two_dir = root_path.join("only_two");
+    std::fs::create_dir_all(root_path.join(".vlie")).unwrap();
+    std::fs::create_dir_all(&shared_dir).unwrap();
+    std::fs::create_dir_all(&only_one_dir).unwrap();
+    std::fs::create_dir_all(&only_two_dir).unwrap();
+
+    let model = json!({
+        "version": 2,
+        "modules": [{
+            "id": ":app",
+            "path": ".",
+            "source_roots": [
+                {"path": "shared", "kind": "source", "language": "java"},
+                {"path": "only_one", "kind": "source", "language": "java"},
+                {"path": "only_two", "kind": "source", "language": "java"}
+            ],
+            "compilations": [
+                {"name": "one", "source_roots": ["shared", "only_one"], "scopes": ["compile"]},
+                {"name": "two", "source_roots": ["shared", "only_two"], "scopes": ["compile"]}
+            ],
+            "dependencies": []
+        }]
+    });
+    std::fs::write(root_path.join(".vlie/project.json"), model.to_string()).unwrap();
+    (shared_dir, only_one_dir, only_two_dir)
+}
+
+/// REQ-9906, REQ-8799, REQ-8800: deleting and closing a shared source file
+/// removes every compilation view, and recreating it restores both the primary
+/// and secondary views and their `Workspace::files` membership.
+#[tokio::test]
+async fn did_close_and_recreate_restores_all_compilation_views() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root_path = workspace.path();
+    let (shared_dir, only_one_dir, only_two_dir) = write_shared_model(root_path);
+
+    let shared = shared_dir.join("Shared.java");
+    let shared_text = "class Shared extends OnlyOne {}\n";
+    let only_one = only_one_dir.join("OnlyOne.java");
+    let use_two = only_two_dir.join("UseTwo.java");
+    let use_two_text = "class UseTwo extends Shared {}\n";
+    std::fs::write(&shared, shared_text).unwrap();
+    std::fs::write(&only_one, "class OnlyOne {}\n").unwrap();
+    std::fs::write(&use_two, use_two_text).unwrap();
+
+    let root = vlie_lsp::uri::from_path(root_path).0;
+    let shared_uri = vlie_lsp::uri::from_path(&shared).0;
+    let use_two_uri = vlie_lsp::uri::from_path(&use_two).0;
+
+    let mut client = initialize(json!({
+        "rootUri": root,
+        "capabilities": {
+            "workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}
+        }
+    }))
+    .await;
+    client.indexed().await;
+
+    open_doc(&mut client, &shared_uri, "java", shared_text).await;
+    let initial_shared = publish_for(&mut client, &shared_uri, "initial shared publish").await;
+    assert!(
+        initial_shared.to_string().contains("[only in two]"),
+        "expected compilation-scoped diagnostic for secondary view: {initial_shared}"
+    );
+
+    open_doc(&mut client, &use_two_uri, "java", use_two_text).await;
+    let initial_two = publish_for(&mut client, &use_two_uri, "initial UseTwo publish").await;
+    assert_eq!(codes(&initial_two), Vec::<String>::new(), "{initial_two}");
+
+    // Delete the shared file and close it: both compilation views must leave Salsa.
+    std::fs::remove_file(&shared).unwrap();
+    close_doc(&mut client, &shared_uri).await;
+    let cleared = publish_for(&mut client, &shared_uri, "cleared shared diagnostics").await;
+    assert_eq!(codes(&cleared), Vec::<String>::new(), "{cleared}");
+
+    let syms = client
+        .request(
+            40,
+            "textDocument/documentSymbol",
+            json!({"textDocument": {"uri": shared_uri}}),
+        )
+        .await;
+    assert!(syms.get("error").is_none(), "unexpected error: {syms}");
+    assert_eq!(syms.get("result"), Some(&Value::Null), "{syms}");
+
+    let two_broken = publish_for(&mut client, &use_two_uri, "UseTwo sees Shared deleted").await;
+    assert!(
+        !codes(&two_broken).is_empty(),
+        "secondary compilation should see Shared removed: {two_broken}"
+    );
+
+    // Recreate on disk and notify watched-file Created: both views must return.
+    std::fs::write(&shared, shared_text).unwrap();
+    client
+        .notify(
+            "workspace/didChangeWatchedFiles",
+            json!({"changes": [{"uri": shared_uri, "type": 1}]}),
+        )
+        .await;
+    let two_restored = publish_for(&mut client, &use_two_uri, "UseTwo sees Shared restored").await;
+    assert_eq!(
+        codes(&two_restored),
+        Vec::<String>::new(),
+        "secondary compilation view must return to Workspace::files: {two_restored}"
+    );
+
+    open_doc(&mut client, &shared_uri, "java", shared_text).await;
+    let reopened = publish_for(&mut client, &shared_uri, "reopened shared publish").await;
+    assert!(
+        reopened.to_string().contains("[only in two]"),
+        "both compilation views must be restored on recreate: {reopened}"
+    );
+}
+
+/// REQ-8800, REQ-9930: `workspace/didChangeWatchedFiles` applies create,
+/// change, delete, and same-bytes recreate events (via both `Created` and
+/// `Modified`) for Java and Kotlin with the native fallback watcher disabled.
+#[tokio::test]
+async fn watched_files_create_modify_delete_and_recreate() {
+    let workspace = tempfile::tempdir().unwrap();
+    let (java_dir, kt_dir) = write_java_kotlin_model(workspace.path());
+    let use_j = java_dir.join("UseJava.java");
+    let dep_j = java_dir.join("DepJava.java");
+    let use_k = kt_dir.join("UseKt.kt");
+    let dep_k = kt_dir.join("DepKt.kt");
+    let use_j_text = "class UseJava extends DepJava {}\n";
+    let use_k_text = "class UseKt : DepKt()\n";
+    let dep_j_text = "class DepJava {}\n";
+    let dep_k_text = "open class DepKt\n";
+    std::fs::write(&use_j, use_j_text).unwrap();
+    std::fs::write(&use_k, use_k_text).unwrap();
+
+    let root = vlie_lsp::uri::from_path(workspace.path()).0;
+    let use_j_uri = vlie_lsp::uri::from_path(&use_j).0;
+    let use_k_uri = vlie_lsp::uri::from_path(&use_k).0;
+    let dep_j_uri = vlie_lsp::uri::from_path(&dep_j).0;
+    let dep_k_uri = vlie_lsp::uri::from_path(&dep_k).0;
+
+    // Advertise dynamic watched-file registration so the server's native
+    // fallback watcher is disabled and only LSP notifications drive updates.
+    let mut client = initialize(json!({
+        "rootUri": root,
+        "capabilities": {
+            "workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}
+        }
+    }))
+    .await;
+    client.indexed().await;
+    for (uri, lang, text) in [
+        (&use_j_uri, "java", use_j_text),
+        (&use_k_uri, "kotlin", use_k_text),
+    ] {
+        open_doc(&mut client, uri, lang, text).await;
+        let first = publish_for(&mut client, uri, "initial publish").await;
+        assert!(
+            !codes(&first).is_empty(),
+            "expected unresolved dep ({lang}): {first}"
+        );
+    }
+
+    // Create -> Modify -> Restore -> Delete -> Recreate (Created) -> Delete -> Recreate (Modified).
+    for (kind, j_body, k_body, expect_clean) in [
+        (1, Some(dep_j_text), Some(dep_k_text), true),
+        (
+            2,
+            Some("class OtherJava {}\n"),
+            Some("open class OtherKt\n"),
+            false,
+        ),
+        (2, Some(dep_j_text), Some(dep_k_text), true),
+        (3, None, None, false),
+        (1, Some(dep_j_text), Some(dep_k_text), true),
+        (3, None, None, false),
+        (2, Some(dep_j_text), Some(dep_k_text), true),
+    ] {
+        match j_body {
+            Some(body) => std::fs::write(&dep_j, body).unwrap(),
+            None => std::fs::remove_file(&dep_j).unwrap(),
+        }
+        match k_body {
+            Some(body) => std::fs::write(&dep_k, body).unwrap(),
+            None => std::fs::remove_file(&dep_k).unwrap(),
+        }
+        client
+            .notify(
+                "workspace/didChangeWatchedFiles",
+                json!({
+                    "changes": [
+                        {"uri": dep_j_uri, "type": kind},
+                        {"uri": dep_k_uri, "type": kind}
+                    ]
+                }),
+            )
+            .await;
+        for uri in [&use_j_uri, &use_k_uri] {
+            let msg = publish_for(&mut client, uri, "watched-file update republished").await;
+            assert_eq!(
+                codes(&msg).is_empty(),
+                expect_clean,
+                "kind={kind}, expect_clean={expect_clean}, msg={msg}"
+            );
+        }
+    }
+}
+
+/// REQ-8800, REQ-8799, SPC-0140: deleting a file, reopening it via `didOpen`,
+/// hitting a non-absent disk reload failure on `didClose`, and then receiving
+/// a watched deletion removes the file from VFS and Salsa rather than leaving
+/// a zombie entry behind.
+#[tokio::test]
+async fn delete_reopen_failed_reload_then_watched_delete_removes_file() {
+    let workspace = tempfile::tempdir().unwrap();
+    let (java_dir, _) = write_java_kotlin_model(workspace.path());
+    let use_j = java_dir.join("Use.java");
+    let dep_j = java_dir.join("Dep.java");
+    let use_text = "class Use extends Dep {}\n";
+    let dep_text = "class Dep {}\n";
+    std::fs::write(&use_j, use_text).unwrap();
+    std::fs::write(&dep_j, dep_text).unwrap();
+
+    let root = vlie_lsp::uri::from_path(workspace.path()).0;
+    let use_uri = vlie_lsp::uri::from_path(&use_j).0;
+    let dep_uri = vlie_lsp::uri::from_path(&dep_j).0;
+
+    let mut client = initialize(json!({
+        "rootUri": root,
+        "capabilities": {
+            "workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}
+        }
+    }))
+    .await;
+    client.indexed().await;
+
+    open_doc(&mut client, &use_uri, "java", use_text).await;
+    let initial = publish_for(&mut client, &use_uri, "initial clean publish").await;
+    assert_eq!(codes(&initial), Vec::<String>::new(), "{initial}");
+
+    // 1. Watched delete marks Dep deleted in VFS and removes it from Salsa.
+    std::fs::remove_file(&dep_j).unwrap();
+    client
+        .notify(
+            "workspace/didChangeWatchedFiles",
+            json!({"changes": [{"uri": dep_uri, "type": 3}]}),
+        )
+        .await;
+    let broken = publish_for(&mut client, &use_uri, "Use sees Dep deleted").await;
+    assert!(!codes(&broken).is_empty(), "{broken}");
+
+    // 2. Reopen Dep through an overlay, reviving it in Salsa.
+    open_doc(&mut client, &dep_uri, "java", dep_text).await;
+    let revived = publish_for(&mut client, &use_uri, "Use sees Dep revived").await;
+    assert_eq!(codes(&revived), Vec::<String>::new(), "{revived}");
+    publish_for(&mut client, &dep_uri, "Dep initial publish").await;
+
+    // 3. Make Dep unreadable on disk (directory) and close it: reload fails
+    // without deleting Dep from Salsa or marking it deleted in VFS.
+    std::fs::create_dir(&dep_j).unwrap();
+    close_doc(&mut client, &dep_uri).await;
+    publish_for(&mut client, &dep_uri, "Dep cleared diagnostics").await;
+    let kept = client
+        .request(
+            50,
+            "textDocument/documentSymbol",
+            json!({"textDocument": {"uri": dep_uri}}),
+        )
+        .await;
+    assert!(
+        kept["result"].to_string().contains("Dep"),
+        "failed reload must keep Dep live in Salsa: {kept}"
+    );
+
+    // 4. Remove the directory and deliver a watched deletion: Dep must leave
+    // VFS and Salsa, and Use must report Dep missing again.
+    std::fs::remove_dir(&dep_j).unwrap();
+    client
+        .notify(
+            "workspace/didChangeWatchedFiles",
+            json!({"changes": [{"uri": dep_uri, "type": 3}]}),
+        )
+        .await;
+    let gone = publish_for(
+        &mut client,
+        &use_uri,
+        "Use sees Dep deleted after failed reload",
+    )
+    .await;
+    assert!(!codes(&gone).is_empty(), "{gone}");
+
+    let syms = client
+        .request(
+            51,
+            "textDocument/documentSymbol",
+            json!({"textDocument": {"uri": dep_uri}}),
+        )
+        .await;
+    assert!(syms.get("error").is_none(), "unexpected error: {syms}");
+    assert_eq!(
+        syms.get("result"),
+        Some(&Value::Null),
+        "watched deletion after failed reload must remove Dep from Salsa: {syms}"
+    );
+}
+
+/// REQ-9906, REQ-8800: a source file first created after indexing in a root
+/// two compilations share, reported as created or as an untracked change,
+/// belongs to both, so its diagnostics carry the compilation that can't see
+/// a type only the other compiles.
+#[tokio::test]
+async fn a_file_created_after_indexing_in_a_shared_root_joins_every_compilation() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root_path = workspace.path();
+    let (shared_dir, only_one_dir, _) = write_shared_model(root_path);
+    std::fs::write(only_one_dir.join("OnlyOne.java"), "class OnlyOne {}\n").unwrap();
+
+    let root = vlie_lsp::uri::from_path(root_path).0;
+    let mut client = initialize(json!({
+        "rootUri": root,
+        "capabilities": {
+            "workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}
+        }
+    }))
+    .await;
+    client.indexed().await;
+
+    for (name, kind) in [("Fresh", 1), ("Later", 2)] {
+        let path = shared_dir.join(format!("{name}.java"));
+        let text = format!("class {name} extends OnlyOne {{}}\n");
+        std::fs::write(&path, &text).unwrap();
+        let uri = vlie_lsp::uri::from_path(&path).0;
+        client
+            .notify(
+                "workspace/didChangeWatchedFiles",
+                json!({"changes": [{"uri": uri, "type": kind}]}),
+            )
+            .await;
+        open_doc(&mut client, &uri, "java", &text).await;
+        let published = publish_for(&mut client, &uri, "created shared file publish").await;
+        assert!(
+            published.to_string().contains("[only in two]"),
+            "{name} (change type {kind}) must be analyzed in both compilations: {published}"
+        );
+        close_doc(&mut client, &uri).await;
+    }
+}

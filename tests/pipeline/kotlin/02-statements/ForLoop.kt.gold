@@ -1,0 +1,239 @@
+## Source
+fun sum(xs: List<Int>): Int {
+    var s = 0
+    for (x in xs) s += x
+    return s
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        3  "sum"
+L_PAREN                      1  "("
+IDENT                        2  "xs"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        4  "List"
+LT                           1  "<"
+IDENT                        3  "Int"
+GT                           1  ">"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAR_KW                    3  "var"
+WHITESPACE                   1  " "
+IDENT                        1  "s"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_FOR_KW                    3  "for"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+KT_IN_KW                     2  "in"
+WHITESPACE                   1  " "
+IDENT                        2  "xs"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+IDENT                        1  "s"
+WHITESPACE                   1  " "
+PLUS_EQ                      2  "+="
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "s"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "sum"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "xs"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "List"
+          KT_TYPE_ARG_LIST
+            LT "<"
+            KT_TYPE_PROJECTION
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "Int"
+            GT ">"
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAR_KW "var"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "s"
+        WHITESPACE " "
+        EQ "="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "0"
+      KT_FOR_STMT
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FOR_KW "for"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_PARAM
+          KT_NAME
+            IDENT "x"
+        WHITESPACE " "
+        KT_IN_KW "in"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "xs"
+        R_PAREN ")"
+        KT_BINARY_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "s"
+          WHITESPACE " "
+          PLUS_EQ "+="
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "x"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "s"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (sum)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "xs" @Some(CstPtr { range: 8..21, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "s" @Some(CstPtr { range: 29..43, kind: KT_PROPERTY_DECL })
+    Idx::<Binding<'_>>(2) = "$iter" @None
+    Idx::<Binding<'_>>(3) = "x" @Some(CstPtr { range: 53..54, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 8..21, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 29..43, kind: KT_PROPERTY_DECL })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @None
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 53..54, kind: KT_PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 29..43, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(5)), mut: false) @None
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
+    Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(7)), mut: false) @None
+    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(4)) @None
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(13)) @None
+    Idx::<Stmt<'_>>(6) = Stmt::Expr(Idx::<Expr<'_>>(14)) @Some(CstPtr { range: 43..68, kind: KT_FOR_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 41..43, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["xs"] }) @Some(CstPtr { range: 57..60, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 61..63, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 66..68, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::CompoundAssign(Idx::<Expr<'_>>(2), Add, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 61..68, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Call(recv: Idx::<Expr<'_>>(1), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(6) = Expr::LocalRef(Idx::<Binding<'_>>(2)) @None
+    Idx::<Expr<'_>>(7) = Expr::Call(recv: Idx::<Expr<'_>>(6), method: "next", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(8) = Expr::Call(recv: Idx::<Expr<'_>>(6), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(9) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(10) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(8)) @None
+    Idx::<Expr<'_>>(11) = Expr::If(Idx::<Expr<'_>>(10), Idx::<Expr<'_>>(9), None) @None
+    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4)], tail: None, ) @None
+    Idx::<Expr<'_>>(13) = Expr::Loop(body: Idx::<Expr<'_>>(12), ) @None
+    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 43..68, kind: KT_FOR_STMT })
+    Idx::<Expr<'_>>(15) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 79..81, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(16) = Expr::Return(value: Idx::<Expr<'_>>(15), target: None) @Some(CstPtr { range: 68..81, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(17) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(6)], tail: Some(Idx::<Expr<'_>>(16)), ) @Some(CstPtr { range: 27..83, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(17))
+}
+
+## Scopes (sum)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(2) = For (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(3)])
+}
+
+## Inference: sum
+  41..43      " 0"                  Literal             Int
+  57..60      " xs"                 Path                List<Int>
+  61..63      " s"                  Path                Int
+  66..68      " x"                  Path                Int
+  61..68      " s += x"             CompoundAssign      Int
+  <no range>  <?>                   Call                Iterator<Int>
+  <no range>  <?>                   LocalRef            Iterator<Int>
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  43..68      ""                    Block               Unit
+  79..81      " s"                  Path                Int
+  68..81      ""                    Return              Nothing
+  27..83      " {"                  Block               Nothing
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

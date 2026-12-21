@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=d23833a5a273d01f compiler.err.missing.ret.stmt@6:9
+class M {
+    static class Nested {
+        int missingReturn(boolean c) {
+            if (c) return 1;
+        }
+//      ^ J20003 member-class-method-falls-off
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  6:9..6:10     "}"

@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e87c049cda986111 compiler.err.expected@2:31 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@2:33
+class Foo { void bar() { do {} (x > 0); } }
+                           // ^ J01023 parenthesis-after-do-body
+//~^^ J06004
+
+## Diagnostics
+  (count: 2)
+J01023    JExpectedWhileKeyword                The keyword 'while' is required here to close a do-while loop. Add 'while (...);'.  2:31..2:31    ""
+J06004    UnresolvedName                       Cannot find symbol 'x'. Check the spelling, import the type, or declare the variable.  2:33..2:34    "x"

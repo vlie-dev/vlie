@@ -1,0 +1,198 @@
+---
+artifact: requirements
+topic: release
+revised: 2026-12-19
+---
+
+# Release requirements
+
+## REQ-0950
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Each distributed VS Code package MUST name a supported platform target and contain the server binary for that target.
+
+A platform-specific package provides a working server on installation and allows VS Code to select the package for its workspace host.
+
+## REQ-0951
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+The `vlie` binary bundled in each platform package MUST be the official server release asset for that platform at the extension's version, verified against the SHA-256 checksum published with that release.
+
+The release pipeline compiles and signs each platform binary and publishes its SHA-256 checksum alongside the archive, so bundling only checksum-verified release assets ensures every package ships an authentic, officially released server binary.
+
+## REQ-0952
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+The `vlie` binary in each platform package for macOS and Linux MUST retain its executable permission bits once VS Code installs the package.
+
+Packaging on Windows strips POSIX executable bits from archive entries, which prevents the installed extension from launching the bundled server on macOS or Linux.
+
+## REQ-0953
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A release of the extension MUST NOT be published before the server release of the same version has published a binary and checksum for every platform the extension packages.
+
+Each platform-specific extension package bundles the matching server binary for that shared version, so publishing before all server release assets are available would produce incomplete or inconsistent packages.
+
+## REQ-0954
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A release tag `v<version>` MUST build every VS Code extension package of that version. Pre-alpha packages MUST be distributed through GitHub Releases. After the registry channel opens, each package MUST also be published to each configured extension registry.
+
+Triggering one release action per tag keeps all extension registries and platform targets aligned on a single version.
+
+## REQ-0955
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When registry publishing is enabled, each VS Code extension package MUST be published to both the Visual Studio Marketplace and Open VSX under one shared publisher ID that also serves as the Open VSX namespace, tagged with its platform target.
+
+Editors built on VS Code that cannot access the Visual Studio Marketplace install extensions from Open VSX; because the Marketplace publisher ID is permanent and Open VSX requires a matching namespace, both registries must share the same identifier.
+
+## REQ-0956
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Extension publishing MUST NOT use any long-lived registry token.
+
+The release workflow authenticates to both the Visual Studio Marketplace and Open VSX via OIDC trusted publishing rather than stored personal access tokens.
+
+## REQ-0957
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A release whose minor version is odd MUST be published on each extension registry's pre-release channel, and a release whose minor version is even MUST be published on each registry's release channel, each using a plain `major.minor.patch` version number.
+
+The Visual Studio Marketplace rejects SemVer pre-release version suffixes and requires pre-release and stable releases to have distinct version numbers, so both the server and every editor plugin denote pre-releases with an odd minor version and stable releases with an even minor version.
+
+## REQ-0958
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Each VS Code extension package MUST include a PNG icon of at least 128 by 128 pixels.
+
+`vsce` rejects packages whose icon is an SVG image or smaller than 128 by 128 pixels.
+
+## REQ-0959
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Each VS Code extension package's README and CHANGELOG MUST NOT contain any SVG image except from a badge provider trusted by the Visual Studio Marketplace.
+
+`vsce` refuses to publish a package that embeds a user-provided SVG image.
+
+## REQ-0960
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+A VS Code extension release MUST NOT include a package for the `web` platform target.
+
+A web extension cannot spawn a native language server process, so publishing a `web` package would let users install a non-functional extension.
+
+## REQ-0961
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: evaluation
+
+Before each release, verify that the bundled Vlie server starts after installation from the release channel on macOS, Windows, Linux with glibc, and Alpine Dev Containers on x64 and ARM64. Record the results in the release.
+
+Platform security controls such as macOS Gatekeeper and quarantine attributes, Windows SmartScreen, and remote-host target resolution can block or mis-select a bundled native binary unless tested against a real Marketplace install.
+
+## REQ-0962
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A single repository command MUST build an installable VSIX package on a developer's machine from a local `vlie` binary without requiring a published server release, an extension registry, or network access beyond already-installed dependencies.
+
+Providing a self-contained local packaging command lets contributors build and test the VS Code extension before or outside of an automated release.
+
+## REQ-0963
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [editors/vscode/test/package-local.test.ts]
+
+A local VSIX build MUST refuse to bundle a `vlie` binary whose reported `vlie version` differs from the extension's version.
+
+Because the extension emits a version-mismatch warning only for an externally supplied server, bundling a mismatched binary would silently run an incompatible server without alerting the user.
+
+## REQ-9960
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+When a tag `v<version>` whose version is the workspace version is pushed, the release workflow MUST publish a GitHub release holding, for each of `linux-x64-glibc`, `linux-arm64-glibc`, `linux-x64-musl`, `linux-arm64-musl`, `darwin-x64`, `darwin-arm64`, `win32-x64` and `win32-arm64`, the archive `vlie-<version>-<platform>.tar.gz`, or `.zip` for a `win32` platform, with the `dist`-profile `vlie` binary at its root, beside a `<archive>.sha256` file for each archive and one `SHA256SUMS` covering the archives and the eight native VSIX packages.
+
+The packaging workflow selects the official server archive for each VSIX target. Checksums bind the packaged binary to its release archive and let users verify the published files.
+
+## REQ-9961
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+When the repository holds a platform's signing secrets, the release workflow MUST sign each `darwin` binary with a Developer ID Application identity under the hardened runtime and have Apple notarize it, and sign each `win32` binary with Authenticode.
+
+Gatekeeper refuses to run an unsigned, unnotarized binary that a browser downloaded, and SmartScreen warns before one runs on Windows, so an unsigned server either fails to start or asks the user to trust it.
+
+## REQ-9964
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+When the repository holds none of a platform's signing secrets (such as macOS Developer ID / notarization credentials or Windows Authenticode credentials), the release workflow MUST still build that platform's binary unsigned and emit a workflow warning naming that platform.
+
+Allowing unsigned builds when signing secrets are absent keeps dry runs and fork builds functional before signing certificates are configured, while the explicit per-platform warning prevents an unsigned release from shipping unnoticed.

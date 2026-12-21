@@ -1,0 +1,45 @@
+## Source
+//! tests: J09011 assignment-context
+//! xlint: unchecked
+//! verdict: javac 25.0.5 accept h=face0c9665a480b7 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@13:26 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@15:34 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@19:27 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@25:16 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@29:41 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@32:16
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
+
+@SuppressWarnings("rawtypes")
+class Holder {
+    static List RAW = new ArrayList();
+
+    // Condition: a field's initializer, an instance and a static one.
+    List<String> field = RAW;
+//                       ^^^ J09011 assignment-context
+    static List<String> shared = new ArrayList();
+//                               ^^^ J09011 assignment-context
+
+    // Condition: an array initializer's element.
+    List<String>[] rows = new List[] {RAW};
+//                        ^^^ J09011 assignment-context
+
+    // Condition: a `return` value and a lambda's result, an expression body
+    // and a block's `return`.
+    List<String> get() {
+        return RAW;
+//             ^^^ J09011 assignment-context
+    }
+
+    Supplier<List<String>> made = () -> RAW;
+//                                      ^^^ J09011 assignment-context
+    Supplier<List<String>> block = () -> {
+        return RAW;
+//             ^^^ J09011 assignment-context
+    };
+}
+
+## Diagnostics
+  (count: 6)
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  13:26..13:29  "RAW"
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  15:34..15:49  "new ArrayList()"
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  19:27..19:43  "new List[] {RAW}"
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  25:16..25:19  "RAW"
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  29:41..29:44  "RAW"
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  32:16..32:19  "RAW"

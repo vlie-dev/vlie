@@ -1,0 +1,26 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5ad12da781bad817 compiler.err.override.meth.doesnt.throw(compiler.misc.cant.override,-)@12:10 compiler.err.override.meth.doesnt.throw(compiler.misc.cant.implement,-)@18:17
+import java.io.IOException;
+
+class Base {
+    void run() {}
+}
+
+class Middle extends Base {}
+
+class Leaf extends Middle {
+    @Override
+    void run() throws IOException {}
+//  ^ J13006 override-of-indirect-supertype-method
+}
+
+class Job implements Runnable {
+    @Override
+    public void run() throws Exception {}
+//  ^ J13006 override-of-class-file-method
+}
+
+## Diagnostics
+  (count: 2)
+J13006    OverrideThrowsBroaderChecked         Overridden method does not throw 'IOException'. An override may not add checked exceptions — remove it, or catch internally.  12:5..12:13   "void run"
+J13006    OverrideThrowsBroaderChecked         Overridden method does not throw 'Exception'. An override may not add checked exceptions — remove it, or catch internally.  18:5..18:20   "public void run"

@@ -1,0 +1,417 @@
+## Source
+class UnaryPlus {
+    void examples() {
+        int a = +1;
+        int b = +0;
+        long c = +42L;
+        float d = +3.14f;
+        byte[] arr = new byte[] { +127, -128, +0 };
+        int neg = -a;
+        boolean not = !true;
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        9  "UnaryPlus"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        8  "examples"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+INT_LITERAL                  1  "1"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+INT_LITERAL                  1  "0"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+LONG_KW                      4  "long"
+WHITESPACE                   1  " "
+IDENT                        1  "c"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+LONG_LITERAL                 3  "42L"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+FLOAT_KW                     5  "float"
+WHITESPACE                   1  " "
+IDENT                        1  "d"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+FLOAT_LITERAL                5  "3.14f"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+BYTE_KW                      4  "byte"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+WHITESPACE                   1  " "
+IDENT                        3  "arr"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+NEW_KW                       3  "new"
+WHITESPACE                   1  " "
+BYTE_KW                      4  "byte"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+INT_LITERAL                  3  "127"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+MINUS                        1  "-"
+INT_LITERAL                  3  "128"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+INT_LITERAL                  1  "0"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        3  "neg"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+MINUS                        1  "-"
+IDENT                        1  "a"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+BOOLEAN_KW                   7  "boolean"
+WHITESPACE                   1  " "
+IDENT                        3  "not"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+BANG                         1  "!"
+BOOL_LITERAL                 4  "true"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "UnaryPlus"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "examples"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "a"
+              WHITESPACE " "
+              EQ "="
+              UNARY_EXPR
+                WHITESPACE " "
+                PLUS "+"
+                LITERAL_EXPR
+                  INT_LITERAL "1"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "b"
+              WHITESPACE " "
+              EQ "="
+              UNARY_EXPR
+                WHITESPACE " "
+                PLUS "+"
+                LITERAL_EXPR
+                  INT_LITERAL "0"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              LONG_KW "long"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "c"
+              WHITESPACE " "
+              EQ "="
+              UNARY_EXPR
+                WHITESPACE " "
+                PLUS "+"
+                LITERAL_EXPR
+                  LONG_LITERAL "42L"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              FLOAT_KW "float"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "d"
+              WHITESPACE " "
+              EQ "="
+              UNARY_EXPR
+                WHITESPACE " "
+                PLUS "+"
+                LITERAL_EXPR
+                  FLOAT_LITERAL "3.14f"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            ARRAY_TYPE
+              PRIMITIVE_TYPE
+                NEWLINE "\n"
+                WHITESPACE "        "
+                BYTE_KW "byte"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "arr"
+              WHITESPACE " "
+              EQ "="
+              NEW_ARRAY_EXPR
+                WHITESPACE " "
+                NEW_KW "new"
+                PRIMITIVE_TYPE
+                  WHITESPACE " "
+                  BYTE_KW "byte"
+                L_BRACKET "["
+                R_BRACKET "]"
+                ARRAY_INIT_EXPR
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  UNARY_EXPR
+                    WHITESPACE " "
+                    PLUS "+"
+                    LITERAL_EXPR
+                      INT_LITERAL "127"
+                  COMMA ","
+                  UNARY_EXPR
+                    WHITESPACE " "
+                    MINUS "-"
+                    LITERAL_EXPR
+                      INT_LITERAL "128"
+                  COMMA ","
+                  UNARY_EXPR
+                    WHITESPACE " "
+                    PLUS "+"
+                    LITERAL_EXPR
+                      INT_LITERAL "0"
+                  WHITESPACE " "
+                  R_BRACE "}"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "neg"
+              WHITESPACE " "
+              EQ "="
+              UNARY_EXPR
+                WHITESPACE " "
+                MINUS "-"
+                NAME_EXPR
+                  NAME_REF
+                    IDENT "a"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              BOOLEAN_KW "boolean"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "not"
+              WHITESPACE " "
+              EQ "="
+              UNARY_EXPR
+                WHITESPACE " "
+                BANG "!"
+                LITERAL_EXPR
+                  BOOL_LITERAL "true"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (UnaryPlus.examples)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "a" @Some(CstPtr { range: 51..58, kind: DECLARATOR })
+    Idx::<Binding<'_>>(1) = "b" @Some(CstPtr { range: 71..78, kind: DECLARATOR })
+    Idx::<Binding<'_>>(2) = "c" @Some(CstPtr { range: 92..101, kind: DECLARATOR })
+    Idx::<Binding<'_>>(3) = "d" @Some(CstPtr { range: 116..127, kind: DECLARATOR })
+    Idx::<Binding<'_>>(4) = "arr" @Some(CstPtr { range: 143..179, kind: DECLARATOR })
+    Idx::<Binding<'_>>(5) = "neg" @Some(CstPtr { range: 192..201, kind: DECLARATOR })
+    Idx::<Binding<'_>>(6) = "not" @Some(CstPtr { range: 218..230, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 51..58, kind: DECLARATOR })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 71..78, kind: DECLARATOR })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 92..101, kind: DECLARATOR })
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 116..127, kind: DECLARATOR })
+    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 143..179, kind: DECLARATOR })
+    Idx::<Pat<'_>>(5) = Pat::Bind(Idx::<Binding<'_>>(5)) @Some(CstPtr { range: 192..201, kind: DECLARATOR })
+    Idx::<Pat<'_>>(6) = Pat::Bind(Idx::<Binding<'_>>(6)) @Some(CstPtr { range: 218..230, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(1)), mut: true) @Some(CstPtr { range: 51..58, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(3)), mut: true) @Some(CstPtr { range: 71..78, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Primitive(Long), init: Some(Idx::<Expr<'_>>(5)), mut: true) @Some(CstPtr { range: 92..101, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(3), type_ref: Primitive(Float), init: Some(Idx::<Expr<'_>>(7)), mut: true) @Some(CstPtr { range: 116..127, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(4) = Stmt::Let(pat: Idx::<Pat<'_>>(4), type_ref: Array { element: Primitive(Byte) }, init: Some(Idx::<Expr<'_>>(15)), mut: true) @Some(CstPtr { range: 143..179, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(5) = Stmt::Let(pat: Idx::<Pat<'_>>(5), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(17)), mut: true) @Some(CstPtr { range: 192..201, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(6) = Stmt::Let(pat: Idx::<Pat<'_>>(6), type_ref: Primitive(Boolean), init: Some(Idx::<Expr<'_>>(19)), mut: true) @Some(CstPtr { range: 218..230, kind: DECLARATOR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 57..58, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::UnaryOp(Plus, Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 55..58, kind: UNARY_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 77..78, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::UnaryOp(Plus, Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 75..78, kind: UNARY_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: Long(42) }) @Some(CstPtr { range: 98..101, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::UnaryOp(Plus, Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 96..101, kind: UNARY_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Literal(Literal { kind: Float(3.14) }) @Some(CstPtr { range: 122..127, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::UnaryOp(Plus, Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 120..127, kind: UNARY_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Literal(Literal { kind: Int(127) }) @Some(CstPtr { range: 164..167, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::UnaryOp(Plus, Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 162..167, kind: UNARY_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::Literal(Literal { kind: Int(128) }) @Some(CstPtr { range: 170..173, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::UnaryOp(Neg, Idx::<Expr<'_>>(10)) @Some(CstPtr { range: 168..173, kind: UNARY_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 176..177, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(13) = Expr::UnaryOp(Plus, Idx::<Expr<'_>>(12)) @Some(CstPtr { range: 174..177, kind: UNARY_EXPR })
+    Idx::<Expr<'_>>(14) = Expr::ArrayInit(None, [Idx::<Expr<'_>>(9), Idx::<Expr<'_>>(11), Idx::<Expr<'_>>(13)]) @Some(CstPtr { range: 160..179, kind: ARRAY_INIT_EXPR })
+    Idx::<Expr<'_>>(15) = Expr::ArrayNew(Array { element: Primitive(Byte) }, [], Some(Idx::<Expr<'_>>(14))) @Some(CstPtr { range: 149..179, kind: NEW_ARRAY_EXPR })
+    Idx::<Expr<'_>>(16) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 200..201, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(17) = Expr::UnaryOp(Neg, Idx::<Expr<'_>>(16)) @Some(CstPtr { range: 198..201, kind: UNARY_EXPR })
+    Idx::<Expr<'_>>(18) = Expr::Literal(Literal { kind: Bool(true) }) @Some(CstPtr { range: 226..230, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(19) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(18)) @Some(CstPtr { range: 224..230, kind: UNARY_EXPR })
+    Idx::<Expr<'_>>(20) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4), Idx::<Stmt<'_>>(5), Idx::<Stmt<'_>>(6)], tail: None, ) @Some(CstPtr { range: 37..237, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(20))
+}
+
+## Scopes (UnaryPlus.examples)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(3) = Declaration (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(4) = Declaration (parent: Idx::<ScopeData<'_>>(3), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(5) = Declaration (parent: Idx::<ScopeData<'_>>(4), bindings: [Idx::<Binding<'_>>(3)])
+  Idx::<ScopeData<'_>>(6) = Declaration (parent: Idx::<ScopeData<'_>>(5), bindings: [Idx::<Binding<'_>>(4)])
+  Idx::<ScopeData<'_>>(7) = Declaration (parent: Idx::<ScopeData<'_>>(6), bindings: [Idx::<Binding<'_>>(5)])
+  Idx::<ScopeData<'_>>(8) = Declaration (parent: Idx::<ScopeData<'_>>(7), bindings: [Idx::<Binding<'_>>(6)])
+}
+
+## Inference: UnaryPlus.examples
+  57..58      "1"                   Literal             Int
+  55..58      " +1"                 UnaryOp             Int
+  77..78      "0"                   Literal             Int
+  75..78      " +0"                 UnaryOp             Int
+  98..101     "42L"                 Literal             Long
+  96..101     " +42L"               UnaryOp             Long
+  122..127    "3.14f"               Literal             Float
+  120..127    " +3.14f"             UnaryOp             Float
+  164..167    "127"                 Literal             Int
+  162..167    " +127"               UnaryOp             Int
+  170..173    "128"                 Literal             Int
+  168..173    " -128"               UnaryOp             Int
+  176..177    "0"                   Literal             Int
+  174..177    " +0"                 UnaryOp             Int
+  160..179    " { +127, -128, +0 }"  ArrayInit           Array<Byte>
+  149..179    " new byte[] { +127, -128, +0 }"  ArrayNew            Array<Byte>!
+  200..201    "a"                   Path                Int
+  198..201    " -a"                 UnaryOp             Int
+  226..230    "true"                Literal             Boolean
+  224..230    " !true"              UnaryOp             Boolean
+  37..237     " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

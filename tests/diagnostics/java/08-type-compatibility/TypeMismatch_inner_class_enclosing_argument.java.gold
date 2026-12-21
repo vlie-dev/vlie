@@ -1,0 +1,22 @@
+## Source
+//! verdict: javac 25.0.5 reject h=44763ec37278d4d3 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@11:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@13:28
+class Outer<T> {
+    class Inner<U> {
+        T first() { return null; }
+        U second() { return null; }
+    }
+}
+
+class Use {
+    void parameter(Outer<String>.Inner<Integer> i) {
+        Integer a = i.first();
+//                  ^^^^^^^^^ J08001 inner-class-enclosing-argument
+        String b = i.second();
+//                 ^^^^^^^^^^ J08001 inner-class-enclosing-argument
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'Integer'. Convert the value, or change the declared type.  11:21..11:30  "i.first()"
+J08001    TypeMismatch                         Incompatible types: 'Integer' cannot be converted to 'String'. Convert the value, or change the declared type.  13:20..13:30  "i.second()"

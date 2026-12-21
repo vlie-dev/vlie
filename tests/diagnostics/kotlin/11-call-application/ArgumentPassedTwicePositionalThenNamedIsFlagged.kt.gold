@@ -1,0 +1,8 @@
+## Source
+fun f(a: Int, b: Int) {}
+fun g() = f(1, a = 2)
+                // ^ K11005
+
+## Diagnostics
+  (count: 1)
+K11005    KArgumentPassedTwice                 Argument for parameter 'a' of 'f' is already assigned. Remove the duplicate argument.  2:20..2:21    "2"

@@ -1,0 +1,23 @@
+## Source
+//! tests: J05016 field-kept-below-release-18
+//! release: 17
+//! verdict: javac 25.0.5 reject h=f828bc5e60ddaa41 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@9:5 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@13:5
+class Outer {
+    void method() {}
+    static class Holder {
+        Outer this$0 = null;
+    }
+    class Unused extends Holder {
+//  ^^^^^ J05016 field-kept-below-release-18
+        int own() { return 1; }
+    }
+    class ReadsInConstructor extends Holder {
+//  ^^^^^ J05016 field-kept-below-release-18
+        ReadsInConstructor() { method(); }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J05016    SyntheticNameConflict                This inner class keeps its enclosing instance in a field named 'this$0', and 'Outer.Holder', which it extends, declares a field of that name and type, so the class can't be compiled. Rename that field.  9:5..9:10     "class"
+J05016    SyntheticNameConflict                This inner class keeps its enclosing instance in a field named 'this$0', and 'Outer.Holder', which it extends, declares a field of that name and type, so the class can't be compiled. Rename that field.  13:5..13:10   "class"

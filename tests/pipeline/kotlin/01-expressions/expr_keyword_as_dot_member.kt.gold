@@ -1,0 +1,306 @@
+## Source
+fun f() {
+    val v = package test
+
+fun test() {
+    val s = System.`in`
+    val stream = System.in
+    val x = foo?.`is`
+    val y = bar?.`as`
+}
+}
+
+## Diagnostics
+  (count: 3)
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  2:13..2:20    "package"
+K06004    KUnresolvedReference                 Unresolved reference 'foo'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  7:13..7:16    "foo"
+K06004    KUnresolvedReference                 Unresolved reference 'bar'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  8:13..8:16    "bar"
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "v"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+KT_PACKAGE_KW                7  "package"
+WHITESPACE                   1  " "
+IDENT                        4  "test"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        4  "test"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "s"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        6  "System"
+DOT                          1  "."
+IDENT                        4  "`in`"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        6  "stream"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        6  "System"
+DOT                          1  "."
+KT_IN_KW                     2  "in"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        3  "foo"
+SAFE_DOT                     2  "?."
+IDENT                        4  "`is`"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        3  "bar"
+SAFE_DOT                     2  "?."
+IDENT                        4  "`as`"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "v"
+        WHITESPACE " "
+        EQ "="
+        ERROR
+      ERROR
+        WHITESPACE " "
+        KT_PACKAGE_KW "package"
+        WHITESPACE " "
+        IDENT "test"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        NEWLINE "\n"
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "test"
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_PROPERTY_DECL
+            NEWLINE "\n"
+            WHITESPACE "    "
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "s"
+            WHITESPACE " "
+            EQ "="
+            KT_DOT_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "System"
+              DOT "."
+              KT_NAME_REF
+                IDENT "`in`"
+          KT_PROPERTY_DECL
+            NEWLINE "\n"
+            WHITESPACE "    "
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "stream"
+            WHITESPACE " "
+            EQ "="
+            KT_DOT_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "System"
+              DOT "."
+              KT_NAME_REF
+                IDENT "in"
+          KT_PROPERTY_DECL
+            NEWLINE "\n"
+            WHITESPACE "    "
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "x"
+            WHITESPACE " "
+            EQ "="
+            KT_SAFE_ACCESS_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "foo"
+              SAFE_DOT "?."
+              KT_NAME_REF
+                IDENT "`is`"
+          KT_PROPERTY_DECL
+            NEWLINE "\n"
+            WHITESPACE "    "
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "y"
+            WHITESPACE " "
+            EQ "="
+            KT_SAFE_ACCESS_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "bar"
+              SAFE_DOT "?."
+              KT_NAME_REF
+                IDENT "`as`"
+          NEWLINE "\n"
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "v" @Some(CstPtr { range: 9..21, kind: KT_PROPERTY_DECL })
+    Idx::<Binding<'_>>(1) = "s" @Some(CstPtr { range: 48..72, kind: KT_PROPERTY_DECL })
+    Idx::<Binding<'_>>(2) = "stream" @Some(CstPtr { range: 72..99, kind: KT_PROPERTY_DECL })
+    Idx::<Binding<'_>>(3) = "x" @Some(CstPtr { range: 99..121, kind: KT_PROPERTY_DECL })
+    Idx::<Binding<'_>>(4) = "y" @Some(CstPtr { range: 121..143, kind: KT_PROPERTY_DECL })
+    Idx::<Binding<'_>>(5) = "test" @Some(CstPtr { range: 34..145, kind: KT_FUN_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..21, kind: KT_PROPERTY_DECL })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 48..72, kind: KT_PROPERTY_DECL })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 72..99, kind: KT_PROPERTY_DECL })
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 99..121, kind: KT_PROPERTY_DECL })
+    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 121..143, kind: KT_PROPERTY_DECL })
+    Idx::<Pat<'_>>(5) = Pat::Bind(Idx::<Binding<'_>>(5)) @Some(CstPtr { range: 34..145, kind: KT_FUN_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(0)), mut: false) @Some(CstPtr { range: 9..21, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 21..34, kind: ERROR })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(3)), mut: false) @Some(CstPtr { range: 48..72, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(5)), mut: false) @Some(CstPtr { range: 72..99, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(4) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(8)), mut: false) @Some(CstPtr { range: 99..121, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(5) = Stmt::Let(pat: Idx::<Pat<'_>>(4), init: Some(Idx::<Expr<'_>>(11)), mut: false) @Some(CstPtr { range: 121..143, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(6) = Stmt::Let(pat: Idx::<Pat<'_>>(5), init: Some(Idx::<Expr<'_>>(13)), mut: false) @Some(CstPtr { range: 34..145, kind: KT_FUN_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Missing @Some(CstPtr { range: 21..21, kind: ERROR })
+    Idx::<Expr<'_>>(1) = Expr::Missing @Some(CstPtr { range: 21..34, kind: ERROR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["System"] }) @Some(CstPtr { range: 60..67, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::FieldAccess(Idx::<Expr<'_>>(2), "in") @Some(CstPtr { range: 60..72, kind: KT_DOT_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["System"] }) @Some(CstPtr { range: 89..96, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::FieldAccess(Idx::<Expr<'_>>(4), "in") @Some(CstPtr { range: 89..99, kind: KT_DOT_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Path(Path { segments: ["foo"] }) @Some(CstPtr { range: 111..115, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::FieldAccess(Idx::<Expr<'_>>(6), "is") @None
+    Idx::<Expr<'_>>(8) = Expr::SafeCall(Idx::<Expr<'_>>(6), Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 111..121, kind: KT_SAFE_ACCESS_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Path(Path { segments: ["bar"] }) @Some(CstPtr { range: 133..137, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::FieldAccess(Idx::<Expr<'_>>(9), "as") @None
+    Idx::<Expr<'_>>(11) = Expr::SafeCall(Idx::<Expr<'_>>(9), Idx::<Expr<'_>>(10)) @Some(CstPtr { range: 133..143, kind: KT_SAFE_ACCESS_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4), Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 46..145, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(13) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(12)) @Some(CstPtr { range: 34..145, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(6)], tail: None, ) @Some(CstPtr { range: 7..147, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(14))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(5)])
+  Idx::<ScopeData<'_>>(3) = Lambda (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(4) = Block (parent: Idx::<ScopeData<'_>>(3), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(5) = Block (parent: Idx::<ScopeData<'_>>(4), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(6) = Block (parent: Idx::<ScopeData<'_>>(5), bindings: [Idx::<Binding<'_>>(3)])
+  Idx::<ScopeData<'_>>(7) = Block (parent: Idx::<ScopeData<'_>>(6), bindings: [Idx::<Binding<'_>>(4)])
+}
+
+## Inference: f
+  21..21      ""                    Missing             <error>
+  21..34      " package test"       Missing             <error>
+  60..67      " System"             Path                System
+  60..72      " System.`in`"        FieldAccess         InputStream!
+  89..96      " System"             Path                System
+  89..99      " System.in"          FieldAccess         InputStream!
+  111..115    " foo"                Path                <error>
+  <no range>  <?>                   FieldAccess         <error>
+  111..121    " foo?.`is`"          SafeCall            <error>
+  133..137    " bar"                Path                <error>
+  <no range>  <?>                   FieldAccess         <error>
+  133..143    " bar?.`as`"          SafeCall            <error>
+  46..145     " {"                  Block               Unit
+  34..145     ""                    Lambda              () -> Unit
+  7..147      " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

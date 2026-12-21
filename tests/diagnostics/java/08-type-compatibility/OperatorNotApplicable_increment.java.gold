@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=0ccfa0229fb98731 compiler.err.operator.cant.be.applied@4:10 compiler.err.operator.cant.be.applied@6:9
+class P {
+    void f(boolean z) {
+        z++;
+//       ^^ J08008 increment
+        --z;
+//      ^^ J08008 increment
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08008    OperatorNotApplicable                Operator '++' cannot be applied to 'boolean'. Convert the operand, or use an operator its type has.  4:10..4:12    "++"
+J08008    OperatorNotApplicable                Operator '--' cannot be applied to 'boolean'. Convert the operand, or use an operator its type has.  6:9..6:12     "--z"

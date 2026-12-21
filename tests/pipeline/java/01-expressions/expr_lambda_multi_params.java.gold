@@ -1,0 +1,191 @@
+## Source
+class C {
+    void m() {
+        java.util.function.IntBinaryOperator v = (x, y) -> x + y;
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "C"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "m"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        8  "function"
+DOT                          1  "."
+IDENT                       17  "IntBinaryOperator"
+WHITESPACE                   1  " "
+IDENT                        1  "v"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "java"
+              DOT "."
+              NAME_REF
+                IDENT "util"
+              DOT "."
+              NAME_REF
+                IDENT "function"
+              DOT "."
+              NAME_REF
+                IDENT "IntBinaryOperator"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "v"
+              WHITESPACE " "
+              EQ "="
+              LAMBDA_EXPR
+                PARAM_LIST
+                  WHITESPACE " "
+                  L_PAREN "("
+                  PARAM
+                    NAME
+                      IDENT "x"
+                  COMMA ","
+                  PARAM
+                    NAME
+                      WHITESPACE " "
+                      IDENT "y"
+                  R_PAREN ")"
+                WHITESPACE " "
+                ARROW "->"
+                BINARY_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "x"
+                  WHITESPACE " "
+                  PLUS "+"
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "y"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (C.m)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 75..76, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "y" @Some(CstPtr { range: 77..79, kind: PARAM })
+    Idx::<Binding<'_>>(2) = "v" @Some(CstPtr { range: 69..89, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 75..76, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 77..79, kind: PARAM })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 69..89, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Named { qualifier: [Name("java"), Name("util"), Name("function")], name: Name("IntBinaryOperator"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(3)), mut: true) @Some(CstPtr { range: 69..89, kind: DECLARATOR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 83..85, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["y"] }) @Some(CstPtr { range: 87..89, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Add, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 83..89, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)], param_types: [None, None], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 73..89, kind: LAMBDA_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 22..96, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (C.m)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(3) = Lambda (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+}
+
+## Inference: C.m
+  83..85      " x"                  Path                Int
+  87..89      " y"                  Path                Int
+  83..89      " x + y"              BinaryOp            Int
+  73..89      " (x, y) -> x + y"    Lambda              IntBinaryOperator!
+  22..96      " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

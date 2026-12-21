@@ -1,0 +1,205 @@
+## Source
+class ClassLiteral {
+    Class<?> intCls() { return int.class; }
+    Class<?> strCls() { return String.class; }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       12  "ClassLiteral"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        5  "Class"
+LT                           1  "<"
+QUESTION                     1  "?"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        6  "intCls"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+INT_KW                       3  "int"
+DOT                          1  "."
+CLASS_KW                     5  "class"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        5  "Class"
+LT                           1  "<"
+QUESTION                     1  "?"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        6  "strCls"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+DOT                          1  "."
+CLASS_KW                     5  "class"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "ClassLiteral"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Class"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              WILDCARD_TYPE
+                QUESTION "?"
+            GT ">"
+        NAME
+          WHITESPACE " "
+          IDENT "intCls"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            CLASS_LITERAL_EXPR
+              PRIMITIVE_TYPE
+                WHITESPACE " "
+                INT_KW "int"
+              DOT "."
+              CLASS_KW "class"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Class"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              WILDCARD_TYPE
+                QUESTION "?"
+            GT ">"
+        NAME
+          WHITESPACE " "
+          IDENT "strCls"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            CLASS_LITERAL_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "String"
+              DOT "."
+              CLASS_KW "class"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (ClassLiteral.intCls)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 44..62, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::ClassLiteral(Primitive(Int)) @Some(CstPtr { range: 51..61, kind: CLASS_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 44..62, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 42..64, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(2))
+}
+
+## Scopes (ClassLiteral.intCls)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (ClassLiteral.strCls)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 88..109, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::ClassLiteral(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }) @Some(CstPtr { range: 95..108, kind: CLASS_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 88..109, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 86..111, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(2))
+}
+
+## Scopes (ClassLiteral.strCls)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: ClassLiteral.intCls
+  51..61      " int.class"          ClassLiteral        Class<Integer>
+  44..62      " return int.class;"  Return              Nothing
+  42..64      " { return int.class; }"  Block               Unit
+
+## Inference: ClassLiteral.strCls
+  95..108     " String.class"       ClassLiteral        Class<String!>
+  88..109     " return String.class;"  Return              Nothing
+  86..111     " { return String.class; }"  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

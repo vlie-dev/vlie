@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=6baea6b29ca59a11 compiler.err.cant.inherit.diff.arg@2:28 compiler.err.repeated.interface@2:77
+interface Comparable<T> {} class C implements Comparable<String>, Comparable<Integer> {} class String {} class Integer {}
+                        // ^^^^^^^ J13002 direct-different-arguments
+//~^^ J13003 different-parameterizations-repeat
+
+## Diagnostics
+  (count: 2)
+J13002    InheritsGenericWithDifferentArgs     'Comparable' cannot be inherited with different arguments '<String>' and '<Integer>'. A type may implement a generic interface with only one parameterization.  2:28..2:35    "class C"
+J13003    RepeatedInterface                    Interface 'Comparable' is listed more than once. Remove the duplicate.  2:77..2:86    "<Integer>"

@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7821b8fba9d78a5c compiler.err.expected@2:28 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@2:29 compiler.err.expected@2:34
+class Foo { void bar() { if x > 0 {} } }
+                        // ^ J01022 if-without-parenthesis
+                              // ^ J01002
+//~^^^ J06004
+
+## Diagnostics
+  (count: 3)
+J01022    JExpectedLParen                      An opening parenthesis '(' is required here. Add '('.  2:28..2:28    ""
+J06004    UnresolvedName                       Cannot find symbol 'x'. Check the spelling, import the type, or declare the variable.  2:29..2:30    "x"
+J01002    JExpectedRParen                      A closing parenthesis ')' is required to close this '(' construct. Add ')'.  2:34..2:34    ""

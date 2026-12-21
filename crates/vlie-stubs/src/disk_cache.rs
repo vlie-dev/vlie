@@ -1,0 +1,600 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The library cache: class stubs and archive class indexes, kept in the
+//! persistent store (ADR-0434).
+//!
+//! Each parsed `ClassStub` is one value of the store's `stubs` table, keyed by
+//! the archive's content hash and the class path, so an archive whose content
+//! changes gets new keys and its old entries are dropped by
+//! [`invalidate_stale_cache`]. Each archive's class index is one value of the
+//! `decl_index` table, keyed by the archive's content and target release. The store is shared
+//! by every process using the same cache directory, and its write transactions
+//! commit atomically, so a reader never sees a half-written entry.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use parking_lot::Mutex;
+use rustc_hash::{FxBuildHasher, FxHashMap};
+use vlie_store::{Store, Table};
+
+use crate::class_stub::ClassStub;
+use crate::jar::JarClassIndex;
+use crate::jdk_modules::ModuleDescriptor;
+
+// The value format of the `stubs` table. Bump it when the archived
+// `ClassStub` layout changes so entries from older layouts are skipped.
+//
+// 1-2: array descriptors parse to `TypeRef::Array`.
+// 3: method `Signature` attributes give unerased types.
+// 4: a bounded method type parameter no longer desyncs the signature parser.
+// 5: `TypeRef::Generic` keeps a class-type signature's type arguments.
+// 6: the class `Signature` attribute's superclass and interfaces keep theirs.
+// 7: JVM bridge methods are filtered out.
+// 8: the encoding moved from `bincode` to `postcard`.
+// 9: `MemberKind::Method` gained `is_vararg`, and `KotlinClassInfo` gained
+//    `companion_object_name` and `is_file_facade`.
+// 10-25: a field's generic type, `throws`, constructor access, synthetic
+//     members dropped, member-type access, permitted subclasses, inner
+//     classes of generic classes, `ConstantValue`, record components,
+//     `is_inner`, constructor `is_vararg`, `? super` arguments, the Unicode
+//     path field, deprecation, value-based classes, preview APIs,
+//     `@Documented` and `@SafeVarargs` members.
+// 26: `MemberKind` gained `Property`, built from `@Metadata`, in place of the
+//     synthetic field, getter and setter a decoded property used to add
+//     (REQ-9890).
+// 27: a signature's type variable is a `TypeRef::TypeVariable`, where a
+//     version-26 stub holds it as a bare class name.
+// 28: a method stub keeps `@jdk.internal.javac.Restricted` (`restricted`).
+// 29: a class stub marks an anonymous class (`is_anonymous`); on another
+//     line of work, 29 to 31 added the three fields below one at a time.
+// 32: a class stub holds `is_anonymous`, what it marks
+//     `@jdk.internal.RequiresIdentity` (`requires_identity`), why javac
+//     can't read it (`unreadable`) and `ct.sym`'s `jdk.Profile+Annotation`
+//     (`profile`) together, so no stub of an earlier layout decodes.
+// 33: on two lines of work, a class stub gained what javac's `ClassReader`
+//     notes while reading it (`read_notes`), keeping a class file of a
+//     version javac rejects as unreadable in place of dropping it; and,
+//     apart, its `@Supported*` processor annotations (`processor_support`)
+//     and the constant its `getName()` returns (`constant_name`), with
+//     `unreadable` naming an interface class file older than 52.0 with a
+//     method body.
+// 34: a class stub holds both of 33's additions, so neither 33 decodes.
+// 35: a Kotlin class's metadata function sets the visibility of its own
+//     overload's class-file method, not the first method of its name, so a
+//     stub decoded at 34 keeps the wrong visibility.
+// 43: a class stub holds an annotation interface's `@Target`
+//     (`annotation_targets`); 36 to 42 are left to other lines of work.
+// 44: a class stub's read notes hold the enum constants its annotations
+//     name (`annotation_enum_constants`).
+// 45: an array parameter of a generic signature ends at its element type,
+//     where 44 read the next array parameter's `[` as another dimension.
+// 46: a class stub's read notes give each enum constant's annotation
+//     interface, the annotation interfaces given a value
+//     (`annotation_types`) and the class's `@Retention` (`retention`).
+// 47: a class stub leaves out the static initializer, `<clinit>`, so a stub
+//     decoded at 46 still lists it as a method.
+// 48: a class stub's `unreadable` no longer holds a version javac 25
+//     rejects, which each use now judges against its compiling JDK, so a
+//     stub decoded at 47 still rejects a JDK 26 or 27 class file.
+// 49: synthetic `ct.sym` stubs clear `read_notes.major`/`minor` to 0 so
+//     their host-JDK header version is never judged against an older
+//     toolchain's `java_compiler` (BUG-1011).
+// 50: Kotlin metadata enrichment updates existing bytecode `<init>` members
+//     in place rather than appending duplicate 0-arg constructors (BUG-1027).
+// 51: non-static inner-class `<init>` descriptors strip the leading synthetic
+//     enclosing-instance (`this$0`) parameter when no generic `Signature`
+//     attribute is present (#969).
+// 52: Kotlin `@Metadata` constructor enrichment matches bytecode `<init>`
+//     members by JVM descriptor or parameter count instead of positional zip
+//     (#969).
+// 53: an inner class's Kotlin constructor matches its `<init>` without the
+//     enclosing instance, and `@RequiresIdentity` parameter indices count
+//     that instance before dropping it (#969).
+// 54: each member records whether its signature is polymorphic.
+// 55: stubs are checked rkyv archives.
+// 56: Kotlin member metadata includes value parameters and calls-in-place contracts.
+// 57: method signatures retain Java and Kotlin parameter names.
+// 58: cached ct.sym stubs omit the synthetic host class-file version.
+// 59: Kotlin metadata uses structured declarations, types and contracts.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 59;
+
+/// The value format of the archive class indexes in `decl_index`. The
+/// index's own schema version is part of each key's fingerprint, so this
+/// changes only with the table's layout.
+// 56: multi-release indexes ignore versioned entries below Java 9 and
+// consult only the main manifest section for the multi-release flag.
+const DECL_INDEX_FORMAT_VERSION: u32 = 57;
+
+/// Error type for cache operations.
+#[derive(Debug, thiserror::Error)]
+pub enum CacheError {
+    /// The file system refused the operation.
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+    /// A stub couldn't be encoded or decoded.
+    #[error("stub encoding error: {0}")]
+    Encoding(String),
+    /// The persistent store refused the operation.
+    #[error("stub store error: {0}")]
+    Store(#[from] vlie_store::StoreError),
+}
+
+/// The stores this process opened and brought to this build's table
+/// versions, by cache directory.
+fn ready_stores() -> &'static Mutex<FxHashMap<PathBuf, Arc<Store>>> {
+    static READY: Mutex<FxHashMap<PathBuf, Arc<Store>>> =
+        Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
+    &READY
+}
+
+/// The store at `cache_dir`, opened and brought to this build's table
+/// versions once per process. Opening writes the store (its tables, its
+/// format and each table version's use), so only code outside every Salsa
+/// query calls it: [`open_stub_cache`], the stub cache's writer thread, and
+/// the cache's maintenance calls (REQ-3114).
+fn open_library_store(cache_dir: &Path) -> Result<Arc<Store>, CacheError> {
+    // The map holds only stores that finished their version checks, so a
+    // thread that unwinds during initialization leaves every entry valid.
+    let mut ready = ready_stores().lock();
+    if let Some(store) = ready.get(cache_dir) {
+        return Ok(store.clone());
+    }
+    let store = Store::shared(cache_dir)?;
+    store.use_table_version(Table::Stubs, CACHE_FORMAT_VERSION)?;
+    store.use_table_version(Table::DeclIndex, DECL_INDEX_FORMAT_VERSION)?;
+    ready.insert(cache_dir.to_path_buf(), store.clone());
+    Ok(store)
+}
+
+/// The store at `cache_dir` when this process already opened it, else
+/// `None`. A read inside a Salsa query goes through it, so the read neither
+/// opens nor writes the store; a store no one opened yet reads as empty, and
+/// the writer thread opens it with its first write.
+fn opened_library_store(cache_dir: &Path) -> Option<Arc<Store>> {
+    ready_stores().lock().get(cache_dir).cloned()
+}
+
+/// Open the library cache under the default cache directory, outside every
+/// Salsa query, so the queries that read stubs, archive indexes and JDK
+/// module descriptors read it from their first call. A process calls it
+/// once it knows its classpath and before it analyzes anything; the cache
+/// is best effort, so a store that can't be opened leaves the queries to
+/// decode the archives (REQ-3114).
+pub fn open_stub_cache() {
+    let dir = default_cache_dir(None);
+    if let Err(e) = open_library_store(&dir) {
+        tracing::debug!("the library cache at {} didn't open: {e}", dir.display());
+    }
+}
+
+/// Read a `ClassStub` from the cache.
+///
+/// Returns `Ok(None)` if the cache holds no entry for the class.
+pub fn read_class_stub_from_cache(
+    jar_hash: [u8; 16],
+    fqn: &str,
+    cache_dir: &Path,
+) -> Result<Option<ClassStub>, CacheError> {
+    // Nothing to serve, and a read must not bring a cache directory into
+    // existence just by looking at it.
+    let Some(store) = opened_library_store(cache_dir) else {
+        return Ok(None);
+    };
+    Ok(store.get(Table::Stubs, &stub_key(&jar_hash, fqn)))
+}
+
+/// Write every stub of `stubs`, each with its archive hash and dotted class
+/// name, to the cache in one write transaction (REQ-3114).
+pub(crate) fn write_class_stubs_to_cache(
+    stubs: &[([u8; 16], &str, &ClassStub)],
+    cache_dir: &Path,
+) -> Result<(), CacheError> {
+    let store = open_library_store(cache_dir)?;
+    store.write(|w| {
+        for (hash, fqn, stub) in stubs {
+            if !w.archive_retired(hash)? {
+                w.put(Table::Stubs, &stub_key(hash, fqn), *stub)?;
+            }
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// Drop every cached stub whose archive hash is not in `valid_hashes`.
+pub fn invalidate_stale_cache(cache_dir: &Path, valid_hashes: &[[u8; 16]]) -> std::io::Result<()> {
+    if !cache_dir.exists() {
+        return Ok(());
+    }
+    let store = open_library_store(cache_dir).map_err(std::io::Error::other)?;
+    store
+        .write(|w| {
+            for table in [Table::Stubs, Table::DeclIndex] {
+                w.retain(table, |key| {
+                    key.get(..16)
+                        .is_some_and(|hash| valid_hashes.iter().any(|valid| valid == hash))
+                })?;
+            }
+            Ok(())
+        })
+        .map_err(std::io::Error::other)
+}
+
+/// Drop every cached stub and archive index.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "SPC-0170 cache API with no production caller yet; only its test calls it"
+    )
+)]
+pub fn clear_cache(cache_dir: &Path) -> std::io::Result<()> {
+    if !cache_dir.exists() {
+        return Ok(());
+    }
+    let store = open_library_store(cache_dir).map_err(std::io::Error::other)?;
+    store
+        .write(|w| {
+            w.clear(Table::Stubs)?;
+            w.clear(Table::DeclIndex)
+        })
+        .map_err(std::io::Error::other)
+}
+
+/// The cached class index of the archive with this content and target release.
+pub(crate) fn read_archive_index(hash: &[u8; 16], release: Option<u16>) -> Option<JarClassIndex> {
+    let store = opened_library_store(&default_cache_dir(None))?;
+    store.get(Table::DeclIndex, &archive_index_key(hash, release))
+}
+
+/// The cached JDK module descriptors with `fingerprint` in the cache under
+/// `cache_dir`.
+pub(crate) fn read_jdk_module_descriptors(
+    fingerprint: u64,
+    cache_dir: &Path,
+) -> Option<Vec<ModuleDescriptor>> {
+    let store = opened_library_store(cache_dir)?;
+    store.get(Table::DeclIndex, &jdk_modules_key(fingerprint))
+}
+
+/// Cache the JDK module descriptors with `fingerprint` under `cache_dir` in
+/// one write transaction. Only the stub cache's writer thread calls it, so no
+/// Salsa query writes the store (REQ-3114).
+pub(crate) fn write_jdk_module_descriptors(
+    fingerprint: u64,
+    descriptors: &[ModuleDescriptor],
+    cache_dir: &Path,
+) -> Result<(), CacheError> {
+    let store = open_library_store(cache_dir)?;
+    let key = jdk_modules_key(fingerprint);
+    let descriptors = descriptors.to_vec();
+    store.write(|w| w.put(Table::DeclIndex, &key, &descriptors))?;
+    Ok(())
+}
+
+/// Write every one of `indexes`, each an archive's content hash, target
+/// release and class index, to the shared user cache in one transaction
+/// (REQ-3114). An index of content a classpath scan retired is skipped.
+pub(crate) fn write_archive_indexes(
+    indexes: &[([u8; 16], Option<u16>, &JarClassIndex)],
+) -> Result<(), CacheError> {
+    let store = open_library_store(&default_cache_dir(None))?;
+    store.write(|w| {
+        for (hash, release, index) in indexes {
+            if !w.archive_retired(hash)? {
+                w.put(Table::DeclIndex, &archive_index_key(hash, *release), *index)?;
+            }
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// The `stubs` key of one class: its archive's hash, then its dotted name.
+fn stub_key(jar_hash: &[u8; 16], fqn: &str) -> Vec<u8> {
+    vlie_store::archive_key(jar_hash, fqn)
+}
+
+fn archive_index_key(hash: &[u8; 16], release: Option<u16>) -> Vec<u8> {
+    let mut key = hash.to_vec();
+    if let Some(release) = release {
+        key.extend_from_slice(&release.to_be_bytes());
+    }
+    key
+}
+
+fn jdk_modules_key(fingerprint: u64) -> Vec<u8> {
+    let mut key = b"jdk_modules:".to_vec();
+    key.extend_from_slice(&fingerprint.to_be_bytes());
+    key
+}
+
+/// Reconcile the shared cache with newly observed classpath content.
+///
+/// # Errors
+/// Returns a cache error if the update cannot be committed.
+pub fn record_archives(
+    cache_dir: &Path,
+    entries: &[vlie_salsa::JarEntry],
+) -> Result<(), CacheError> {
+    let archives: Vec<_> = entries
+        .iter()
+        .filter(|e| e.hash != [0; 16])
+        .map(|e| {
+            (
+                *vlie_common::ContentHash::of_bytes(e.path.as_os_str().as_encoded_bytes())
+                    .as_bytes(),
+                e.hash,
+            )
+        })
+        .collect();
+    if !archives.is_empty() {
+        let store = open_library_store(cache_dir)?;
+        if !store.archives_registered(&archives) {
+            store.write(|w| w.update_archives(&archives))?;
+        }
+    }
+    Ok(())
+}
+
+/// Return the default cache directory for the current project.
+///
+/// Falls back to XDG cache directory if no project root is known.
+pub fn default_cache_dir(project_root: Option<&Path>) -> PathBuf {
+    if let Some(root) = project_root {
+        root.join(".vlie").join("cache").join("stubs")
+    } else {
+        xdg_cache_dir()
+    }
+}
+
+fn xdg_cache_dir() -> PathBuf {
+    vlie_common::user_cache_dir().join("stubs")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smol_str::SmolStr;
+    use tempfile::TempDir;
+
+    fn write_class_stub_to_cache(
+        jar_hash: [u8; 16],
+        fqn: &str,
+        stub: &ClassStub,
+        cache_dir: &Path,
+    ) -> Result<(), CacheError> {
+        write_class_stubs_to_cache(&[(jar_hash, fqn, stub)], cache_dir)
+    }
+
+    #[test]
+    fn wire_snapshot() {
+        use crate::class_stub::{KotlinClassInfo, MemberStub, TypeRef};
+        let mut stub = ClassStub::new("pkg.LongClassName".into());
+        stub.superclass = Some(TypeRef::Single("java.lang.Object".into()));
+        stub.interfaces
+            .push(TypeRef::Single("java.lang.Runnable".into()));
+        stub.members.push(MemberStub {
+            name: "run".into(),
+            ..Default::default()
+        });
+        stub.kotlin_info = Some(KotlinClassInfo {
+            module_name: Some("fixture".into()),
+            is_data: true,
+            ..Default::default()
+        });
+        stub.read_notes.major = 65;
+        stub.annotation_targets = Some(vec!["TYPE".into()]);
+        let mut index = JarClassIndex::default();
+        index.insert(stub.fqn.to_string(), "pkg/LongClassName.class".into());
+        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&(stub, index)).unwrap();
+        assert_eq!(
+            (CACHE_FORMAT_VERSION, xxhash_rust::xxh3::xxh3_64(&bytes)),
+            (59, 15_123_702_487_943_703_076)
+        );
+    }
+
+    #[test]
+    fn replacing_an_archive_preserves_other_paths_and_evicts_all_releases() {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path();
+        let store = open_library_store(dir).unwrap();
+        let entry = |name: &str, hash| vlie_salsa::JarEntry::new(dir.join(name), [hash; 16]);
+        record_archives(dir, &[entry("a", 1), entry("copy", 1), entry("other", 2)]).unwrap();
+        for hash in [[1; 16], [2; 16]] {
+            write_class_stub_to_cache(hash, "A", &ClassStub::new("A".into()), dir).unwrap();
+            for release in [None, Some(8), Some(17)] {
+                store
+                    .write(|w| {
+                        w.put(
+                            Table::DeclIndex,
+                            &archive_index_key(&hash, release),
+                            &JarClassIndex::default(),
+                        )
+                    })
+                    .unwrap();
+            }
+        }
+        let present = |hash| {
+            let stub = read_class_stub_from_cache(hash, "A", dir)
+                .unwrap()
+                .is_some();
+            for release in [None, Some(8), Some(17)] {
+                assert_eq!(
+                    store
+                        .get::<JarClassIndex>(Table::DeclIndex, &archive_index_key(&hash, release))
+                        .is_some(),
+                    stub
+                );
+            }
+            stub
+        };
+        record_archives(dir, &[entry("a", 3)]).unwrap();
+        assert!(present([1; 16]));
+        record_archives(dir, &[entry("copy", 3)]).unwrap();
+        assert!(!present([1; 16]));
+        // A batch queued before the last path changed can arrive after eviction.
+        write_class_stub_to_cache([1; 16], "A", &ClassStub::new("A".into()), dir).unwrap();
+        assert!(!present([1; 16]));
+        assert!(present([2; 16]));
+        invalidate_stale_cache(dir, &[[3; 16]]).unwrap();
+        assert!(!present([2; 16]));
+        // A checkout can bring back exactly the same bytes.
+        record_archives(dir, &[entry("a", 1)]).unwrap();
+        write_class_stub_to_cache([1; 16], "A", &ClassStub::new("A".into()), dir).unwrap();
+        assert!(
+            read_class_stub_from_cache([1; 16], "A", dir)
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn write_and_read_class_stub() {
+        let tmp = TempDir::new().unwrap();
+        let cache_dir = tmp.path();
+        let jar_hash = [1u8; 16];
+
+        let stub = ClassStub::new(SmolStr::from("java.lang.String"));
+        write_class_stub_to_cache(jar_hash, "java.lang.String", &stub, cache_dir).unwrap();
+
+        let found = read_class_stub_from_cache(jar_hash, "java.lang.String", cache_dir)
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.fqn, "java.lang.String");
+    }
+
+    #[test]
+    fn read_missing_returns_none() {
+        let tmp = TempDir::new().unwrap();
+        let cache_dir = tmp.path();
+        let jar_hash = [1u8; 16];
+
+        let result = read_class_stub_from_cache(jar_hash, "java.lang.Object", cache_dir).unwrap();
+        assert!(result.is_none());
+    }
+
+    /// REQ-3114: a cold read, of a cache directory this process hasn't
+    /// opened, neither opens nor writes its store, whichever table it
+    /// reads, so a query reading the cache stays pure; once the store is
+    /// opened outside every query, the same reads serve what it holds.
+    #[test]
+    fn a_cold_read_never_opens_the_store() {
+        let tmp = TempDir::new().unwrap();
+        let cache_dir = tmp.path().join("cold");
+        std::fs::create_dir_all(&cache_dir).unwrap();
+
+        assert!(
+            read_class_stub_from_cache([3; 16], "p.Cold", &cache_dir)
+                .unwrap()
+                .is_none()
+        );
+        assert!(read_jdk_module_descriptors(7, &cache_dir).is_none());
+        assert!(opened_library_store(&cache_dir).is_none());
+        assert_eq!(
+            std::fs::read_dir(&cache_dir).unwrap().count(),
+            0,
+            "a cold read must not create the store's files"
+        );
+
+        let stub = ClassStub::new(SmolStr::from("p.Cold"));
+        write_class_stub_to_cache([3; 16], "p.Cold", &stub, &cache_dir).unwrap();
+        write_jdk_module_descriptors(7, &[], &cache_dir).unwrap();
+        assert!(opened_library_store(&cache_dir).is_some());
+        assert!(
+            read_class_stub_from_cache([3; 16], "p.Cold", &cache_dir)
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(read_jdk_module_descriptors(7, &cache_dir), Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_read_does_not_create_the_cache_directory() {
+        let tmp = TempDir::new().unwrap();
+        let cache_dir = tmp.path().join("absent");
+
+        let result = read_class_stub_from_cache([1; 16], "A", &cache_dir).unwrap();
+        assert!(result.is_none());
+        assert!(!cache_dir.exists());
+    }
+
+    /// REQ-1155: an archive whose hash is no longer on the classpath loses
+    /// its entries, and the others keep theirs.
+    #[test]
+    fn invalidate_stale_cache_removes_old() {
+        let tmp = TempDir::new().unwrap();
+        let cache_dir = tmp.path();
+        let (kept, dropped) = ([1u8; 16], [2u8; 16]);
+
+        write_class_stub_to_cache(kept, "A", &ClassStub::new(SmolStr::from("A")), cache_dir)
+            .unwrap();
+        write_class_stub_to_cache(dropped, "B", &ClassStub::new(SmolStr::from("B")), cache_dir)
+            .unwrap();
+
+        invalidate_stale_cache(cache_dir, &[kept]).unwrap();
+
+        assert!(
+            read_class_stub_from_cache(kept, "A", cache_dir)
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            read_class_stub_from_cache(dropped, "B", cache_dir)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn clear_cache_drops_every_stub() {
+        let tmp = TempDir::new().unwrap();
+        let cache_dir = tmp.path();
+        write_class_stub_to_cache([3; 16], "A", &ClassStub::new(SmolStr::from("A")), cache_dir)
+            .unwrap();
+
+        clear_cache(cache_dir).unwrap();
+
+        assert!(
+            read_class_stub_from_cache([3; 16], "A", cache_dir)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn default_cache_dir_with_project() {
+        let dir = default_cache_dir(Some(Path::new("/my/project")));
+        assert!(
+            dir.as_os_str()
+                .to_string_lossy()
+                .contains(".vlie/cache/stubs")
+        );
+    }
+
+    /// Concurrent writes of one entry must survive: the entry reads back as the
+    /// stub that was written, never as a mix of two writers' bytes.
+    #[test]
+    fn concurrent_writes_of_one_entry_stay_readable() {
+        let tmp = TempDir::new().unwrap();
+        let cache_dir = tmp.path().to_path_buf();
+        let jar_hash = [7u8; 16];
+
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                let dir = cache_dir.clone();
+                s.spawn(move || {
+                    let stub = ClassStub::new(SmolStr::from("java.lang.String"));
+                    write_class_stub_to_cache(jar_hash, "java.lang.String", &stub, &dir).unwrap();
+                });
+            }
+        });
+
+        let found = read_class_stub_from_cache(jar_hash, "java.lang.String", &cache_dir)
+            .unwrap()
+            .expect("the entry must exist and deserialize");
+        assert_eq!(found.fqn, "java.lang.String");
+    }
+}

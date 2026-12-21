@@ -1,0 +1,20 @@
+## Source
+//! release: 8
+//! compilation: J33005 J33006 J33007
+//! verdict: javac 25.0.5 reject h=e13b73b0399a0147 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.err.illegal.combination.of.modifiers@5:28 compiler.err.illegal.combination.of.modifiers@6:26
+abstract class Actions {
+    abstract strictfp void act(); //~ J02014 abstract-strictfp-method
+    native strictfp void run(); //~ J02009 native-strictfp-method
+}
+
+## Diagnostics
+  (count: 2)
+J02014    JAbstractStrictfp                    A method cannot be both 'abstract' and 'strictfp'. Remove one of the modifiers ('strictfp' has been deprecated since Java 17).  5:14..5:22    "strictfp"
+          reported  5:28
+J02009    JConflictingModifiers                These modifiers conflict (e.g. 'public' with 'private'). Keep only one of them.  6:12..6:20    "strictfp"
+          reported  6:26
+
+## Compilation diagnostics
+J33005 Source level 8 is obsolete, and a future javac will refuse it. Compile at a newer level.
+J33006 Target level 8 is obsolete, and a future javac will refuse it. Compile for a newer release.
+J33007 This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.

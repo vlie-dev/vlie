@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=549a8e427b8542b5 compiler.err.already.defined(-,kindname.method)@3:13 compiler.err.already.defined(-,kindname.record.component)@3:24
+@interface A {}
+record R(@A int i, int i) {}
+//                     ^ J05014 annotated-first-component
+//          ^ J05014 annotated-first-component
+
+## Diagnostics
+  (count: 2)
+J05014    DuplicateRecordComponent             This record already has a component named 'i'. Rename one of them.  3:13..3:16    "int"
+J05014    DuplicateRecordComponent             This record already has a component named 'i'. Rename one of them.  3:24..3:25    "i"

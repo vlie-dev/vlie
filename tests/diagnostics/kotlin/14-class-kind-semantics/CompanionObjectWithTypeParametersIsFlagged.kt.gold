@@ -1,0 +1,9 @@
+## Source
+class C {
+    companion object Factory<T>
+                         // ^^^ K14014
+}
+
+## Diagnostics
+  (count: 1)
+K14014    KTypeParametersInObject              An 'object' cannot declare type parameters. Convert it to a 'class', or remove them.  2:29..2:32    "<T>"

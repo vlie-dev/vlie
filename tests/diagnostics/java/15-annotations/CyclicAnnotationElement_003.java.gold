@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=16c918013bbc5833 compiler.err.cyclic.annotation.element@2:24
+@interface Self { Self next(); int other(); }
+               // ^^^^ J15001 own-type-element
+
+## Diagnostics
+  (count: 1)
+J15001    CyclicAnnotationElement              The type of element 'next' is cyclic. An annotation element cannot have its own (or a mutually-referencing) annotation type.  2:19..2:28    "Self next"

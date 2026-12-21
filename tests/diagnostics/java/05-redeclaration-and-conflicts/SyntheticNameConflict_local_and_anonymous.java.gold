@@ -1,0 +1,29 @@
+## Source
+//! tests: J05016 local-and-anonymous-class
+//! verdict: javac 25.0.5 reject h=cb58d2e1bf648f6c compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@9:9 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@13:41
+class Outer {
+    int field;
+    static class Holder {
+        Outer this$0 = null;
+    }
+    void method() {
+        class Local extends Holder {
+//      ^^^^^ J05016 local-and-anonymous-class
+            int read() { return field; }
+        }
+        Object anonymous = new Holder() {
+//                                      ^ J05016 local-and-anonymous-class
+            int read() { return field; }
+        };
+    }
+    static void inStatic() {
+        class Local extends Holder {
+            int own() { return 1; }
+        }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J05016    SyntheticNameConflict                This inner class keeps its enclosing instance in a field named 'this$0', and 'Outer.Holder', which it extends, declares a field of that name and type, so the class can't be compiled. Rename that field.  9:9..9:14     "class"
+J05016    SyntheticNameConflict                This inner class keeps its enclosing instance in a field named 'this$0', and 'Outer.Holder', which it extends, declares a field of that name and type, so the class can't be compiled. Rename that field.  13:41..13:42  "{"

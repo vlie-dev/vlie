@@ -1,0 +1,580 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! One file's diagnostics in protocol form, shared by pull and push
+//! (ADR-0443).
+//!
+//! Both modes use [`file_diagnostics_from_reports`], so a pulled report and a
+//! pushed one for the same revision never disagree. The report's `resultId`
+//! is a hash of its items, so an unchanged report is recognized whatever
+//! revision produced it (REQ-9855).
+
+use gen_lsp_types::{
+    Code, CodeDescription, Diagnostic as LspDiagnostic, DiagnosticRelatedInformation,
+    DiagnosticSeverity, DiagnosticTag as LspDiagnosticTag, Location, MarkupContent, MarkupKind,
+    Message,
+};
+use salsa::Database;
+use vlie_common::{Diagnostic, DiagnosticTag, Severity};
+use vlie_parser::LineIndex;
+use vlie_salsa::{AvailabilityLevel, DiagnosticsConfig, SourceFile, VlieDatabase};
+
+use crate::position::{Encoding, PositionCodec};
+
+/// How the client wants diagnostics rendered.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Rendering {
+    /// The position encoding negotiated at `initialize`.
+    pub encoding: Encoding,
+    /// Whether the client takes a message as Markdown (REQ-9877).
+    pub markup: bool,
+}
+
+/// One file's diagnostics and the id that names them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileReport {
+    /// The diagnostics, in the order the analysis gives them: by range,
+    /// then code (REQ-9893).
+    pub items: Vec<LspDiagnostic>,
+    /// Each item as the analysis reported it, in the same order, which a
+    /// code action reads what it fixes from (ADR-0459).
+    pub sources: Vec<Diagnostic>,
+    /// A hash of `items`, stable across revisions that produce them.
+    pub result_id: String,
+}
+
+impl FileReport {
+    /// The report of a file the server has no diagnostics for.
+    pub fn empty() -> Self {
+        FileReport {
+            items: Vec::new(),
+            sources: Vec::new(),
+            result_id: result_id(&[]),
+        }
+    }
+}
+
+/// What a request needs to compute a document's report as delivery sends
+/// it: the document's views, the configuration and the rendering, read on
+/// the main loop (ADR-0459).
+#[derive(Clone)]
+pub(crate) struct Shown {
+    views: Vec<vlie_common::FileId>,
+    config: Option<DiagnosticsConfig>,
+    rendering: Rendering,
+}
+
+impl Shown {
+    /// The shown diagnostics of the document `uri` names.
+    pub(crate) fn of(state: &crate::server::ServerState, uri: &gen_lsp_types::Uri) -> Self {
+        let views = match crate::document::locate(state, uri) {
+            crate::document::Located::File(file) => state.vfs.ids_of(file),
+            _ => Vec::new(),
+        };
+        Shown {
+            views,
+            config: state.delivery.config,
+            rendering: state.delivery.rendering,
+        }
+    }
+
+    /// The report the client was sent for the document on `db`.
+    pub(crate) fn report(&self, db: &VlieDatabase) -> FileReport {
+        let sources: Vec<SourceFile> = self
+            .views
+            .iter()
+            .filter_map(|&id| db.lookup_file(id))
+            .collect();
+        file_diagnostics(db, &sources, self.config, self.rendering)
+    }
+}
+
+/// The diagnostics of `file` on `db`, with each code's configured severity
+/// and the disabled ones dropped, as `vlie check` reports them.
+pub fn file_diagnostics(
+    db: &VlieDatabase,
+    views: &[SourceFile],
+    config: Option<DiagnosticsConfig>,
+    rendering: Rendering,
+) -> FileReport {
+    let reports = vlie_analysis::diagnostics_for_streaming_at(
+        db,
+        views,
+        &vlie_analysis::Schedule::Given,
+        vlie_analysis::Jobs::Serial,
+        db.availability(),
+        |_, _| {},
+    )
+    .unwrap_or_else(|_| resume_cancellation(db));
+    let views: Vec<_> = reports
+        .iter()
+        .map(|r| (r.unit, r.diagnostics.as_ref()))
+        .collect();
+    file_diagnostics_from_reports(db, &views, config, rendering)
+}
+
+/// Re-enter the executor's cancellation boundary, preserving a pending write
+/// when the snapshot has one and signaling local cancellation otherwise.
+pub(crate) fn resume_cancellation(db: &VlieDatabase) -> ! {
+    db.unwind_if_revision_cancelled();
+    std::panic::resume_unwind(Box::new(salsa::Cancelled::Local))
+}
+
+/// Merge a physical file's precomputed views and render one protocol report.
+/// Views come in VFS order with the physical source first.
+pub fn file_diagnostics_from_reports(
+    db: &VlieDatabase,
+    views: &[(SourceFile, &[Diagnostic])],
+    config: Option<DiagnosticsConfig>,
+    rendering: Rendering,
+) -> FileReport {
+    let Some(&(file, _)) = views.first() else {
+        return FileReport::empty();
+    };
+    let text = file.content(db);
+    let lines = LineIndex::new(text);
+    let codec = PositionCodec::new(rendering.encoding, text, &lines);
+    let (items, sources): (Vec<LspDiagnostic>, Vec<Diagnostic>) =
+        merged_views_from(db, views, config)
+            .into_iter()
+            .map(|(diagnostic, severity, compilations)| {
+                let mut item = convert(&diagnostic, severity, &codec, rendering.markup);
+                item.related_information = related_information(db, &diagnostic, rendering.encoding);
+                if !compilations.is_empty() {
+                    label(&mut item.message, &compilations);
+                }
+                (item, diagnostic)
+            })
+            .unzip();
+    let result_id = result_id(&items);
+    FileReport {
+        items,
+        sources,
+        result_id,
+    }
+}
+
+/// The diagnostics of each build module's compilation as a whole, by the
+/// build descriptor that shows them, each at the descriptor's start
+/// (ADR-0545, REQ-9997). A module with no descriptor, the default
+/// compilation's, has no file to show them on. `-Werror`'s diagnostic isn't
+/// among them, because the server analyzes open files only and can't tell
+/// whether a compilation has a warning.
+pub fn compilation_reports(
+    db: &VlieDatabase,
+    config: Option<DiagnosticsConfig>,
+    rendering: Rendering,
+) -> Vec<(std::path::PathBuf, FileReport)> {
+    if db.availability() < AvailabilityLevel::FullSemantic {
+        return Vec::new();
+    }
+    let Some(options) = db.compiler_options() else {
+        return Vec::new();
+    };
+    let descriptors = options.descriptors(db);
+    let mut by_descriptor: std::collections::BTreeMap<std::path::PathBuf, Vec<Diagnostic>> =
+        descriptors
+            .values()
+            .map(|path| (path.clone(), Vec::new()))
+            .collect();
+    for found in vlie_analysis::compilation_diagnostics(db).iter() {
+        if let Some(path) = found.module.as_ref().and_then(|m| descriptors.get(m)) {
+            by_descriptor
+                .entry(path.clone())
+                .or_default()
+                .push(found.diagnostic.clone());
+        }
+    }
+    let lines = LineIndex::new("");
+    let codec = PositionCodec::new(rendering.encoding, "", &lines);
+    by_descriptor
+        .into_iter()
+        .map(|(path, diagnostics)| {
+            let (items, sources): (Vec<LspDiagnostic>, Vec<Diagnostic>) = diagnostics
+                .into_iter()
+                .filter_map(|diagnostic| {
+                    let base = diagnostic.kind.default_severity();
+                    let severity = match config {
+                        Some(config) => config.resolve_severity(db, diagnostic.kind, base)?,
+                        None => base,
+                    };
+                    Some((
+                        convert(&diagnostic, severity, &codec, rendering.markup),
+                        diagnostic,
+                    ))
+                })
+                .unzip();
+            let result_id = result_id(&items);
+            let report = FileReport {
+                items,
+                sources,
+                result_id,
+            };
+            (path, report)
+        })
+        .collect()
+}
+
+/// Each diagnostic the precomputed views of one file report, once, at its
+/// resolved severity, with the compilations that report it when only some
+/// views do (ADR-0437). Each view resolves its own per-file base level
+/// ([`vlie_salsa::diagnostic_level`], REQ-3418) and configured severity
+/// before merging, keeping the most severe level when two views disagree on
+/// a feature-gated level. A file with one view has no label on any
+/// diagnostic.
+fn merged_views_from(
+    db: &VlieDatabase,
+    views: &[(SourceFile, &[Diagnostic])],
+    config: Option<DiagnosticsConfig>,
+) -> Vec<(Diagnostic, Severity, Vec<String>)> {
+    let resolve = |view: SourceFile, kind: vlie_common::DiagnosticKind| {
+        let base = vlie_salsa::diagnostic_level(db, view.file_id(db), kind);
+        match config {
+            Some(config) => config.resolve_severity(db, kind, base),
+            None => Some(base),
+        }
+    };
+    use vlie_analysis::views as report_views;
+    let ids: Vec<_> = views.iter().map(|(view, _)| view.file_id(db)).collect();
+    let labels = report_views::view_labels(db, &ids);
+    let diagnostics = views
+        .iter()
+        .enumerate()
+        .flat_map(|(index, &(file, diagnostics))| {
+            diagnostics.iter().filter_map(move |diagnostic| {
+                let severity = resolve(file, diagnostic.kind)?;
+                Some((index, (diagnostic.clone(), severity)))
+            })
+        });
+    report_views::merge_views(
+        &labels,
+        diagnostics,
+        |(a, _), (b, _)| a == b,
+        |(_, severity), (_, other)| *severity = (*severity).min(other),
+    )
+    .into_iter()
+    .map(|((diagnostic, severity), labels)| (diagnostic, severity, labels))
+    .collect()
+}
+
+/// Append ` [only in a, b]` to a message, as `vlie check` labels it.
+fn label(message: &mut Message, compilations: &[String]) {
+    let suffix = format!(" [only in {}]", compilations.join(", "));
+    match message {
+        Message::String(text) => text.push_str(&suffix),
+        Message::MarkupContent(markup) => markup.value.push_str(&suffix),
+    }
+}
+
+/// `diagnostic` in protocol form at `severity`, with its code's tag and
+/// documentation link. The capability filter drops what the client doesn't
+/// declare, so every field goes out (SPC-0262).
+fn convert(
+    diagnostic: &Diagnostic,
+    severity: Severity,
+    codec: &PositionCodec<'_>,
+    markup: bool,
+) -> LspDiagnostic {
+    let range = codec.range(
+        u32::from(diagnostic.range.start()),
+        u32::from(diagnostic.range.end()),
+    );
+    let message = if markup {
+        Message::MarkupContent(MarkupContent {
+            kind: MarkupKind::Markdown,
+            value: markdown_message(diagnostic),
+        })
+    } else {
+        Message::String(diagnostic.message().into_owned())
+    };
+    let code = diagnostic.code();
+    LspDiagnostic {
+        range,
+        severity: Some(match severity {
+            Severity::Error => DiagnosticSeverity::Error,
+            Severity::Warning => DiagnosticSeverity::Warning,
+            Severity::Information => DiagnosticSeverity::Information,
+            Severity::Hint => DiagnosticSeverity::Hint,
+        }),
+        code: Some(Code::String(code.to_owned())),
+        code_description: Some(CodeDescription {
+            href: crate::uri::diagnostic_docs(code),
+        }),
+        source: Some("vlie".to_owned()),
+        message,
+        tags: diagnostic.kind.tag().map(|tag| {
+            vec![match tag {
+                DiagnosticTag::Unnecessary => LspDiagnosticTag::Unnecessary,
+                DiagnosticTag::Deprecated => LspDiagnosticTag::Deprecated,
+            }]
+        }),
+        related_information: None,
+        data: None,
+    }
+}
+
+/// `diagnostic`'s related locations in protocol form, each in the file the
+/// database holds it in, or `None` when it has none. A location whose file
+/// the database no longer holds is dropped.
+fn related_information(
+    db: &VlieDatabase,
+    diagnostic: &Diagnostic,
+    encoding: Encoding,
+) -> Option<Vec<DiagnosticRelatedInformation>> {
+    let related: Vec<DiagnosticRelatedInformation> = diagnostic
+        .related()
+        .iter()
+        .filter_map(|location| {
+            let source = db.lookup_file(location.file)?;
+            let text = source.content(db);
+            let lines = LineIndex::new(text);
+            let codec = PositionCodec::new(encoding, text, &lines);
+            let range = codec.range(
+                u32::from(location.range.start()),
+                u32::from(location.range.end()),
+            );
+            let path = std::path::Path::new(source.path(db).as_str());
+            Some(DiagnosticRelatedInformation {
+                location: Location {
+                    uri: crate::uri::from_path(path),
+                    range,
+                },
+                message: location.message.to_string(),
+            })
+        })
+        .collect();
+    (!related.is_empty()).then_some(related)
+}
+
+/// The message with each argument, the code it quotes, as a Markdown code
+/// span, and the template's own text escaped (REQ-9877).
+///
+/// A template that wraps a placeholder in quotes, `'{0}'`, loses the quotes,
+/// because the code span already marks the code.
+pub fn markdown_message(diagnostic: &Diagnostic) -> String {
+    let template = diagnostic.kind.message();
+    let mut out = String::with_capacity(template.len() + 16);
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('}') else {
+            break;
+        };
+        let Ok(index) = after[..close].parse::<usize>() else {
+            out.push_str(&escape_markdown(&rest[..=open]));
+            rest = after;
+            continue;
+        };
+        let mut before = &rest[..open];
+        let mut tail = &after[close + 1..];
+        if before.ends_with('\'') && tail.starts_with('\'') {
+            before = &before[..before.len() - 1];
+            tail = &tail[1..];
+        }
+        out.push_str(&escape_markdown(before));
+        match diagnostic.args.get(index) {
+            Some(arg) => out.push_str(&code_span(arg)),
+            None => out.push_str(&escape_markdown(&rest[open..open + close + 2])),
+        }
+        rest = tail;
+    }
+    out.push_str(&escape_markdown(rest));
+    out
+}
+
+/// `text` as a Markdown code span, with a fence longer than any backtick run
+/// inside it.
+fn code_span(text: &str) -> String {
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest + 1);
+    let pad = if text.starts_with('`') || text.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{text}{pad}{fence}")
+}
+
+fn escape_markdown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '#') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A stable id for `items`: the xxHash3 of their JSON, in hex.
+pub fn result_id(items: &[LspDiagnostic]) -> String {
+    let bytes = serde_json::to_vec(items).unwrap_or_default();
+    format!("{:016x}", xxhash_rust::xxh3::xxh3_64(&bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_common::DiagnosticKind;
+
+    #[test]
+    fn a_code_span_survives_backticks_inside() {
+        assert_eq!(code_span("List<T>"), "`List<T>`");
+        assert_eq!(code_span("a`b"), "``a`b``");
+        assert_eq!(code_span("`x"), "`` `x ``");
+    }
+
+    /// REQ-9877: the quoted code becomes a code span, its quotes go, and
+    /// the template's text is escaped.
+    #[test]
+    fn a_markdown_message_quotes_its_arguments_as_code() {
+        let kind = DiagnosticKind::ALL
+            .iter()
+            .copied()
+            .find(|k| k.message().contains("'{0}'"))
+            .expect("some message quotes its first argument");
+        let diagnostic = Diagnostic::with_args(
+            kind,
+            rowan::TextRange::new(0.into(), 1.into()),
+            [smol_str::SmolStr::from("Map<K, V>")],
+        );
+        let rendered = markdown_message(&diagnostic);
+        assert!(rendered.contains("`Map<K, V>`"), "{rendered}");
+        assert!(!rendered.contains("'`"), "{rendered}");
+    }
+
+    /// A code's tag and documentation page travel with it, for the
+    /// capability filter to keep where the client declares them (SPC-0262).
+    #[test]
+    fn a_converted_diagnostic_carries_its_tag_and_documentation() {
+        let diagnostic = Diagnostic::with_args(
+            DiagnosticKind::RedundantCast,
+            rowan::TextRange::new(0.into(), 1.into()),
+            [smol_str::SmolStr::from("int")],
+        );
+        let lines = LineIndex::new("x");
+        let codec = PositionCodec::new(Encoding::default(), "x", &lines);
+        let item = convert(&diagnostic, Severity::Warning, &codec, false);
+        assert_eq!(item.tags, Some(vec![LspDiagnosticTag::Unnecessary]));
+        assert_eq!(
+            item.code_description.map(|d| d.href.0),
+            Some("https://vlie.dev/diagnostics/J29002".to_owned())
+        );
+        let plain = Diagnostic::new(
+            DiagnosticKind::JInternalError,
+            rowan::TextRange::new(0.into(), 1.into()),
+        );
+        assert_eq!(convert(&plain, Severity::Error, &codec, false).tags, None);
+    }
+
+    #[test]
+    fn equal_items_have_equal_result_ids() {
+        assert_eq!(result_id(&[]), result_id(&[]));
+    }
+
+    /// REQ-3418, REQ-3425: when one physical file participates in two
+    /// compilations with different Kotlin language features, each view
+    /// resolves its own feature-gated level and configurability before
+    /// merging across views.
+    #[test]
+    fn multi_view_feature_gated_levels_resolve_per_view() {
+        use std::collections::{BTreeMap, BTreeSet};
+        use vlie_common::{KotlinFeatures, Language, TargetVersions};
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations, LanguageVersions, TestDb};
+
+        let mut db = TestDb::new();
+        let src = "fun f() {\n    var x = 1\n    (x) = 2\n}\n";
+        let (plain_sf, plain_id) = db.add_file_at("src/Main.kt", src, Language::Kotlin);
+        let (strict_sf, strict_id) = db.add_file_at("src/Main.kt", src, Language::Kotlin);
+        db.seal_workspace();
+
+        let plain_comp = CompilationId {
+            module: smol_str::SmolStr::new(":app"),
+            name: smol_str::SmolStr::new("plain"),
+        };
+        let strict_comp = CompilationId {
+            module: smol_str::SmolStr::new(":app"),
+            name: smol_str::SmolStr::new("strict"),
+        };
+        let empty_comp = || Compilation {
+            archives: None,
+            depends_on: Vec::new(),
+            platform: None,
+            patches: Default::default(),
+            ..Default::default()
+        };
+        let compilations = FileCompilations::new(
+            db.db(),
+            BTreeMap::from([
+                (plain_id, plain_comp.clone()),
+                (strict_id, strict_comp.clone()),
+            ]),
+            BTreeMap::from([(plain_comp, empty_comp()), (strict_comp, empty_comp())]),
+        );
+        db.db_mut().set_file_compilations(compilations);
+
+        let strict_versions = TargetVersions {
+            kotlin_features: KotlinFeatures::default()
+                .with("ForbidParenthesizedLhsInAssignments", true),
+            ..TargetVersions::default()
+        };
+        let versions = LanguageVersions::new(
+            db.db(),
+            BTreeMap::from([(strict_id, strict_versions)]),
+            TargetVersions::default(),
+        );
+        db.db_mut().set_language_versions(versions);
+
+        // Without disabling K01066: plain reports Warning, strict reports
+        // Error; the merged diagnostic carries the most severe level (Error)
+        // and no `[only in ...]` suffix because both views report it.
+        let report = file_diagnostics(db.db(), &[plain_sf, strict_sf], None, Rendering::default());
+        let wrapped: Vec<&LspDiagnostic> = report
+            .items
+            .iter()
+            .zip(&report.sources)
+            .filter(|(_, s)| s.kind == DiagnosticKind::KWrappedLhsInAssignment)
+            .map(|(item, _)| item)
+            .collect();
+        assert_eq!(wrapped.len(), 1);
+        assert_eq!(wrapped[0].severity, Some(DiagnosticSeverity::Error));
+        if let Message::String(msg) = &wrapped[0].message {
+            assert!(!msg.contains("[only in"), "unexpected label: {msg}");
+        }
+
+        // Disabling K01066 drops it in `plain` (configurable warning) while
+        // keeping it at Error in `strict` (compiler error), labelled with
+        // `[only in strict]`.
+        let config = DiagnosticsConfig::new(
+            db.db(),
+            BTreeSet::from(["K01066".to_string()]),
+            BTreeSet::new(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            true,
+            None,
+            None,
+        );
+        let report = file_diagnostics(
+            db.db(),
+            &[plain_sf, strict_sf],
+            Some(config),
+            Rendering::default(),
+        );
+        let wrapped: Vec<&LspDiagnostic> = report
+            .items
+            .iter()
+            .zip(&report.sources)
+            .filter(|(_, s)| s.kind == DiagnosticKind::KWrappedLhsInAssignment)
+            .map(|(item, _)| item)
+            .collect();
+        assert_eq!(wrapped.len(), 1);
+        assert_eq!(wrapped[0].severity, Some(DiagnosticSeverity::Error));
+        match &wrapped[0].message {
+            Message::String(msg) => assert!(msg.ends_with(" [only in strict]"), "{msg}"),
+            Message::MarkupContent(m) => {
+                assert!(m.value.ends_with(" [only in strict]"), "{}", m.value);
+            }
+        }
+    }
+}

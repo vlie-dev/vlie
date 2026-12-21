@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+fun interface Runner {
+    fun run(times: Int)
+}
+
+## Diagnostics
+  (count: 0)

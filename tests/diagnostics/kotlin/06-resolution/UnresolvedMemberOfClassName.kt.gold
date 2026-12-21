@@ -1,0 +1,9 @@
+## Source
+class Registry
+
+fun lookup(): Int = Registry.entries
+                 // ^^^^^^^^^^^^^^^^ K06004
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'entries'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  3:21..3:37    "Registry.entries"

@@ -1,0 +1,11 @@
+## Source
+fun <R> run(block: () -> R): R = block()
+
+fun f() {
+    run { return@missing }
+             // ^^^^^^^^ K06002
+}
+
+## Diagnostics
+  (count: 1)
+K06002    KUnresolvedLabel                     Unresolved label '@missing'. No enclosing loop or function carries this label. Add a matching label, or use an in-scope one.  4:17..4:25    "@missing"

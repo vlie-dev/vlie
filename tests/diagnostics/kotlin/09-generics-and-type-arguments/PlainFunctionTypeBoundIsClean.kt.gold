@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+fun <T> f() where T : () -> Unit = Unit
+
+## Diagnostics
+  (count: 0)

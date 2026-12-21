@@ -1,0 +1,7 @@
+## Source
+fun <T> f() where T : Comparable<T>, T : String.() -> Unit = Unit
+  // ^ K09012
+
+## Diagnostics
+  (count: 1)
+K09012    KUpperBoundIsExtensionFunctionType   Upper bound of type parameter 'T' cannot be an extension function type. Use a plain function type or class bound.  1:6..1:7      "T"

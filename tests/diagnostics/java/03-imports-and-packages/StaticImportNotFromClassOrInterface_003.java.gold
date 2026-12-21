@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=00c19f18b2060fbc compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:23
+import static java.nio.file.*;
+//~^ J03006 static-on-demand-from-jdk-package
+class C {}
+
+## Diagnostics
+  (count: 1)
+J03006    StaticImportNotFromClassOrInterface  Static imports may only reference classes and interfaces, and 'java.nio.file' names neither. Use a regular import, or static-import from a type.  2:1..2:31     "import static java.nio.file.*;"

@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e6cf34fda2ca14e6 compiler.err.expected@2:12
+package a.b class Foo { }
+//         ^ J01001 package-declaration
+
+## Diagnostics
+  (count: 1)
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  2:12..2:12    ""

@@ -1,0 +1,12 @@
+## Source
+open class Base(val n: Int)
+
+class D : Base {
+    val m = 5
+    constructor() : super(m)
+                       // ^ K24005
+}
+
+## Diagnostics
+  (count: 1)
+K24005    KInstanceAccessBeforeSuperCall       Cannot access 'm' before the instance is initialized (before the super constructor call). Reorder so the super call runs first.  5:27..5:28    "m"

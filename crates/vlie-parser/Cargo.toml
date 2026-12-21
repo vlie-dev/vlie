@@ -1,0 +1,29 @@
+[package]
+name = "vlie-parser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Lossless multi-language CST parser and lexer for the Vlie platform"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-common = { path = "../vlie-common" }
+smol_str = { workspace = true }
+vlie-salsa = { path = "../vlie-salsa" }
+rowan = "0.17"
+text-size = { workspace = true }
+unicode-ident = "1"
+unicode-general-category = "1"
+expect-test = "1"
+salsa = "0.28"
+
+[dev-dependencies]
+proptest = "1"
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

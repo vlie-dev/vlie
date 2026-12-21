@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=d2c8fe0f679d8483 compiler.err.illegal.digit.in.octal.literal@2:21
+class A { int x = 0789; }
+//                ^^^^ J00016 eight-or-nine-after-octal-digits
+
+## Diagnostics
+  (count: 1)
+J00016    JIllegalOctalDigit                   Octal literals contain only 0–7. If you meant decimal 8, remove the leading 0.  2:19..2:23    "0789"

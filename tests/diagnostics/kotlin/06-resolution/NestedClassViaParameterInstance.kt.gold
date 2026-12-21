@@ -1,0 +1,13 @@
+## Source
+class Box {
+    class Handle
+}
+
+fun grab(b: Box): Any {
+    return b.Handle
+        // ^^^^^^^^ K06006
+}
+
+## Diagnostics
+  (count: 1)
+K06006    KNestedClassViaInstance              Nested class 'Handle' accessed via an instance reference. Qualify it with the class name: 'Box.Handle'.  6:12..6:20    "b.Handle"

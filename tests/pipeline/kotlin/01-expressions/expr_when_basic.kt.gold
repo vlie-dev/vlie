@@ -1,0 +1,172 @@
+## Source
+fun f() {
+    val v = when (x) { 1 -> a; else -> b }
+}
+
+## Diagnostics
+  (count: 3)
+K06004    KUnresolvedReference                 Unresolved reference 'x'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:19..2:20    "x"
+K06004    KUnresolvedReference                 Unresolved reference 'a'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:29..2:30    "a"
+K06004    KUnresolvedReference                 Unresolved reference 'b'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:40..2:41    "b"
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "v"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+KT_WHEN_KW                   4  "when"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+KT_ELSE_KW                   4  "else"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "v"
+        WHITESPACE " "
+        EQ "="
+        KT_WHEN_EXPR
+          WHITESPACE " "
+          KT_WHEN_KW "when"
+          KT_WHEN_SUBJECT
+            WHITESPACE " "
+            L_PAREN "("
+            KT_NAME_EXPR
+              KT_NAME_REF
+                IDENT "x"
+            R_PAREN ")"
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_WHEN_ENTRY
+            KT_WHEN_CONDITION
+              KT_LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "1"
+            WHITESPACE " "
+            ARROW "->"
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "a"
+          SEMICOLON ";"
+          KT_WHEN_ENTRY
+            WHITESPACE " "
+            KT_ELSE_KW "else"
+            WHITESPACE " "
+            ARROW "->"
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "b"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "v" @Some(CstPtr { range: 9..52, kind: KT_PROPERTY_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Literal(Idx::<Expr<'_>>(1)) @None
+    Idx::<Pat<'_>>(1) = Pat::Wild @None
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..52, kind: KT_PROPERTY_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(4)), mut: false) @Some(CstPtr { range: 9..52, kind: KT_PROPERTY_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 28..29, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 32..34, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 37..39, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 48..50, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(0), guard: None, body: Idx::<Expr<'_>>(2), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(3), falls_through: false }]) @Some(CstPtr { range: 21..52, kind: KT_WHEN_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..54, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(5))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = When (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## Inference: f
+  28..29      "x"                   Path                <error>
+  32..34      " 1"                  Literal             Int
+  37..39      " a"                  Path                <error>
+  48..50      " b"                  Path                <error>
+  21..52      " when (x) { 1 -> a; else -> b }"  Match               <error>
+  7..54       " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

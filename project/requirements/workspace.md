@@ -1,0 +1,113 @@
+---
+artifact: requirements
+topic: workspace
+revised: 2026-12-19
+---
+
+# Workspace requirements
+
+## REQ-1110
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-workspace/src/lib.rs]
+
+Workspace bootstrap MUST analyze every recognized source file under the workspace root, including files that neither the synced project model nor convention detection claims.
+
+## REQ-1111
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-workspace/src/lib.rs]
+
+Workspace bootstrap MUST leave a file discovered only by the workspace-root catch-all without a module in `ModuleAssignments`.
+
+## REQ-1112
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-workspace/src/lib.rs, crates/vlie-hir/tests/it/main.rs, crates/vlie-testsuite/tests/layers.rs]
+
+When either file a module-dependent check compares has an unknown module, the check MUST NOT report a diagnostic.
+
+## REQ-1113
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-workspace/src/lib.rs]
+
+When a file's owning module was discovered only by the workspace-root catch-all and contributed zero resolved dependencies, the analyzer MUST NOT report unresolved method, type, or import diagnostics in the file.
+
+## REQ-1114
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-workspace/src/lib.rs]
+
+For a file marked classpath-incomplete, the analyzer MUST still report syntax, structural, and non-classpath semantic diagnostics.
+
+## REQ-1115
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-workspace/src/lib.rs]
+
+The classpath-incomplete suppression MUST apply identically to `vlie check` and to the LSP, not only to `check-corpus`.
+
+## REQ-1117
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- elaborates: [REQ-7200]
+- tests: [crates/vlie-workspace/src/lib.rs]
+
+The workspace bootstrap MUST retain each of two byte-identical source files whenever their location gives them distinct semantic meaning: two `module-info.java` files in different directories (each declaring the module for its own directory) or two files that the project model places in different modules of a module source path or patches into different modules (each belonging to its own module); a byte-identical copy that differs from an already-accepted file in neither respect is still analyzed once.
+
+`javac` 25 reads each module descriptor on a module source path independently, reporting `compiler.err.duplicate.module` for a second descriptor declaring an already-entered module (`Modules.enterModule`) and `compiler.err.module.name.mismatch` for any descriptor whose name differs from its directory (`Modules.setCompilationUnitModules`), so dropping an identical descriptor would hide both diagnostics.
+
+## REQ-6038
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-workspace/src/lib.rs]
+
+When Vlie cannot read the runtime image of the Java Development Kit (JDK) named by a compilation's toolchain, Vlie MUST report a warning naming that JDK's home path and the reason it could not be read.
+
+Reporting the failing JDK home and cause prevents silent platform-loading failures from surfacing as unexplained downstream errors on standard platform classes.
+
+## REQ-6039
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-workspace/src/lib.rs]
+
+When Vlie cannot read the runtime image of the Java Development Kit (JDK) named by a compilation's toolchain, the compilation MUST fall back to reading the detected JDK's `ct.sym` at the compilation's language level, or to reading the detected JDK's runtime image when `ct.sym` has no view at that level or the compilation specifies no language level.
+
+Falling back to the detected JDK prevents an unreadable toolchain image from yielding an empty platform that turns every reference to a JDK class into an error.
+
+## REQ-6223
+
+- class: performance
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Vlie MUST share immutable stub, bytecode, and build-fingerprint caches across sibling Git worktrees via content-addressed storage keyed by repository group identity and attach new worktrees to an already-loaded daemon workspace via zero-copy delta overlays.

@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=0d0af9ebba31d6ef compiler.err.intf.annotation.members.cant.have.params@2:35
+@interface Tag { int count(String s, int n); }
+              // ^^^^^^^^^^^^^^^^^^^^^^^^^^^ J15007 formal-parameters
+
+## Diagnostics
+  (count: 1)
+J15007    InvalidAnnotationElementShape        Annotation elements cannot declare formal parameters, type parameters, or 'throws'. Declare 'count()' with no parameters.  2:18..2:45    "int count(String s, int n);"

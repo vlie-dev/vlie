@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=6e4a01757a1f1730 compiler.err.recursive.ctor.invocation@2:17
+class B { B() { this(); } }
+             // ^^^^^^ J24004 self-invocation
+
+## Diagnostics
+  (count: 1)
+J24004    RecursiveConstructorInvocation       Recursive constructor invocation — the 'this(...)' chain forms a cycle. Break the cycle so one constructor does not delegate back to itself.  2:17..2:23    "this()"

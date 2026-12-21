@@ -1,0 +1,11 @@
+## Source
+private class Element
+
+fun items(xs: List<Element>): List<Element> = xs
+                // ^^^^^^^ K04001
+                                // ^^^^^^^ K04001
+
+## Diagnostics
+  (count: 2)
+K04001    KExposedVisibility                   'items' exposes the parameter type 'Element', which is less visible than 'items' itself. Widen 'Element', or reduce the visibility of 'items'.  3:20..3:27    "Element"
+K04001    KExposedVisibility                   'items' exposes the return type 'Element', which is less visible than 'items' itself. Widen 'Element', or reduce the visibility of 'items'.  3:36..3:43    "Element"

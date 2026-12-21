@@ -1,0 +1,78 @@
+## Source
+//! tests: J09011 invocation-argument
+//! xlint: unchecked
+//! verdict: javac 25.0.5 accept h=c05d9d0378a1616f compiler.warn.unchecked.varargs.non.reifiable.type@19:38 compiler.warn.unchecked.meth.invocation.applied(-,kindname.constructor)@25:13 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@25:14 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@35:12 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@35:13 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@35:18 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@39:12 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@39:13 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@42:12 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@42:13 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@48:13 compiler.warn.unchecked.generic.array.creation@50:13 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@50:13 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@50:14 compiler.warn.unchecked.meth.invocation.applied(-,kindname.constructor)@54:9 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@54:19
+import java.util.List;
+import java.util.Map;
+
+@SuppressWarnings("rawtypes")
+class Calls {
+    static void plain(List<String> l) {}
+
+    static void two(List<String> a, List<Integer> b) {}
+
+    static <T> void gen(List<T> l) {}
+
+    static <K, V> void map(Map<K, V> m) {}
+
+    static <T> void wide(List<? extends T> l) {}
+
+    static void each(List<String>... ls) {}
+    //~^ J09015 non-reifiable-varargs-without-safe-varargs
+
+    Calls(List<String> l) {}
+
+    Calls(List raw, int i) {
+        this(raw);
+//          ^ J09017 raw-argument
+//           ^^^ J09011 invocation-argument
+    }
+
+    // Condition: each raw argument against its formal, a generic method's
+    // with its type arguments inferred, a variable-arity element's and a
+    // constructor's.
+    @SuppressWarnings("varargs")
+    void run(List raw, Map rawMap) {
+        two(raw, raw);
+//         ^ J09017 raw-argument
+//          ^^^ J09011 invocation-argument
+//               ^^^ J09011 invocation-argument
+        gen(raw);
+//         ^ J09017 raw-argument
+//          ^^^ J09011 invocation-argument
+        map(rawMap);
+//         ^ J09017 raw-argument
+//          ^^^^^^ J09011 invocation-argument
+        // Condition: near miss, an unchecked invocation infers `T` from its
+        // arguments alone, as `Object`, so the formal reads
+        // `List<? extends Object>`, which takes a raw `List`.
+        wide(raw);
+//          ^ J09017 raw-argument
+        each(raw);
+//          ^ J09016 declared-non-reifiable-element
+//          ^ J09017 raw-argument
+//           ^^^ J09011 invocation-argument
+        new Calls(raw);
+//      ^^^ J09017 raw-argument
+//                ^^^ J09011 invocation-argument
+    }
+}
+
+## Diagnostics
+  (count: 16)
+J09015    PossibleHeapPollutionVarargs         This varargs parameter has a non-reifiable element type, so callers may pollute the heap. Add '@SafeVarargs' if the method is safe.  19:38..19:40  "ls"
+J09017    UncheckedMethodInvocation            This call to 'Calls' applies only by an unchecked conversion of an argument, so its result type is erased. Give the argument its type arguments.  25:13..25:14  "("
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  25:14..25:17  "raw"
+J09017    UncheckedMethodInvocation            This call to 'two' applies only by an unchecked conversion of an argument, so its result type is erased. Give the argument its type arguments.  35:12..35:13  "("
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  35:13..35:16  "raw"
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  35:18..35:21  "raw"
+J09017    UncheckedMethodInvocation            This call to 'gen' applies only by an unchecked conversion of an argument, so its result type is erased. Give the argument its type arguments.  39:12..39:13  "("
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  39:13..39:16  "raw"
+J09017    UncheckedMethodInvocation            This call to 'map' applies only by an unchecked conversion of an argument, so its result type is erased. Give the argument its type arguments.  42:12..42:13  "("
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  42:13..42:19  "rawMap"
+J09017    UncheckedMethodInvocation            This call to 'wide' applies only by an unchecked conversion of an argument, so its result type is erased. Give the argument its type arguments.  48:13..48:14  "("
+J09017    UncheckedMethodInvocation            This call to 'each' applies only by an unchecked conversion of an argument, so its result type is erased. Give the argument its type arguments.  50:13..50:14  "("
+J09016    UncheckedGenericArrayCreation        This varargs call creates an array of the non-reifiable type 'List<String>[]', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe.  50:13..50:14  "("
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  50:14..50:17  "raw"
+J09017    UncheckedMethodInvocation            This call to 'Calls' applies only by an unchecked conversion of an argument, so its result type is erased. Give the argument its type arguments.  54:9..54:12   "new"
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  54:19..54:22  "raw"

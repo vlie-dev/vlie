@@ -1,0 +1,104 @@
+## Source
+abstract class A {
+    abstract override fun f(): String
+}
+
+## Diagnostics
+  (count: 1)
+K13003    KNothingToOverride                   'f' overrides nothing: no supertype declares a member with this name. Remove 'override', or correct the name to match a super member.  2:27..2:28    "f"
+
+## Lexer
+IDENT                        8  "abstract"
+WHITESPACE                   1  " "
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "A"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        8  "abstract"
+WHITESPACE                   1  " "
+IDENT                        8  "override"
+WHITESPACE                   1  " "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "abstract"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "A"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        KT_MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "abstract"
+          WHITESPACE " "
+          IDENT "override"
+        WHITESPACE " "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "f"
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (A.f)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (A.f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## Inference: A.f
+  (no expressions)
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

@@ -1,0 +1,18 @@
+## Source
+package com.example.app;
+
+import com.example.nonexistent.DoesNotExist;
+
+class Main {
+    DoesNotExist d;
+}
+
+## FileImportMap
+language: Java
+package: com.example.app
+
+explicit:
+  DoesNotExist -> Unresolved
+
+on_demand:
+  Package(java.lang)

@@ -1,0 +1,523 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use super::*;
+use vlie_stubs::TypeRef;
+
+fn member(name: &str, kind: MemberKind, params: Vec<TypeRef>, ret: Option<TypeRef>) -> MemberStub {
+    MemberStub {
+        name: name.into(),
+        kind,
+        signature: vlie_stubs::MemberSignature {
+            param_types: params,
+            return_type: ret,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+fn stub(fqn: &str, members: Vec<MemberStub>) -> ClassStub {
+    ClassStub {
+        fqn: fqn.into(),
+        members,
+        ..Default::default()
+    }
+}
+
+fn document(text: String, language: Language) -> LibraryDocument {
+    LibraryDocument {
+        archive: "00".into(),
+        binary_name: "p/Box".into(),
+        language,
+        text: text.into(),
+        from_source: false,
+    }
+}
+
+fn method(name: &str, params: Vec<TypeRef>, ret: Option<TypeRef>) -> MemberStub {
+    member(
+        name,
+        MemberKind::Method {
+            is_static: false,
+            is_default: false,
+            is_vararg: false,
+        },
+        params,
+        ret,
+    )
+}
+
+/// ADR-0448: a rendered Java stub parses, and a member's range in it
+/// spans that member's declaration.
+#[test]
+fn a_rendered_java_stub_locates_its_members() {
+    let fqn = FqName::new("p".into(), Box::new(["Box".into()]));
+    let class = stub(
+        "p.Box",
+        vec![
+            method("size", vec![], Some(TypeRef::simple("int"))),
+            method(
+                "put",
+                vec![TypeRef::simple("java.lang.String"), TypeRef::simple("int")],
+                None,
+            ),
+            member(
+                "LIMIT",
+                MemberKind::Field {
+                    is_static: true,
+                    is_volatile: false,
+                },
+                vec![],
+                Some(TypeRef::simple("long")),
+            ),
+        ],
+    );
+    let doc = document(render_java(&class, &[]), Language::Java);
+    assert!(
+        doc.text
+            .contains("public void put(String arg0, int arg1) {}"),
+        "{}",
+        doc.text
+    );
+    for m in &class.members {
+        let (full, focus) = locate(&doc, &fqn, Some(m)).unwrap_or_else(|| panic!("{}", doc.text));
+        assert_eq!(&doc.text[focus], m.name.as_str());
+        assert!(full.contains_range(focus));
+    }
+    let (_, focus) = locate(&doc, &fqn, None).unwrap();
+    assert_eq!(&doc.text[focus], "Box");
+}
+
+/// A Kotlin class renders as Kotlin, its property once and without its
+/// accessors, and the property is located by name.
+#[test]
+fn a_rendered_kotlin_stub_shows_properties_without_accessors() {
+    let fqn = FqName::new("p".into(), Box::new(["Box".into()]));
+    let mut class = stub(
+        "p.Box",
+        vec![
+            member(
+                "size",
+                MemberKind::Property {
+                    is_static: false,
+                    is_var: true,
+                    is_const: false,
+                    is_lateinit: false,
+                    getter: Some("getSize".into()),
+                    setter: Some("setSize".into()),
+                    backing_field: None,
+                },
+                vec![],
+                Some(TypeRef::simple("int")),
+            ),
+            method("getSize", vec![], Some(TypeRef::simple("int"))),
+            method("grow", vec![TypeRef::simple("int")], None),
+        ],
+    );
+    class.kotlin_info = Some(vlie_stubs::KotlinClassInfo::default());
+    let doc = document(render_kotlin(&class, &[]), Language::Kotlin);
+    assert!(doc.text.contains("var size: Int"), "{}", doc.text);
+    assert!(!doc.text.contains("getSize"), "{}", doc.text);
+    assert!(doc.text.contains("fun grow(arg0: Int)"), "{}", doc.text);
+    let (_, focus) = locate(&doc, &fqn, Some(&class.members[0])).unwrap();
+    assert_eq!(&doc.text[focus], "size");
+}
+
+/// A database whose classpath is the detected JDK's `ct.sym` at release
+/// 17, as a project with a build model reads it, or `None` on a machine
+/// without one.
+fn ct_sym_db(text: &str) -> Option<(vlie_salsa::TestDb, vlie_salsa::SourceFile)> {
+    let image = vlie_stubs::detect_jdk().path()?.to_path_buf();
+    let ct_sym = vlie_stubs::jdk_release_view(&image, 17)?;
+    let mut db = vlie_salsa::TestDb::new();
+    let (file, _) = db.add_java(text);
+    let entry = vlie_salsa::JarEntry::at_release(ct_sym, [7u8; 16], 17);
+    let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry]);
+    let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
+    db.db_mut().set_classpath(classpath);
+    db.seal_workspace();
+    Some((db, file))
+}
+
+/// ADR-0448: a JDK class read through `ct.sym`, whose entries are
+/// `<releases>/<module>/<path>.sig`, opens as `java/lang/String` with
+/// the member's name at its focus, and a nested class opens its
+/// top-level class's document, which the `vlie-lib` path finds again.
+#[test]
+fn a_ct_sym_class_opens_by_its_binary_name() {
+    let text = "import java.util.Map;\n\
+                class A { String f(Map.Entry<String, String> e) { \
+                return String.format(\"%s\", e); } }";
+    let Some((db, file)) = ct_sym_db(text) else {
+        return;
+    };
+    let at = |needle: &str| rowan::TextSize::from(text.find(needle).unwrap() as u32);
+    let library = |found: Vec<crate::Destination>| match found.into_iter().next() {
+        Some(crate::Destination::Library(location)) => location,
+        other => panic!("not a library destination: {other:?}"),
+    };
+    let format = library(crate::definition(db.db(), file, at("format")));
+    assert_eq!(format.document.binary_name, "java/lang/String");
+    assert_eq!(&format.document.text[format.focus_range], "format");
+    let entry = library(crate::definition(db.db(), file, at("Entry")));
+    assert_eq!(entry.document.binary_name, "java/util/Map");
+    assert_eq!(&entry.document.text[entry.focus_range], "Entry");
+    let again = library_document_at(db.db(), &entry.document.path()).unwrap();
+    assert_eq!(again.text, entry.document.text);
+}
+
+/// ADR-0448: a library supertype has a hierarchy item in its class's
+/// document, and the symbol the item carries names the same type and
+/// member again; an index past the members names nothing.
+#[test]
+fn a_library_hierarchy_item_names_its_symbol_again() {
+    let text = "class A extends java.util.AbstractList<String> { \
+                public String get(int i) { return String.valueOf(i); } \
+                public int size() { return 0; } }";
+    let Some((db, file)) = ct_sym_db(text) else {
+        return;
+    };
+    let a = crate::type_at(db.db(), file, rowan::TextSize::from(6)).unwrap();
+    let supers = crate::hierarchy::supertypes(db.db(), a);
+    let item = crate::type_item(db.db(), supers[0]).unwrap();
+    assert_eq!(item.name, "AbstractList");
+    let crate::Destination::Library(location) = &item.target else {
+        panic!("not a library item: {item:?}");
+    };
+    assert_eq!(location.document.binary_name, "java/util/AbstractList");
+    assert!(location.symbol.resolve(db.db()) == Some(DefKind::Type(supers[0])));
+    assert!(location.symbol.archive.is_some());
+
+    let at = rowan::TextSize::from(text.find("valueOf").unwrap() as u32);
+    let Some(crate::Destination::Library(value_of)) =
+        crate::definition(db.db(), file, at).into_iter().next()
+    else {
+        panic!("String.valueOf has no library destination");
+    };
+    let symbol = value_of.symbol.resolve(db.db()).unwrap();
+    assert_eq!(
+        library_location(db.db(), None, &symbol),
+        Some(value_of.clone())
+    );
+    let gone = crate::symbol::SymbolId {
+        key: format!("{}#noSuchMember()", value_of.document.binary_name).into(),
+        ..value_of.symbol.clone()
+    };
+    assert!(gone.resolve(db.db()).is_none());
+    let elsewhere = crate::symbol::SymbolId {
+        archive: Some("00".into()),
+        ..value_of.symbol.clone()
+    };
+    assert!(elsewhere.resolve(db.db()).is_none());
+}
+
+/// SPC-0280: requests on a library document answer from the library: a
+/// declared name is its member, with its hover, and a type in the
+/// class's header leads to that type's own document.
+#[test]
+fn a_library_document_answers_from_the_library() {
+    let text = "class A { String f() { return String.format(\"%d\", 1); } }";
+    let Some((db, file)) = ct_sym_db(text) else {
+        return;
+    };
+    let at = rowan::TextSize::from(text.find("format").unwrap() as u32);
+    let Some(crate::Destination::Library(format)) =
+        crate::definition(db.db(), file, at).into_iter().next()
+    else {
+        panic!("String.format has no library destination");
+    };
+    let document = &format.document;
+    let (symbol, range) = library_symbol_at(db.db(), document, format.focus_range.start()).unwrap();
+    assert_eq!(range, format.focus_range);
+    assert_eq!(
+        library_location(db.db(), None, &symbol),
+        Some(format.clone())
+    );
+    let hover = library_hover(db.db(), document, format.focus_range.start()).unwrap();
+    assert!(hover.markdown.contains("format"), "{}", hover.markdown);
+
+    let header = document.text.find("class String").unwrap();
+    let comparable = header + document.text[header..].find("Comparable").unwrap();
+    let to = library_definition(db.db(), document, rowan::TextSize::from(comparable as u32));
+    let Some(crate::Destination::Library(to)) = to.into_iter().next() else {
+        panic!("Comparable in String's header leads nowhere");
+    };
+    assert_eq!(to.document.binary_name, "java/lang/Comparable");
+    assert_eq!(&to.document.text[to.focus_range], "Comparable");
+}
+
+/// REQ-8607: type definition on a class file's method leads to the
+/// class its signature returns, from a workspace call and from the
+/// method's declaration in its library document alike.
+#[test]
+fn a_library_member_leads_to_its_declared_type() {
+    let text = "class A { Object f(String s) { return s.subSequence(0, 1); } }";
+    let Some((db, file)) = ct_sym_db(text) else {
+        return;
+    };
+    let at = rowan::TextSize::from(text.find("subSequence").unwrap() as u32);
+    let Some(crate::Destination::Library(to)) =
+        crate::type_definition(db.db(), file, at).into_iter().next()
+    else {
+        panic!("String.subSequence has no type definition");
+    };
+    assert_eq!(to.document.binary_name, "java/lang/CharSequence");
+    let Some(crate::Destination::Library(method)) =
+        crate::definition(db.db(), file, at).into_iter().next()
+    else {
+        panic!("String.subSequence has no library destination");
+    };
+    let found = library_type_definition(db.db(), &method.document, method.focus_range.start());
+    let Some(crate::Destination::Library(from_library)) = found.into_iter().next() else {
+        panic!("subSequence in String's document has no type definition");
+    };
+    assert_eq!(from_library.document.binary_name, "java/lang/CharSequence");
+}
+
+/// A document's path parses back to its archive and binary name, and a
+/// path a client made up to climb out of the archive parses to nothing.
+#[test]
+fn a_document_path_round_trips_and_rejects_traversal() {
+    let doc = LibraryDocument {
+        archive: "0a1b".into(),
+        binary_name: "java/util/Map".into(),
+        language: Language::Java,
+        text: "".into(),
+        from_source: true,
+    };
+    assert_eq!(
+        parse_document_path(&doc.path()),
+        Some(("0a1b", "java.util.Map".to_owned()))
+    );
+    assert_eq!(
+        parse_document_path("/0a1b/kotlin/collections/CollectionsKt.kt"),
+        Some(("0a1b", "kotlin.collections.CollectionsKt".to_owned()))
+    );
+    for bad in [
+        "0a1b/../etc/passwd.java",
+        "0a1b//A.java",
+        "zz/A.java",
+        "0a1b/A.class",
+        "/A.java",
+    ] {
+        assert_eq!(parse_document_path(bad), None, "{bad}");
+    }
+}
+
+/// A binary name an archive's class file spells to climb out of the
+/// copies' directory has no relative path, and a plain one has its own.
+#[test]
+fn a_climbing_binary_name_has_no_relative_path() {
+    let named = |binary_name: &str| LibraryDocument {
+        archive: "0a1b".into(),
+        binary_name: binary_name.into(),
+        language: Language::Java,
+        text: "".into(),
+        from_source: false,
+    };
+    assert_eq!(
+        named("java/util/Map").relative_path(),
+        Some(PathBuf::from("0a1b/java/util/Map.java"))
+    );
+    for bad in ["../../evil", "a/../../evil", "/etc/evil", "a\\..\\evil"] {
+        assert_eq!(named(bad).relative_path(), None, "{bad}");
+    }
+}
+
+/// Both jars declare p.Box.value at index zero with a different descriptor.
+/// A source request selects the compilation copy and an open library
+/// document selects its own archive, even for the destination.
+#[test]
+fn the_member_index_belongs_to_the_selected_archive() {
+    use std::collections::BTreeMap;
+    use std::io::Write;
+    use vlie_salsa::{Compilation, CompilationId, FileCompilations, TestDb};
+
+    // Minimal Java 8 class with a public field named value.
+    fn class(name: &str, descriptor: &str) -> Vec<u8> {
+        let mut bytes = vec![0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 52, 0, 7];
+        for (i, text) in [
+            (1, name),
+            (3, "java/lang/Object"),
+            (5, "value"),
+            (6, descriptor),
+        ] {
+            bytes.push(1);
+            bytes.extend_from_slice(&u16::try_from(text.len()).unwrap().to_be_bytes());
+            bytes.extend_from_slice(text.as_bytes());
+            if i < 5 {
+                bytes.extend_from_slice(&[7, 0, i]);
+            }
+        }
+        for word in [0x21_u16, 2, 4, 0, 1, 1, 5, 6, 0, 0, 0] {
+            bytes.extend_from_slice(&word.to_be_bytes());
+        }
+        bytes
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut entries = Vec::new();
+    for (n, descriptor) in [(91, "Lp/First;"), (92, "Lp/Second;")] {
+        let path = dir.path().join(format!("{n}.jar"));
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        for name in ["p/Box", "p/First", "p/Second"] {
+            zip.start_file(
+                format!("{name}.class"),
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+            zip.write_all(&class(name, descriptor)).unwrap();
+        }
+        zip.finish().unwrap();
+        entries.push(vlie_salsa::JarEntry::new(path, [n; 16]));
+    }
+    let mut db = TestDb::new();
+    let (source, id) = db.add_java("class User {}");
+    db.seal_workspace();
+    let key = CompilationId {
+        module: "app".into(),
+        name: "main".into(),
+    };
+    let compilation = Compilation {
+        archives: Some(vec![entries[1].path.clone()].into()),
+        depends_on: Vec::new(),
+        platform: None,
+        patches: Default::default(),
+        ..vlie_salsa::Compilation::default()
+    };
+    let table = FileCompilations::new(
+        db.db(),
+        BTreeMap::from([(id, key.clone())]),
+        BTreeMap::from([(key, compilation)]),
+    );
+    db.db_mut().set_file_compilations(table);
+    let input = vlie_salsa::ClasspathInput::new(db.db(), entries.into());
+    db.db_mut().set_classpath(input);
+    let db = db.db();
+    let doc = library_document(db, 1, "p.Box").unwrap();
+    let offset = TextSize::try_from(doc.text.find("value").unwrap()).unwrap();
+    let (DefKind::Field(field), _) = library_symbol_at(db, &doc, offset).unwrap() else {
+        panic!("field")
+    };
+    let view = crate::navigation::symbol_view(db, source);
+    let target = crate::implementation::declared_type(db, field, || {
+        crate::navigation::type_decl(db, view, field.owner)
+    })
+    .unwrap();
+    assert_eq!(target.fqn(db).class_path.last().unwrap(), "Second");
+    let found = library_type_definition(db, &doc, offset);
+    let [crate::Destination::Library(to)] = found.as_slice() else {
+        panic!("expected library type")
+    };
+    assert_eq!(to.document.binary_name, "p/Second");
+    assert_eq!(to.document.archive, doc.archive);
+}
+
+/// A class file `name`, `p/Gate`, of major version `major`, extending
+/// `java/lang/Object`, with no members.
+fn class_file(name: &str, major: u16) -> Vec<u8> {
+    let mut bytes = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0];
+    bytes.extend_from_slice(&major.to_be_bytes());
+    bytes.extend_from_slice(&5u16.to_be_bytes());
+    for (index, text) in [(2u16, name), (4, "java/lang/Object")] {
+        bytes.push(7);
+        bytes.extend_from_slice(&index.to_be_bytes());
+        bytes.push(1);
+        bytes.extend_from_slice(&(text.len() as u16).to_be_bytes());
+        bytes.extend_from_slice(text.as_bytes());
+    }
+    // public super, this #1, super #3, and nothing else.
+    for value in [0x21u16, 1, 3, 0, 0, 0, 0] {
+        bytes.extend_from_slice(&value.to_be_bytes());
+    }
+    bytes
+}
+
+/// SPC-0280, REQ-9874: a multi-release archive read at release 8 by one
+/// compilation and at 17 by another opens each compilation's definition
+/// in a document of its own view, whose `vlie-lib` path opens that same
+/// document again: one file and hash, two documents, and a class only
+/// the release-17 view holds opens there and nowhere else.
+#[test]
+fn a_multi_release_definition_opens_its_compilations_view() {
+    use std::io::Write as _;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let jar = tmp.path().join("gate.jar");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for (name, bytes) in [
+        (
+            "META-INF/MANIFEST.MF",
+            b"Manifest-Version: 1.0\r\nMulti-Release: true\r\n".to_vec(),
+        ),
+        ("p/Gate.class", class_file("p/Gate", 51)),
+        (
+            "META-INF/versions/16/p/Gate.class",
+            class_file("p/Gate", 60),
+        ),
+        (
+            "META-INF/versions/16/p/Only.class",
+            class_file("p/Only", 60),
+        ),
+    ] {
+        zip.start_file(name, options).unwrap();
+        zip.write_all(&bytes).unwrap();
+    }
+    zip.finish().unwrap();
+
+    let mut db = vlie_salsa::TestDb::new();
+    let old_text = "class A { p.Gate g; }";
+    let new_text = "class B { p.Gate g; p.Only o; }";
+    let (old, old_id) = db.add_file_at("/w/old/A.java", old_text, Language::Java);
+    let (new, new_id) = db.add_file_at("/w/new/B.java", new_text, Language::Java);
+    db.seal_workspace();
+    let id = |name: &str| vlie_salsa::CompilationId {
+        module: name.into(),
+        name: "main".into(),
+    };
+    let compilation = vlie_salsa::Compilation {
+        archives: Some(Arc::from([jar.clone()])),
+        depends_on: Vec::new(),
+        platform: None,
+        patches: Arc::default(),
+        ..vlie_salsa::Compilation::default()
+    };
+    let compilations = vlie_salsa::FileCompilations::builder(
+        [(old_id, id("old")), (new_id, id("new"))].into(),
+        [(id("old"), compilation.clone()), (id("new"), compilation)].into(),
+    )
+    .jar_releases([(id("old"), 8), (id("new"), 17)].into())
+    .new(db.db());
+    db.db_mut().set_file_compilations(compilations);
+    let jars: Arc<[vlie_salsa::JarEntry]> = [8, 17]
+        .map(|release| vlie_salsa::JarEntry::at_release(jar.clone(), [7u8; 16], release))
+        .into();
+    let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
+    db.db_mut().set_classpath(classpath);
+
+    let open = |file, text: &str, needle: &str| {
+        let at = rowan::TextSize::from(text.find(needle).unwrap() as u32);
+        match crate::definition(db.db(), file, at).into_iter().next() {
+            Some(crate::Destination::Library(location)) => location.document,
+            other => panic!("{needle} has no library destination: {other:?}"),
+        }
+    };
+    let hash = "07".repeat(16);
+    for (document, archive) in [
+        (open(old, old_text, "Gate"), format!("{hash}-8")),
+        (open(new, new_text, "Gate"), format!("{hash}-17")),
+        (open(new, new_text, "Only"), format!("{hash}-17")),
+    ] {
+        assert_eq!(document.archive, archive);
+        assert_eq!(
+            library_document_at(db.db(), &document.path()),
+            Some(document)
+        );
+    }
+    assert_eq!(
+        library_document_at(db.db(), &format!("{hash}-8/p/Only.java")),
+        None
+    );
+}

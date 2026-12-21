@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=4bd91cdc437d0315 compiler.err.override.incompatible.ret(compiler.misc.cant.override,-)@3:19 compiler.err.override.static(compiler.misc.cant.implement,-)@4:24 compiler.err.override.weaker.access(compiler.misc.cant.implement,-)@5:19
+abstract class Items extends java.util.ArrayList<String> {
+    public Object get(int index) { return null; } //~ J13004 class-file-generic-return
+    public static void clear() {} //~ J13013 class-file-instance-method
+    protected int size() { return 0; } //~ J13005 class-file-weaker-access
+}
+
+## Diagnostics
+  (count: 3)
+J13004    OverrideIncompatibleReturn           Return type is not compatible with the overridden method. Use a subtype of the overridden return type.  3:19..3:22    "get"
+J13013    OverrideStaticMismatch               'clear' cannot hide the instance method of the supertype. Make both methods static or both instance methods.  4:24..4:29    "clear"
+J13005    OverrideWeakerAccess                 Cannot assign weaker access privileges ('protected') than the overridden 'public' method. Widen the override's visibility.  5:19..5:23    "size"

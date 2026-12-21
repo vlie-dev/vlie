@@ -1,0 +1,31 @@
+## Source
+//! tests: J09016 element-resolved-after-its-dependencies
+//! xlint: unchecked
+//! verdict: javac 25.0.5 accept h=0421ee48475bc477 compiler.warn.unchecked.generic.array.creation@23:24
+final class Pair<A, B> implements Comparable<Pair<A, B>> {
+    public int compareTo(Pair<A, B> other) {
+        return 0;
+    }
+
+    static <A, B> Pair<A, B> of(A a, B b) {
+        return null;
+    }
+}
+
+final class Queue<T> {
+    @SuppressWarnings("unchecked")
+    static <T extends Comparable<? super T>> Queue<T> of(T... elements) {
+        return null;
+    }
+}
+
+class Probe {
+    Object queue() {
+        return Queue.of(Pair.of(1, "a"), Pair.of(2, "b"));
+//                     ^ J09016 element-resolved-after-its-dependencies
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J09016    UncheckedGenericArrayCreation        This varargs call creates an array of the non-reifiable type 'Pair<Integer, String>[]', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe.  23:24..23:25  "("

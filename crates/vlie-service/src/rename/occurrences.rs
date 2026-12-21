@@ -1,0 +1,134 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use vlie_common::SyntaxKind;
+use vlie_parser::{SyntaxNode, SyntaxToken};
+
+use super::*;
+
+/// Limit textual matches to files that already participate in the semantic
+/// rename. For a local, require the binding to be visible in the expression.
+pub(super) fn text_occurrences<'db>(
+    db: &'db dyn Db,
+    source: SourceFile,
+    symbol: &DefKind<'db>,
+    old: &str,
+    new: &str,
+    transaction: &mut RefactoringTransaction,
+) -> Result<(), RenameError> {
+    let root = vlie_parser::queries::full_cst(db, source).cst();
+    let local = match symbol {
+        DefKind::Local {
+            body_owner,
+            binding,
+        } => {
+            let body = vlie_hir::function_body(db, *body_owner);
+            let doc = parameter_doc(&root, &body, *binding);
+            Some((body, *binding, doc))
+        }
+        _ => None,
+    };
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    for token in root
+        .descendants_with_tokens()
+        .filter_map(rowan::NodeOrToken::into_token)
+    {
+        if !matches!(
+            token.kind(),
+            SyntaxKind::DOC_COMMENT
+                | SyntaxKind::STRING_LITERAL
+                | SyntaxKind::STRING_TEMPLATE_PART
+                | SyntaxKind::TEXT_BLOCK
+        ) {
+            continue;
+        }
+        let doc = token.kind() == SyntaxKind::DOC_COMMENT;
+        if let Some((body, binding, parameter_doc)) = &local
+            && parameter_doc.as_ref() != Some(&token)
+            && !visible_in_expression(body, *binding, token.text_range())
+        {
+            continue;
+        }
+        let text = token.text();
+        let escaped = !doc && !(source.language(db) != Language::Java && raw_string(&token));
+        let mut escapes = text.match_indices('\\').map(|(i, _)| i).peekable();
+        let mut escape_end = 0;
+        for (start, _) in text.match_indices(old) {
+            if escaped {
+                while let Some(backslash) = escapes.next_if(|&i| i < start + old.len()) {
+                    if backslash >= escape_end {
+                        escape_end = backslash + escape_length(&text[backslash..]);
+                    }
+                }
+            }
+            if start < escape_end
+                || doc && text[..start].ends_with('@')
+                || text[..start].chars().next_back().is_some_and(word)
+                || text[start + old.len()..].chars().next().is_some_and(word)
+            {
+                continue;
+            }
+            let range = TextRange::at(
+                token.text_range().start() + TextSize::of(&text[..start]),
+                TextSize::of(old),
+            );
+            transaction
+                .edit(db, source.file_id(db), range, new)
+                .map_err(RenameError::Edit)?;
+        }
+    }
+    Ok(())
+}
+
+fn parameter_doc<'db>(
+    root: &SyntaxNode,
+    body: &vlie_hir::BodyWithSourceMap<'db>,
+    binding: vlie_hir::BindingId<'db>,
+) -> Option<SyntaxToken> {
+    if !body.body.params.iter().any(
+        |&id| matches!(body.body.pats[id], vlie_hir::Pat::Bind { binding: b, .. } if b == binding),
+    ) {
+        return None;
+    }
+    let range = body.source_map.binding_name_range(binding)?;
+    let owner = root
+        .token_at_offset(range.start())
+        .right_biased()?
+        .parent_ancestors()
+        .find(|n| {
+            matches!(
+                n.kind(),
+                SyntaxKind::METHOD_DECL
+                    | SyntaxKind::CONSTRUCTOR_DECL
+                    | SyntaxKind::KT_FUN_DECL
+                    | SyntaxKind::KT_PRIMARY_CONSTRUCTOR
+                    | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+            )
+        })?;
+    crate::hover::doc_token(&owner)
+}
+
+fn raw_string(token: &SyntaxToken) -> bool {
+    token.text().starts_with("\"\"\"")
+        || token.kind() == SyntaxKind::STRING_TEMPLATE_PART
+            && token
+                .parent()
+                .and_then(|n| n.first_token())
+                .is_some_and(|t| t.text().starts_with("\"\"\""))
+}
+
+/// Width in bytes including the backslash. Consume escaped backslashes in
+/// pairs so the following word in "\\name" is still ordinary string text.
+fn escape_length(text: &str) -> usize {
+    let rest = &text[1..];
+    let digits = rest.trim_start_matches('u');
+    if digits.len() < rest.len()
+        && digits
+            .as_bytes()
+            .get(..4)
+            .is_some_and(|bytes| bytes.iter().all(u8::is_ascii_hexdigit))
+    {
+        return text.len() - digits.len() + 4;
+    }
+    1 + rest.chars().next().map_or(0, char::len_utf8)
+}

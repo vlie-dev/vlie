@@ -1,0 +1,7 @@
+## Source
+infix fun Int.foo(a: Int, b: Int): Int = a
+              // ^^^^^^^^^^^^^^^^ K18004
+
+## Diagnostics
+  (count: 1)
+K18004    KInapplicableInfixModifier           'infix' function 'foo' must be a member or extension function that takes a single value parameter.  1:18..1:34    "(a: Int, b: Int)"

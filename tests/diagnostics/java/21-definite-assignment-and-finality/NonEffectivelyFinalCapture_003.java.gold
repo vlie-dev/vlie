@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=022b92916347850b compiler.err.cant.ref.non.effectively.final.var(compiler.misc.lambda,-)@2:94
+interface R { void run(); } class T { void h(int x) {} R f(int p) { p = p + 1; R r = () -> h(p); return r; } }
+                                                                                          // ^ J21007 parameter-reassigned-before-capture
+
+## Diagnostics
+  (count: 1)
+J21007    NonEffectivelyFinalCapture           Local variable 'p' referenced from a lambda expression must be final or effectively final. Avoid reassigning it, or copy it into a final local.  2:94..2:95    "p"

@@ -1,0 +1,731 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Go to type definition and go to implementation (SPC-0280), and the
+//! override relation that implementation and find references share.
+
+use rowan::{TextRange, TextSize};
+use std::collections::VecDeque;
+
+use rustc_hash::FxHashSet;
+use vlie_def::{MemberDeclKind, MemberItem, Modifiers, Visibility};
+use vlie_hir::{DefKind, MemberId};
+use vlie_parser::SyntaxNode;
+use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_types::{Type, TypeKind};
+
+use crate::hierarchy::subtypes;
+use crate::moniker::{binary_name, param_erasures, param_type_refs, primitive_letter, resolve_in};
+use crate::navigation::{
+    Destination, NavTarget, def_target, destination, identifier_at, symbol_at, symbol_view,
+    type_decl,
+};
+
+/// The declaration of the type of the expression or declaration at
+/// `offset` (REQ-8607): inside a body the type inference gave the
+/// expression around the name, and on a declaration its declared type.
+pub fn type_definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Destination> {
+    if !crate::semantic(db) {
+        return Vec::new();
+    }
+    let parse = vlie_parser::queries::full_cst(db, file);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    let Some(token) = identifier_at(&root, offset) else {
+        return Vec::new();
+    };
+    let tid = expression_type(db, file, token.text_range()).or_else(|| {
+        match symbol_at(db, file, offset)? {
+            DefKind::Type(tid) => Some(tid),
+            DefKind::Field(m) | DefKind::Property(m) | DefKind::Function(m) => {
+                declared_type(db, m, || type_decl(db, symbol_view(db, file), m.owner))
+            }
+            // A local's or parameter's own name stands in no expression, so
+            // its type is the one inference gave the binding.
+            DefKind::Local {
+                body_owner,
+                binding,
+            } => {
+                let inference = vlie_infer::inference(db, body_owner);
+                class_of(db, *inference.binding_types.get(binding)?)
+            }
+            _ => None,
+        }
+    });
+    tid.and_then(|t| destination(db, Some(file.file_id(db)), &DefKind::Type(t)))
+        .into_iter()
+        .collect()
+}
+
+/// The class of the type inference gave the smallest expression around
+/// `range`.
+fn expression_type<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    range: TextRange,
+) -> Option<TypeId<'db>> {
+    let mut best: Option<(TextRange, Type<'db>)> = None;
+    for func in crate::navigation::file_bodies(db, file) {
+        let body = vlie_hir::function_body(db, func);
+        let candidates: Vec<_> = body
+            .source_map
+            .expr_map
+            .iter()
+            .filter(|(ptr, _)| ptr.range.contains_range(range))
+            .filter(|(ptr, _)| best.as_ref().is_none_or(|(r, _)| ptr.range.len() < r.len()))
+            .map(|(ptr, &expr)| (ptr.range, expr))
+            .collect();
+        if candidates.is_empty() {
+            continue;
+        }
+        let inference = vlie_infer::inference(db, func);
+        for (r, expr) in candidates {
+            if let Some(ty) = inference.expr_types.get(expr)
+                && best.as_ref().is_none_or(|(b, _)| r.len() < b.len())
+            {
+                best = Some((r, ty));
+            }
+        }
+    }
+    class_of(db, best?.1)
+}
+
+/// The class a type names, looking through arrays.
+pub(crate) fn class_of<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<TypeId<'db>> {
+    // A capture has its upper bound's class (JLS 4.9).
+    match ty.capture_upper_bound(db).kind(db) {
+        TypeKind::Applied { base, .. } => Some(*base),
+        TypeKind::Array(element) => class_of(db, *element),
+        _ => None,
+    }
+}
+
+/// The class a field's, property's or method's declared type names, in
+/// source or in a class file.
+pub(crate) fn declared_type<'db>(
+    db: &'db dyn Db,
+    member: MemberId<'db>,
+    declaration: impl FnOnce() -> std::sync::Arc<vlie_def::TypeDecl>,
+) -> Option<TypeId<'db>> {
+    let ty = match member.owner.origin(db) {
+        DeclOrigin::Source(file) => {
+            let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
+            let class = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db))?;
+            match class.members.get(member.index as usize)? {
+                MemberItem::Field(f) => f.type_ref.clone(),
+                MemberItem::Property(p) => p.type_ref.clone()?,
+                MemberItem::Method(f) => f.return_type.clone()?,
+                _ => return None,
+            }
+        }
+        // A class file's member carries the type its signature names, a
+        // field's or property's own and a method's return type.
+        DeclOrigin::Bytecode => declaration().member_type_ref(db, member.index)?,
+        _ => return None,
+    };
+    let ty = match ty {
+        vlie_def::TypeRef::Array { element } => *element,
+        ty => ty,
+    };
+    resolve_in(db, member.owner, &ty)
+}
+
+/// The implementations of the type or method at `offset` (REQ-8608): every
+/// workspace subtype of a type, at any depth, and every method that
+/// overrides a method.
+pub fn implementation(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<NavTarget> {
+    if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
+        return Vec::new();
+    }
+    symbol_at(db, file, offset)
+        .map(|symbol| implementations(db, symbol_view(db, file), &symbol))
+        .unwrap_or_default()
+}
+
+/// The workspace implementations of the type, method or Kotlin property
+/// `symbol`, which may be a library declaration whose member index counts
+/// the members of the copy `view` reads (ADR-0620).
+pub fn implementations<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    symbol: &DefKind<'db>,
+) -> Vec<NavTarget> {
+    let symbols: Vec<DefKind<'_>> = match symbol {
+        DefKind::Type(tid) => all_subtypes(db, *tid)
+            .into_iter()
+            .map(DefKind::Type)
+            .collect(),
+        DefKind::Function(member) => overriders(db, view, *member)
+            .into_iter()
+            .map(DefKind::Function)
+            .collect(),
+        DefKind::Property(member) => property_overriders(db, view, *member),
+        _ => Vec::new(),
+    };
+    symbols.iter().filter_map(|s| def_target(db, s)).collect()
+}
+
+/// Every workspace subtype of `tid`, nearest first.
+fn all_subtypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
+    let mut out = Vec::new();
+    for_each_subtype(db, tid, |sub| {
+        out.push(sub);
+        false
+    });
+    out
+}
+
+/// Visit the workspace subtypes of `tid`, nearest first, until `visit`
+/// answers `true`; whether it did.
+fn for_each_subtype<'db>(
+    db: &'db dyn Db,
+    tid: TypeId<'db>,
+    mut visit: impl FnMut(TypeId<'db>) -> bool,
+) -> bool {
+    let mut seen: FxHashSet<TypeId<'db>> = FxHashSet::default();
+    let mut queue = VecDeque::from([tid]);
+    while let Some(next) = queue.pop_front() {
+        for sub in subtypes(db, next) {
+            if seen.insert(sub) {
+                if visit(sub) {
+                    return true;
+                }
+                queue.push_back(sub);
+            }
+        }
+    }
+    false
+}
+
+/// Whether the type, method or Kotlin property `symbol` has a workspace
+/// implementation, stopping at the first, which an implementations lens
+/// shown only when something implements it asks for every declaration.
+pub fn is_implemented<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    symbol: &DefKind<'db>,
+) -> bool {
+    match symbol {
+        DefKind::Type(tid) => !subtypes(db, *tid).is_empty(),
+        DefKind::Function(method) => for_each_subtype(db, method.owner, |sub| {
+            matching_methods(db, view, sub, *method)
+                .into_iter()
+                .any(|m| overrides(db, view, m, *method))
+        }),
+        DefKind::Property(member) => !property_overriders(db, view, *member).is_empty(),
+        _ => false,
+    }
+}
+
+/// Every supertype of `tid`, at any depth, as `view` reads a library class.
+pub(crate) fn all_supertypes<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Vec<TypeId<'db>> {
+    let mut seen: FxHashSet<TypeId<'db>> = FxHashSet::default();
+    let mut queue = vec![tid];
+    let mut out = Vec::new();
+    while let Some(next) = queue.pop() {
+        for sup in vlie_infer::direct_supertypes(db, view, next) {
+            if seen.insert(sup) {
+                out.push(sup);
+                queue.push(sup);
+            }
+        }
+    }
+    out
+}
+
+/// The methods in workspace subtypes that override `method`.
+pub fn overriders<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    method: MemberId<'db>,
+) -> Vec<MemberId<'db>> {
+    all_subtypes(db, method.owner)
+        .into_iter()
+        .flat_map(|sub| matching_methods(db, view, sub, method))
+        .filter(|&m| overrides(db, view, m, method))
+        .collect()
+}
+
+/// The declarations in workspace subtypes that override the Kotlin property
+/// `property`: a Kotlin property of the same name, which can only be an
+/// `override` there, and a Java getter, or for a `var` a Java setter, whose
+/// Kotlin property name is the property's, as a Java subclass overrides the
+/// property's accessors. A private or static Java method overrides nothing.
+pub fn property_overriders<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    property: MemberId<'db>,
+) -> Vec<DefKind<'db>> {
+    let Some(name) = member_name(db, view, property) else {
+        return Vec::new();
+    };
+    let mutable = type_decl(db, view, property.owner)
+        .member(db, property.index)
+        .is_some_and(|m| matches!(m.kind, MemberDeclKind::Property { is_var: true, .. }));
+    let mut found = Vec::new();
+    for sub in all_subtypes(db, property.owner) {
+        let decl = type_decl(db, view, sub);
+        found.extend(
+            decl.members_by_name(db, &vlie_def::Name::new(name.as_str()))
+                .iter()
+                .filter(|m| matches!(m.kind, MemberDeclKind::Property { .. }))
+                .map(|m| DefKind::Property(MemberId::new(sub, m.member_index))),
+        );
+        found.extend(
+            decl.members(db)
+                .iter()
+                .filter(|m| matches!(m.kind, MemberDeclKind::Method { .. }))
+                .filter(|m| {
+                    m.visibility != Visibility::Private && !m.modifiers.contains(Modifiers::STATIC)
+                })
+                .filter(|m| {
+                    let method = m.name.as_str();
+                    let params = decl.member_param_count(db, m.member_index);
+                    let getter = params == Some(0)
+                        && vlie_def::jvm_names::kotlin_property_of_java_getter(method)
+                            .is_some_and(|read| read == name.as_str());
+                    let setter = mutable
+                        && params == Some(1)
+                        && method == vlie_def::jvm_names::setter_name(name.as_str());
+                    getter || setter
+                })
+                .map(|m| DefKind::Function(MemberId::new(sub, m.member_index))),
+        );
+    }
+    found
+}
+
+/// The methods in supertypes that `method` overrides.
+pub fn overridden<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    method: MemberId<'db>,
+) -> Vec<MemberId<'db>> {
+    all_supertypes(db, view, method.owner)
+        .into_iter()
+        .flat_map(|sup| matching_methods(db, view, sup, method))
+        .filter(|&m| overrides(db, view, method, m))
+        .collect()
+}
+
+/// The methods `owner` declares with `method`'s name.
+fn matching_methods<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    method: MemberId<'db>,
+) -> Vec<MemberId<'db>> {
+    let Some(name) = member_name(db, view, method) else {
+        return Vec::new();
+    };
+    // An anonymous class's members have no item, only syntax.
+    if let Some((_, members)) = crate::hierarchy::anonymous_members(db, owner) {
+        return members
+            .into_iter()
+            .filter(|(_, node)| node.kind() == vlie_common::SyntaxKind::METHOD_DECL)
+            .filter(|(_, node)| {
+                crate::navigation::header_name(node).is_some_and(|n| n.text() == name.as_str())
+            })
+            .map(|(index, _)| MemberId::new(owner, index))
+            .collect();
+    }
+    type_decl(db, view, owner)
+        .members_by_name(db, &vlie_def::Name::new(name.as_str()))
+        .iter()
+        .filter(|m| matches!(m.kind, MemberDeclKind::Method { .. }))
+        .map(|m| MemberId::new(owner, m.member_index))
+        .collect()
+}
+
+fn member_name<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    member: MemberId<'db>,
+) -> Option<smol_str::SmolStr> {
+    let found = type_decl(db, view, member.owner).member(db, member.index)?;
+    Some(found.name.as_str().into())
+}
+
+/// Whether `sub` overrides `sup`, which the caller has already found in a
+/// supertype with the same name (JLS 8.4.8.1): neither is static or
+/// private, and their parameters have the same erasure, where a type
+/// variable in `sup`'s parameters stands for whatever type a parameterized
+/// supertype gives it.
+fn overrides<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    sub: MemberId<'db>,
+    sup: MemberId<'db>,
+) -> bool {
+    let instance = |m: MemberId<'db>| {
+        type_decl(db, view, m.owner)
+            .member(db, m.index)
+            .is_some_and(|d| {
+                d.visibility != Visibility::Private && !d.modifiers.contains(Modifiers::STATIC)
+            })
+    };
+    if !instance(sup) {
+        return false;
+    }
+    if matches!(sub.owner.origin(db), DeclOrigin::Anonymous { .. }) {
+        return anonymous_overrides(db, view, sub, sup);
+    }
+    if !instance(sub) {
+        return false;
+    }
+    let mine = param_erasures(db, view, sub.owner, sub.index);
+    let theirs = param_erasures(db, view, sup.owner, sup.index);
+    mine.len() == theirs.len()
+        && mine
+            .iter()
+            .zip(&theirs)
+            .enumerate()
+            .all(|(i, (a, b))| match (a, b) {
+                // A type variable of `sup`'s class stands for the argument
+                // `sub`'s class gives it, which only a parameter of that type
+                // overrides (BUG-0838); one left open matches anything.
+                (_, None) => match substituted_erasure(db, view, sub.owner, sup, i) {
+                    Some(expected) => a.as_ref() == Some(&expected),
+                    None => true,
+                },
+                (Some(a), Some(b)) => a == b,
+                (None, Some(_)) => false,
+            })
+}
+
+/// Whether the method of an anonymous class `sub` overrides `sup`. Its
+/// parameters are read from its syntax, which names their types as written:
+/// each is resolved through its file's imports and compared by erasure, and
+/// one its file's imports don't resolve, such as a member type of the class
+/// the expression sits in, by its simple name. A type variable of `sup`'s
+/// class stands for the argument the anonymous class's supertype gives it,
+/// so `compare(String, String)` in `new Comparator<String>() { .. }`
+/// overrides `compare(T, T)` and `compare(Object, Object)` doesn't.
+fn anonymous_overrides<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    sub: MemberId<'db>,
+    sup: MemberId<'db>,
+) -> bool {
+    let Some(method) = vlie_hir::local_or_anon_member_method(db, sub.owner, sub.index) else {
+        return false;
+    };
+    if method.visibility == Visibility::Private || method.modifiers.contains(Modifiers::STATIC) {
+        return false;
+    }
+    let DeclOrigin::Anonymous { file, .. } = sub.owner.origin(db) else {
+        return false;
+    };
+    let imports = db
+        .lookup_file(file)
+        .map(|source| vlie_resolve::file_import_map(db, source));
+    let enclosing = crate::hierarchy::anonymous_target(db, sub.owner)
+        .and_then(|site| {
+            let tree = vlie_parser::queries::full_cst(db, db.lookup_file(file)?);
+            let root = SyntaxNode::new_root(tree.green().clone());
+            root.token_at_offset(site.full_range.start()).right_biased()
+        })
+        .map(|token| crate::navigation::enclosing_class_path(&token))
+        .unwrap_or_default();
+    let theirs = param_erasures(db, view, sup.owner, sup.index);
+    method.params.len() == theirs.len()
+        && method
+            .params
+            .iter()
+            .zip(&theirs)
+            .enumerate()
+            .all(|(i, (param, erasure))| {
+                let expected = match erasure {
+                    Some(erasure) => erasure.clone(),
+                    None => match substituted_erasure(db, view, sub.owner, sup, i) {
+                        Some(expected) => expected,
+                        None => return true,
+                    },
+                };
+                match imports
+                    .as_ref()
+                    .and_then(|imports| written_erasure(db, imports, &param.type_ref, &enclosing))
+                {
+                    Some(written) => written == expected,
+                    None => written_matches(&param.type_ref, &expected),
+                }
+            })
+}
+
+/// The erasure of the type `written` in source, resolved through `imports`,
+/// or `None` when they don't resolve it.
+fn written_erasure<'db>(
+    db: &'db dyn Db,
+    imports: &vlie_resolve::FileImportMap<'db>,
+    written: &vlie_def::TypeRef,
+    enclosing: &[smol_str::SmolStr],
+) -> Option<String> {
+    match written {
+        vlie_def::TypeRef::Named { .. } => {
+            let tid = vlie_resolve::resolve_type_ref_to_id_in_class_scope(
+                db, imports, written, enclosing,
+            )?;
+            Some(format!("L{};", binary_name(db, tid)))
+        }
+        vlie_def::TypeRef::Primitive(p) => Some(primitive_letter(*p).to_string()),
+        vlie_def::TypeRef::Array { element } => {
+            written_erasure(db, imports, element, enclosing).map(|inner| format!("[{inner}"))
+        }
+        _ => None,
+    }
+}
+
+/// Whether the type `written` in source, by its simple name, is the one the
+/// descriptor `erasure` names; an array matches element by element.
+fn written_matches(written: &vlie_def::TypeRef, erasure: &str) -> bool {
+    match written {
+        vlie_def::TypeRef::Named { name, .. } => erasure.strip_suffix(';').is_some_and(|binary| {
+            binary.ends_with(&format!("/{name}"))
+                || binary.ends_with(&format!("${name}"))
+                || binary == format!("L{name}")
+        }),
+        vlie_def::TypeRef::Primitive(p) => {
+            erasure.len() == 1 && erasure.starts_with(primitive_letter(*p))
+        }
+        vlie_def::TypeRef::Array { element } => erasure
+            .strip_prefix('[')
+            .is_some_and(|inner| written_matches(element, inner)),
+        _ => false,
+    }
+}
+
+/// The erasure of the `index`th parameter of `sup` as `sub_owner` sees it,
+/// when that parameter is a type variable of `sup`'s class and `sub_owner`'s
+/// supertype `sup`'s class gives it a class: `String` for `put(T)` in a
+/// class that extends `A<String>`. `None` when the parameter is the
+/// method's own type variable or the argument is a type variable too.
+fn substituted_erasure<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    sub_owner: TypeId<'db>,
+    sup: MemberId<'db>,
+    index: usize,
+) -> Option<String> {
+    let vlie_def::TypeRef::Named {
+        qualifier, name, ..
+    } = param_type_refs(db, view, sup.owner, sup.index)
+        .get(index)?
+        .clone()
+    else {
+        return None;
+    };
+    if !qualifier.is_empty() {
+        return None;
+    }
+    let position = type_decl(db, view, sup.owner)
+        .type_params(db)
+        .iter()
+        .position(|p| p.name == name)?;
+    let raw = Type::new(
+        db,
+        TypeKind::Applied {
+            base: sub_owner,
+            args: Box::new([]),
+            outer: None,
+        },
+        vlie_types::Nullability::NotNull,
+    );
+    let argument = vlie_infer::parameterized_supertypes(db, view, raw)
+        .iter()
+        .find_map(|supertype| match supertype.kind(db) {
+            // A supertype takes no wildcard argument (JLS 8.1.4).
+            TypeKind::Applied { base, args, .. } if *base == sup.owner => {
+                match args.get(position)? {
+                    vlie_types::TypeArg::Invariant(argument) => Some(*argument),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })?;
+    match argument.kind(db) {
+        TypeKind::Applied { base, .. } => Some(format!("L{};", binary_name(db, *base))),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_salsa::TestDb;
+
+    use super::*;
+
+    fn at(text: &str, needle: &str, nth: usize) -> TextSize {
+        TextSize::from(text.match_indices(needle).nth(nth).unwrap().0 as u32)
+    }
+
+    fn starts(targets: &[NavTarget]) -> Vec<TextSize> {
+        targets.iter().map(|t| t.focus_range.start()).collect()
+    }
+
+    fn in_workspace(destinations: Vec<Destination>) -> Vec<NavTarget> {
+        destinations
+            .into_iter()
+            .map(|d| match d {
+                Destination::Workspace(t) => t,
+                Destination::Library(l) => panic!("a library destination: {l:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_type_definition_follows_the_expression_and_the_declaration() {
+        let text = "class Box {}\nclass A { Box field; Box make() { return field; } \
+                    void f() { Box local = make(); local.hashCode(); } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let box_at = at(text, "Box", 0);
+        for (needle, nth) in [
+            ("field", 0),
+            ("field", 1),
+            ("make", 0),
+            ("make", 1),
+            ("local", 1),
+        ] {
+            assert_eq!(
+                starts(&in_workspace(type_definition(
+                    db.db(),
+                    file,
+                    at(text, needle, nth)
+                ))),
+                [box_at],
+                "{needle} #{nth}"
+            );
+        }
+    }
+
+    /// REQ-8607: type definition answers on a local's, a parameter's and a
+    /// for-each variable's own name, as on their uses.
+    #[test]
+    fn a_type_definition_answers_on_a_local_declaration() {
+        let text = "class Box {}\nclass A { void f(Box param) { Box local = param; \
+                    for (Box each : new Box[0]) {} } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        for needle in ["param)", "local", "each"] {
+            assert_eq!(
+                starts(&in_workspace(type_definition(
+                    db.db(),
+                    file,
+                    at(text, needle, 0)
+                ))),
+                [at(text, "Box", 0)],
+                "{needle}"
+            );
+        }
+    }
+
+    #[test]
+    fn implementations_are_subtypes_and_overriders() {
+        let text = "interface Shape<T> { void draw(T on); void size(int n); }\n\
+                    class Square implements Shape<String> { public void draw(String on) {} \
+                    public void size(long n) {} }\n\
+                    class Big extends Square { public void draw(String on) {} }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        assert_eq!(
+            starts(&implementation(db.db(), file, at(text, "Shape", 0))),
+            [at(text, "Square", 0), at(text, "Big", 0)]
+        );
+        assert_eq!(
+            starts(&implementation(db.db(), file, at(text, "draw", 0))),
+            [at(text, "draw", 1), at(text, "draw", 2)]
+        );
+        // `size(long)` overloads `size(int)`; it doesn't override it.
+        assert!(implementation(db.db(), file, at(text, "size", 0)).is_empty());
+    }
+
+    /// REQ-8608: an anonymous class implements its supertype and overrides
+    /// its methods, as a named subclass does, and an overload in it doesn't.
+    #[test]
+    fn implementations_include_anonymous_classes() {
+        let text = "interface Greeter { void hi(); }\n\
+                    class U {\n  Greeter g = new Greeter() { public void hi() {} void hi(int n) {} };\n}";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        assert_eq!(
+            implementation(db.db(), file, at(text, "Greeter", 0)).len(),
+            1,
+            "the anonymous class"
+        );
+        assert_eq!(
+            starts(&implementation(db.db(), file, at(text, "hi", 0))),
+            [at(text, "hi", 1)]
+        );
+        let arrays = "interface Sink { void accept(byte[] b); }\n\
+                      class U {\n  Sink s = new Sink() { public void accept(byte[] b) {} };\n}";
+        let mut db = TestDb::new();
+        let file = db.add_java(arrays).0;
+        db.seal_workspace();
+        assert_eq!(
+            starts(&implementation(db.db(), file, at(arrays, "accept", 0))),
+            [at(arrays, "accept", 1)],
+            "an array parameter"
+        );
+    }
+
+    /// JLS 8.4.8.1: an anonymous class's method overrides by the erasure of
+    /// the types its file's imports resolve, so a class of the same simple
+    /// name from another package is an overload, and a type variable of
+    /// the supertype stands for the argument the anonymous class gives it.
+    #[test]
+    fn an_anonymous_override_resolves_its_parameter_types() {
+        let mut db = TestDb::new();
+        let (_, _) = db.add_file_at(
+            "a/Item.java",
+            "package a;\npublic class Item {}",
+            vlie_salsa::Language::Java,
+        );
+        let (_, _) = db.add_file_at(
+            "b/Item.java",
+            "package b;\npublic class Item {}",
+            vlie_salsa::Language::Java,
+        );
+        let api = "package a;\npublic interface Sink<T> { void take(Item i); void put(T t); }";
+        let (api_file, _) = db.add_file_at("a/Sink.java", api, vlie_salsa::Language::Java);
+        let user = "package c;\nimport a.Sink;\nimport a.Item;\nclass S {}\nclass N {}\n\
+                    class U {\n  class Item {}\n  Sink<S> one = new Sink<S>() {\n    \
+                    public void take(b.Item i) {}\n    public void put(S t) {}\n  };\n  \
+                    Sink<S> two = new Sink<S>() {\n    \
+                    public void take(a.Item i) {}\n    public void put(N t) {}\n  };\n  Sink<S> three = new Sink<S>() { public void take(Item i) {} };\n}";
+        let (_, user_id) = db.add_file_at("c/U.java", user, vlie_salsa::Language::Java);
+        db.seal_workspace();
+        let found = |needle: &str| -> Vec<(vlie_common::FileId, TextSize)> {
+            implementation(db.db(), api_file, at(api, needle, 0))
+                .iter()
+                .map(|t| (t.file, t.focus_range.start()))
+                .collect()
+        };
+        assert_eq!(found("take"), [(user_id, at(user, "take", 1))]);
+        assert_eq!(found("put"), [(user_id, at(user, "put", 0))]);
+    }
+
+    /// BUG-0838, JLS 8.4.8.1: a method of a subclass of `A<String>`
+    /// overrides `A<T>.put(T)` only when it takes a `String`, so an overload
+    /// taking an `Integer` is no implementation of it.
+    #[test]
+    fn an_overload_in_a_parameterized_subclass_overrides_nothing() {
+        let text = "class S {}\nclass N {}\nclass A<T> { void put(T value) {} }\n\
+                    class B extends A<S> { void put(N value) {} }\n\
+                    class C extends A<S> { void put(S value) {} }\n\
+                    class D<U> extends A<U> { void put(U value) {} }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        assert_eq!(
+            starts(&implementation(db.db(), file, at(text, "put", 0))),
+            [at(text, "put", 2), at(text, "put", 3)]
+        );
+    }
+}

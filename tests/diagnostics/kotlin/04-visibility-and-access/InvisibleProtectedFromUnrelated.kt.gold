@@ -1,0 +1,13 @@
+## Source
+open class A {
+    protected val guarded: Int = 0
+}
+
+class B {
+    fun use(a: A) = a.guarded
+                   // ^^^^^^^ K04002
+}
+
+## Diagnostics
+  (count: 1)
+K04002    KInvisibleReference                  Cannot access 'guarded': it is protected in 'A'. Widen its visibility, or move the access into scope.  6:23..6:30    "guarded"

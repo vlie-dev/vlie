@@ -1,0 +1,112 @@
+## Source
+var x: Int = 1
+    set(value): Unit {
+        field = value
+    }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_VAR_KW                    3  "var"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        3  "set"
+L_PAREN                      1  "("
+IDENT                        5  "value"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        4  "Unit"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        5  "field"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        5  "value"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAR_KW "var"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "x"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "1"
+    KT_SETTER
+      NEWLINE "\n"
+      WHITESPACE "    "
+      IDENT "set"
+      KT_PARAM_LIST
+        L_PAREN "("
+        KT_PARAM
+          KT_NAME
+            IDENT "value"
+        R_PAREN ")"
+      COLON ":"
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "Unit"
+      KT_BLOCK
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_BINARY_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              NEWLINE "\n"
+              WHITESPACE "        "
+              IDENT "field"
+          WHITESPACE " "
+          EQ "="
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "value"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

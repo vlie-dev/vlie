@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e14fdbbab0f17240 compiler.err.invalid.hex.number@2:19
+class A { int x = 0x ; }
+//                ^^ J00011 hex-prefix-before-whitespace
+
+## Diagnostics
+  (count: 1)
+J00011    JInvalidNumericLiteral               This numeric literal has no digits after its prefix. Hex needs 0x followed by 0–9/a–f; binary needs 0b followed by 0–1.  2:19..2:21    "0x"

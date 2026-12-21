@@ -1,0 +1,11 @@
+## Source
+class Foo
+
+fun f() {
+    val x = Foo
+         // ^^^ K06005
+}
+
+## Diagnostics
+  (count: 1)
+K06005    KResolutionToClassifier              Resolution to the classifier 'Foo' is not appropriate here. Use a value, a constructor call 'Foo(...)', or the companion object.  4:13..4:16    "Foo"

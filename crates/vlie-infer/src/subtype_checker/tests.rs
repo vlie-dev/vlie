@@ -1,0 +1,1728 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use super::*;
+use vlie_def::ClassViewKey;
+use vlie_salsa::{DeclOrigin, FqName, TestDb};
+use vlie_types::{PrimitiveType, TypeArg};
+
+fn new_db() -> TestDb {
+    TestDb::new()
+}
+
+fn error_ty<'db>(db: &'db dyn Db) -> Type<'db> {
+    Type::new_error(db)
+}
+
+fn postponed_ty<'db>(db: &'db dyn Db, raw: u32) -> Type<'db> {
+    Type::new(
+        db,
+        TypeKind::InferVar {
+            id: vlie_types::InferVarId::new(raw),
+            flavour: vlie_types::InferVarFlavour::BuilderReceiver,
+        },
+        Nullability::NotNull,
+    )
+}
+
+fn never_ty<'db>(db: &'db dyn Db) -> Type<'db> {
+    Type::new_never(db, Nullability::NotNull)
+}
+
+fn never_nullable<'db>(db: &'db dyn Db) -> Type<'db> {
+    Type::new_never(db, Nullability::Nullable)
+}
+
+fn unit_ty<'db>(db: &'db dyn Db) -> Type<'db> {
+    Type::new_unit(db)
+}
+
+fn int_ty<'db>(db: &'db dyn Db) -> Type<'db> {
+    Type::new_primitive(db, PrimitiveType::Int)
+}
+
+fn byte_ty<'db>(db: &'db dyn Db) -> Type<'db> {
+    Type::new_primitive(db, PrimitiveType::Byte)
+}
+
+fn char_ty<'db>(db: &'db dyn Db) -> Type<'db> {
+    Type::new_primitive(db, PrimitiveType::Char)
+}
+
+fn applied_ty<'db>(db: &'db dyn Db, base: TypeId<'db>, args: &[TypeArg<'db>]) -> Type<'db> {
+    Type::new(
+        db,
+        TypeKind::Applied {
+            base,
+            args: Box::from(args),
+            outer: None,
+        },
+        Nullability::NotNull,
+    )
+}
+
+fn nullable_ty<'db>(ty: Type<'db>, db: &'db dyn Db) -> Type<'db> {
+    Type::new(db, ty.kind(db).clone(), Nullability::Nullable)
+}
+
+fn unknown_ty<'db>(ty: Type<'db>, db: &'db dyn Db) -> Type<'db> {
+    Type::new(db, ty.kind(db).clone(), Nullability::Unknown)
+}
+
+fn make_type_id<'db>(db: &'db dyn Db, package: &str, name: &str) -> TypeId<'db> {
+    TypeId::new(
+        db,
+        DeclOrigin::Error,
+        FqName::from_segments(package, &[name]),
+    )
+}
+
+fn object_id<'db>(db: &'db dyn Db) -> TypeId<'db> {
+    make_type_id(db, "java.lang", "Object")
+}
+
+fn object_ty<'db>(db: &'db dyn Db) -> Type<'db> {
+    applied_ty(db, object_id(db), &[])
+}
+
+// ── Rule 1: Identity ──────────────────────────────────────────────────
+
+#[test]
+fn identity_same_type() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(chk.is_subtype(int_ty(db.db()), int_ty(db.db())));
+}
+
+#[test]
+fn identity_different_types() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(!chk.is_subtype(int_ty(db.db()), byte_ty(db.db())));
+}
+
+// ── Rule 4b: Kotlin top ───────────────────────────────────────────────
+
+#[test]
+fn a_kotlin_class_with_no_declared_supertype_is_an_any() {
+    // A source class's supertype chain need not reach the `kotlin.Any`
+    // builtin, so `val x: Any = Foo()` reported a type mismatch until `Any`
+    // was made the top of every Kotlin type.
+    let db = new_db();
+    let db = db.db();
+    let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
+    let any = applied_ty(db, make_type_id(db, "kotlin", "Any"), &[]);
+    let foo = applied_ty(db, make_type_id(db, "p", "Foo"), &[]);
+    assert!(chk.is_subtype(foo, any));
+    assert!(
+        chk.is_subtype(int_ty(db), any),
+        "Kotlin's `Int` is a class too"
+    );
+}
+
+#[test]
+fn a_nullable_type_is_an_any_only_when_any_is_nullable() {
+    // Unlike `Object` (Rule 4), `Any` keeps nullability: `Foo?` is an `Any?`
+    // and not an `Any`.
+    let db = new_db();
+    let db = db.db();
+    let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
+    let any = applied_ty(db, make_type_id(db, "kotlin", "Any"), &[]);
+    let foo = applied_ty(db, make_type_id(db, "p", "Foo"), &[]);
+    assert!(!chk.is_subtype(nullable_ty(foo, db), any));
+    assert!(chk.is_subtype(nullable_ty(foo, db), nullable_ty(any, db)));
+}
+
+// ── Rule 2: Error absorption ──────────────────────────────────────────
+
+#[test]
+fn error_is_subtype_of_anything() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(chk.is_subtype(error_ty(db.db()), int_ty(db.db())));
+    assert!(chk.is_subtype(error_ty(db.db()), unit_ty(db.db())));
+}
+
+#[test]
+fn anything_is_subtype_of_error() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(chk.is_subtype(int_ty(db.db()), error_ty(db.db())));
+    assert!(chk.is_subtype(unit_ty(db.db()), error_ty(db.db())));
+}
+
+// ── Postponed (builder inference PCLA variable) absorption ─────────────
+// `TypeKind::Postponed` is a live PCLA variable minted on the ordinary call-
+// inference path (see `vlie_infer::walk::func::generic_param_types`);
+// subtyping treats it like `Error` so an unsolved variable never trips a
+// false subtype violation.
+
+#[test]
+fn postponed_is_subtype_of_anything() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(chk.is_subtype(postponed_ty(db.db(), 0), int_ty(db.db())));
+    assert!(chk.is_subtype(postponed_ty(db.db(), 0), unit_ty(db.db())));
+}
+
+#[test]
+fn anything_is_subtype_of_postponed() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(chk.is_subtype(int_ty(db.db()), postponed_ty(db.db(), 0)));
+    assert!(chk.is_subtype(unit_ty(db.db()), postponed_ty(db.db(), 0)));
+}
+
+#[test]
+fn distinct_postponed_ids_are_not_equal() {
+    let db = new_db();
+    assert_ne!(postponed_ty(db.db(), 0), postponed_ty(db.db(), 1));
+}
+
+// ── Rule 3: Never (bottom) ────────────────────────────────────────────
+
+#[test]
+fn never_is_subtype_of_anything() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(chk.is_subtype(never_ty(db.db()), int_ty(db.db())));
+    assert!(chk.is_subtype(never_ty(db.db()), unit_ty(db.db())));
+    assert!(chk.is_subtype(never_ty(db.db()), object_ty(db.db())));
+}
+
+#[test]
+fn nullable_never_is_not_a_subtype_of_a_not_null_type() {
+    // `Never + Nullable` is the type of the `null` literal (JLS §4.1). It
+    // converts to every reference type that admits null, but never to a
+    // primitive — and Kotlin's `Nothing?` is not a `String`. Bottom-ness does
+    // not exempt a type from the nullability check.
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(!chk.is_subtype(never_nullable(db.db()), int_ty(db.db())));
+    assert!(!chk.is_subtype(never_nullable(db.db()), object_ty(db.db())));
+    // Reference targets that admit null still accept it.
+    assert!(chk.is_subtype(
+        never_nullable(db.db()),
+        nullable_ty(object_ty(db.db()), db.db())
+    ));
+    assert!(chk.is_subtype(
+        never_nullable(db.db()),
+        unknown_ty(object_ty(db.db()), db.db())
+    ));
+    // A non-null `Nothing` (a `throw` expression) is still bottom everywhere.
+    assert!(chk.is_subtype(never_ty(db.db()), int_ty(db.db())));
+}
+
+// ── Rule 4: Top (Object) ──────────────────────────────────────────────
+
+#[test]
+fn applied_reference_is_subtype_of_object() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let string_id = make_type_id(db.db(), "java.lang", "String");
+    let string_ty = applied_ty(db.db(), string_id, &[]);
+    assert!(chk.is_subtype(string_ty, object_ty(db.db())));
+}
+
+#[test]
+fn primitive_is_not_subtype_of_object() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(!chk.is_subtype(int_ty(db.db()), object_ty(db.db())));
+}
+
+#[test]
+fn object_is_not_subtype_of_primitive() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(!chk.is_subtype(object_ty(db.db()), int_ty(db.db())));
+}
+
+// ── Rule 5: Nullability ───────────────────────────────────────────────
+
+#[test]
+fn not_null_is_subtype_of_nullable() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    assert!(chk.is_subtype(s, nullable_ty(s, db.db())));
+}
+
+#[test]
+fn not_null_is_subtype_of_unknown() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    assert!(chk.is_subtype(s, unknown_ty(s, db.db())));
+}
+
+#[test]
+fn unknown_is_subtype_of_nullable() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    let u = unknown_ty(s, db.db());
+    assert!(chk.is_subtype(u, nullable_ty(s, db.db())));
+}
+
+#[test]
+fn nullable_is_not_subtype_of_not_null() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    assert!(!chk.is_subtype(nullable_ty(s, db.db()), s));
+}
+
+// ── Rule 8: Array covariance ──────────────────────────────────────────
+
+#[test]
+fn array_covariance_same_elem() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    let a = Type::new(db.db(), TypeKind::Array(s), Nullability::NotNull);
+    let b = Type::new(db.db(), TypeKind::Array(s), Nullability::NotNull);
+    assert!(chk.is_subtype(a, b));
+}
+
+// ── Rule 10: Intersection ─────────────────────────────────────────────
+
+#[test]
+fn intersection_left_is_subtype_of_component() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    let o = object_ty(db.db());
+    let intersection = Type::new(
+        db.db(),
+        TypeKind::Intersection(Box::new([s, o])),
+        Nullability::NotNull,
+    );
+    assert!(chk.is_subtype(intersection, o));
+}
+
+#[test]
+fn intersection_is_subtype_of_target_via_any_one_component() {
+    // JLS §4.9: an intersection type's instances are instances of every
+    // component, so `A & B <: T` holds as soon as *one* component is a
+    // subtype of `T` — unlike the mirror direction (`T <: A & B`), which
+    // needs *every* component. `ArgumentMatcher & ContainsExtraTypeInfo`
+    // (Mockito's own instanceof-narrowed type) must still satisfy a plain
+    // `ArgumentMatcher` parameter even though `ContainsExtraTypeInfo` is
+    // unrelated to it.
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let a = applied_ty(
+        db.db(),
+        make_type_id(db.db(), "org.mockito", "ArgumentMatcher"),
+        &[],
+    );
+    let b = applied_ty(
+        db.db(),
+        make_type_id(
+            db.db(),
+            "org.mockito.internal.matchers",
+            "ContainsExtraTypeInfo",
+        ),
+        &[],
+    );
+    let intersection = Type::new(
+        db.db(),
+        TypeKind::Intersection(Box::new([a, b])),
+        Nullability::NotNull,
+    );
+    assert!(chk.is_subtype(intersection, a));
+}
+
+#[test]
+fn type_is_subtype_of_intersection_only_if_subtype_of_all() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    let o = object_ty(db.db());
+    let intersection = Type::new(
+        db.db(),
+        TypeKind::Intersection(Box::new([s, o])),
+        Nullability::NotNull,
+    );
+    // String <: String && String <: Object → true
+    assert!(chk.is_subtype(s, intersection));
+}
+
+// ── Rule 5b: Unit representation bridge ────────────────────────────────
+
+fn kotlin_unit_applied_ty<'db>(db: &'db dyn Db) -> Type<'db> {
+    applied_ty(db, make_type_id(db, "kotlin", "Unit"), &[])
+}
+
+#[test]
+fn builtin_unit_is_subtype_of_applied_kotlin_unit() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(chk.is_subtype(unit_ty(db.db()), kotlin_unit_applied_ty(db.db())));
+}
+
+#[test]
+fn applied_kotlin_unit_is_subtype_of_builtin_unit() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(chk.is_subtype(kotlin_unit_applied_ty(db.db()), unit_ty(db.db())));
+}
+
+#[test]
+fn function_types_with_mixed_unit_representations_are_assignable() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    // An inferred `() -> Unit` lambda (built-in `TypeKind::Unit` return) must be
+    // assignable to a declared `b: () -> Unit` parameter (`Applied{kotlin.Unit}`
+    // return, from resolving the `Unit` `TypeRef`) — see K11003's
+    // `TrailingLambdaIsClean` regression.
+    let inferred = Type::new(
+        db.db(),
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([]),
+            ret: unit_ty(db.db()),
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let declared = Type::new(
+        db.db(),
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([]),
+            ret: kotlin_unit_applied_ty(db.db()),
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    assert!(chk.is_assignable(inferred, declared));
+}
+
+#[test]
+fn unit_does_not_bridge_to_unrelated_applied_type() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let string_ty = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    assert!(!chk.is_subtype(unit_ty(db.db()), string_ty));
+    assert!(!chk.is_subtype(string_ty, unit_ty(db.db())));
+}
+
+// ── Rule 11: Function types ───────────────────────────────────────────
+
+#[test]
+fn function_covariant_return() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    let o = object_ty(db.db());
+    // (Int) -> String <: (Int) -> Object
+    let sub_fn = Type::new(
+        db.db(),
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([int_ty(db.db())]),
+            ret: s,
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let sup_fn = Type::new(
+        db.db(),
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([int_ty(db.db())]),
+            ret: o,
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    assert!(chk.is_subtype(sub_fn, sup_fn));
+}
+
+#[test]
+fn function_contravariant_params() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    let o = object_ty(db.db());
+    // (Object) -> String <: (String) -> String
+    let sub_fn = Type::new(
+        db.db(),
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([o]),
+            ret: s,
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let sup_fn = Type::new(
+        db.db(),
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([s]),
+            ret: s,
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    assert!(chk.is_subtype(sub_fn, sup_fn));
+}
+
+#[test]
+fn function_param_count_mismatch() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let sub_fn = Type::new(
+        db.db(),
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([int_ty(db.db())]),
+            ret: int_ty(db.db()),
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let sup_fn = Type::new(
+        db.db(),
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([]),
+            ret: int_ty(db.db()),
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    assert!(!chk.is_subtype(sub_fn, sup_fn));
+}
+
+// ── Rule 12: Flexible ─────────────────────────────────────────────────
+
+#[test]
+fn flexible_lower_is_supertype() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    // Flexible(int, object) <: int via lower bound
+    let flex = Type::new(
+        db.db(),
+        TypeKind::Flexible {
+            lower: int_ty(db.db()),
+            upper: object_ty(db.db()),
+        },
+        Nullability::NotNull,
+    );
+    assert!(chk.is_subtype(flex, int_ty(db.db())));
+}
+
+#[test]
+fn flexible_upper_is_subtype_bound() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    // String <: Flexible(byte, Object) via String <: Object (upper bound)
+    let flex = Type::new(
+        db.db(),
+        TypeKind::Flexible {
+            lower: byte_ty(db.db()),
+            upper: object_ty(db.db()),
+        },
+        Nullability::NotNull,
+    );
+    assert!(chk.is_subtype(s, flex));
+}
+
+// ── Rule 13: Alias ────────────────────────────────────────────────────
+
+#[test]
+fn alias_expands_to_underlying_type() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    let alias = Type::new(
+        db.db(),
+        TypeKind::Alias {
+            alias_id: make_type_id(db.db(), "my", "Alias"),
+            expansion: s,
+        },
+        Nullability::NotNull,
+    );
+    // Alias(String) <: Object via expansion to String
+    assert!(chk.is_subtype(alias, object_ty(db.db())));
+}
+
+// ── Assignability: widening ───────────────────────────────────────────
+
+#[test]
+fn assignable_int_to_long() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(chk.is_assignable(
+        int_ty(db.db()),
+        Type::new_primitive(db.db(), PrimitiveType::Long)
+    ));
+}
+
+#[test]
+fn assignable_byte_to_int() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(chk.is_assignable(byte_ty(db.db()), int_ty(db.db())));
+}
+
+#[test]
+fn assignable_char_to_int() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(chk.is_assignable(char_ty(db.db()), int_ty(db.db())));
+}
+
+#[test]
+fn not_assignable_int_to_byte() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(!chk.is_assignable(int_ty(db.db()), byte_ty(db.db())));
+}
+
+#[test]
+fn not_assignable_long_to_int() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(!chk.is_assignable(
+        Type::new_primitive(db.db(), PrimitiveType::Long),
+        int_ty(db.db())
+    ));
+}
+
+// ── Assignability: boxing ─────────────────────────────────────────────
+
+#[test]
+fn assignable_int_to_integer() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let integer_id = make_type_id(db.db(), "java.lang", "Integer");
+    let integer_ty = applied_ty(db.db(), integer_id, &[]);
+    assert!(chk.is_assignable(int_ty(db.db()), integer_ty));
+}
+
+#[test]
+fn assignable_integer_to_int() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let integer_id = make_type_id(db.db(), "java.lang", "Integer");
+    let integer_ty = applied_ty(db.db(), integer_id, &[]);
+    assert!(chk.is_assignable(integer_ty, int_ty(db.db())));
+}
+
+#[test]
+fn assignable_integer_to_long_via_unboxing_then_widening() {
+    // JLS §5.3: method invocation conversion permits an unboxing conversion
+    // optionally followed by a widening primitive conversion, so an
+    // `Integer` argument satisfies a `long` parameter. Only the
+    // exact-primitive unboxing (`Integer` → `int`) was modeled, so vavr's
+    // `nameScore(String, long)` called with a boxed `Integer` read as a
+    // type mismatch.
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let integer_ty = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "Integer"), &[]);
+    assert!(
+        chk.is_assignable(
+            integer_ty,
+            Type::new_primitive(db.db(), PrimitiveType::Long)
+        ),
+        "Integer must be assignable to long by unboxing then widening"
+    );
+}
+
+#[test]
+fn integer_is_not_assignable_to_a_narrower_primitive() {
+    // The companion soundness check: widening only goes one way. `Integer`
+    // unboxes to `int`, which does not widen to `short`.
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let integer_ty = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "Integer"), &[]);
+    assert!(
+        !chk.is_assignable(
+            integer_ty,
+            Type::new_primitive(db.db(), PrimitiveType::Short)
+        ),
+        "Integer must not be assignable to short — int does not widen to short"
+    );
+}
+
+#[test]
+fn assignable_int_to_unbounded_type_param_via_boxing() {
+    // A primitive can never satisfy a bare type variable via subtyping
+    // alone (`check_subtype`'s `TypeParam`-mirror rule now rejects it) —
+    // autoboxing is required first, and boxing is a loose-invocation-only
+    // conversion. `is_assignable` (the loose/boxing-aware relation) must
+    // still accept an `int` argument where an unbound `<T>` parameter is
+    // declared, exactly as it does for a concrete class target — the
+    // JLS-correct outcome for a generic method like `<T> void accept(T t)`
+    // called with a primitive argument.
+    let mut db = new_db();
+    db.add_java("class Box<T> {}");
+    db.seal_workspace();
+    let index = vlie_def::workspace_type_index(db.db());
+    let box_id = index.lookup("", "Box").first().copied().unwrap();
+    let t_ty = Type::new(
+        db.db(),
+        TypeKind::TypeParam {
+            owner: box_id,
+            index: 0,
+        },
+        Nullability::NotNull,
+    );
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(chk.is_assignable(int_ty(db.db()), t_ty));
+}
+
+#[test]
+fn assignable_int_to_object_via_boxing_then_upcast() {
+    // JLS §5.2: a boxing conversion composes with a following widening
+    // reference conversion — `int` boxes to `Integer`, which then upcasts to
+    // `Object` — so an `int` argument must be assignable wherever `Object`
+    // is expected (e.g. an `Object...` vararg element), not just the exact
+    // `Integer` wrapper.
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let object_ty = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "Object"), &[]);
+    assert!(chk.is_assignable(int_ty(db.db()), object_ty));
+}
+
+// ── Assignability: platform coercion ──────────────────────────────────
+
+#[test]
+fn assignable_unknown_to_not_null() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    let unknown = unknown_ty(s, db.db());
+    assert!(chk.is_assignable(unknown, s));
+}
+
+// ── Assignability: SAM conversion ─────────────────────────────────────
+
+#[test]
+fn sam_conversion_function_to_fun_interface() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let fn_ty = Type::new(
+        db.db(),
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([int_ty(db.db())]),
+            ret: int_ty(db.db()),
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let runnable_id = make_type_id(db.db(), "java.lang", "Runnable");
+    let runnable_ty = applied_ty(db.db(), runnable_id, &[]);
+    // `make_type_id` uses `DeclOrigin::Error`, so `type_decl` returns an
+    // error decl whose kind is neither Interface nor FunInterface — SAM
+    // conversion correctly doesn't fire for unresolvable synthetic TypeIds.
+    assert!(!chk.is_assignable(fn_ty, runnable_ty));
+}
+
+#[test]
+fn sam_conversion_function_to_plain_java_interface() {
+    let mut db = TestDb::new();
+    let (_sf, file_id) = db.add_java("interface Greeter { String greet(String name); }");
+    db.seal_workspace();
+    let greeter_id = TypeId::new(
+        db.db(),
+        DeclOrigin::Source(file_id),
+        FqName::from_segments("", &["Greeter"]),
+    );
+    let greeter_ty = applied_ty(db.db(), greeter_id, &[]);
+    let fn_ty = Type::new(
+        db.db(),
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([error_ty(db.db())]),
+            ret: error_ty(db.db()),
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(
+        chk.is_assignable(fn_ty, greeter_ty),
+        "Function type must be SAM-assignable to a plain Java single-abstract-method interface"
+    );
+}
+
+#[test]
+fn sam_conversion_rejected_for_multi_abstract_java_interface() {
+    let mut db = TestDb::new();
+    let (_sf, file_id) = db.add_java("interface Multi { void a(); void b(); }");
+    db.seal_workspace();
+    let multi_id = TypeId::new(
+        db.db(),
+        DeclOrigin::Source(file_id),
+        FqName::from_segments("", &["Multi"]),
+    );
+    let multi_ty = applied_ty(db.db(), multi_id, &[]);
+    let fn_ty = Type::new(
+        db.db(),
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([]),
+            ret: Type::new_unit(db.db()),
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(
+        !chk.is_assignable(fn_ty, multi_ty),
+        "Function type must NOT be SAM-assignable to an interface with two abstract methods"
+    );
+}
+
+#[test]
+fn sam_conversion_rejected_when_the_functional_interfaces_arity_differs() {
+    let mut db = TestDb::new();
+    let (_sf, file_id) = db.add_java("interface OneArg { String call(String a); }");
+    db.seal_workspace();
+    let one_arg_id = TypeId::new(
+        db.db(),
+        DeclOrigin::Source(file_id),
+        FqName::from_segments("", &["OneArg"]),
+    );
+    let one_arg_ty = applied_ty(db.db(), one_arg_id, &[]);
+    // A concrete `Function` value with a 2-param shape must not SAM-convert
+    // to a single-abstract-method interface whose abstract method takes 1
+    // param, even though both have exactly one abstract method — arity must
+    // match too, not just the abstract-method count.
+    let fn_ty = Type::new(
+        db.db(),
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([error_ty(db.db()), error_ty(db.db())]),
+            ret: error_ty(db.db()),
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(
+        !chk.is_assignable(fn_ty, one_arg_ty),
+        "a 2-param Function type must NOT be SAM-assignable to a 1-param functional interface"
+    );
+}
+
+#[test]
+fn sam_conversion_ignores_a_redeclared_object_public_method() {
+    // `Comparator<T>`'s own real shape: `boolean equals(Object obj)`
+    // re-declared purely to attach Javadoc, alongside the genuine single
+    // abstract method `compare`. Per JLS §9.8, a method matching one of
+    // `Object`'s public instance methods by signature never counts towards
+    // a functional interface's "exactly one abstract method" rule — every
+    // class already provides a concrete `equals` from `Object`.
+    let mut db = TestDb::new();
+    let (_sf, file_id) = db
+        .add_java("interface Cmp { int compare(Object a, Object b); boolean equals(Object obj); }");
+    db.seal_workspace();
+    let cmp_id = TypeId::new(
+        db.db(),
+        DeclOrigin::Source(file_id),
+        FqName::from_segments("", &["Cmp"]),
+    );
+    let cmp_ty = applied_ty(db.db(), cmp_id, &[]);
+    let fn_ty = Type::new(
+        db.db(),
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([error_ty(db.db()), error_ty(db.db())]),
+            ret: int_ty(db.db()),
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(
+        chk.is_assignable(fn_ty, cmp_ty),
+        "a 2-param Function type must SAM-convert to a Comparator-shaped interface \
+         despite its re-declared `equals` looking like a second abstract method"
+    );
+}
+
+// ── Common supertype (LUB) ────────────────────────────────────────────
+
+#[test]
+fn common_supertype_same_type() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    let result = chk.common_supertype(s, s);
+    assert_eq!(result, s);
+}
+
+#[test]
+fn common_supertype_error_transparent() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    let result = chk.common_supertype(error_ty(db.db()), s);
+    assert_eq!(result, s);
+    let result = chk.common_supertype(s, error_ty(db.db()));
+    assert_eq!(result, s);
+}
+
+#[test]
+fn common_supertype_both_error() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let result = chk.common_supertype(error_ty(db.db()), error_ty(db.db()));
+    assert_eq!(result, error_ty(db.db()));
+}
+
+#[test]
+fn common_supertype_never_transparent() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    let result = chk.common_supertype(never_ty(db.db()), s);
+    assert_eq!(result, s);
+}
+
+#[test]
+fn common_supertype_postponed_transparent() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    let p = postponed_ty(db.db(), 0);
+    let result = chk.common_supertype(p, s);
+    assert_eq!(result, s);
+    let result = chk.common_supertype(s, p);
+    assert_eq!(result, s);
+}
+
+#[test]
+fn common_supertype_unrelated_to_object() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    let i = int_ty(db.db());
+    let result = chk.common_supertype(s, i);
+    assert_eq!(result.nullability(db.db()), Nullability::NotNull);
+    assert!(matches!(result.kind(db.db()), TypeKind::Applied { .. }));
+}
+
+#[test]
+fn common_supertype_string_and_nullable_string() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    let s_nullable = nullable_ty(s, db.db());
+    let result = chk.common_supertype(s, s_nullable);
+    assert_eq!(result.nullability(db.db()), Nullability::Nullable);
+}
+
+/// Regression test: merging two invariant type-argument bindings for the
+/// *same generic container* must not throw the whole merge to `Star` just
+/// because one nested position carries no information yet — vavr's
+/// `HashSetTest.shouldZipAllNonEmptyAndNil`-shaped false positive, where a
+/// generic factory's own type parameter collected two bindings for a
+/// `Tuple2<A, B>` argument: `Tuple2<Integer, Never>` (from `null`'s own
+/// literal type) and `Tuple2<Integer, Object>` (from the declared
+/// variable's expected context). Before this fix, `merge_type_arg` fell to
+/// `Star` for *both* positions whenever the whole `Tuple2<...>` values
+/// weren't `==`, discarding even the position where they trivially agree
+/// (`Integer` on both sides) and the position where one side is a bare
+/// `Never` placeholder `common_supertype` already knows how to absorb.
+#[test]
+fn common_supertype_merges_matching_invariant_positions_instead_of_starring_both() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let tuple2 = make_type_id(db.db(), "", "Tuple2");
+    let integer = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "Integer"), &[]);
+    let object = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "Object"), &[]);
+    let a = applied_ty(
+        db.db(),
+        tuple2,
+        &[
+            TypeArg::Invariant(integer),
+            TypeArg::Invariant(never_ty(db.db())),
+        ],
+    );
+    let b = applied_ty(
+        db.db(),
+        tuple2,
+        &[TypeArg::Invariant(integer), TypeArg::Invariant(object)],
+    );
+    let result = chk.common_supertype(a, b);
+    let TypeKind::Applied { base, args, .. } = result.kind(db.db()) else {
+        panic!("expected an Applied type, got {result:?}");
+    };
+    assert_eq!(*base, tuple2);
+    assert_eq!(
+        args.as_ref(),
+        &[TypeArg::Invariant(integer), TypeArg::Invariant(object)],
+        "position 0 (Integer == Integer) must merge to Integer, and \
+         position 1 (Never vs Object) must yield to Object — neither \
+         should collapse to Star, got {result:?}"
+    );
+}
+
+/// Regression test: an unresolved marker (`Postponed`, `Error`, a bare
+/// `TypeParam`) *nested* inside an invariant type-argument position must be
+/// as lenient as one sitting directly in that position — vavr's
+/// `HashMap.mapKeys` calling its own sibling `map(BiFunction<? super K,
+/// ? super V, Tuple2<K2, V2>> mapper)`: the lambda argument's own type
+/// carries `Tuple2<K2, Postponed>` against the candidate's declared
+/// `Tuple2<K2, V2>`, and the whole overload read as inapplicable (`J11002`,
+/// "no suitable method 'map' found") purely because the invariant case
+/// compared the two whole `Applied` values for exact `kind` equality
+/// instead of recursing argument-wise into the same per-position leniency
+/// one level up already grants.
+#[test]
+fn nested_unresolved_marker_in_an_invariant_type_arg_stays_compatible() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let list = make_type_id(db.db(), "", "ListX");
+    let tuple2 = make_type_id(db.db(), "", "Tuple2");
+    let string = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    let t1 = Type::new(
+        db.db(),
+        TypeKind::TypeParam {
+            owner: tuple2,
+            index: 1,
+        },
+        Nullability::NotNull,
+    );
+    // `ListX<Tuple2<String, Postponed>>` vs `ListX<Tuple2<String, T1>>`.
+    let with_postponed = applied_ty(
+        db.db(),
+        list,
+        &[TypeArg::Invariant(applied_ty(
+            db.db(),
+            tuple2,
+            &[
+                TypeArg::Invariant(string),
+                TypeArg::Invariant(postponed_ty(db.db(), 7)),
+            ],
+        ))],
+    );
+    let with_type_param = applied_ty(
+        db.db(),
+        list,
+        &[TypeArg::Invariant(applied_ty(
+            db.db(),
+            tuple2,
+            &[TypeArg::Invariant(string), TypeArg::Invariant(t1)],
+        ))],
+    );
+    assert!(
+        chk.is_subtype(with_postponed, with_type_param),
+        "a nested Postponed marker must not manufacture a mismatch against \
+         the candidate's own still-unsolved type parameter"
+    );
+}
+
+/// Companion to the above: the recursion must stay *sound* — two genuinely
+/// different concrete types nested in an invariant position are still
+/// incompatible, exactly as before.
+#[test]
+fn nested_concrete_mismatch_in_an_invariant_type_arg_is_still_rejected() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let list = make_type_id(db.db(), "", "ListX");
+    let tuple2 = make_type_id(db.db(), "", "Tuple2");
+    let string = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    let integer = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "Integer"), &[]);
+    let nested = |snd| {
+        applied_ty(
+            db.db(),
+            list,
+            &[TypeArg::Invariant(applied_ty(
+                db.db(),
+                tuple2,
+                &[TypeArg::Invariant(string), TypeArg::Invariant(snd)],
+            ))],
+        )
+    };
+    assert!(
+        !chk.is_subtype(nested(integer), nested(string)),
+        "ListX<Tuple2<String, Integer>> must still be incompatible with \
+         ListX<Tuple2<String, String>> — invariant generics require the same \
+         type, and the recursion must not weaken that"
+    );
+}
+
+// ── Edge cases ────────────────────────────────────────────────────────
+
+#[test]
+fn not_subtype_primitive_vs_applied() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    assert!(!chk.is_subtype(int_ty(db.db()), s));
+    assert!(!chk.is_subtype(s, int_ty(db.db())));
+}
+
+#[test]
+fn not_subtype_unit_vs_applied() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
+    assert!(!chk.is_subtype(unit_ty(db.db()), s));
+}
+
+#[test]
+fn not_subtype_unit_vs_primitive() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(!chk.is_subtype(unit_ty(db.db()), int_ty(db.db())));
+}
+
+#[test]
+fn cycle_does_not_infinite_loop() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    // Self-check via identity (Rule 1) short-circuits before recursion
+    assert!(chk.is_subtype(int_ty(db.db()), int_ty(db.db())));
+}
+
+#[test]
+fn never_nullable_is_subtype_of_nullable_reference() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let s = nullable_ty(
+        applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]),
+        db.db(),
+    );
+    assert!(chk.is_subtype(never_nullable(db.db()), s));
+}
+
+/// JLS 4.10.4: two unrelated final classes that share two interfaces, one of
+/// them generic, have the intersection of those two as their lub, the shape
+/// of `lub(Integer, String)` with its `Serializable` and `Comparable`. The
+/// generic one's argument, `I` on one side and `S` on the other, becomes `?
+/// extends` their lub, whose own `Cmp` argument meets the merge of `Cmp<I>`
+/// and `Cmp<S>` it is computing and becomes `?`: javac's `Cmp<? extends Ser &
+/// Cmp<?>>`.
+#[test]
+fn jls_lub_of_unrelated_classes_is_the_intersection_of_shared_interfaces() {
+    let mut db = new_db();
+    db.add_java("interface Ser {}");
+    db.add_java("interface Cmp<T> {}");
+    db.add_java("final class I implements Ser, Cmp<I> {}");
+    db.add_java("final class S implements Ser, Cmp<S> {}");
+    db.seal_workspace();
+    let index = vlie_def::workspace_type_index(db.db());
+    let id = |name: &str| index.lookup("", name).first().copied().unwrap();
+    let (i, s, ser, cmp) = (id("I"), id("S"), id("Ser"), id("Cmp"));
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let lub = chk.jls_lub(&[applied_ty(db.db(), i, &[]), applied_ty(db.db(), s, &[])]);
+    let ser_ty = applied_ty(db.db(), ser, &[]);
+    let inner = Type::new(
+        db.db(),
+        TypeKind::Intersection(Box::new([
+            applied_ty(db.db(), cmp, &[TypeArg::Star]),
+            ser_ty,
+        ])),
+        Nullability::NotNull,
+    );
+    let expected = Type::new(
+        db.db(),
+        TypeKind::Intersection(Box::new([
+            applied_ty(db.db(), cmp, &[TypeArg::Covariant(inner)]),
+            ser_ty,
+        ])),
+        Nullability::NotNull,
+    );
+    assert_eq!(lub, expected, "{lub:?}");
+}
+
+/// The Java declarations of the permutation tests below: `Integer`, `Long`
+/// and `Short` under one `Number`, and generic lists of them.
+fn number_lists(db: &mut TestDb) {
+    db.add_java("interface Ser {}");
+    db.add_java("abstract class Num implements Ser {}");
+    db.add_java("interface Cmp<T> {}");
+    db.add_java("final class Int extends Num implements Cmp<Int> {}");
+    db.add_java("final class Lng extends Num implements Cmp<Lng> {}");
+    db.add_java("final class Sht extends Num implements Cmp<Sht> {}");
+    db.add_java("interface Lst<E> {}");
+    db.seal_workspace();
+}
+
+/// Every ordering of `types`.
+fn permutations<T: Copy>(types: &[T]) -> Vec<Vec<T>> {
+    if types.len() <= 1 {
+        return vec![types.to_vec()];
+    }
+    let mut out = Vec::new();
+    for i in 0..types.len() {
+        let mut rest = types.to_vec();
+        let head = rest.remove(i);
+        for mut tail in permutations(&rest) {
+            tail.insert(0, head);
+            out.push(tail);
+        }
+    }
+    out
+}
+
+/// ADR-0703: the lub of a set gives one result for every order of its
+/// operands, for three and for four operands, where folding pairwise gave
+/// `Lst<? extends Num>` in one order and `Lst<?>` in another (RES-1076 F16,
+/// q06a).
+#[test]
+fn jls_lub_gives_one_result_for_every_order_of_its_operands() {
+    let mut db = new_db();
+    number_lists(&mut db);
+    let index = vlie_def::workspace_type_index(db.db());
+    let id = |name: &str| index.lookup("", name).first().copied().unwrap();
+    let class = |name: &str| applied_ty(db.db(), id(name), &[]);
+    let list_of = |name: &str| applied_ty(db.db(), id("Lst"), &[TypeArg::Invariant(class(name))]);
+    let lists = [
+        list_of("Int"),
+        list_of("Lng"),
+        list_of("Num"),
+        list_of("Sht"),
+    ];
+    let expected = applied_ty(db.db(), id("Lst"), &[TypeArg::Covariant(class("Num"))]);
+    for operands in [&lists[..3], &lists[..]] {
+        for order in permutations(operands) {
+            let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+            assert_eq!(chk.jls_lub(&order), expected, "order {order:?}");
+        }
+    }
+    let classes = [class("Int"), class("Lng"), class("Sht"), class("Num")];
+    for operands in [&classes[..3], &classes[..]] {
+        let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+        let first = chk.jls_lub(operands);
+        for order in permutations(operands) {
+            let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+            assert_eq!(chk.jls_lub(&order), first, "order {order:?}");
+        }
+    }
+}
+
+/// ADR-0703: the memo on the lub keys on the operand set, so one checker
+/// asked for the same set in another order, or with a repeat, finds the
+/// entry the first order made and gives the result a fresh checker computes.
+#[test]
+fn jls_lub_memo_keys_on_the_operand_set() {
+    let mut db = new_db();
+    number_lists(&mut db);
+    let index = vlie_def::workspace_type_index(db.db());
+    let id = |name: &str| index.lookup("", name).first().copied().unwrap();
+    let class = |name: &str| applied_ty(db.db(), id(name), &[]);
+    let list_of = |name: &str| applied_ty(db.db(), id("Lst"), &[TypeArg::Invariant(class(name))]);
+    let (int, lng) = (list_of("Int"), list_of("Lng"));
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let first = chk.jls_lub(&[int, lng]);
+    let reversed = chk.jls_lub(&[lng, int, lng]);
+    assert_eq!(reversed, first);
+    assert_eq!(chk.lub_memo.len(), 1, "{:?}", chk.lub_memo);
+    let mut fresh = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert_eq!(fresh.jls_lub(&[lng, int]), first);
+}
+
+/// ADR-0703: an argument that contains the others is the merged argument,
+/// as javac's merge keeps it, and two arguments whose lub is an intersection
+/// give `? extends` that intersection rather than `?`.
+#[test]
+fn jls_lub_keeps_a_containing_argument_and_an_intersection_bound() {
+    let mut db = new_db();
+    number_lists(&mut db);
+    let index = vlie_def::workspace_type_index(db.db());
+    let id = |name: &str| index.lookup("", name).first().copied().unwrap();
+    let class = |name: &str| applied_ty(db.db(), id(name), &[]);
+    let lst = |arg| applied_ty(db.db(), id("Lst"), &[arg]);
+    let wide = lst(TypeArg::Covariant(class("Num")));
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert_eq!(
+        chk.jls_lub(&[lst(TypeArg::Invariant(class("Int"))), wide]),
+        wide
+    );
+    let cmp_int = applied_ty(db.db(), id("Cmp"), &[TypeArg::Invariant(class("Int"))]);
+    let cmp_lng = applied_ty(db.db(), id("Cmp"), &[TypeArg::Invariant(class("Lng"))]);
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let merged = chk.jls_lub(&[cmp_int, cmp_lng]);
+    let TypeKind::Applied { args, .. } = merged.kind(db.db()) else {
+        panic!("expected a parameterization of Cmp, got {merged:?}");
+    };
+    assert!(
+        matches!(&args[..], [TypeArg::Covariant(bound)]
+            if matches!(bound.kind(db.db()), TypeKind::Intersection(_))),
+        "{merged:?}"
+    );
+}
+
+// ── Parameterized supertypes tests ────────────────────────────────────
+
+#[test]
+fn parametrized_same_package_type() {
+    let mut db = new_db();
+    db.add_java("package pkg; class A {}");
+    db.add_java("package pkg; class B extends A {}");
+    db.seal_workspace();
+    let index = vlie_def::workspace_type_index(db.db());
+    let bs = index.lookup("pkg", "B");
+    assert!(!bs.is_empty(), "expected B to be indexed");
+    let b_ty = applied_ty(db.db(), bs[0], &[]);
+    let chain = supertypes::parameterized_supertypes(db.db(), ClassViewKey::POOL, b_ty);
+    assert_eq!(chain.len(), 1, "B's only supertype should be A");
+}
+
+// The supertype closure holds every ancestor once per edge, so a failed
+// check walks it once. Walking each ancestor's own closure again took one
+// step per path through the hierarchy, and with every level reaching the one
+// below through two interfaces that is 2^40 steps here.
+#[test]
+fn failed_check_through_a_diamond_ladder_walks_each_ancestor_once() {
+    let mut db = new_db();
+    db.add_java("interface Unrelated {}");
+    db.add_java("interface L0 {}");
+    for n in 1..=40 {
+        db.add_java(&format!("interface A{n} extends L{} {{}}", n - 1));
+        db.add_java(&format!("interface B{n} extends L{} {{}}", n - 1));
+        db.add_java(&format!("interface L{n} extends A{n}, B{n} {{}}"));
+    }
+    db.seal_workspace();
+    let index = vlie_def::workspace_type_index(db.db());
+    let top = applied_ty(db.db(), index.lookup("", "L40")[0], &[]);
+    let bottom = applied_ty(db.db(), index.lookup("", "L0")[0], &[]);
+    let unrelated = applied_ty(db.db(), index.lookup("", "Unrelated")[0], &[]);
+    let mut checker = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(checker.is_subtype(top, bottom));
+    assert!(!checker.is_subtype(top, unrelated));
+}
+
+// Regression for #252: `DeclProvider::superclass()`/`interfaces()` used to be
+// stubbed for source types, so `parameterized_supertypes` always produced an
+// empty chain and nominal subtyping rule 6 could never find a class's
+// ancestors. `Dog extends Animal` must now be recognized as `Dog <: Animal`.
+#[test]
+fn class_is_subtype_of_its_declared_superclass() {
+    let mut db = new_db();
+    db.add_java("class Animal {}");
+    db.add_java("class Dog extends Animal {}");
+    db.seal_workspace();
+
+    let index = vlie_def::workspace_type_index(db.db());
+    let animal = index.lookup("", "Animal").first().copied().unwrap();
+    let dog = index.lookup("", "Dog").first().copied().unwrap();
+
+    let dog_ty = applied_ty(db.db(), dog, &[]);
+    let animal_ty = applied_ty(db.db(), animal, &[]);
+
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(
+        chk.is_subtype(dog_ty, animal_ty),
+        "Dog extends Animal must imply Dog <: Animal"
+    );
+    let mut chk2 = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(
+        !chk2.is_subtype(animal_ty, dog_ty),
+        "Animal must not be a subtype of Dog"
+    );
+}
+
+// #78: a bounded type parameter `T : Animal` must be recognized as a subtype
+// of its bound (and the bound's supertypes), while remaining unrelated to types
+// the bound does not reach.
+#[test]
+fn bounded_type_param_is_subtype_of_its_bound() {
+    let mut db = new_db();
+    db.add_java("class Animal {}");
+    db.add_java("class Dog extends Animal {}");
+    db.add_java("class Box<T extends Animal> {}");
+    db.seal_workspace();
+
+    let index = vlie_def::workspace_type_index(db.db());
+    let animal = index.lookup("", "Animal").first().copied().unwrap();
+    let dog = index.lookup("", "Dog").first().copied().unwrap();
+    let box_id = index.lookup("", "Box").first().copied().unwrap();
+
+    // The `T` of `Box<T extends Animal>`.
+    let t_ty = Type::new(
+        db.db(),
+        TypeKind::TypeParam {
+            owner: box_id,
+            index: 0,
+        },
+        Nullability::NotNull,
+    );
+    let animal_ty = applied_ty(db.db(), animal, &[]);
+    let dog_ty = applied_ty(db.db(), dog, &[]);
+
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(
+        chk.is_subtype(t_ty, animal_ty),
+        "T : Animal implies T <: Animal"
+    );
+    // `T`'s bound is `Animal`, which is not a subtype of `Dog`, so `T <: Dog`
+    // must not hold.
+    let mut chk2 = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(
+        !chk2.is_subtype(t_ty, dog_ty),
+        "T : Animal must not imply T <: Dog"
+    );
+}
+
+// #78 follow-up: a Kotlin `where`-clause bound (`class Box<T> where T : Animal`)
+// must be folded into the type parameter's bounds just like the inline
+// `<T : Animal>` form, so `T <: Animal` holds.
+#[test]
+fn kotlin_where_clause_bound_is_subtype() {
+    let mut db = new_db();
+    db.add_kotlin("class Animal\nclass Box<T> where T : Animal");
+    db.seal_workspace();
+
+    let index = vlie_def::workspace_type_index(db.db());
+    let animal = index.lookup("", "Animal").first().copied().unwrap();
+    let box_id = index.lookup("", "Box").first().copied().unwrap();
+
+    let t_ty = Type::new(
+        db.db(),
+        TypeKind::TypeParam {
+            owner: box_id,
+            index: 0,
+        },
+        Nullability::NotNull,
+    );
+    let animal_ty = applied_ty(db.db(), animal, &[]);
+
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(
+        chk.is_subtype(t_ty, animal_ty),
+        "where T : Animal implies T <: Animal"
+    );
+}
+
+// Transitive bound: `<T extends Animal, U extends T>` makes `U <: T <: Animal`,
+// so `U <: Animal` must hold even though `U`'s only declared bound is `T`.
+#[test]
+fn transitive_type_param_bound_is_subtype() {
+    let mut db = new_db();
+    db.add_java("class Animal {}");
+    db.add_java("class Box<T extends Animal, U extends T> {}");
+    db.seal_workspace();
+
+    let index = vlie_def::workspace_type_index(db.db());
+    let animal = index.lookup("", "Animal").first().copied().unwrap();
+    let box_id = index.lookup("", "Box").first().copied().unwrap();
+
+    let u_ty = Type::new(
+        db.db(),
+        TypeKind::TypeParam {
+            owner: box_id,
+            index: 1,
+        },
+        Nullability::NotNull,
+    );
+    let animal_ty = applied_ty(db.db(), animal, &[]);
+
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(
+        chk.is_subtype(u_ty, animal_ty),
+        "U extends T extends Animal implies U <: Animal"
+    );
+}
+
+// A mutually-recursive bound `<T : U, U : T>` must terminate (cycle detection)
+// and not claim `T <: SomeUnrelated`.
+#[test]
+fn mutually_recursive_bounds_terminate() {
+    let mut db = new_db();
+    db.add_java("class Other {}");
+    db.add_java("class Box<T extends U, U extends T> {}");
+    db.seal_workspace();
+
+    let index = vlie_def::workspace_type_index(db.db());
+    let other = index.lookup("", "Other").first().copied().unwrap();
+    let box_id = index.lookup("", "Box").first().copied().unwrap();
+
+    let t_ty = Type::new(
+        db.db(),
+        TypeKind::TypeParam {
+            owner: box_id,
+            index: 0,
+        },
+        Nullability::NotNull,
+    );
+    let other_ty = applied_ty(db.db(), other, &[]);
+
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(
+        !chk.is_subtype(t_ty, other_ty),
+        "mutually-recursive bounds must not imply an unrelated supertype"
+    );
+}
+
+// A Java intersection bound `<T extends A & B>` makes `T` a subtype of *each*
+// component, so both `T <: A` and `T <: B` must hold.
+#[test]
+fn java_intersection_bound_is_subtype_of_each_component() {
+    let mut db = new_db();
+    db.add_java("interface A {}");
+    db.add_java("interface B {}");
+    db.add_java("class Box<T extends A & B> {}");
+    db.seal_workspace();
+
+    let index = vlie_def::workspace_type_index(db.db());
+    let a = index.lookup("", "A").first().copied().unwrap();
+    let b = index.lookup("", "B").first().copied().unwrap();
+    let box_id = index.lookup("", "Box").first().copied().unwrap();
+
+    let t_ty = Type::new(
+        db.db(),
+        TypeKind::TypeParam {
+            owner: box_id,
+            index: 0,
+        },
+        Nullability::NotNull,
+    );
+
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(chk.is_subtype(t_ty, applied_ty(db.db(), a, &[])), "T <: A");
+    let mut chk2 = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(chk2.is_subtype(t_ty, applied_ty(db.db(), b, &[])), "T <: B");
+}
+
+// An unbounded type parameter has no resolvable bound, so it is a subtype only
+// of `Object` (handled by Rule 4), not of an arbitrary class.
+#[test]
+fn unbounded_type_param_is_not_subtype_of_arbitrary_class() {
+    let mut db = new_db();
+    db.add_java("class Animal {}");
+    db.add_java("class Box<T> {}");
+    db.seal_workspace();
+
+    let index = vlie_def::workspace_type_index(db.db());
+    let animal = index.lookup("", "Animal").first().copied().unwrap();
+    let box_id = index.lookup("", "Box").first().copied().unwrap();
+
+    let t_ty = Type::new(
+        db.db(),
+        TypeKind::TypeParam {
+            owner: box_id,
+            index: 0,
+        },
+        Nullability::NotNull,
+    );
+    let animal_ty = applied_ty(db.db(), animal, &[]);
+
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(
+        !chk.is_subtype(t_ty, animal_ty),
+        "unbounded T must not be a subtype of Animal"
+    );
+}
+
+#[test]
+fn primitive_is_not_subtype_of_unbounded_type_param() {
+    // Rule 9's mirror (`_ <: TypeParam`) is vacuously true for an unbounded
+    // parameter regardless of `sub`, which is correct for reference types
+    // (any reference satisfies an unbound `<T>`) but wrong for a primitive:
+    // assigning a primitive value to a bare type variable always needs
+    // autoboxing first, and boxing is a loose-invocation-only conversion
+    // (JLS §15.12.2.2/.3), not subtyping. Before the fix, `int <: T` (or any
+    // primitive against any type param, bounded or not — the guard runs
+    // before the bound check) read as true, so overload resolution's
+    // strict phase treated an unbounded generic candidate (`<T> f(T t)`) as
+    // applicable to a raw primitive argument without boxing, letting it beat
+    // a same-arity sibling overload whose own parameter was the argument's
+    // real boxed type (`f(Integer)`) — that sibling never even reached
+    // strict-vs-loose comparison, because only the generic candidate
+    // qualified for phase 1 at all.
+    let mut db = new_db();
+    db.add_java("class Box<T> {}");
+    db.seal_workspace();
+
+    let index = vlie_def::workspace_type_index(db.db());
+    let box_id = index.lookup("", "Box").first().copied().unwrap();
+
+    let t_ty = Type::new(
+        db.db(),
+        TypeKind::TypeParam {
+            owner: box_id,
+            index: 0,
+        },
+        Nullability::NotNull,
+    );
+
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(
+        !chk.is_subtype(int_ty(db.db()), t_ty),
+        "a primitive int must not be a subtype of an unbounded type param"
+    );
+}
+
+#[test]
+fn class_is_subtype_of_declared_interface() {
+    let mut db = new_db();
+    db.add_java("interface Shape {}");
+    db.add_java("class Circle implements Shape {}");
+    db.seal_workspace();
+
+    let index = vlie_def::workspace_type_index(db.db());
+    let shape = index.lookup("", "Shape").first().copied().unwrap();
+    let circle = index.lookup("", "Circle").first().copied().unwrap();
+
+    let circle_ty = applied_ty(db.db(), circle, &[]);
+    let shape_ty = applied_ty(db.db(), shape, &[]);
+
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    assert!(
+        chk.is_subtype(circle_ty, shape_ty),
+        "Circle implements Shape must imply Circle <: Shape"
+    );
+}
+
+#[test]
+fn kotlin_builtin_int_assignable_both_directions() {
+    let db = new_db();
+    let db = db.db();
+    let prim = int_ty(db);
+    let kotlin_int = applied_ty(db, make_type_id(db, "kotlin", "Int"), &[]);
+    let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
+    assert!(
+        chk.is_assignable(prim, kotlin_int),
+        "Primitive(Int) must be assignable to Applied kotlin.Int"
+    );
+    let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
+    assert!(
+        chk.is_assignable(kotlin_int, prim),
+        "Applied kotlin.Int must be assignable to Primitive(Int)"
+    );
+}
+
+#[test]
+fn kotlin_builtin_boolean_assignable() {
+    let db = new_db();
+    let db = db.db();
+    let prim = Type::new_primitive(db, PrimitiveType::Boolean);
+    let kotlin_bool = applied_ty(db, make_type_id(db, "kotlin", "Boolean"), &[]);
+    let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
+    assert!(chk.is_assignable(prim, kotlin_bool));
+}
+
+#[test]
+fn kotlin_builtin_rule_is_java_inert() {
+    // A JVM primitive must NOT be assignable to java.lang.Integer via this rule —
+    // that path stays the boxing rule, and an unrelated java type never matches.
+    let db = new_db();
+    let db = db.db();
+    let prim = int_ty(db);
+    // A kotlin.Int primitive rule must not fire for a mismatched primitive/class.
+    let kotlin_long = applied_ty(db, make_type_id(db, "kotlin", "Long"), &[]);
+    let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
+    assert!(
+        !chk.is_assignable(prim, kotlin_long),
+        "Primitive(Int) must NOT be assignable to Applied kotlin.Long via the builtin rule"
+    );
+}
+
+#[test]
+fn raw_type_is_compatible_with_its_own_parameterization_both_ways() {
+    // JLS 4.8/4.10.2: a Java raw type (`List`, no type-argument list at all —
+    // distinct from `List<?>`, which is `[Star]`) is both a supertype and a
+    // subtype of every parameterization of the same generic declaration.
+    // Regression test: `check_type_args_compatible`'s arity check used to
+    // reject a 0-arg side against a 1-arg side outright, which broke every
+    // comparison between a body-position type ref (which, before a separate
+    // fix, always produced 0 args regardless of what was written) and a
+    // correctly-parameterized one — and would still break a *genuinely* raw
+    // declaration like `List xs = new ArrayList<String>();`, which real
+    // `javac` accepts (with an unchecked-conversion warning, not an error).
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let list_id = make_type_id(db.db(), "java.util", "List");
+    let raw = applied_ty(db.db(), list_id, &[]);
+    let parameterized = applied_ty(db.db(), list_id, &[TypeArg::Invariant(int_ty(db.db()))]);
+    assert!(
+        chk.is_subtype(parameterized, raw),
+        "List<Int> must be assignable to raw List"
+    );
+    assert!(
+        chk.is_subtype(raw, parameterized),
+        "raw List must be assignable to List<Int>"
+    );
+}
+
+#[test]
+fn declared_covariance_promotes_invariant_arg() {
+    // `class Producer<out T>`: a bare (invariant-written) `T` argument behaves
+    // covariantly, so the pairwise check should relax to a subtype comparison.
+    let db = new_db();
+    let db = db.db();
+    let promoted = super::promote_by_declared_variance(
+        Some(Variance::Covariant),
+        &TypeArg::Invariant(int_ty(db)),
+    );
+    assert!(matches!(promoted, TypeArg::Covariant(_)));
+}
+
+#[test]
+fn declared_contravariance_promotes_invariant_arg() {
+    let db = new_db();
+    let db = db.db();
+    let promoted = super::promote_by_declared_variance(
+        Some(Variance::Contravariant),
+        &TypeArg::Invariant(int_ty(db)),
+    );
+    assert!(matches!(promoted, TypeArg::Contravariant(_)));
+}
+
+#[test]
+fn declared_invariance_leaves_arg_unchanged() {
+    let db = new_db();
+    let db = db.db();
+    let arg = TypeArg::Invariant(int_ty(db));
+    let promoted = super::promote_by_declared_variance(Some(Variance::Invariant), &arg);
+    assert!(matches!(promoted, TypeArg::Invariant(_)));
+    // No declaration (unknown arity) also leaves it unchanged.
+    let promoted_none = super::promote_by_declared_variance(None, &arg);
+    assert!(matches!(promoted_none, TypeArg::Invariant(_)));
+}
+
+#[test]
+fn a_wildcard_argument_is_contained_only_by_a_wildcard_or_an_upper_bound() {
+    // `Class<?>` captures to `Class<CAP>`, which is no `Class<Class<?>>` and
+    // no `Class<? super Object>` (JLS 4.10.2, 5.1.10), so a call taking either
+    // can't take it.
+    let db = new_db();
+    let db = db.db();
+    let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
+    let class = make_type_id(db, "java.lang", "Class");
+    let star = applied_ty(db, class, &[TypeArg::Star]);
+    let invariant = applied_ty(db, class, &[TypeArg::Invariant(star)]);
+    let lower = applied_ty(db, class, &[TypeArg::Contravariant(object_ty(db))]);
+    let upper = applied_ty(db, class, &[TypeArg::Covariant(object_ty(db))]);
+    assert!(!chk.is_subtype(star, invariant));
+    assert!(!chk.is_subtype(star, lower));
+    assert!(chk.is_subtype(star, upper));
+    assert!(chk.is_subtype(invariant, star));
+    assert!(chk.is_subtype(star, star));
+    // A cast may still take `Class<?>` to either (JLS 5.5).
+    let mut cast = SubtypeChecker::for_cast(db, ClassViewKey::POOL);
+    assert!(cast.is_subtype(star, invariant));
+    assert!(cast.is_subtype(star, lower));
+}
+
+#[test]
+fn declared_variance_does_not_override_use_site_projection() {
+    // An explicit use-site projection is kept as written even under a declared
+    // variance — promotion only lifts *bare* invariant arguments.
+    let db = new_db();
+    let db = db.db();
+    let star = TypeArg::Star;
+    assert!(matches!(
+        super::promote_by_declared_variance(Some(Variance::Covariant), &star),
+        TypeArg::Star
+    ));
+    let contra = TypeArg::Contravariant(int_ty(db));
+    assert!(matches!(
+        super::promote_by_declared_variance(Some(Variance::Covariant), &contra),
+        TypeArg::Contravariant(_)
+    ));
+}

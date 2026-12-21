@@ -1,0 +1,32 @@
+## Source
+//! tests: J19007 group-falls-into-next-label
+//! xlint: fallthrough
+//! verdict: javac 25.0.5 accept h=7e81e6fb652035d4 compiler.warn.possible.fall-through.into.case@9:13 compiler.warn.possible.fall-through.into.case@17:13 compiler.warn.possible.fall-through.into.case@20:13
+class Steps {
+    void run(int x) {
+        switch (x) {
+            case 1:
+                x++;
+            case 2:
+            //~^ J19007 group-falls-into-next-label
+                x--;
+                break;
+            case 3:
+            case 4:
+                x++;
+                // falls through
+            case 5:
+            //~^ J19007 group-falls-into-next-label
+                x++;
+            default:
+            //~^ J19007 group-falls-into-next-label
+                x--;
+        }
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J19007    CaseFallThrough                      Control can fall through from the previous group into this label. End that group with 'break', or say the fall-through is intended.  9:13..9:17    "case"
+J19007    CaseFallThrough                      Control can fall through from the previous group into this label. End that group with 'break', or say the fall-through is intended.  17:13..17:17  "case"
+J19007    CaseFallThrough                      Control can fall through from the previous group into this label. End that group with 'break', or say the fall-through is intended.  20:13..20:20  "default"

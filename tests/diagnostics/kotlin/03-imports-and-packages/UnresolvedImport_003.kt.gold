@@ -1,0 +1,7 @@
+## Source
+import nowhere.Missing
+//~^ K03001
+
+## Diagnostics
+  (count: 1)
+K03001    KUnresolvedImport                    Unresolved import 'nowhere.Missing': the target is not on the classpath or in the project. Check the spelling, add the dependency, or remove the import.  1:1..1:23     "import nowhere.Missing"

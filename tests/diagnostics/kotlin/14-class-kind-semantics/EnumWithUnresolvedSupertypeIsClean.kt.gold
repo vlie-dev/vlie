@@ -1,0 +1,9 @@
+## Source
+enum class E : com.unknown.Foo() {
+                        // ^^^ K06001
+    A
+}
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Foo' in type position. Import the type, add the dependency, or correct the name.  1:28..1:31    "Foo"

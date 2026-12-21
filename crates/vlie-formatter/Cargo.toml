@@ -1,0 +1,23 @@
+[package]
+name = "vlie-formatter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Salsa-free document-IR formatter and language-agnostic Wadler-Lindig printer for Java and Kotlin"
+
+[lints]
+workspace = true
+
+[dependencies]
+rowan = "0.17"
+rustc-hash = "2"
+smol_str = { workspace = true }
+text-size = { workspace = true }
+thiserror = "2"
+vlie-common = { path = "../vlie-common" }
+vlie-parser = { path = "../vlie-parser" }
+
+[dev-dependencies]
+proptest = "1"

@@ -1,0 +1,17 @@
+## Source
+//! release: 20
+//! verdict: javac 25.0.5 reject h=fc35d473ceedea69 compiler.err.enum.label.must.be.unqualified.enum@7:19
+class T {
+    enum E { A, B }
+    void m(E e) {
+        switch (e) {
+            case E.A:
+//               ^^^ J22014 qualified-enum-label-below-21
+                System.out.println("A");
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J22014    QualifiedEnumCaseLabel               Before Java 21, an enum case label must be the constant's simple name. Drop the qualifier, or compile for Java 21 or later.  7:18..7:21    "E.A"

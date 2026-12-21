@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=806b2600b9fa6c0e compiler.err.unreachable.stmt@7:9
+class N {
+    static void use(int i) {}
+
+    static {
+        while (true) { }
+        use(1);
+//      ^^^^^^^ J20001 statement-after-loop-in-static-initializer
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  7:9..7:16     "use(1);"

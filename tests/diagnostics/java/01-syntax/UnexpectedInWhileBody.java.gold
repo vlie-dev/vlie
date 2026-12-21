@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=1d792e41d9d048e7 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:46 compiler.err.illegal.start.of.type@2:55
+class Foo { void bar(int x) { while (x > 0) @Annotate } }
+                                         // ^ J01051 annotation-as-body
+
+## Diagnostics
+  (count: 1)
+J01051    JUnexpectedInWhileBody               This token cannot appear as the body of a while loop. Provide a valid statement.  2:45..2:54    "@Annotate"
+          reported  2:55

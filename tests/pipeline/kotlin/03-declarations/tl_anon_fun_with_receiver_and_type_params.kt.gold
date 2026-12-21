@@ -1,0 +1,110 @@
+## Source
+fun T.<T : (a) -> b>(a : foo) : bar
+
+## Diagnostics
+  (count: 4)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'a' in type position. Import the type, add the dependency, or correct the name.  1:13..1:14    "a"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'a' in type position. Import the type, add the dependency, or correct the name.  1:13..1:14    "a"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'b' in type position. Import the type, add the dependency, or correct the name.  1:19..1:20    "b"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'foo' in type position. Import the type, add the dependency, or correct the name.  1:26..1:29    "foo"
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "T"
+DOT                          1  "."
+LT                           1  "<"
+IDENT                        1  "T"
+WHITESPACE                   1  " "
+COLON                        1  ":"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "a"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+GT                           1  ">"
+L_PAREN                      1  "("
+IDENT                        1  "a"
+WHITESPACE                   1  " "
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "foo"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "bar"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_ANONYMOUS_FUN_EXPR
+    KT_FUN_KW "fun"
+    KT_RECEIVER_TYPE
+      KT_USER_TYPE
+        WHITESPACE " "
+        IDENT "T"
+    DOT "."
+    KT_TYPE_PARAM_LIST
+      LT "<"
+      KT_TYPE_PARAM
+        KT_NAME
+          IDENT "T"
+        WHITESPACE " "
+        COLON ":"
+        KT_FUNCTION_TYPE
+          KT_PARAM_LIST
+            WHITESPACE " "
+            L_PAREN "("
+            KT_PARAM
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "a"
+            R_PAREN ")"
+          WHITESPACE " "
+          ARROW "->"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "b"
+      GT ">"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "a"
+        WHITESPACE " "
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "foo"
+      R_PAREN ")"
+    WHITESPACE " "
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "bar"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

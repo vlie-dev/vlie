@@ -1,0 +1,12 @@
+## Source
+//! enable: K29001
+fun locals() {
+    @Suppress("UNUSED_VARIABLE")
+    val hidden = 1
+    val visible = 2
+     // ^ K29001 unsuppressed-sibling
+}
+
+## Diagnostics
+  (count: 1)
+K29001    KUnusedVariable                      Variable 'visible' is never used. Remove it.        5:9..5:16     "visible"

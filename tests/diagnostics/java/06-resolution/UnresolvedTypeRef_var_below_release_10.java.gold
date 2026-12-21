@@ -1,0 +1,45 @@
+## Source
+//! tests: J06007 var-names-no-type-below-release-10
+//! release: 8
+//! compilation: J33005 J33006 J33007
+//! verdict: javac 25.0.5 reject h=3f6bbeb281c8ba04 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@11:9 compiler.warn.restricted.type.not.allowed@11:13 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@14:14 compiler.warn.restricted.type.not.allowed@14:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@17:14 compiler.warn.restricted.type.not.allowed@17:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@20:14 compiler.warn.restricted.type.not.allowed@20:18
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.util.List;
+
+class Locals {
+    void f(List<String> names, InputStream in) throws Exception {
+        var count = 1;
+        //~^ J06007 var-names-no-type-below-release-10
+        //~^^ J27015 restricted-name-as-a-type
+        for (var name : names) {}
+        //~^ J06007 var-names-no-type-below-release-10
+        //~^^ J27015 restricted-name-as-a-type
+        for (var i = 0; i < 2; i++) {}
+        //~^ J06007 var-names-no-type-below-release-10
+        //~^^ J27015 restricted-name-as-a-type
+        try (var reader = new InputStreamReader(in)) {}
+        //~^ J06007 var-names-no-type-below-release-10
+        //~^^ J27015 restricted-name-as-a-type
+    }
+}
+
+## Diagnostics
+  (count: 8)
+J27015    RestrictedTypeNameBelowRelease       'var' names a type here, which a later release forbids: it is a restricted identifier from Java 10 ('var') or 14 ('yield'). Choose another name.  11:9..11:12   "var"
+          reported  11:13
+J06007    UnresolvedTypeRef                    Cannot resolve type 'var'. Import it, add the dependency, or correct the name.  11:9..11:12   "var"
+J27015    RestrictedTypeNameBelowRelease       'var' names a type here, which a later release forbids: it is a restricted identifier from Java 10 ('var') or 14 ('yield'). Choose another name.  14:14..14:17  "var"
+          reported  14:18
+J06007    UnresolvedTypeRef                    Cannot resolve type 'var'. Import it, add the dependency, or correct the name.  14:14..14:17  "var"
+J27015    RestrictedTypeNameBelowRelease       'var' names a type here, which a later release forbids: it is a restricted identifier from Java 10 ('var') or 14 ('yield'). Choose another name.  17:14..17:17  "var"
+          reported  17:18
+J06007    UnresolvedTypeRef                    Cannot resolve type 'var'. Import it, add the dependency, or correct the name.  17:14..17:17  "var"
+J27015    RestrictedTypeNameBelowRelease       'var' names a type here, which a later release forbids: it is a restricted identifier from Java 10 ('var') or 14 ('yield'). Choose another name.  20:14..20:17  "var"
+          reported  20:18
+J06007    UnresolvedTypeRef                    Cannot resolve type 'var'. Import it, add the dependency, or correct the name.  20:14..20:17  "var"
+
+## Compilation diagnostics
+J33005 Source level 8 is obsolete, and a future javac will refuse it. Compile at a newer level.
+J33006 Target level 8 is obsolete, and a future javac will refuse it. Compile for a newer release.
+J33007 This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.

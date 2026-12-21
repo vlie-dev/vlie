@@ -1,0 +1,68 @@
+# The grammars' tasks, a part of the repository's mise monorepo.
+# CI runs `mise run check`, the same command a contributor runs, so a check
+# can't pass in one place and fail in the other. Node.js, the JDK and Kotlin
+# come from the root mise.toml, whose Kotlin 2.4 pin makes every corpus file
+# valid Kotlin 2.4 before a grammar is asked to read it.
+
+[tasks.install]
+description = "Install the pinned npm tools, tree-sitter-cli included"
+run = "npm ci"
+sources = ["package.json", "package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+
+[tasks.derive]
+description = "Regenerate the TextMate grammars from their upstream commits"
+depends = ["install"]
+run = "node scripts/derive-textmate.mjs"
+
+[tasks.scopes]
+description = "Print the TextMate scopes of a file: mise run scopes -- <file> [first] [last]"
+depends = ["install"]
+run = "node scripts/scopes.mjs"
+
+[tasks."check:textmate"]
+description = "The TextMate grammars parse, carry their scope names, compile and resolve"
+depends = ["install"]
+run = "node scripts/check-textmate.mjs"
+
+[tasks."check:derive"]
+description = "The committed TextMate grammars match what their upstream commits derive"
+depends = ["install"]
+run = "node scripts/derive-textmate.mjs --check"
+
+[tasks."check:scopes"]
+description = "The scope assertions under textmate/tests hold"
+depends = ["install"]
+run = "node scripts/check-scopes.mjs"
+
+[tasks."check:editing-rules"]
+description = "editing-rules.json validates against its schema"
+depends = ["install"]
+run = "node scripts/check-editing-rules.mjs"
+
+[tasks."check:corpus-compiles"]
+description = "Every corpus file compiles with javac 25 and kotlinc 2.4"
+run = "bash scripts/compile-corpus.sh"
+
+[tasks."check:corpus"]
+description = "Every corpus file tokenizes in its TextMate grammar"
+depends = ["install"]
+run = "node scripts/check-corpus.mjs"
+
+[tasks."check:tree-sitter"]
+description = "Each pin resolves, generates, passes upstream's tests and parses the corpus"
+depends = ["install"]
+run = "node scripts/check-tree-sitter.mjs"
+
+[tasks.check]
+description = "Every check CI runs"
+depends = [
+  "install",
+  "check:textmate",
+  "check:derive",
+  "check:scopes",
+  "check:editing-rules",
+  "check:corpus-compiles",
+  "check:corpus",
+  "check:tree-sitter",
+]

@@ -1,0 +1,14 @@
+## Source
+class Box { operator fun plusAssign(x: String) {} }
+fun box(): Box = Box()
+operator fun Box.minusAssign(x: String) {}
+
+fun add() {
+    box() += 1 //~ K21003 incompatible-argument
+    box() -= 1 //~ K21003 incompatible-extension-argument
+}
+
+## Diagnostics
+  (count: 2)
+K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  6:5..6:10     "box()"
+K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  7:5..7:10     "box()"

@@ -1,0 +1,9 @@
+## Source
+enum class Dir { NORTH, SOUTH }
+
+fun go(d: Dir): Dir.NORTH = d
+                 // ^^^^^ K06003
+
+## Diagnostics
+  (count: 1)
+K06003    KEnumEntryAsType                     Use of an enum entry name as a type is prohibited. Use the enum type 'Dir' instead.  3:21..3:26    "NORTH"

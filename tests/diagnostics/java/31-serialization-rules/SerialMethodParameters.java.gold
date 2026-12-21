@@ -1,0 +1,24 @@
+## Source
+//! tests: J31006 wrong-parameters
+//! xlint: serial
+//! verdict: javac 25.0.5 accept h=482f2187cb1e8d90 compiler.warn.serial.method.parameter.type@8:18 compiler.warn.serial.method.one.arg@10:18 compiler.warn.serial.method.no.args@12:39 compiler.warn.serial.method.no.args@14:29
+import java.io.*;
+
+class Stream implements Serializable {
+    private static final long serialVersionUID = 1L;
+    private void writeObject(Object s) {}
+    //~^ J31006 wrong-parameters
+    private void readObject() {}
+    //~^ J31006 wrong-parameters
+    private void readObjectNoData(int x) {}
+    //~^ J31006 wrong-parameters
+    Object writeReplace(int a) { return this; }
+    //~^ J31006 wrong-parameters
+}
+
+## Diagnostics
+  (count: 4)
+J31006    SerialMethodParameters               Serialization ignores 'writeObject' with these parameters. Take one stream in 'writeObject' or 'readObject', and nothing in the others.  8:18..8:29    "writeObject"
+J31006    SerialMethodParameters               Serialization ignores 'readObject' with these parameters. Take one stream in 'writeObject' or 'readObject', and nothing in the others.  10:18..10:28  "readObject"
+J31006    SerialMethodParameters               Serialization ignores 'readObjectNoData' with these parameters. Take one stream in 'writeObject' or 'readObject', and nothing in the others.  12:39..12:40  "x"
+J31006    SerialMethodParameters               Serialization ignores 'writeReplace' with these parameters. Take one stream in 'writeObject' or 'readObject', and nothing in the others.  14:29..14:30  "a"

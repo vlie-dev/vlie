@@ -1,0 +1,542 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use super::build::runs_processor_in_reactor;
+use super::build::{BuildPhase, COMPILE_RECORDS, build_phase_line};
+use super::toolchain::JarArtifact;
+use super::*;
+
+/// The effective POM `help:effective-pom` writes for a module at each of
+/// `dirs`, in a reactor where there are several: its build directory
+/// `target`, its conventional roots and the compiler's default
+/// executions, which compile them.
+pub(super) fn effective_pom(dirs: &[PathBuf]) -> String {
+    let project = |dir: &PathBuf| {
+        let name = dir.file_name().unwrap().to_string_lossy();
+        let dir = dir.display();
+        format!(
+            "<project><groupId>x</groupId><artifactId>{name}</artifactId>\
+             <version>1</version><build><directory>{dir}/target</directory>\
+             <sourceDirectory>{dir}/src/main/java</sourceDirectory>\
+             <testSourceDirectory>{dir}/src/test/java</testSourceDirectory>\
+             <plugins><plugin><artifactId>maven-compiler-plugin</artifactId><executions>\
+             <execution><id>default-compile</id><goals><goal>compile</goal></goals>\
+             </execution><execution><id>default-testCompile</id><goals>\
+             <goal>testCompile</goal></goals></execution></executions></plugin></plugins>\
+             </build></project>"
+        )
+    };
+    match dirs {
+        [one] => project(one),
+        many => format!(
+            "<projects>{}</projects>",
+            many.iter().map(project).collect::<String>()
+        ),
+    }
+}
+
+/// A single-module project whose `mvnw` is a script that logs its
+/// arguments to `calls.log`, writes `deps.fixture`, where the test put
+/// one, as the module's dependency list, answers a run that reads the
+/// effective POM with the module's conventional roots, and succeeds at
+/// the rest. With `built`, both compile records exist and are newer than
+/// every source and the POM.
+#[cfg(unix)]
+pub(super) fn fake_project(built: bool) -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::TempDir::new().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
+    std::fs::create_dir_all(root.join("src/main/java")).unwrap();
+    std::fs::write(root.join("src/main/java/A.java"), "class A {}").unwrap();
+    std::fs::write(
+        root.join("effective-pom.fixture"),
+        effective_pom(&[root.canonicalize().unwrap()]),
+    )
+    .unwrap();
+    let script = root.join("mvnw");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\necho \"$@\" >> \"$here/calls.log\"\n\
+         case \"$*\" in *dependency:list*) mkdir -p .vlie; \
+         if [ -f \"$here/deps.fixture\" ]; then \
+         cp \"$here/deps.fixture\" .vlie/dependencies.txt; \
+         else echo none > .vlie/dependencies.txt; fi;; esac\n\
+         case \"$1\" in help:effective-pom) mkdir -p .vlie; \
+         cp \"$here/effective-pom.fixture\" .vlie/effective-pom.xml;; esac\nexit 0\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    for file in ["pom.xml", "src/main/java/A.java"] {
+        std::fs::File::options()
+            .write(true)
+            .open(root.join(file))
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+    }
+    for dir_path in ["src/main/java", "src/main", "src"] {
+        std::fs::File::open(root.join(dir_path))
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+    }
+    if built {
+        for record in COMPILE_RECORDS {
+            let path = root.join("target").join(record);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "A.java\n").unwrap();
+        }
+    }
+    dir
+}
+
+/// The goals the fake `mvnw` was asked to run, one line each.
+#[cfg(unix)]
+pub(super) fn calls(dir: &tempfile::TempDir) -> String {
+    std::fs::read_to_string(dir.path().join("calls.log")).unwrap_or_default()
+}
+
+/// Whether a run compiled: a `test-compile` that skips no javac.
+#[cfg(unix)]
+fn ran_test_compile(dir: &tempfile::TempDir) -> bool {
+    calls(dir).lines().any(|l| l.starts_with("test-compile"))
+}
+
+/// Whether a run generated sources without compiling them.
+#[cfg(unix)]
+pub(super) fn generated_sources(dir: &tempfile::TempDir) -> bool {
+    calls(dir)
+        .lines()
+        .any(|l| l.contains("process-test-sources -Dmaven.main.skip=true"))
+}
+
+/// An archive in `dir` that declares an annotation processor, as an
+/// annotation processor's jar does, or that declares none.
+#[cfg(unix)]
+pub(super) fn archive(dir: &Path, processor: bool) -> PathBuf {
+    use std::io::Write;
+    let path = dir.join(if processor { "proc.jar" } else { "lib.jar" });
+    let mut writer = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    let name = if processor {
+        "META-INF/services/javax.annotation.processing.Processor"
+    } else {
+        "META-INF/MANIFEST.MF"
+    };
+    writer.start_file(name, options).unwrap();
+    writer.write_all(b"p.Gen\n").unwrap();
+    writer.finish().unwrap();
+    path
+}
+
+/// REQ-9504: a single-module project built since it last changed gets no
+/// build phase, neither a compile nor a generation.
+#[cfg(unix)]
+#[test]
+fn a_built_single_module_project_runs_no_build_phase() {
+    let dir = fake_project(true);
+    let options = SyncOptions::new(dir.path().to_path_buf());
+    sync_maven(dir.path(), &options).unwrap();
+    assert!(!calls(&dir).contains("test-compile"), "{}", calls(&dir));
+    assert!(dir.path().join(".vlie/project.json").is_file());
+}
+
+/// REQ-9518: the effective POM and both classpaths come from one Maven
+/// run, with the build cache off, so a module the cache would serve
+/// still writes its dependency list.
+#[cfg(unix)]
+#[test]
+fn the_model_is_read_in_one_maven_run() {
+    let dir = fake_project(true);
+    let options = SyncOptions::new(dir.path().to_path_buf());
+    sync_maven(dir.path(), &options).unwrap();
+    let log = calls(&dir);
+    let runs: Vec<&str> = log.lines().collect();
+    assert_eq!(runs.len(), 1, "{log}");
+    assert!(runs[0].starts_with("help:effective-pom"), "{log}");
+    assert!(runs[0].contains("dependency:list"), "{log}");
+    assert!(runs[0].contains(NO_BUILD_CACHE), "{log}");
+}
+
+/// REQ-9511, REQ-9516: a project that was never built generates its
+/// sources in the model's run and compiles nothing, because no module
+/// runs an annotation processor.
+#[cfg(unix)]
+#[test]
+fn an_unbuilt_project_generates_sources_without_compiling() {
+    let dir = fake_project(false);
+    let options = SyncOptions::new(dir.path().to_path_buf());
+    sync_maven(dir.path(), &options).unwrap();
+    assert!(generated_sources(&dir), "{}", calls(&dir));
+    assert!(!ran_test_compile(&dir), "{}", calls(&dir));
+    assert_eq!(calls(&dir).lines().count(), 1, "{}", calls(&dir));
+}
+
+/// REQ-9512: an unbuilt module whose classpath holds an annotation
+/// processor is compiled, and one whose classpath holds none isn't.
+#[cfg(unix)]
+#[test]
+fn an_unbuilt_module_with_a_processor_is_compiled() {
+    for processor in [true, false] {
+        let dir = fake_project(false);
+        let jar = archive(dir.path(), processor);
+        std::fs::write(
+            dir.path().join("deps.fixture"),
+            format!(
+                "\nThe following files have been resolved:\n   x:p:jar:1:provided:{}\n",
+                jar.display()
+            ),
+        )
+        .unwrap();
+        let options = SyncOptions::new(dir.path().to_path_buf());
+        sync_maven(dir.path(), &options).unwrap();
+        assert_eq!(ran_test_compile(&dir), processor, "{}", calls(&dir));
+    }
+}
+
+/// REQ-9514: under `--offline` every Maven run is offline.
+#[cfg(unix)]
+#[test]
+fn every_maven_run_is_offline_under_offline() {
+    let dir = fake_project(false);
+    let options = SyncOptions::new(dir.path().to_path_buf()).offline().build();
+    sync_maven(dir.path(), &options).unwrap();
+    let log = calls(&dir);
+    assert!(log.lines().count() >= 2, "{log}");
+    assert!(
+        log.lines().all(|l| l.split(' ').any(|a| a == "-o")),
+        "{log}"
+    );
+}
+
+/// REQ-9518, a module the model run writes no dependency list
+/// for, as when a plugin fails on its parent, gets both classpaths from
+/// its dependency tree, read in one more run that starts no phase.
+#[cfg(unix)]
+#[test]
+fn a_module_the_model_run_missed_gets_its_classpaths_from_its_tree() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = fake_project(false);
+    let root = dir.path();
+    std::fs::write(
+        root.join("pom.xml"),
+        "<project><modules><module>child</module></modules></project>",
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("child/src/main/java")).unwrap();
+    std::fs::create_dir_all(root.join("child/src/test/java")).unwrap();
+    std::fs::write(
+        root.join("effective-pom.fixture"),
+        effective_pom(&[
+            root.canonicalize().unwrap(),
+            root.join("child").canonicalize().unwrap(),
+        ]),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("mvnw"),
+        "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\necho \"$@\" >> \"$here/calls.log\"\n\
+         case \"$*\" in\n\
+         *dependency:tree*) echo \"$here/repository\" > .vlie/local-repository.txt; \
+             mkdir -p child/.vlie; printf \
+         'x:child:jar:1\\n+- org.a:lib:jar:1.0:compile\\n\\\\- org.b:check:jar:2.0:test\\n' \
+         > child/.vlie/tree-test.txt; exit 0;;\n\
+         *help:effective-pom*) mkdir -p .vlie; cp effective-pom.fixture .vlie/effective-pom.xml; exit 0;;\n\
+         esac\nexit 0\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let options = SyncOptions::new(root.to_path_buf());
+    let project = sync_maven(root, &options).unwrap();
+    let repository = root.canonicalize().unwrap().join("repository");
+    let lib = repository.join("org/a/lib/1.0/lib-1.0.jar");
+    let check = repository.join("org/b/check/2.0/check-2.0.jar");
+    let child = project.modules.iter().find(|m| m.id == ":child").unwrap();
+    let archives = |name: &str| -> Vec<PathBuf> {
+        let compilation = child.compilations.iter().find(|c| c.name == name).unwrap();
+        compilation
+            .classpath
+            .iter()
+            .filter_map(|item| match item {
+                ClasspathItem::Archive { index } => {
+                    Some(PathBuf::from(&project.jar_pool[*index].path))
+                }
+                ClasspathItem::Compilation { .. } => None,
+            })
+            .collect()
+    };
+    assert_eq!(
+        archives("main"),
+        std::slice::from_ref(&lib),
+        "{}",
+        calls(&dir)
+    );
+    assert_eq!(archives("test"), [lib, check], "{}", calls(&dir));
+    let tree_runs: Vec<String> = calls(&dir)
+        .lines()
+        .filter(|l| l.contains("dependency:tree"))
+        .map(str::to_string)
+        .collect();
+    assert_eq!(tree_runs.len(), 1, "{}", calls(&dir));
+    assert!(
+        !tree_runs[0].contains("dependency:go-offline"),
+        "{tree_runs:?}"
+    );
+    assert!(!tree_runs[0].contains("test-compile"), "{tree_runs:?}");
+}
+
+/// REQ-9518, an archive that names a Java module keeps its own
+/// path, because Maven 3.9 outside batch mode writes a color code after
+/// the path in the dependency list it writes to a file.
+#[cfg(unix)]
+#[test]
+fn a_modular_archive_keeps_its_path_where_maven_colors_its_report() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = fake_project(false);
+    let repository = dir.path().join("repository/x/p/1");
+    std::fs::create_dir_all(&repository).unwrap();
+    let jar = repository.join("p-1.jar");
+    std::fs::rename(archive(dir.path(), false), &jar).unwrap();
+    let script = dir.path().join("mvnw");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\ncase \"$1\" in help:effective-pom) ;; *) exit 0;; esac\n\
+             color='\\033[36m'\ncase \" $* \" in *\" -B \"*) color='';; esac\n\
+             mkdir -p .vlie\ncp effective-pom.fixture .vlie/effective-pom.xml\nprintf '\\nThe following files have been resolved:\\n   \
+             x:p:jar:1:compile:{}%b -- module p\\n' \"$color\" > .vlie/dependencies.txt\n\
+             exit 1\n",
+            jar.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let options = SyncOptions::new(dir.path().to_path_buf());
+    let project = sync_maven(dir.path(), &options).unwrap();
+    let paths: Vec<&str> = project.jar_pool.iter().map(|d| d.path.as_str()).collect();
+    assert_eq!(paths, [jar.to_str().unwrap()], "{paths:?}");
+}
+
+/// REQ-9506: `build` runs the phase on a project the records call built.
+#[cfg(unix)]
+#[test]
+fn a_requested_build_runs_the_phase_on_a_built_project() {
+    let dir = fake_project(true);
+    let options = SyncOptions::new(dir.path().to_path_buf()).build();
+    sync_maven(dir.path(), &options).unwrap();
+    assert!(ran_test_compile(&dir), "{}", calls(&dir));
+}
+
+/// REQ-9504, REQ-9511: a source edited after the build makes the project
+/// unbuilt, and so does a POM edited after it.
+#[cfg(unix)]
+#[test]
+fn a_source_or_pom_newer_than_the_records_makes_the_project_unbuilt() {
+    for edited in ["src/main/java/A.java", "pom.xml"] {
+        let dir = fake_project(true);
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        std::fs::File::options()
+            .write(true)
+            .open(dir.path().join(edited))
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        let options = SyncOptions::new(dir.path().to_path_buf());
+        sync_maven(dir.path(), &options).unwrap();
+        assert!(generated_sources(&dir), "{edited}: {}", calls(&dir));
+    }
+}
+
+/// REQ-9515: a run's line names its goals and phases, not its options or
+/// an option's value, and its seconds.
+#[test]
+fn a_maven_run_line_names_its_goals_and_seconds() {
+    let args: Vec<String> = [
+        "help:effective-pom",
+        "-Doutput=/p/.vlie/effective-pom.xml",
+        "dependency:list",
+        "test-compile",
+        "-pl",
+        "core,api",
+        "-am",
+        "-q",
+    ]
+    .map(String::from)
+    .to_vec();
+    assert_eq!(
+        run_line(&args, 3.66),
+        "Maven run: help:effective-pom dependency:list test-compile, 3.7 s"
+    );
+}
+
+/// REQ-9512, REQ-9516: the compiler settings name a processor, a
+/// classpath archive declares one, or `-proc:none` turns both off.
+#[cfg(unix)]
+#[test]
+fn a_module_runs_a_processor_its_settings_or_classpath_name() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let with = archive(dir.path(), true).to_string_lossy().into_owned();
+    let without = archive(dir.path(), false).to_string_lossy().into_owned();
+    let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let mut seen = FxHashMap::default();
+    assert!(runs_processor(
+        &args(&["-processorpath", "/p.jar"]),
+        None,
+        &mut seen
+    ));
+    assert!(runs_processor(
+        &args(&[]),
+        Some(std::slice::from_ref(&with)),
+        &mut seen
+    ));
+    assert!(!runs_processor(
+        &args(&[]),
+        Some(std::slice::from_ref(&without)),
+        &mut seen
+    ));
+    let with_processor_path = JavaLevel {
+        processor_path: vec![JarArtifact {
+            group: "g".into(),
+            artifact: "proc".into(),
+            version: "1".into(),
+            classifier: None,
+        }],
+        ..JavaLevel::default()
+    };
+    assert!(runs_processor_in_reactor(
+        &with_processor_path,
+        Some(&[without]),
+        &[],
+        &mut seen
+    ));
+    assert!(!runs_processor(
+        &args(&["-proc:none"]),
+        Some(std::slice::from_ref(&with)),
+        &mut seen
+    ));
+    // `<compilerArgs>` come after the configuration's `-proc:`, and javac
+    // keeps the last.
+    let proc_none_then_full = JavaLevel {
+        options: args(&["-proc:none"]),
+        args: args(&["-proc:full"]),
+        ..JavaLevel::default()
+    };
+    assert!(runs_processor_in_reactor(
+        &proc_none_then_full,
+        None,
+        &[],
+        &mut seen
+    ));
+    let proc_full_then_none = JavaLevel {
+        options: args(&["-proc:full"]),
+        args: args(&["-proc:none"]),
+        ..JavaLevel::default()
+    };
+    assert!(!runs_processor_in_reactor(
+        &proc_full_then_none,
+        Some(&[with]),
+        &[],
+        &mut seen
+    ));
+}
+
+/// REQ-9515: the compile's line names what happened, and the seconds when
+/// it ran.
+#[test]
+fn the_build_phase_line_says_whether_it_ran_and_for_how_long() {
+    assert_eq!(
+        build_phase_line(&BuildPhase::Skipped("no annotation processor")),
+        "Maven build phase: skipped, no annotation processor"
+    );
+    assert_eq!(
+        build_phase_line(&BuildPhase::Ran {
+            goal: "test-compile",
+            failed: false,
+            fallback: None,
+            seconds: 8.66,
+        }),
+        "Maven build phase: ran test-compile, 8.7 s"
+    );
+}
+
+/// REQ-9515: a compile that failed says so, and the `compile` run after
+/// it reports its own outcome; the seconds still close the line, as the
+/// server comparison reads them.
+#[test]
+fn the_build_phase_line_names_a_failure_and_the_compile_after_it() {
+    assert_eq!(
+        build_phase_line(&BuildPhase::Ran {
+            goal: "package",
+            failed: true,
+            fallback: None,
+            seconds: 2.0,
+        }),
+        "Maven build phase: ran package (failed), 2.0 s"
+    );
+    assert_eq!(
+        build_phase_line(&BuildPhase::Ran {
+            goal: "test-compile",
+            failed: true,
+            fallback: Some(true),
+            seconds: 12.34,
+        }),
+        "Maven build phase: ran test-compile (failed) then compile (succeeded), 12.3 s"
+    );
+    assert_eq!(
+        build_phase_line(&BuildPhase::Ran {
+            goal: "test-compile",
+            failed: true,
+            fallback: Some(false),
+            seconds: 1.0,
+        }),
+        "Maven build phase: ran test-compile (failed) then compile (failed), 1.0 s"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn model_run_uses_process_test_sources_without_maven_test_skip() {
+    let dir = fake_project(false);
+    let options = SyncOptions::new(dir.path().to_path_buf());
+    sync_maven(dir.path(), &options).unwrap();
+    let log = calls(&dir);
+    let first = log.lines().next().unwrap_or_default();
+    assert!(
+        first.contains("process-test-sources"),
+        "model_run must invoke process-test-sources, got {first}"
+    );
+    assert!(
+        !first.contains("-Dmaven.test.skip=true"),
+        "model_run must not pass -Dmaven.test.skip=true, got {first}"
+    );
+    let gen_pos = first.find("process-test-sources").unwrap();
+    let list_pos = first.find("dependency:list").unwrap();
+    assert!(
+        gen_pos < list_pos,
+        "process-test-sources must precede dependency:list, got {first}"
+    );
+}
+
+#[test]
+fn processor_detection_respects_last_proc_flag() {
+    let mut seen = FxHashMap::default();
+    let level = JavaLevel {
+        options: vec!["-proc:full".into()],
+        args: vec!["-proc:none".into()],
+        processor_path: vec![JarArtifact {
+            group: "g".into(),
+            artifact: "p".into(),
+            version: "1".into(),
+            classifier: None,
+        }],
+        ..JavaLevel::default()
+    };
+    assert!(!runs_processor_in_reactor(&level, None, &[], &mut seen));
+    assert!(runs_processor(
+        &["-processorpath".into(), "/p.jar".into()],
+        None,
+        &mut seen
+    ));
+}

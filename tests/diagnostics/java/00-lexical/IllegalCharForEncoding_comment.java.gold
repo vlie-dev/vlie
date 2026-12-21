@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=59aa812d3a701e9c compiler.err.illegal.char.for.encoding@3:11
+class IllegalCharForEncodingComment {
+    // caf�
+//        ^ J00033 invalid-byte-in-comment
+}
+
+## Diagnostics
+  (count: 1)
+J00033    IllegalCharForEncoding               The bytes E9 don't encode a character in UTF-8, so the file reads U+FFFD here. Save the file as UTF-8, or compile it with the encoding it is written in.  3:11..3:12    "�"

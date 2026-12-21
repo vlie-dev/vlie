@@ -1,0 +1,26 @@
+## Source
+fun asserted(x: String?): Int {
+    x!!
+    return x.length
+}
+
+class Stable(val p: String?) {
+    fun assertedProperty(): Int {
+        this.p!!
+        return p.length
+    }
+}
+
+fun bothBranches(x: String?, c: Boolean): Int {
+    if (c) { x!! } else { x!! }
+    return x.length
+}
+
+fun loopAssertion(x: String?, xs: List<Int>) {
+    for (i in xs) { x!! }
+    x.length //~ K12004 empty-loop
+}
+
+## Diagnostics
+  (count: 1)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  20:5..20:6    "x"

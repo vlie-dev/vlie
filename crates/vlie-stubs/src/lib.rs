@@ -1,0 +1,131 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Bytecode stubs crate: parses `.class` files into `ClassStub` structs.
+//!
+//! This crate provides the ability to parse JVM bytecode files (.class) from JARs
+//! into structured data suitable for use in language server operations like
+//! completion, navigation, and type resolution.
+
+mod automatic_module;
+mod cache_writer;
+mod class_parser;
+mod class_stub;
+mod disk_cache;
+mod jar;
+mod jdk;
+mod jdk_modules;
+mod jimage;
+mod klib;
+mod kotlin_builtins;
+mod kotlin_metadata;
+pub mod kotlin_model;
+mod kotlin_module;
+mod kotlin_proto;
+mod kotlin_stdlib;
+mod nullability;
+mod prefetch;
+mod proprietary;
+mod queries;
+mod signature;
+mod timing;
+
+/// Core data model for bytecode stubs.
+pub use class_stub::{
+    AnnotationEnumConstant, ArrayParamElement, ClassKind, ClassStub, ConstantValue, Deprecation,
+    FqName, InvocationKind, KotlinClassInfo, KotlinClassKind, KotlinValueParam, MemberKind,
+    MemberNullability, MemberSignature, MemberStub, Modality, Nullability, PreviewApi,
+    ProcessorSupport, ReadNotes, RequiresIdentity, TypeArg, TypeKind, TypeParam, TypeRef,
+    Visibility, is_signature_polymorphic,
+};
+
+/// The Kotlin declaration model decoded from metadata, and the Kotlin
+/// library formats read for it.
+pub use klib::{KlibContents, is_klib_path, read_klib};
+pub use kotlin_model::{
+    KotlinClassifier, KotlinEffectKind, KotlinInvocationKind, KotlinMemberInfo, KotlinModifiers,
+    KotlinPropertyRole, KotlinType, KotlinTypeAlias, KotlinTypeParameter, KotlinTypeProjection,
+    KotlinVariance, KotlinVisibility,
+};
+pub use kotlin_module::{KotlinModuleMapping, KotlinPackagePart, parse_kotlin_module};
+
+/// JAR reading and class indexing.
+pub use jar::{
+    JarBytes, JarClassIndex, JarReader, is_ct_sym_path, is_multi_release_jar, manifest_class_path,
+    open_archive,
+};
+pub use prefetch::{Prefetch, prefetch_archives};
+pub use proprietary::jdk_proprietary_packages;
+pub use queries::{jdk_has_class_at, jdk_release_view};
+
+/// Accounting for time spent lazily decoding the classpath into stubs.
+pub use timing::{reset_stub_decode_elapsed, stub_decode_elapsed};
+
+/// The module a JAR is, and the automatic module name of a plain
+/// (non-modular) JAR, read from the file outside any database.
+pub use automatic_module::{
+    JarModule, automatic_module_name, declared_module as declared_archive_module,
+    jar_module as archive_module,
+};
+
+/// JDK detection and access.
+pub use jdk::{
+    JdkError, JdkSource, archive_version_fingerprint, check_jdk_readable, detect_jdk, jdk_at,
+    jdk_boot_companion_jars, jdk_jar_entry, list_jdk_classes, list_jdk_entries, read_jdk_class,
+};
+
+/// The JDK's module descriptors.
+pub use jdk_modules::{
+    ModuleDescriptor, ModuleExports, ModuleOpens, ModuleProvides, ModuleRequires,
+    jdk_module_archive_for_file, jdk_module_archive_for_platform, jdk_module_archive_for_release,
+    jdk_module_descriptors_for_archive, jdk_module_descriptors_for_file,
+    jdk_module_descriptors_for_release, module_descriptor_from_class_bytes,
+};
+
+/// Kotlin standard-library JAR detection.
+pub use jimage::JImageError;
+pub use kotlin_stdlib::detect_kotlin_stdlib;
+
+/// Salsa tracked queries for bytecode stubs.
+pub use queries::{
+    ClassLocation, MergedClassIndex, StubDb, archive_service_providers, classpath_class_index,
+    classpath_jar_indexes, jar_class_index, jar_module, jar_module_name, jar_services,
+    lookup_class_stub, service_providers, set_memo_capacity,
+};
+
+/// Disk cache for parsed stubs.
+pub use cache_writer::flush_stub_cache;
+pub use disk_cache::{
+    CacheError, default_cache_dir, invalidate_stale_cache, open_stub_cache, record_archives,
+};
+
+/// Error type for stub parsing failures.
+pub use class_parser::ParseError;
+
+/// Parse a `.class` file from raw bytes into a `ClassStub`.
+pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
+    class_parser::parse_class_from_bytes(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nullability_defaults() {
+        assert_eq!(Nullability::default(), Nullability::Unknown);
+        assert_eq!(MemberNullability::default(), MemberNullability::Unknown);
+    }
+
+    #[test]
+    fn class_kind_default() {
+        assert_eq!(ClassKind::default(), ClassKind::Class);
+    }
+
+    #[test]
+    fn visibility_order() {
+        assert!(Visibility::Public < Visibility::Protected);
+        assert!(Visibility::Protected < Visibility::Package);
+        assert!(Visibility::Package < Visibility::Private);
+    }
+}

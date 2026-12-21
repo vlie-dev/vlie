@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5e3e0ef1e94f5460 compiler.err.var.not.initialized.in.default.constructor@2:21 compiler.err.var.not.initialized.in.default.constructor@2:44
+class D { final int a; int b; final String s; }
+                 // ^ J21004 blank-final-field
+                                        // ^ J21004 blank-final-field
+
+## Diagnostics
+  (count: 2)
+J21004    FinalFieldNotInitializedInDefaultConstructor  Final field 'a' is not initialized by the default constructor. Add a field initializer, or declare a constructor that assigns it.  2:21..2:22    "a"
+J21004    FinalFieldNotInitializedInDefaultConstructor  Final field 's' is not initialized by the default constructor. Add a field initializer, or declare a constructor that assigns it.  2:44..2:45    "s"

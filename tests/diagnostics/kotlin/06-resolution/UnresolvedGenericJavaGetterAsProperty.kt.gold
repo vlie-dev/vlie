@@ -1,0 +1,18 @@
+## Source
+// ===== file: j/JBase.java =====
+package j;
+public class JBase {
+    public <T> T getGeneric() { return null; }
+}
+// ===== file: k/K.kt =====
+package k
+
+import j.JBase
+
+// A generic method is no getter, so `getGeneric()` gives no property.
+fun g(b: JBase): String? = b.generic
+                        // ^^^^^^^^^ K06004
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'generic'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  12:28..12:37  "b.generic"

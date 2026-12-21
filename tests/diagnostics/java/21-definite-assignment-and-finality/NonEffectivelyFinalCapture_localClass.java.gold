@@ -1,0 +1,20 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f7c9fb075f875259 compiler.err.cant.ref.non.effectively.final.var(compiler.misc.inner.cls,-)@10:21
+class N {
+    void use(int i) {}
+
+    void m() {
+        int b = 0;
+        b = 1;
+        class L {
+            void run() {
+                use(b);
+//                  ^ J21007 local-class-reads-reassigned-local
+            }
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J21007    NonEffectivelyFinalCapture           Local variable 'b' referenced from an inner class must be final or effectively final. Avoid reassigning it, or copy it into a final local.  10:21..10:22  "b"

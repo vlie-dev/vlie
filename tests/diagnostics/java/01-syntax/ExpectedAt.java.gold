@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=92fb723885d612d6 compiler.err.expected@2:14 compiler.err.unexpected.type@2:15 compiler.err.dot.class.expected@2:18
+class Foo { @(int) void bar() {} }
+         // ^ J01024 parenthesis-after-at
+           // ^ J01089
+           // ^ J08006 primitive-type-as-a-value
+
+## Diagnostics
+  (count: 3)
+J01024    JExpectedAt                          An '@' is required here to start an annotation. Add '@' followed by the annotation name.  2:13..2:14    "@"
+          reported  2:14
+J01089    JDotClassExpected                    A type here needs '.class' to form a class literal. Add '.class', or use a value.  2:15..2:18    "int"
+          reported  2:18
+J08006    UnexpectedType                       Unexpected type: 'int' is a type, but a value is required here. Reference a static member, or use '.class'.  2:15..2:18    "int"

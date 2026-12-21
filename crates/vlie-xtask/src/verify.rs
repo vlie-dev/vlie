@@ -1,0 +1,1433 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! `cargo xtask verify`: fast, tiered, multi-agent-aware local verification
+//! loop.
+//!
+//! Replaces the old workflow that deferred full test and gold runs to CI with
+//! three explicit local tiers coordinated by [`crate::slots::AgentBudget`]:
+//!
+//! - `--fast`: inner loop for active edits (affected crates, relevant gold
+//!   themes, `VLIE_GOLD_EDITS=stated`, `vlie-testsuite` meta checks when
+//!   analysis/diagnostics changed).
+//! - default (`--commit`): commit gate (`fmt`, `codegen --check`, workspace
+//!   `clippy`, transitive reverse-dependency crate tests, `vlie-testsuite`
+//!   meta + `layers`, affected gold themes with `VLIE_GOLD_EDITS=sample`,
+//!   `cargo deny` when dependencies changed, changed Markdown checks).
+//! - `--push`: full local pre-push gate with CI parity (`fmt`, `codegen
+//!   --check`, workspace `clippy`, `alloc-stats` feature check, full workspace
+//!   tests, full `layers`, full `diagnostics` + `pipeline` + `edit::`,
+//!   `doc -D warnings`, doctests, `vlie` binary build, `cargo deny` when
+//!   dependencies changed, `ci:grammars`/`ci:vscode` when changed, and
+//!   Markdown checks).
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail};
+use clap::{Args, ValueEnum};
+use serde::Deserialize;
+
+use crate::slots::AgentBudget;
+use crate::workspace::workspace_root;
+
+/// Edit-test scope forwarded to `VLIE_GOLD_EDITS`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, ValueEnum)]
+pub(crate) enum EditScope {
+    Full,
+    Sample,
+    Stated,
+    None,
+}
+
+impl EditScope {
+    fn as_env(self) -> &'static str {
+        match self {
+            EditScope::Full => "full",
+            EditScope::Sample => "sample",
+            EditScope::Stated => "stated",
+            EditScope::None => "none",
+        }
+    }
+}
+
+/// Arguments for `cargo xtask verify`.
+#[derive(Args)]
+pub(crate) struct VerifyArgs {
+    /// Inner-loop mode: run only changed crates and relevant gold themes.
+    #[arg(long, conflicts_with = "push")]
+    fast: bool,
+    /// Full local pre-push gate (100% workspace tests, `alloc-stats`, layers,
+    /// diagnostics, edit tests, rustdoc, doctests, binary build, dependency
+    /// policy, editor/grammar checks when touched, and Markdown).
+    #[arg(long, conflicts_with = "fast")]
+    push: bool,
+    /// Git reference for committed changes (defaults to `main`).
+    #[arg(long)]
+    base: Option<String>,
+    /// Override `VLIE_GOLD_EDITS` (`full`, `sample`, `stated`, `none`).
+    #[arg(long, value_enum)]
+    edits: Option<EditScope>,
+    /// Override the fair-share parallel job count.
+    #[arg(long)]
+    jobs: Option<usize>,
+    /// Skip Clippy during `--fast` inner-loop TDD runs.
+    #[arg(long)]
+    no_clippy: bool,
+    /// Print the resolved verification plan without executing commands.
+    #[arg(long)]
+    dry_run: bool,
+    /// Automatically sweep stale target variants older than 1 day if `target/`
+    /// exceeds 15 GiB after verification.
+    #[arg(long)]
+    auto_sweep: bool,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+enum Tier {
+    Fast,
+    Commit,
+    Push,
+}
+
+impl Tier {
+    fn label(self) -> &'static str {
+        match self {
+            Tier::Fast => "fast (inner loop)",
+            Tier::Commit => "commit",
+            Tier::Push => "push (full local gate)",
+        }
+    }
+}
+
+/// Subset of `cargo metadata --no-deps --format-version 1`.
+#[derive(Deserialize)]
+struct CargoMetadata {
+    packages: Vec<MetaPackage>,
+}
+
+#[derive(Deserialize)]
+struct MetaPackage {
+    name: String,
+    manifest_path: PathBuf,
+    dependencies: Vec<MetaDep>,
+}
+
+#[derive(Deserialize)]
+struct MetaDep {
+    name: String,
+}
+
+/// Workspace dependency graph used to map changed files to crates and
+/// transitive reverse dependencies.
+struct WorkspaceGraph {
+    /// `(relative_dir_prefix, package_name)` sorted longest-prefix first.
+    crate_dirs: Vec<(String, String)>,
+    /// `dep_name -> set of direct dependent workspace crate names`.
+    reverse_deps: BTreeMap<String, BTreeSet<String>>,
+    /// All workspace package names.
+    all_packages: BTreeSet<String>,
+}
+
+impl WorkspaceGraph {
+    fn load(root: &Path) -> Result<Self> {
+        let output = Command::new(env!("CARGO"))
+            .args(["metadata", "--no-deps", "--format-version", "1"])
+            .current_dir(root)
+            .output()
+            .context("running `cargo metadata --no-deps`")?;
+        if !output.status.success() {
+            bail!(
+                "`cargo metadata` failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        let meta: CargoMetadata =
+            serde_json::from_slice(&output.stdout).context("parsing cargo metadata JSON")?;
+        Ok(Self::from_metadata(root, meta))
+    }
+
+    fn from_metadata(root: &Path, meta: CargoMetadata) -> Self {
+        let canon_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let all_packages: BTreeSet<String> = meta.packages.iter().map(|p| p.name.clone()).collect();
+        let mut crate_dirs = Vec::new();
+        let mut reverse_deps: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+
+        for pkg in meta.packages {
+            if let Some(dir) = pkg.manifest_path.parent() {
+                let rel = dir
+                    .strip_prefix(&canon_root)
+                    .or_else(|_| dir.strip_prefix(root))
+                    .map(|p| p.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or_default();
+                crate_dirs.push((rel, pkg.name.clone()));
+            }
+            for dep in pkg.dependencies {
+                if all_packages.contains(&dep.name) {
+                    reverse_deps
+                        .entry(dep.name)
+                        .or_default()
+                        .insert(pkg.name.clone());
+                }
+            }
+        }
+        // Match nested `crates/<name>` before the root crate `""`.
+        crate_dirs.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
+        Self {
+            crate_dirs,
+            reverse_deps,
+            all_packages,
+        }
+    }
+
+    /// Map a workspace-relative path to its owning crate, if it belongs to one.
+    fn crate_for_path(&self, rel_path: &str) -> Option<&str> {
+        if rel_path.starts_with("src/") || rel_path.starts_with("tests/it/") {
+            return self.all_packages.contains("vlie").then_some("vlie");
+        }
+        for (prefix, pkg) in &self.crate_dirs {
+            if prefix.is_empty() {
+                continue;
+            }
+            if rel_path == prefix || rel_path.starts_with(&format!("{prefix}/")) {
+                return Some(pkg.as_str());
+            }
+        }
+        None
+    }
+
+    /// Transitive closure of `seeds` plus every workspace crate that depends on
+    /// them directly or indirectly.
+    fn reverse_closure(&self, seeds: &BTreeSet<String>) -> BTreeSet<String> {
+        let mut visited = BTreeSet::new();
+        let mut queue: VecDeque<String> = VecDeque::new();
+        for seed in seeds {
+            if self.all_packages.contains(seed) && visited.insert(seed.clone()) {
+                queue.push_back(seed.clone());
+            }
+        }
+        while let Some(pkg) = queue.pop_front() {
+            if let Some(dependents) = self.reverse_deps.get(&pkg) {
+                for dep in dependents {
+                    if visited.insert(dep.clone()) {
+                        queue.push_back(dep.clone());
+                    }
+                }
+            }
+        }
+        visited
+    }
+}
+
+/// Summary of what files changed and which verification slices they trigger.
+struct ChangeScope {
+    files: Vec<String>,
+    git_available: bool,
+    changed_crates: BTreeSet<String>,
+    affected_crates: BTreeSet<String>,
+    run_all_crates: bool,
+    run_all_diagnostics: bool,
+    gold_filters: BTreeSet<String>,
+    run_meta_testsuite: bool,
+    run_layers: bool,
+    run_codegen: bool,
+    run_deny: bool,
+    run_grammars: bool,
+    run_vscode: bool,
+    run_clients: bool,
+    changed_markdown: Vec<String>,
+}
+
+impl ChangeScope {
+    fn diagnostic_runs(&self, tier: Tier) -> Vec<Option<&str>> {
+        if tier == Tier::Push || self.run_all_diagnostics {
+            return vec![None];
+        }
+
+        self.gold_filters
+            .iter()
+            .filter(|filter| {
+                // A theme filter already covers any narrower path containing it.
+                !self
+                    .gold_filters
+                    .iter()
+                    .any(|other| *filter != other && filter.contains(other.as_str()))
+            })
+            .map(|filter| Some(filter.as_str()))
+            .collect()
+    }
+
+    fn detect(root: &Path, graph: &WorkspaceGraph, base: Option<&str>) -> Result<Self> {
+        let (files, git_available) = changed_files(root, base)?;
+        Ok(Self::classify(graph, files, git_available))
+    }
+
+    fn classify(graph: &WorkspaceGraph, files: Vec<String>, git_available: bool) -> Self {
+        let mut changed_crates = BTreeSet::new();
+        let mut run_all_crates = !git_available;
+        let mut run_all_diagnostics = !git_available;
+        let mut gold_filters = BTreeSet::new();
+        let mut run_meta_testsuite = !git_available;
+        let mut run_layers = !git_available;
+        let mut run_codegen = !git_available;
+        let mut run_deny = !git_available;
+        let mut run_grammars = !git_available;
+        let mut run_vscode = !git_available;
+        let mut run_clients = !git_available;
+        let mut changed_markdown = Vec::new();
+
+        for path in &files {
+            if path.ends_with(".md") {
+                changed_markdown.push(path.clone());
+            }
+            if matches!(
+                path.as_str(),
+                "Cargo.toml"
+                    | "Cargo.lock"
+                    | ".config/nextest.toml"
+                    | ".cargo/config.toml"
+                    | "rust-toolchain.toml"
+            ) {
+                run_all_crates = true;
+                run_all_diagnostics = true;
+                run_meta_testsuite = true;
+                run_layers = true;
+            }
+            if path == "Cargo.toml"
+                || path == "Cargo.lock"
+                || path == "deny.toml"
+                || path.ends_with("/Cargo.toml")
+            {
+                run_deny = true;
+            }
+            if path.starts_with("grammars/")
+                || matches!(
+                    path.as_str(),
+                    "mise.toml" | ".github/workflows/grammars.yml"
+                )
+            {
+                run_grammars = true;
+            }
+            if path.starts_with("editors/vscode/")
+                || path.starts_with("grammars/")
+                || path == "project/specs/SPC-0880-editor-integrations.md"
+                || matches!(path.as_str(), "mise.toml" | ".github/workflows/vscode.yml")
+            {
+                run_vscode = true;
+            }
+            if path.starts_with("grammars/")
+                || [
+                    "editors/emacs/",
+                    "editors/helix/",
+                    "editors/neovim/",
+                    "editors/sublime/",
+                ]
+                .iter()
+                .any(|prefix| path.starts_with(prefix))
+                || matches!(
+                    path.as_str(),
+                    "editors/test_clients.py"
+                        | "mise.toml"
+                        | ".github/workflows/clients.yml"
+                        | "project/specs/SPC-0880-editor-integrations.md"
+                )
+            {
+                run_clients = true;
+            }
+            if path.ends_with(".ungram")
+                || path.starts_with("crates/vlie-common/src/syntax_kind/")
+                || path.starts_with("crates/vlie-xtask/src/codegen/")
+            {
+                run_codegen = true;
+            }
+            if path.starts_with("tests/diagnostics/") {
+                run_meta_testsuite = true;
+                if let Some(theme) = diagnostic_theme_filter(path) {
+                    gold_filters.insert(theme);
+                } else {
+                    run_all_diagnostics = true;
+                }
+            } else if path.starts_with("tests/pipeline/") {
+                gold_filters.insert("tests/pipeline/".to_owned());
+            } else if path.starts_with("tests/layers/") {
+                run_layers = true;
+            } else if path.starts_with("tests/projects/")
+                || path.starts_with("tests/counting/")
+                || path.starts_with("project/specs/SPC-1")
+                || path.starts_with("project/requirements/")
+            {
+                run_meta_testsuite = true;
+            }
+
+            if let Some(krate) = graph.crate_for_path(path) {
+                changed_crates.insert(krate.to_owned());
+            }
+        }
+
+        // Map changed crates to affected gold suites & meta tests.
+        for krate in &changed_crates {
+            match krate.as_str() {
+                "vlie-common" | "vlie-salsa" | "vlie-def" | "vlie-types" | "vlie-stubs"
+                | "vlie-hir" | "vlie-infer" | "vlie-analysis" | "vlie-gold" | "vlie-testsuite"
+                | "vlie-starlark" => {
+                    run_all_diagnostics = true;
+                    run_meta_testsuite = true;
+                    run_layers = true;
+                }
+                "vlie-parser" => {
+                    run_meta_testsuite = true;
+                    run_layers = true;
+                    for theme in [
+                        "00-lexical",
+                        "01-syntax",
+                        "02-modifiers",
+                        "27-version-gates",
+                        "28-documentation",
+                        "tests/pipeline/",
+                    ] {
+                        gold_filters.insert(theme.to_owned());
+                    }
+                }
+                "vlie-resolve" => {
+                    run_meta_testsuite = true;
+                    run_layers = true;
+                    for theme in [
+                        "03-imports-and-packages",
+                        "04-visibility-and-access",
+                        "05-redeclaration-and-conflicts",
+                        "06-resolution",
+                        "07-context-and-receivers",
+                        "25-modules",
+                    ] {
+                        gold_filters.insert(theme.to_owned());
+                    }
+                }
+                "vlie-cfg" => {
+                    run_meta_testsuite = true;
+                    run_layers = true;
+                    for theme in [
+                        "19-control-flow-jumps",
+                        "20-reachability-and-returns",
+                        "21-definite-assignment-and-finality",
+                        "22-exhaustiveness",
+                        "23-exceptions",
+                    ] {
+                        gold_filters.insert(theme.to_owned());
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let affected_crates = if run_all_crates {
+            graph.all_packages.clone()
+        } else {
+            graph.reverse_closure(&changed_crates)
+        };
+
+        Self {
+            files,
+            git_available,
+            changed_crates,
+            affected_crates,
+            run_all_crates,
+            run_all_diagnostics,
+            gold_filters,
+            run_meta_testsuite,
+            run_layers,
+            run_codegen,
+            run_deny,
+            run_grammars,
+            run_vscode,
+            run_clients,
+            changed_markdown,
+        }
+    }
+}
+
+/// Extract `tests/diagnostics/<lang>/<theme>/` from a fixture or gold path.
+fn diagnostic_theme_filter(path: &str) -> Option<String> {
+    let rest = path.strip_prefix("tests/diagnostics/")?;
+    let mut parts = rest.split('/');
+    let lang = parts.next()?;
+    let theme = parts.next()?;
+    Some(format!("tests/diagnostics/{lang}/{theme}/"))
+}
+
+/// Combine committed, staged, unstaged, and untracked paths, including both
+/// sides of renames so a move out of a checked directory still triggers it.
+fn changed_files(root: &Path, base: Option<&str>) -> Result<(Vec<String>, bool)> {
+    let mut files = BTreeSet::new();
+    let status = Command::new("git")
+        .args(["status", "--porcelain=v1", "-z", "-uall"])
+        .current_dir(root)
+        .output();
+    match status {
+        Ok(out) if out.status.success() => {
+            let text = String::from_utf8_lossy(&out.stdout);
+            for path in parse_porcelain_paths(&text) {
+                files.insert(path);
+            }
+        }
+        _ => return Ok((Vec::new(), false)),
+    }
+
+    let rev = base.unwrap_or("main");
+    let out = Command::new("git")
+        .args([
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            &format!("{rev}...HEAD"),
+            "--",
+        ])
+        .current_dir(root)
+        .output()
+        .context("reading committed changes")?;
+    if !out.status.success() {
+        if base.is_none() {
+            return Ok((files.into_iter().collect(), false));
+        }
+        bail!(
+            "cannot compare {rev} with HEAD: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    let committed = String::from_utf8_lossy(&out.stdout);
+    files.extend(committed.split_terminator('\0').map(str::to_owned));
+    Ok((files.into_iter().collect(), true))
+}
+
+/// Parse workspace-relative paths from `git status --porcelain=v1 -z`.
+fn parse_porcelain_paths(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut records = text.split_terminator('\0');
+    while let Some(record) = records.next() {
+        if let Some(path) = record.get(3..) {
+            out.push(path.to_owned());
+            if record.as_bytes()[..2]
+                .iter()
+                .any(|status| matches!(status, b'R' | b'C'))
+                && let Some(original) = records.next()
+            {
+                out.push(original.to_owned());
+            }
+        }
+    }
+    out
+}
+
+/// Status of one verification step in the final report.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum StepOutcome {
+    Pass,
+    Fail,
+    Skip,
+}
+
+struct StepRecord {
+    name: String,
+    outcome: StepOutcome,
+    elapsed: Duration,
+    detail: String,
+}
+
+struct Runner<'a> {
+    root: &'a Path,
+    budget: &'a AgentBudget,
+    dry_run: bool,
+    has_nextest: bool,
+    records: Vec<StepRecord>,
+}
+
+impl<'a> Runner<'a> {
+    fn new(root: &'a Path, budget: &'a AgentBudget, dry_run: bool) -> Self {
+        Self {
+            root,
+            budget,
+            dry_run,
+            has_nextest: tool_on_path("cargo-nextest"),
+            records: Vec::new(),
+        }
+    }
+
+    fn skip(&mut self, name: impl Into<String>, reason: impl Into<String>) {
+        self.records.push(StepRecord {
+            name: name.into(),
+            outcome: StepOutcome::Skip,
+            elapsed: Duration::ZERO,
+            detail: reason.into(),
+        });
+    }
+
+    fn run_cmd(
+        &mut self,
+        name: impl Into<String>,
+        program: &str,
+        args: &[String],
+        envs: &[(&str, String)],
+        needs_build_slot: bool,
+    ) -> Result<bool> {
+        let name = name.into();
+        let display = format!("{program} {}", args.join(" "));
+        if self.dry_run {
+            let env_str = envs
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let prefix = if env_str.is_empty() {
+                String::new()
+            } else {
+                format!("{env_str} ")
+            };
+            println!("  [dry-run] {name}: {prefix}{display}");
+            self.records.push(StepRecord {
+                name,
+                outcome: StepOutcome::Skip,
+                elapsed: Duration::ZERO,
+                detail: "dry-run".to_owned(),
+            });
+            return Ok(true);
+        }
+
+        println!("==> {name}");
+        let started = Instant::now();
+        let _slot = if needs_build_slot {
+            Some(self.budget.acquire_build_slot()?)
+        } else {
+            None
+        };
+        let mut cmd = Command::new(program);
+        cmd.args(args).current_dir(self.root);
+        for (k, v) in envs {
+            cmd.env(k, v);
+        }
+        let status = cmd
+            .status()
+            .with_context(|| format!("running step `{name}` ({display})"))?;
+        let elapsed = started.elapsed();
+        let passed = status.success();
+        self.records.push(StepRecord {
+            name,
+            outcome: if passed {
+                StepOutcome::Pass
+            } else {
+                StepOutcome::Fail
+            },
+            elapsed,
+            detail: if passed {
+                String::new()
+            } else {
+                format!("exit {status}")
+            },
+        });
+        Ok(passed)
+    }
+
+    fn print_summary(&self, tier: Tier, total_elapsed: Duration) {
+        println!(
+            "\n=== verify summary ({} | agents={} | jobs={}/{} | build_slots={}) ===",
+            tier.label(),
+            self.budget.active_agents,
+            self.budget.jobs,
+            self.budget.total_cpus,
+            self.budget.max_concurrent_builds
+        );
+        for rec in &self.records {
+            let tag = match rec.outcome {
+                StepOutcome::Pass => "PASS",
+                StepOutcome::Fail => "FAIL",
+                StepOutcome::Skip => "SKIP",
+            };
+            if rec.detail.is_empty() {
+                println!(
+                    "  [{tag}] {:36} {:6.2}s",
+                    rec.name,
+                    rec.elapsed.as_secs_f64()
+                );
+            } else {
+                println!(
+                    "  [{tag}] {:36} {:6.2}s  ({})",
+                    rec.name,
+                    rec.elapsed.as_secs_f64(),
+                    rec.detail
+                );
+            }
+        }
+        println!("Total: {:.2}s", total_elapsed.as_secs_f64());
+    }
+}
+
+fn tool_on_path(binary: &str) -> bool {
+    let Some(path_var) = std::env::var_os("PATH") else {
+        return false;
+    };
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join(binary);
+        if candidate.is_file() {
+            return true;
+        }
+    }
+    false
+}
+
+pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
+    let total_started = Instant::now();
+    let tier = if args.push {
+        Tier::Push
+    } else if args.fast {
+        Tier::Fast
+    } else {
+        Tier::Commit
+    };
+    if args.no_clippy && tier != Tier::Fast {
+        bail!("--no-clippy is only allowed with --fast");
+    }
+    if tier == Tier::Push && args.edits.is_some_and(|edits| edits != EditScope::Full) {
+        bail!("--push requires full gold edit coverage");
+    }
+
+    let root = workspace_root()?;
+    let budget = AgentBudget::acquire(args.jobs)?;
+    let graph = WorkspaceGraph::load(&root)?;
+    let mut scope = ChangeScope::detect(&root, &graph, args.base.as_deref())?;
+    scope
+        .changed_markdown
+        .retain(|file| root.join(file).is_file());
+    let cargo = env!("CARGO");
+    let jobs_str = budget.jobs.to_string();
+    let mut cargo_env: Vec<(&str, String)> = vec![("CARGO_BUILD_JOBS", jobs_str.clone())];
+    if std::env::var_os("JAVA_HOME").is_none()
+        && let Some(java_home) = detect_mise_java_home(&root)
+    {
+        cargo_env.push(("JAVA_HOME", java_home));
+    }
+    if std::env::var_os("KOTLIN_STDLIB").is_none()
+        && let Some(kotlin_stdlib) = detect_mise_kotlin_stdlib(&root)
+    {
+        cargo_env.push(("KOTLIN_STDLIB", kotlin_stdlib));
+    }
+
+    println!(
+        "vlie verify: tier={} | active_agents={} | jobs={}/{} | changed_files={} | changed_crates={:?}",
+        tier.label(),
+        budget.active_agents,
+        budget.jobs,
+        budget.total_cpus,
+        scope.files.len(),
+        scope.changed_crates
+    );
+    if !scope.git_available {
+        println!("  note: Git change scope unavailable; running all applicable checks");
+    }
+
+    let mut runner = Runner::new(&root, &budget, args.dry_run);
+    let mut failed = false;
+    if !args.dry_run && tier != Tier::Fast {
+        let required = [
+            ("cargo-nextest", tier == Tier::Push),
+            ("cargo-deny", scope.run_deny),
+            (
+                "mise",
+                tier == Tier::Push && (scope.run_grammars || scope.run_vscode || scope.run_clients),
+            ),
+            (
+                "markdownlint-cli2",
+                tier == Tier::Push || !scope.changed_markdown.is_empty(),
+            ),
+            (
+                "prettier",
+                tier == Tier::Push || !scope.changed_markdown.is_empty(),
+            ),
+        ];
+        let missing: Vec<_> = required
+            .into_iter()
+            .filter_map(|(tool, needed)| (needed && !tool_on_path(tool)).then_some(tool))
+            .collect();
+        if !missing.is_empty() {
+            bail!(
+                "required verification tools missing from PATH: {}",
+                missing.join(", ")
+            );
+        }
+    }
+
+    // 1. Formatting (commit + push)
+    if tier != Tier::Fast {
+        if !runner.run_cmd(
+            "fmt-check",
+            cargo,
+            &strs(&["fmt", "--all", "--", "--check"]),
+            &[],
+            false,
+        )? {
+            failed = true;
+        }
+    } else {
+        runner.skip("fmt-check", "skipped in --fast");
+    }
+
+    if tier != Tier::Fast
+        && !runner.run_cmd(
+            "check-license-headers",
+            "python3",
+            &strs(&["tools/license-headers.py"]),
+            &[],
+            false,
+        )?
+    {
+        failed = true;
+    }
+
+    // 2. Codegen freshness
+    if tier != Tier::Fast || scope.run_codegen {
+        if !runner.run_cmd(
+            "codegen-check",
+            cargo,
+            &strs(&["xtask", "codegen", "--check"]),
+            &cargo_env,
+            false,
+        )? {
+            failed = true;
+        }
+    } else {
+        runner.skip("codegen-check", "no grammar/syntax_kind changes");
+    }
+
+    // 3. Clippy
+    if tier == Tier::Fast && args.no_clippy {
+        runner.skip("clippy", "--no-clippy");
+    } else if tier == Tier::Fast {
+        if scope.changed_crates.is_empty() {
+            runner.skip("clippy", "no Rust crate changes");
+        } else {
+            let mut cmd_args = strs(&["clippy", "--all-targets"]);
+            for pkg in &scope.changed_crates {
+                cmd_args.push("-p".to_owned());
+                cmd_args.push(pkg.clone());
+            }
+            cmd_args.extend(strs(&["--", "-D", "warnings"]));
+            if !runner.run_cmd("clippy (changed)", cargo, &cmd_args, &cargo_env, true)? {
+                failed = true;
+            }
+        }
+    } else if !runner.run_cmd(
+        "clippy (workspace)",
+        cargo,
+        &strs(&[
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ]),
+        &cargo_env,
+        true,
+    )? {
+        failed = true;
+    }
+
+    // 4. Crate unit & integration tests
+    match tier {
+        Tier::Push => {
+            if runner.has_nextest {
+                let mut cmd_args = strs(&[
+                    "nextest",
+                    "run",
+                    "--workspace",
+                    "--no-fail-fast",
+                    "--test-threads",
+                ]);
+                cmd_args.push(jobs_str.clone());
+                if !runner.run_cmd(
+                    "workspace tests (nextest)",
+                    cargo,
+                    &cmd_args,
+                    &cargo_env,
+                    true,
+                )? {
+                    failed = true;
+                }
+            } else {
+                let mut cmd_args = strs(&[
+                    "test",
+                    "--workspace",
+                    "--lib",
+                    "--no-fail-fast",
+                    "--",
+                    "--test-threads",
+                ]);
+                cmd_args.push(jobs_str.clone());
+                if !runner.run_cmd(
+                    "workspace unit tests (cargo test)",
+                    cargo,
+                    &cmd_args,
+                    &cargo_env,
+                    true,
+                )? {
+                    failed = true;
+                }
+                runner.skip(
+                    "workspace integration tests (nextest)",
+                    "cargo-nextest not on PATH; ran --lib + testsuite/layers/diagnostics",
+                );
+            }
+        }
+        Tier::Commit | Tier::Fast => {
+            let target_crates = if tier == Tier::Fast {
+                &scope.changed_crates
+            } else {
+                &scope.affected_crates
+            };
+            let run_crates: Vec<String> = target_crates
+                .iter()
+                .filter(|c| c.as_str() != "vlie-testsuite")
+                .cloned()
+                .collect();
+            if run_crates.is_empty() && !scope.run_all_crates {
+                runner.skip("crate tests", "no workspace crate changes");
+            } else if runner.has_nextest {
+                let mut cmd_args = strs(&["nextest", "run", "--test-threads"]);
+                cmd_args.push(jobs_str.clone());
+                if scope.run_all_crates {
+                    cmd_args.push("--workspace".to_owned());
+                } else {
+                    for pkg in &run_crates {
+                        cmd_args.push("-p".to_owned());
+                        cmd_args.push(pkg.clone());
+                    }
+                }
+                let label = if scope.run_all_crates {
+                    "crate tests (workspace nextest)"
+                } else if tier == Tier::Fast {
+                    "crate tests (changed nextest)"
+                } else {
+                    "crate tests (rdeps nextest)"
+                };
+                if !runner.run_cmd(label, cargo, &cmd_args, &cargo_env, true)? {
+                    failed = true;
+                }
+            } else {
+                let mut cmd_args = strs(&["test", "--lib", "--tests"]);
+                if scope.run_all_crates {
+                    cmd_args.push("--workspace".to_owned());
+                    cmd_args.push("--exclude".to_owned());
+                    cmd_args.push("vlie-testsuite".to_owned());
+                } else {
+                    for pkg in &run_crates {
+                        cmd_args.push("-p".to_owned());
+                        cmd_args.push(pkg.clone());
+                    }
+                }
+                cmd_args.push("--".to_owned());
+                cmd_args.push("--test-threads".to_owned());
+                cmd_args.push(jobs_str.clone());
+                if !runner.run_cmd(
+                    "crate tests (cargo test)",
+                    cargo,
+                    &cmd_args,
+                    &cargo_env,
+                    true,
+                )? {
+                    failed = true;
+                }
+            }
+        }
+    }
+
+    // 5. vlie-testsuite meta checks (coverage, counterparts, requirements, fixpoint, projects, counts, disabled_checks)
+    if (tier == Tier::Push || scope.run_meta_testsuite)
+        && !(tier == Tier::Push && runner.has_nextest)
+    {
+        let mut cmd_args = strs(&[
+            "test",
+            "--workspace",
+            "--test",
+            "meta",
+            "--test",
+            "counts",
+            "--test",
+            "disabled_checks",
+            "--",
+            "--test-threads",
+        ]);
+        cmd_args.push(jobs_str.clone());
+        if !runner.run_cmd(
+            "testsuite meta (meta/counts/disabled)",
+            cargo,
+            &cmd_args,
+            &cargo_env,
+            true,
+        )? {
+            failed = true;
+        }
+    } else {
+        runner.skip("testsuite meta", "no analysis/spec/diagnostic changes");
+    }
+
+    // 6. Layer gold trees (single combined binary: 0.66s!)
+    if tier == Tier::Push || scope.run_layers {
+        let mut cmd_args = strs(&[
+            "test",
+            "--workspace",
+            "--test",
+            "layers",
+            "--",
+            "--test-threads",
+        ]);
+        cmd_args.push(jobs_str.clone());
+        if !runner.run_cmd(
+            "layer gold trees (layers)",
+            cargo,
+            &cmd_args,
+            &cargo_env,
+            true,
+        )? {
+            failed = true;
+        }
+    } else {
+        runner.skip("layer gold trees", "no layer crate or fixture changes");
+    }
+
+    // 7. Diagnostics & pipeline gold suite
+    let edits = args.edits.unwrap_or(match tier {
+        Tier::Fast => EditScope::Stated,
+        Tier::Commit => EditScope::Sample,
+        Tier::Push => EditScope::Full,
+    });
+    let mut diag_env = cargo_env.clone();
+    diag_env.push(("VLIE_GOLD_EDITS", edits.as_env().to_owned()));
+    let diagnostic_runs = scope.diagnostic_runs(tier);
+    if diagnostic_runs.is_empty() {
+        runner.skip("diagnostics gold", "no diagnostic stage or fixture changes");
+    }
+    // The diagnostics harness accepts one positional filter per invocation.
+    for filter in diagnostic_runs {
+        let mut cmd_args = strs(&[
+            "test",
+            "--workspace",
+            "--test",
+            "diagnostics",
+            "--",
+            "--test-threads",
+        ]);
+        cmd_args.push(jobs_str.clone());
+        if let Some(filter) = filter {
+            cmd_args.push(filter.to_owned());
+        }
+        let label = format!(
+            "diagnostics gold ({}, edits={})",
+            filter.unwrap_or("all"),
+            edits.as_env()
+        );
+        if !runner.run_cmd(label, cargo, &cmd_args, &diag_env, true)? {
+            failed = true;
+        }
+    }
+
+    // 8. Push-only parity checks: alloc-stats feature, rustdoc, doctests, vlie binary build
+    if tier == Tier::Push {
+        if !runner.run_cmd(
+            "check (alloc-stats)",
+            cargo,
+            &strs(&[
+                "check",
+                "-p",
+                "vlie",
+                "--all-targets",
+                "--features",
+                "alloc-stats",
+            ]),
+            &cargo_env,
+            true,
+        )? {
+            failed = true;
+        }
+        let doc_env = [
+            ("CARGO_BUILD_JOBS", jobs_str),
+            ("RUSTDOCFLAGS", "-D warnings".to_owned()),
+        ];
+        if !runner.run_cmd(
+            "rustdoc (-D warnings)",
+            cargo,
+            &strs(&["doc", "--workspace", "--no-deps"]),
+            &doc_env,
+            true,
+        )? {
+            failed = true;
+        }
+        if !runner.run_cmd(
+            "doctests",
+            cargo,
+            &strs(&["test", "--workspace", "--doc"]),
+            &cargo_env,
+            true,
+        )? {
+            failed = true;
+        }
+        if !runner.run_cmd(
+            "build vlie",
+            cargo,
+            &strs(&["build", "--workspace", "--bin", "vlie"]),
+            &cargo_env,
+            true,
+        )? {
+            failed = true;
+        }
+    }
+
+    // 9. Dependency policy (when manifests, Cargo.lock, or deny.toml changed)
+    if tier != Tier::Fast && scope.run_deny {
+        if tool_on_path("cargo-deny") {
+            if !runner.run_cmd(
+                "cargo deny",
+                cargo,
+                &strs(&["deny", "check", "advisories", "bans", "licenses", "sources"]),
+                &[],
+                false,
+            )? {
+                failed = true;
+            }
+        } else {
+            runner.skip("cargo deny", "cargo-deny not on PATH");
+        }
+    } else if tier != Tier::Fast {
+        runner.skip("cargo deny", "no Cargo.toml/Cargo.lock/deny.toml changes");
+    }
+
+    // 10. Grammars & VS Code extension checks (push tier, when touched)
+    if tier == Tier::Push && scope.run_grammars {
+        if tool_on_path("mise") {
+            if !runner.run_cmd(
+                "ci:grammars",
+                "mise",
+                &strs(&["run", "ci:grammars"]),
+                &[],
+                false,
+            )? {
+                failed = true;
+            }
+        } else {
+            runner.skip("ci:grammars", "mise not on PATH");
+        }
+    }
+    if tier == Tier::Push && scope.run_vscode {
+        if tool_on_path("mise") {
+            if !runner.run_cmd(
+                "ci:vscode",
+                "mise",
+                &strs(&["run", "ci:vscode"]),
+                &[],
+                false,
+            )? {
+                failed = true;
+            }
+        } else {
+            runner.skip("ci:vscode", "mise not on PATH");
+        }
+    }
+    if tier == Tier::Push
+        && scope.run_clients
+        && !runner.run_cmd(
+            "ci:clients",
+            "mise",
+            &strs(&["run", "ci:clients"]),
+            &[],
+            false,
+        )?
+    {
+        failed = true;
+    }
+
+    // 11. Markdown checks
+    if tier == Tier::Push || (tier == Tier::Commit && !scope.changed_markdown.is_empty()) {
+        let targets: Vec<String> = if tier == Tier::Push {
+            vec!["**/*.md".to_owned()]
+        } else {
+            scope.changed_markdown
+        };
+        if tool_on_path("markdownlint-cli2") {
+            if !runner.run_cmd(
+                "markdownlint-cli2",
+                "markdownlint-cli2",
+                &targets,
+                &[],
+                false,
+            )? {
+                failed = true;
+            }
+        } else {
+            runner.skip("markdownlint-cli2", "tool not on PATH");
+        }
+        if tool_on_path("prettier") {
+            let mut p_args = vec!["--check".to_owned()];
+            p_args.extend(targets);
+            if !runner.run_cmd("prettier --check", "prettier", &p_args, &[], false)? {
+                failed = true;
+            }
+        } else {
+            runner.skip("prettier --check", "tool not on PATH");
+        }
+    } else {
+        runner.skip("markdown checks", "no Markdown changes");
+    }
+
+    runner.print_summary(tier, total_started.elapsed());
+
+    // Optional automatic sweep if requested.
+    let auto_sweep = args.auto_sweep
+        || std::env::var("VLIE_AUTO_SWEEP")
+            .ok()
+            .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    if auto_sweep && !args.dry_run {
+        let _ = crate::sweep::run(&crate::sweep::SweepArgs::default_auto());
+    }
+
+    if failed {
+        bail!("one or more verification steps failed");
+    }
+    Ok(())
+}
+
+fn detect_mise_java_home(root: &Path) -> Option<String> {
+    let out = mise_where(root, "java")?;
+    let path = PathBuf::from(&out);
+    path.is_dir().then_some(out)
+}
+
+fn detect_mise_kotlin_stdlib(root: &Path) -> Option<String> {
+    let home = mise_where(root, "kotlin")?;
+    let base = PathBuf::from(home);
+    for rel in ["kotlinc/lib/kotlin-stdlib.jar", "lib/kotlin-stdlib.jar"] {
+        let candidate = base.join(rel);
+        if candidate.is_file() {
+            return Some(candidate.to_string_lossy().into_owned());
+        }
+    }
+    None
+}
+
+fn mise_where(root: &Path, tool: &str) -> Option<String> {
+    if !tool_on_path("mise") {
+        return None;
+    }
+    let output = Command::new("mise")
+        .args(["where", tool])
+        .current_dir(root)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let trimmed = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    (!trimmed.is_empty()).then_some(trimmed)
+}
+
+fn strs(items: &[&str]) -> Vec<String> {
+    items.iter().map(|s| (*s).to_owned()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_graph() -> WorkspaceGraph {
+        let root = Path::new("/repo");
+        let meta = CargoMetadata {
+            packages: vec![
+                MetaPackage {
+                    name: "vlie-common".into(),
+                    manifest_path: root.join("crates/vlie-common/Cargo.toml"),
+                    dependencies: vec![],
+                },
+                MetaPackage {
+                    name: "vlie-parser".into(),
+                    manifest_path: root.join("crates/vlie-parser/Cargo.toml"),
+                    dependencies: vec![MetaDep {
+                        name: "vlie-common".into(),
+                    }],
+                },
+                MetaPackage {
+                    name: "vlie-def".into(),
+                    manifest_path: root.join("crates/vlie-def/Cargo.toml"),
+                    dependencies: vec![MetaDep {
+                        name: "vlie-parser".into(),
+                    }],
+                },
+                MetaPackage {
+                    name: "vlie-lsp".into(),
+                    manifest_path: root.join("crates/vlie-lsp/Cargo.toml"),
+                    dependencies: vec![MetaDep {
+                        name: "vlie-def".into(),
+                    }],
+                },
+                MetaPackage {
+                    name: "vlie-xtask".into(),
+                    manifest_path: root.join("crates/vlie-xtask/Cargo.toml"),
+                    dependencies: vec![],
+                },
+            ],
+        };
+        WorkspaceGraph::from_metadata(root, meta)
+    }
+
+    #[test]
+    fn computes_transitive_reverse_dependencies() {
+        let graph = sample_graph();
+        let seeds = BTreeSet::from(["vlie-parser".to_owned()]);
+        assert_eq!(
+            graph.reverse_closure(&seeds),
+            BTreeSet::from([
+                "vlie-parser".to_owned(),
+                "vlie-def".to_owned(),
+                "vlie-lsp".to_owned(),
+            ])
+        );
+    }
+
+    #[test]
+    fn maps_parser_edit_to_syntax_themes_without_full_diagnostics() {
+        let graph = sample_graph();
+        let scope = ChangeScope::classify(
+            &graph,
+            vec!["crates/vlie-parser/src/java/expr.rs".to_owned()],
+            true,
+        );
+        assert_eq!(
+            scope.changed_crates,
+            BTreeSet::from(["vlie-parser".to_owned()])
+        );
+        assert!(!scope.run_all_diagnostics);
+        assert!(scope.gold_filters.contains("01-syntax"));
+        assert!(scope.run_layers);
+        assert!(scope.run_meta_testsuite);
+        assert!(!scope.run_codegen);
+    }
+
+    #[test]
+    fn maps_fixture_edit_to_its_theme_only() {
+        let graph = sample_graph();
+        let scope = ChangeScope::classify(
+            &graph,
+            vec!["tests/diagnostics/java/08-type-compatibility/Box.java".to_owned()],
+            true,
+        );
+        assert!(scope.changed_crates.is_empty());
+        assert!(!scope.run_all_diagnostics);
+        assert_eq!(
+            scope.gold_filters,
+            BTreeSet::from(["tests/diagnostics/java/08-type-compatibility/".to_owned()])
+        );
+        assert!(scope.run_meta_testsuite);
+    }
+
+    #[test]
+    fn diagnostic_runs_use_one_filter_and_cover_overlapping_paths_once() {
+        let scope = ChangeScope::classify(
+            &sample_graph(),
+            vec![
+                "crates/vlie-parser/src/lexer/kotlin/mod.rs".to_owned(),
+                "tests/diagnostics/kotlin/00-lexical/UnexpectedChar.kt".to_owned(),
+            ],
+            true,
+        );
+        let expected = [
+            Some("00-lexical"),
+            Some("01-syntax"),
+            Some("02-modifiers"),
+            Some("27-version-gates"),
+            Some("28-documentation"),
+            Some("tests/pipeline/"),
+        ];
+        assert_eq!(scope.diagnostic_runs(Tier::Fast), expected);
+        assert_eq!(scope.diagnostic_runs(Tier::Commit), expected);
+        assert_eq!(scope.diagnostic_runs(Tier::Push), [None]);
+    }
+
+    #[test]
+    fn maps_xtask_edit_without_running_diagnostics() {
+        let graph = sample_graph();
+        let scope = ChangeScope::classify(
+            &graph,
+            vec!["crates/vlie-xtask/src/verify.rs".to_owned()],
+            true,
+        );
+        assert_eq!(
+            scope.changed_crates,
+            BTreeSet::from(["vlie-xtask".to_owned()])
+        );
+        assert!(!scope.run_all_diagnostics);
+        assert!(scope.gold_filters.is_empty());
+        assert!(!scope.run_layers);
+        assert!(!scope.run_meta_testsuite);
+    }
+
+    #[test]
+    fn maps_grouped_requirements_edit_to_meta_testsuite() {
+        let graph = sample_graph();
+        let scope = ChangeScope::classify(
+            &graph,
+            vec!["project/requirements/core.md".to_owned()],
+            true,
+        );
+        assert!(scope.run_meta_testsuite);
+        assert!(!scope.run_all_diagnostics);
+        assert!(!scope.run_deny);
+    }
+
+    #[test]
+    fn maps_manifest_and_deny_edits_to_cargo_deny() {
+        let graph = sample_graph();
+        for path in [
+            "Cargo.toml",
+            "Cargo.lock",
+            "deny.toml",
+            "crates/vlie-parser/Cargo.toml",
+        ] {
+            let scope = ChangeScope::classify(&graph, vec![path.to_owned()], true);
+            assert!(scope.run_deny, "expected run_deny for {path}");
+        }
+        let rs_scope = ChangeScope::classify(
+            &graph,
+            vec!["crates/vlie-parser/src/lib.rs".to_owned()],
+            true,
+        );
+        assert!(!rs_scope.run_deny);
+    }
+
+    #[test]
+    fn maps_grammars_and_vscode_edits_to_editor_checks() {
+        let graph = sample_graph();
+        let grammar_scope = ChangeScope::classify(
+            &graph,
+            vec!["grammars/java.tmLanguage.json".to_owned()],
+            true,
+        );
+        assert!(grammar_scope.run_grammars);
+        assert!(grammar_scope.run_vscode);
+
+        let vscode_scope =
+            ChangeScope::classify(&graph, vec!["editors/vscode/package.json".to_owned()], true);
+        assert!(!vscode_scope.run_grammars);
+        assert!(vscode_scope.run_vscode);
+    }
+
+    #[test]
+    fn parses_git_porcelain_including_renames() {
+        let sample = " M crates/vlie-parser/src/lib.rs\0R  crates/vlie-xtask/src/new.rs\0old.rs\0?? a -> README.md\0";
+        assert_eq!(
+            parse_porcelain_paths(sample),
+            vec![
+                "crates/vlie-parser/src/lib.rs".to_owned(),
+                "crates/vlie-xtask/src/new.rs".to_owned(),
+                "old.rs".to_owned(),
+                "a -> README.md".to_owned(),
+            ]
+        );
+    }
+}

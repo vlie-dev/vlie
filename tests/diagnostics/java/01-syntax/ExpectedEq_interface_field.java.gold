@@ -1,0 +1,23 @@
+## Source
+//! tests: J01025 interface-field-without-initializer
+//! verdict: javac 25.0.5 reject h=932e3217ae4808fc compiler.err.expected@4:10 compiler.err.expected@6:10 compiler.err.expected@8:15 compiler.err.expected@13:10
+interface J {
+    int x;
+    //~^ J01025 interface-field-without-initializer
+    int y, z = 1;
+    //~^ J01025 interface-field-without-initializer
+    int[] a [];
+    //~^ J01025 interface-field-without-initializer
+}
+
+@interface A {
+    int v;
+    //~^ J01025 interface-field-without-initializer
+}
+
+## Diagnostics
+  (count: 4)
+J01025    JExpectedEq                          An '=' is required here (e.g. in a variable declaration or annotation element). Add '='.  4:10..4:11    ";"
+J01025    JExpectedEq                          An '=' is required here (e.g. in a variable declaration or annotation element). Add '='.  6:10..6:11    ","
+J01025    JExpectedEq                          An '=' is required here (e.g. in a variable declaration or annotation element). Add '='.  8:15..8:16    ";"
+J01025    JExpectedEq                          An '=' is required here (e.g. in a variable declaration or annotation element). Add '='.  13:10..13:11  ";"

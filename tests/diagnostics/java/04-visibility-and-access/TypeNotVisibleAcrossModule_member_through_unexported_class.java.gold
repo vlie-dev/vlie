@@ -1,0 +1,38 @@
+## Source
+//! tests: J04002 member-through-class-of-unexported-package
+//! verdict: javac 25.0.5 reject h=f024f8b714919140 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.not.exported,-)@30:26
+// ===== file: apib/module-info.java =====
+module apib {
+    exports api2;
+}
+// ===== file: apib/api2/Api.java =====
+package api2;
+
+public class Api {
+    public static api2.internal.Hidden hidden() {
+        return null;
+    }
+}
+// ===== file: apib/api2/internal/Hidden.java =====
+package api2.internal;
+
+public class Hidden {
+    public void run() {}
+}
+// ===== file: impl/module-info.java =====
+module impl {
+    requires apib;
+}
+// ===== file: impl/impl/Impl.java =====
+package impl;
+
+public class Impl {
+    void use() {
+        api2.Api.hidden().run();
+        //~^ J04002 member-through-class-of-unexported-package
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J04002    TypeNotVisibleAcrossModule           Type 'Hidden' is not visible: module 'apib' does not export package 'api2.internal' to module 'impl'. Add an 'exports api2.internal' directive (optionally 'to impl') in 'apib'.  30:26..30:30  ".run"

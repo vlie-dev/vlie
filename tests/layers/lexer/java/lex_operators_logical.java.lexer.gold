@@ -1,0 +1,10 @@
+## Source
+&& || !
+
+## Lexer
+AMP_AMP                      2  "&&"
+WHITESPACE                   1  " "
+PIPE_PIPE                    2  "||"
+WHITESPACE                   1  " "
+BANG                         1  "!"
+NEWLINE                      1  "\n"

@@ -1,0 +1,353 @@
+## Source
+class SwitchCodeFallthrough {
+    int fallthrough(int x) {
+        int r = 0;
+        switch (x) {
+            case 1:
+                r = 10;
+            case 2:
+                r = 20;
+                break;
+            default:
+                r = 0;
+        }
+        return r;
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       21  "SwitchCodeFallthrough"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                       11  "fallthrough"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "r"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+SWITCH_KW                    6  "switch"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+CASE_KW                      4  "case"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+COLON                        1  ":"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+IDENT                        1  "r"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "10"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+CASE_KW                      4  "case"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "2"
+COLON                        1  ":"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+IDENT                        1  "r"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "20"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+BREAK_KW                     5  "break"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+DEFAULT_KW                   7  "default"
+COLON                        1  ":"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+IDENT                        1  "r"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "r"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "SwitchCodeFallthrough"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "fallthrough"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "r"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "0"
+            SEMICOLON ";"
+          SWITCH_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            SWITCH_KW "switch"
+            WHITESPACE " "
+            L_PAREN "("
+            NAME_EXPR
+              NAME_REF
+                IDENT "x"
+            R_PAREN ")"
+            SWITCH_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              SWITCH_CASE
+                NEWLINE "\n"
+                WHITESPACE "            "
+                CASE_KW "case"
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "1"
+                COLON ":"
+                EXPR_STMT
+                  ASSIGN_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        NEWLINE "\n"
+                        WHITESPACE "                "
+                        IDENT "r"
+                    WHITESPACE " "
+                    EQ "="
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "10"
+                  SEMICOLON ";"
+              SWITCH_CASE
+                NEWLINE "\n"
+                WHITESPACE "            "
+                CASE_KW "case"
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "2"
+                COLON ":"
+                EXPR_STMT
+                  ASSIGN_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        NEWLINE "\n"
+                        WHITESPACE "                "
+                        IDENT "r"
+                    WHITESPACE " "
+                    EQ "="
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "20"
+                  SEMICOLON ";"
+                BREAK_STMT
+                  NEWLINE "\n"
+                  WHITESPACE "                "
+                  BREAK_KW "break"
+                  SEMICOLON ";"
+              SWITCH_CASE
+                NEWLINE "\n"
+                WHITESPACE "            "
+                DEFAULT_KW "default"
+                COLON ":"
+                EXPR_STMT
+                  ASSIGN_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        NEWLINE "\n"
+                        WHITESPACE "                "
+                        IDENT "r"
+                    WHITESPACE " "
+                    EQ "="
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "0"
+                  SEMICOLON ";"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "r"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (SwitchCodeFallthrough.fallthrough)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 50..55, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "r" @Some(CstPtr { range: 70..76, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 50..55, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 70..76, kind: DECLARATOR })
+    Idx::<Pat<'_>>(2) = Pat::Literal(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 115..117, kind: LITERAL_EXPR })
+    Idx::<Pat<'_>>(3) = Pat::Literal(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 159..161, kind: LITERAL_EXPR })
+    Idx::<Pat<'_>>(4) = Pat::Wild @None
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 70..76, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(6)) @None
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(10)) @None
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
+    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(15)) @None
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(17)) @Some(CstPtr { range: 77..263, kind: SWITCH_STMT })
+    Idx::<Stmt<'_>>(6) = Stmt::Expr(Idx::<Expr<'_>>(19)) @Some(CstPtr { range: 263..281, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 74..76, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 94..95, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 115..117, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 159..161, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["r"] }) @Some(CstPtr { range: 118..136, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: Int(10) }) @Some(CstPtr { range: 138..141, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Assign(Idx::<Expr<'_>>(4), Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 118..141, kind: ASSIGN_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @None
+    Idx::<Expr<'_>>(8) = Expr::Path(Path { segments: ["r"] }) @Some(CstPtr { range: 162..180, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Literal(Literal { kind: Int(20) }) @Some(CstPtr { range: 182..185, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::Assign(Idx::<Expr<'_>>(8), Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 162..185, kind: ASSIGN_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Break(, value: None) @Some(CstPtr { range: 186..209, kind: BREAK_STMT })
+    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3)], tail: None, ) @None
+    Idx::<Expr<'_>>(13) = Expr::Path(Path { segments: ["r"] }) @Some(CstPtr { range: 230..248, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(14) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 250..252, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(15) = Expr::Assign(Idx::<Expr<'_>>(13), Idx::<Expr<'_>>(14)) @Some(CstPtr { range: 230..252, kind: ASSIGN_EXPR })
+    Idx::<Expr<'_>>(16) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4)], tail: None, ) @None
+    Idx::<Expr<'_>>(17) = Expr::Match(Idx::<Expr<'_>>(1), [MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(7), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(12), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(4), guard: None, body: Idx::<Expr<'_>>(16), falls_through: false }]) @Some(CstPtr { range: 77..263, kind: SWITCH_STMT })
+    Idx::<Expr<'_>>(18) = Expr::Path(Path { segments: ["r"] }) @Some(CstPtr { range: 278..280, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(19) = Expr::Return(value: Idx::<Expr<'_>>(18), target: None) @Some(CstPtr { range: 263..281, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(20) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(5), Idx::<Stmt<'_>>(6)], tail: None, ) @Some(CstPtr { range: 56..287, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(20))
+}
+
+## Scopes (SwitchCodeFallthrough.fallthrough)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(4) = Pattern (parent: Idx::<ScopeData<'_>>(3), bindings: [])
+  Idx::<ScopeData<'_>>(5) = Pattern (parent: Idx::<ScopeData<'_>>(3), bindings: [])
+  Idx::<ScopeData<'_>>(6) = Pattern (parent: Idx::<ScopeData<'_>>(3), bindings: [])
+}
+
+## Inference: SwitchCodeFallthrough.fallthrough
+  74..76      " 0"                  Literal             Int
+  94..95      "x"                   Path                Int
+  115..117    " 1"                  Literal             Int
+  159..161    " 2"                  Literal             Int
+  118..136    ""                    Path                Int
+  138..141    " 10"                 Literal             Int
+  118..141    ""                    Assign              Int
+  <no range>  <?>                   Block               Unit
+  162..180    ""                    Path                Int
+  182..185    " 20"                 Literal             Int
+  162..185    ""                    Assign              Int
+  186..209    ""                    Break               Nothing
+  <no range>  <?>                   Block               Unit
+  230..248    ""                    Path                Int
+  250..252    " 0"                  Literal             Int
+  230..252    ""                    Assign              Int
+  <no range>  <?>                   Block               Unit
+  77..263     ""                    Match               Unit
+  278..280    " r"                  Path                Int
+  263..281    ""                    Return              Nothing
+  56..287     " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

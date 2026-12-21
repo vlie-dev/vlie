@@ -1,0 +1,429 @@
+## Source
+fun sign(x: Int): String = when {
+    x < 0 -> "negative"
+    x == 0 -> "zero"
+    else -> "positive"
+}
+
+fun tryOrNull(f: () -> String): String? =
+    try {
+        f()
+    } catch (e: Throwable) {
+        when {
+            else -> null
+        }
+    }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        4  "sign"
+L_PAREN                      1  "("
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+KT_WHEN_KW                   4  "when"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+LT                           1  "<"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         8  "negative"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+EQ_EQ                        2  "=="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         4  "zero"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_ELSE_KW                   4  "else"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         8  "positive"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        9  "tryOrNull"
+L_PAREN                      1  "("
+IDENT                        1  "f"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+QUESTION                     1  "?"
+WHITESPACE                   1  " "
+EQ                           1  "="
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_TRY_KW                    3  "try"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+IDENT                        5  "catch"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "e"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        9  "Throwable"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+KT_WHEN_KW                   4  "when"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+KT_ELSE_KW                   4  "else"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+KT_NULL_KW                   4  "null"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "sign"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "x"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "String"
+    WHITESPACE " "
+    EQ "="
+    KT_WHEN_EXPR
+      WHITESPACE " "
+      KT_WHEN_KW "when"
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_WHEN_ENTRY
+        KT_WHEN_CONDITION
+          KT_BINARY_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "    "
+                IDENT "x"
+            WHITESPACE " "
+            LT "<"
+            KT_LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "0"
+        WHITESPACE " "
+        ARROW "->"
+        KT_STRING_TEMPLATE_EXPR
+          WHITESPACE " "
+          STRING_TEMPLATE_START "\""
+          STRING_TEMPLATE_PART "negative"
+          STRING_TEMPLATE_END "\""
+      KT_WHEN_ENTRY
+        KT_WHEN_CONDITION
+          KT_BINARY_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "    "
+                IDENT "x"
+            WHITESPACE " "
+            EQ_EQ "=="
+            KT_LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "0"
+        WHITESPACE " "
+        ARROW "->"
+        KT_STRING_TEMPLATE_EXPR
+          WHITESPACE " "
+          STRING_TEMPLATE_START "\""
+          STRING_TEMPLATE_PART "zero"
+          STRING_TEMPLATE_END "\""
+      KT_WHEN_ENTRY
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_ELSE_KW "else"
+        WHITESPACE " "
+        ARROW "->"
+        KT_STRING_TEMPLATE_EXPR
+          WHITESPACE " "
+          STRING_TEMPLATE_START "\""
+          STRING_TEMPLATE_PART "positive"
+          STRING_TEMPLATE_END "\""
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "tryOrNull"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "f"
+        COLON ":"
+        KT_FUNCTION_TYPE
+          KT_PARAM_LIST
+            WHITESPACE " "
+            L_PAREN "("
+            R_PAREN ")"
+          WHITESPACE " "
+          ARROW "->"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "String"
+      R_PAREN ")"
+    COLON ":"
+    KT_NULLABLE_TYPE
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "String"
+      QUESTION "?"
+    WHITESPACE " "
+    EQ "="
+    KT_TRY_EXPR
+      NEWLINE "\n"
+      WHITESPACE "    "
+      KT_TRY_KW "try"
+      KT_BLOCK
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_CALL_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              NEWLINE "\n"
+              WHITESPACE "        "
+              IDENT "f"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            R_PAREN ")"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        R_BRACE "}"
+      KT_CATCH_CLAUSE
+        WHITESPACE " "
+        IDENT "catch"
+        KT_PARAM_LIST
+          WHITESPACE " "
+          L_PAREN "("
+          KT_PARAM
+            KT_NAME
+              IDENT "e"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Throwable"
+          R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_WHEN_EXPR
+            NEWLINE "\n"
+            WHITESPACE "        "
+            KT_WHEN_KW "when"
+            WHITESPACE " "
+            L_BRACE "{"
+            KT_WHEN_ENTRY
+              NEWLINE "\n"
+              WHITESPACE "            "
+              KT_ELSE_KW "else"
+              WHITESPACE " "
+              ARROW "->"
+              KT_LITERAL_EXPR
+                WHITESPACE " "
+                KT_NULL_KW "null"
+            NEWLINE "\n"
+            WHITESPACE "        "
+            R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (sign)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 9..15, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..15, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(3)) @None
+    Idx::<Pat<'_>>(2) = Pat::Literal(Idx::<Expr<'_>>(8)) @None
+    Idx::<Pat<'_>>(3) = Pat::Wild @None
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Bool(true) }) @None
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 33..39, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 41..43, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::BinaryOp(Idx::<Expr<'_>>(1), Lt, Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 33..43, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: String("negative") }) @None
+    Idx::<Expr<'_>>(5) = Expr::StringConcat([Idx::<Expr<'_>>(4)]) @Some(CstPtr { range: 46..57, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 57..63, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 66..68, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::BinaryOp(Idx::<Expr<'_>>(6), Eq, Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 57..68, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Literal(Literal { kind: String("zero") }) @None
+    Idx::<Expr<'_>>(10) = Expr::StringConcat([Idx::<Expr<'_>>(9)]) @Some(CstPtr { range: 71..78, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Literal(Literal { kind: String("positive") }) @None
+    Idx::<Expr<'_>>(12) = Expr::StringConcat([Idx::<Expr<'_>>(11)]) @Some(CstPtr { range: 90..101, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(13) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(5), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(10), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(12), falls_through: false }]) @Some(CstPtr { range: 26..103, kind: KT_WHEN_EXPR })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(13))
+}
+
+## Scopes (sign)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = When (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (tryOrNull)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "f" @Some(CstPtr { range: 119..134, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "catch" @Some(CstPtr { range: 174..253, kind: KT_CATCH_CLAUSE })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 119..134, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Wild @None
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Call(method: "f", args: [], type_args: []) @Some(CstPtr { range: 156..168, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(0)), ) @Some(CstPtr { range: 154..174, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Bool(true) }) @None
+    Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Null }) @Some(CstPtr { range: 232..237, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Match(Idx::<Expr<'_>>(2), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(3), falls_through: false }]) @Some(CstPtr { range: 197..247, kind: KT_WHEN_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(4)), ) @Some(CstPtr { range: 195..253, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(6) = Expr::Try(Idx::<Expr<'_>>(1), [CatchClause { binding: Idx::<Binding<'_>>(1), exception_types: [], body: Idx::<Expr<'_>>(5) }], None) @Some(CstPtr { range: 146..253, kind: KT_TRY_EXPR })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(6))
+}
+
+## Scopes (tryOrNull)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Catch (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(2) = When (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+}
+
+## Inference: sign
+  <no range>  <?>                   Literal             Boolean
+  33..39      ""                    Path                Int
+  41..43      " 0"                  Literal             Int
+  33..43      ""                    BinaryOp            Boolean
+  <no range>  <?>                   Literal             String
+  46..57      " \"negative\""       StringConcat        String
+  57..63      ""                    Path                Int
+  66..68      " 0"                  Literal             Int
+  57..68      ""                    BinaryOp            Boolean
+  <no range>  <?>                   Literal             String
+  71..78      " \"zero\""           StringConcat        String
+  <no range>  <?>                   Literal             String
+  90..101     " \"positive\""       StringConcat        String
+  26..103     " when {"             Match               String
+
+## Inference: tryOrNull
+  156..168    ""                    Call                () -> String
+  154..174    " {"                  Block               () -> String
+  <no range>  <?>                   Literal             Boolean
+  232..237    " null"               Literal             Nothing?
+  197..247    ""                    Match               <error>
+  195..253    " {"                  Block               <error>
+  146..253    ""                    Try                 () -> String
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

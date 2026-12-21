@@ -1,0 +1,37 @@
+[package]
+name = "vlie-def"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "ItemTree data model — per-file declaration summary for the Vlie platform"
+
+[lints]
+workspace = true
+
+[dependencies]
+rkyv.workspace = true
+base64 = { workspace = true }
+md-5 = { workspace = true }
+vlie-common = { path = "../vlie-common", features = ["serde"] }
+vlie-parser = { path = "../vlie-parser" }
+vlie-salsa = { path = "../vlie-salsa" }
+vlie-starlark = { path = "../vlie-starlark" }
+vlie-store = { path = "../vlie-store" }
+vlie-stubs = { path = "../vlie-stubs" }
+vlie-types = { path = "../vlie-types" }
+serde = { version = "1", features = ["derive", "rc"] }
+text-size = { workspace = true }
+smol_str = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+smallvec = "1"
+salsa = "0.28"
+tracing = { workspace = true }
+xxhash-rust = { workspace = true }
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+tempfile = "3"
+zip = { workspace = true }

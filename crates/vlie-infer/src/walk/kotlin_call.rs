@@ -1,0 +1,210 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Kotlin call resolution through a receiver: the members a call through a
+//! receiver type chooses among, its own and inherited ones together, which
+//! the shared selection (`overload::CallSelection`) selects among once
+//! (ADR-0862 step 4, SPC-0550 "Inherited member lookup"), and how a Kotlin
+//! call's explicit type arguments narrow its candidates.
+
+use vlie_resolve::ResolvedName;
+use vlie_salsa::TypeId;
+use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
+
+use crate::context::InferenceContext;
+
+use super::candidate::{Candidate, Receiver, Site};
+
+/// One method of a Kotlin call through a receiver, as a member of the
+/// receiver's type, with the enclosing type the supertype clause that
+/// reaches its declaring class gives, which a result naming an enclosing
+/// class's type parameter reads.
+pub(super) struct ReceiverMember<'db> {
+    pub(super) candidate: Candidate<'db>,
+    pub(super) outer: Option<Type<'db>>,
+}
+
+/// The methods named `method_name` a Kotlin call through the class `tid`
+/// with the arguments `receiver_args` chooses among: the ones `tid`
+/// declares, then those of each supertype in `supers`, the receiver's
+/// supertypes with each declaring one ordered before those it overrides,
+/// each read as a member of the receiver through that supertype's
+/// arguments. A Kotlin class's members are its own and the ones it inherits
+/// and doesn't override, so a supertype's method whose parameter types, read
+/// through the receiver and erased, are those of a method already met in
+/// another class is overridden there and is no member of the receiver. Each
+/// class's methods include those of every part of a multi-file facade.
+pub(super) fn receiver_members<'db>(
+    ctx: &InferenceContext<'db>,
+    tid: TypeId<'db>,
+    receiver_args: &[TypeArg<'db>],
+    written: Option<Type<'db>>,
+    supers: &[Type<'db>],
+    method_name: &str,
+) -> Vec<ReceiverMember<'db>> {
+    let applied = |base: TypeId<'db>, args: &[TypeArg<'db>]| {
+        Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base,
+                args: args.into(),
+                outer: None,
+            },
+            Nullability::NotNull,
+        )
+    };
+    let whole = applied(tid, receiver_args);
+    let classes = std::iter::once((tid, receiver_args.to_vec(), None)).chain(
+        super::call::overriders_first(ctx, supers, method_name)
+            .into_iter()
+            .filter_map(|s| match s.kind(ctx.db) {
+                TypeKind::Applied { base, args, outer } => Some((*base, args.to_vec(), *outer)),
+                _ => None,
+            }),
+    );
+    let mut met: Vec<(TypeId<'db>, Vec<Type<'db>>, ReceiverMember<'db>)> = Vec::new();
+    for (class, args, outer) in classes {
+        for part in vlie_def::source_facade_parts(ctx.db, class) {
+            let receiver = Receiver {
+                ty: applied(part, &args),
+                whole,
+                written,
+            };
+            for member_index in super::call::declared_methods_named(ctx, part, method_name) {
+                let name = ResolvedName::Member {
+                    owner: part,
+                    member_index,
+                };
+                if met.iter().any(|(_, _, m)| m.candidate.name == name) {
+                    continue;
+                }
+                let Some(candidate) = Candidate::of(ctx, &name, Site::Receiver(receiver)) else {
+                    continue;
+                };
+                let erased: Vec<Type<'db>> = candidate
+                    .params
+                    .iter()
+                    .map(|p| super::overload::erasure(ctx, *p))
+                    .collect();
+                let overridden = met.iter().any(|(declaring, params, m)| {
+                    *declaring != class
+                        && *params == erased
+                        && m.candidate.varargs == candidate.varargs
+                });
+                if !overridden {
+                    met.push((class, erased, ReceiverMember { candidate, outer }));
+                }
+            }
+        }
+    }
+    met.into_iter().map(|(_, _, member)| member).collect()
+}
+
+/// Whether a Kotlin call through a receiver that finds no member of its
+/// arity may answer with a member of another arity, as a best-effort type
+/// for a call nothing else resolves.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum ArityFallback {
+    /// It may, because no extension of the name is in scope.
+    Allowed,
+    /// It may not, because an extension in scope is still to be asked.
+    Refused,
+}
+
+/// The type of the Kotlin call `lookup` through its receiver, selected once
+/// among the members of the name the receiver's type has
+/// ([`receiver_members`]) and typed as a member of the supertype that
+/// declares it. A call no member applies to takes, when `fallback` allows
+/// it, the member recovery takes among those of the call's arity, else the
+/// declared result of the first member of the name, a best-effort type for
+/// a call nothing fits; `None` when it refuses.
+pub(super) fn type_receiver_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    lookup: &super::call::SelectionLookup<'_, 'db>,
+    fallback: ArityFallback,
+) -> Option<InferTy<'db>> {
+    let call = lookup.call;
+    let members = receiver_members(
+        ctx,
+        lookup.tid,
+        &lookup.receiver_args,
+        lookup.written,
+        &lookup.supers,
+        call.method_name,
+    );
+    if members.is_empty() {
+        return None;
+    }
+    let arg_types: Vec<Type<'db>> = call
+        .arg_tys
+        .iter()
+        .map(|t| super::overload::arg_type(ctx, t))
+        .collect();
+    let selection = super::overload::CallSelection::among(
+        ctx,
+        members.iter().map(|m| m.candidate.clone()).collect(),
+        &arg_types,
+        call.args,
+    );
+    let chosen = match fallback {
+        ArityFallback::Refused => selection.applicable_candidate(),
+        ArityFallback::Allowed => selection.typed_candidate(call.arg_tys.len()),
+    };
+    let Some(candidate) = chosen.cloned() else {
+        return match fallback {
+            ArityFallback::Refused => None,
+            ArityFallback::Allowed => {
+                Some(InferTy::Resolved(members[0].candidate.result.read(ctx)))
+            }
+        };
+    };
+    // An inner supertype carries the enclosing type the clause naming it
+    // gives (`extends Out<Long>.A`), which a return type naming an
+    // enclosing class's parameter reads.
+    let outer = members
+        .iter()
+        .find(|m| m.candidate.name == candidate.name)
+        .and_then(|m| m.outer);
+    let result = super::call::type_selected_member(
+        ctx,
+        call.expr_id,
+        &candidate,
+        call.arg_tys,
+        call.args,
+        call.type_args,
+        lookup.written,
+    )?;
+    Some(match result {
+        InferTy::Resolved(t) => {
+            InferTy::Resolved(crate::context::substitute_enclosing(ctx.db, outer, t))
+        }
+        result => result,
+    })
+}
+
+/// The candidates of a Kotlin call with the explicit type arguments
+/// `witnesses`, each generic one that declares as many type parameters as
+/// those arguments make it ([`super::overload::with_type_args_applied`]):
+/// one that declares another number drops out, unless none declares this
+/// many, when the list stays as it is. A function that isn't generic
+/// ignores them.
+pub(super) fn with_explicit_type_args<'db>(
+    ctx: &InferenceContext<'db>,
+    lists: Vec<Candidate<'db>>,
+    witnesses: &[Type<'db>],
+) -> Vec<Candidate<'db>> {
+    if witnesses.is_empty() {
+        return lists;
+    }
+    let applied: Vec<Candidate<'db>> = lists
+        .iter()
+        .filter_map(|sig| match sig.type_params.as_ref() {
+            None => Some(sig.clone()),
+            Some(own) if own.names.len() == witnesses.len() => Some(
+                super::overload::with_type_args_applied(ctx, sig, own, witnesses),
+            ),
+            Some(_) => None,
+        })
+        .collect();
+    if applied.is_empty() { lists } else { applied }
+}

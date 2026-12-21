@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=bf4d8474b6250ddc compiler.err.illegal.char.for.encoding@3:17
+class IllegalCharForEncodingSurrogate {
+    String s = "�";
+//              ^ J00033 encoded-surrogate
+}
+
+## Diagnostics
+  (count: 1)
+J00033    IllegalCharForEncoding               The bytes EDA080 don't encode a character in UTF-8, so the file reads U+FFFD here. Save the file as UTF-8, or compile it with the encoding it is written in.  3:17..3:18    "�"

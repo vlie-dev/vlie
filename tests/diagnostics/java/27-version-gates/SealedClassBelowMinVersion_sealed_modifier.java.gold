@@ -1,0 +1,14 @@
+## Source
+//! release: 16
+//! tests: J27003 sealed-modifier-without-permits
+//! verdict: javac 25.0.5 reject h=438564e1c7143455 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.sealed.classes,-)@4:17 compiler.err.class.public.should.be.in.file(-,kindname.class)@4:24
+public abstract sealed class Shape {}
+//              ^^^^^^ J27003 sealed-modifier-without-permits
+//~^^ J05009
+
+final class Square extends Shape {}
+
+## Diagnostics
+  (count: 2)
+J27003    JSealedClassBelowMinVersion          sealed classes require Java 17 or newer             4:17..4:23    "sealed"
+J05009    PublicTypeInWrongFile                Public type 'Shape' must be declared in a file named 'Shape.java'. Rename the file, or the type, or drop 'public'.  4:24..4:29    "class"

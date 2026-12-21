@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5246dc249ad4ade9 compiler.err.module.decl.sb.in.module-info.java@2:1 compiler.err.conflicting.opens@2:36
+module m { opens a; opens b; opens a; }
+                          // ^^^^^^^^ J25005 same-package-twice
+//~^^ J25033 module-declaration-in-another-file
+
+## Diagnostics
+  (count: 2)
+J25033    ModuleDeclarationOutsideModuleInfo   A module declaration belongs in a file named 'module-info.java'. Move it there.  2:1..2:7      "module"
+J25005    ConflictingOpens                     Package 'a' is opened more than once. Merge the 'opens' directives.  2:30..2:38    "opens a;"

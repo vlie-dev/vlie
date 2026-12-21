@@ -1,0 +1,19 @@
+## Source
+//! tests: J02003 beside-later-stage-errors
+//! verdict: javac 25.0.5 reject h=2c3984215443831d compiler.err.restricted.type.not.allowed.array@5:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@7:20 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@9:9
+class C {
+    void m() {
+        var a[] = {1};
+        //~^ J02003 beside-later-stage-errors
+        String s = 1;
+//~^ J08001
+        undefinedName.foo();
+//~^ J06004
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J02003    JVarWithArrayNotation                'var' cannot be combined with array brackets. Use an explicit array type such as 'int[]', or let 'var' infer the type from the right-hand side.  5:9..5:23     "var a[] = {1};"
+J08001    TypeMismatch                         Incompatible types: 'int' cannot be converted to 'String'. Convert the value, or change the declared type.  7:20..7:21    "1"
+J06004    UnresolvedName                       Cannot find symbol 'undefinedName'. Check the spelling, import the type, or declare the variable.  9:9..9:22     "undefinedName"

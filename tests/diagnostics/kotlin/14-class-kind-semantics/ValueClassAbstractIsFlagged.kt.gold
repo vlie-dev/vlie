@@ -1,0 +1,8 @@
+## Source
+@JvmInline
+abstract value class Id(val v: Int)
+//~^ K14022
+
+## Diagnostics
+  (count: 1)
+K14022    KValueClassNotFinal                  A 'value' class is always implicitly final and cannot be marked 'abstract' or 'open'. Remove the modifier.  2:1..2:9      "abstract"

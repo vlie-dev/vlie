@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=642f38e2fb004176 compiler.err.cant.resolve(-,kindname.class)@2:2 compiler.err.expected@2:9
+@Foo(123 abc) class Bar { }
+      // ^^^ J01035 name-after-element-value
+//~^^ J06007 unresolved-annotation-type
+
+## Diagnostics
+  (count: 2)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Foo'. Import it, add the dependency, or correct the name.  2:2..2:5      "Foo"
+J01035    JUnexpectedInAnnotationArg           This token cannot appear in an annotation argument. Provide a valid constant expression or annotation.  2:10..2:13    "abc"
+          reported  2:9

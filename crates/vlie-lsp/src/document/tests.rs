@@ -1,0 +1,428 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use gen_lsp_types::TextDocumentIdentifier;
+
+use super::*;
+
+fn close(state: &mut ServerState, uri: gen_lsp_types::Uri) {
+    state.did_close(DidCloseTextDocumentParams {
+        text_document: TextDocumentIdentifier { uri },
+    });
+}
+
+#[test]
+fn an_extracted_copy_names_its_document_path() {
+    let root = Path::new("/cache/vlie/library");
+    let copy = root.join("0a1b/java/util/Map.java");
+    assert_eq!(
+        extracted_document_path(root, &copy).as_deref(),
+        Some("0a1b/java/util/Map.java")
+    );
+    assert_eq!(extracted_document_path(root, Path::new("/w/A.java")), None);
+    assert_eq!(extracted_document_path(root, root), None);
+}
+
+/// A closed library document, by its `vlie-lib` URI or as an extracted
+/// copy, drops its semantic tokens, though it was never in `open`.
+#[test]
+fn a_closed_library_document_forgets_its_semantic_tokens() {
+    let mut state = ServerState::for_test();
+    state.library_root = PathBuf::from("/cache/vlie/library");
+    let library = uri::library("0a1b/java/lang/String.java");
+    let copy = uri::from_path(&state.library_root.join("0a1b/java/lang/String.java"));
+    state.semantic.store(&library.0, Vec::new());
+    state.semantic.store(&copy.0, Vec::new());
+    close(&mut state, library);
+    close(&mut state, copy);
+    assert_eq!(state.semantic.len(), 0);
+}
+
+fn open(state: &mut ServerState, path: &str, text: &str) {
+    state.did_open(DidOpenTextDocumentParams {
+        text_document: gen_lsp_types::TextDocumentItem {
+            uri: uri::from_path(Path::new(path)),
+            language_id: gen_lsp_types::LanguageKind::Java,
+            version: 1,
+            text: text.to_owned(),
+        },
+    });
+}
+
+/// When `didOpen` mutates the database while a background usage collection
+/// is running, the collection restarts as a new job; an open that leaves
+/// the database unchanged starts none.
+#[tokio::test]
+async fn did_open_restarts_usage_collection_only_when_it_mutates() {
+    const KIND: &str = "usage collection";
+    let mut state = ServerState::for_test();
+    state
+        .db
+        .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+    crate::usages::collect(&mut state);
+    let started = state.jobs.started(KIND);
+
+    open(&mut state, "/w/New.java", "class New {}\n");
+    assert_eq!(state.jobs.started(KIND), started + 1);
+    assert!(state.usages.is_running());
+
+    open(&mut state, "/w/New.java", "class New {}\n");
+    assert_eq!(state.jobs.started(KIND), started + 1);
+}
+
+/// REQ-8271: opening a file with the exact decoded text clears its Salsa
+/// undecodable record, and closing it restores the record from disk even
+/// when the decoded text is identical.
+#[tokio::test]
+async fn did_open_clears_and_did_close_restores_undecodable_for_identical_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("BadBytes.java");
+    std::fs::write(&path, b"class BadBytes { /* \xFF */ }\n").unwrap();
+
+    let mut state = ServerState::for_test();
+    vlie_workspace::bootstrap_workspace(&mut state.db, &mut state.vfs, tmp.path());
+    let file = state.vfs.lookup(&path).unwrap();
+    let disk_sf = state.db.lookup_file(file).unwrap();
+    let initial_undecodable = disk_sf.undecodable(&state.db);
+    assert!(
+        initial_undecodable.is_some(),
+        "bootstrap must record undecodable disk bytes"
+    );
+    let decoded_text = disk_sf.content(&state.db).to_string();
+    assert!(decoded_text.contains('\u{FFFD}'));
+
+    let doc_uri = uri::from_path(&path);
+    state.did_open(DidOpenTextDocumentParams {
+        text_document: gen_lsp_types::TextDocumentItem {
+            uri: doc_uri.clone(),
+            language_id: gen_lsp_types::LanguageKind::Java,
+            version: 1,
+            text: decoded_text.clone(),
+        },
+    });
+    let after_open = state.db.lookup_file(file).unwrap();
+    assert_eq!(after_open.content(&state.db).as_ref(), decoded_text);
+    assert_eq!(
+        after_open.undecodable(&state.db),
+        None,
+        "didOpen must clear undecodable even when decoded text is identical"
+    );
+
+    close(&mut state, doc_uri);
+    let after_close = state.db.lookup_file(file).unwrap();
+    assert_eq!(after_close.content(&state.db).as_ref(), decoded_text);
+    assert_eq!(
+        after_close.undecodable(&state.db),
+        initial_undecodable,
+        "didClose must restore undecodable from disk even when decoded text is identical"
+    );
+}
+
+/// REQ-8799: a failed disk reload on `didClose` (such as a permission error
+/// or non-file read failure) must not remove the live file from Salsa or
+/// overwrite it with stale cached or empty text.
+#[tokio::test]
+async fn did_close_preserves_live_file_when_disk_reload_fails() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("Live.java");
+    std::fs::write(&path, "class Live { int stale; }\n").unwrap();
+
+    let mut state = ServerState::for_test();
+    vlie_workspace::bootstrap_workspace(&mut state.db, &mut state.vfs, tmp.path());
+    let file = state.vfs.lookup(&path).unwrap();
+
+    let doc_uri = uri::from_path(&path);
+    let edited = "class Live { int edited; }\n";
+    state.did_open(DidOpenTextDocumentParams {
+        text_document: gen_lsp_types::TextDocumentItem {
+            uri: doc_uri.clone(),
+            language_id: gen_lsp_types::LanguageKind::Java,
+            version: 1,
+            text: edited.to_owned(),
+        },
+    });
+
+    // Replace the file with a directory so reading fails with a non-NotFound error.
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+
+    close(&mut state, doc_uri);
+    assert!(!state.vfs.is_deleted(file));
+    let kept = state
+        .db
+        .lookup_file(file)
+        .expect("failed reload must not delete live file from Salsa");
+    assert_eq!(
+        kept.content(&state.db).as_ref(),
+        edited,
+        "failed reload must not silently install stale or empty text"
+    );
+    assert!(
+        state
+            .db
+            .workspace()
+            .unwrap()
+            .files(&state.db)
+            .contains(&file)
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn did_close_preserves_live_file_on_permission_error() {
+    use std::os::unix::fs::PermissionsExt;
+
+    struct RestoreMode(PathBuf, u32);
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(self.1));
+        }
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("locked");
+    std::fs::create_dir(&dir).unwrap();
+    let loaded_path = dir.join("Loaded.java");
+    let lazy_path = dir.join("Lazy.java");
+    std::fs::write(&loaded_path, "class Loaded { int stale; }\n").unwrap();
+    std::fs::write(&lazy_path, "class Lazy { int disk; }\n").unwrap();
+
+    let mut state = ServerState::for_test();
+    vlie_workspace::bootstrap_workspace(&mut state.db, &mut state.vfs, tmp.path());
+    let loaded_id = state.vfs.lookup(&loaded_path).unwrap();
+
+    // Also register a file whose VFS entry is still Lazy (never loaded from disk).
+    let fresh_path = dir.join("Fresh.java");
+    let fresh_uri = uri::from_path(&fresh_path);
+    let loaded_uri = uri::from_path(&loaded_path);
+    let edited_loaded = "class Loaded { int edited; }\n";
+    let edited_fresh = "class Fresh { int unsaved; }\n";
+    for (doc_uri, text) in [(&loaded_uri, edited_loaded), (&fresh_uri, edited_fresh)] {
+        state.did_open(DidOpenTextDocumentParams {
+            text_document: gen_lsp_types::TextDocumentItem {
+                uri: doc_uri.clone(),
+                language_id: gen_lsp_types::LanguageKind::Java,
+                version: 1,
+                text: text.to_owned(),
+            },
+        });
+    }
+    let fresh_id = state.vfs.lookup(&fresh_path).unwrap();
+
+    let _dir_guard = RestoreMode(dir.clone(), 0o755);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::metadata(&loaded_path).is_err() {
+        close(&mut state, loaded_uri);
+        close(&mut state, fresh_uri);
+        for (id, expected) in [(loaded_id, edited_loaded), (fresh_id, edited_fresh)] {
+            assert!(!state.vfs.is_deleted(id));
+            let kept = state
+                .db
+                .lookup_file(id)
+                .expect("permission error must not delete live file from Salsa");
+            assert_eq!(kept.content(&state.db).as_ref(), expected);
+        }
+    }
+    drop(_dir_guard);
+}
+
+/// REQ-9856: `reapply_open_documents` reconciles `Workspace::files` for a
+/// new file opened before indexing finishes (even if saved after discovery
+/// while still open) and for every compilation view of an open document.
+#[tokio::test]
+async fn reapply_open_documents_reconciles_workspace_files_for_all_views() {
+    use salsa::Setter;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let existing_path = tmp.path().join("Existing.java");
+    std::fs::write(&existing_path, "class Existing {}\n").unwrap();
+
+    let mut state = ServerState::for_test();
+    let missed_path = tmp.path().join("Missed.java");
+    let missed_text = "class Missed { int broken = ; }\n";
+    open(&mut state, missed_path.to_str().unwrap(), missed_text);
+    let missed_id = state.vfs.lookup(&missed_path).unwrap();
+    assert!(state.db.workspace().is_none());
+    assert!(state.db.lookup_file(missed_id).is_some());
+
+    // Discovery runs before Missed.java exists on disk; then it is saved
+    // while still open before the scan is installed.
+    let reader = state.vfs.disk_reader();
+    let discovered = vlie_workspace::discover_workspace(tmp.path(), &reader);
+    std::fs::write(&missed_path, missed_text).unwrap();
+    let scan = discovered.read(&reader, || {});
+    state.layout = vlie_workspace::apply_workspace_scan(&mut state.db, &mut state.vfs, scan).layout;
+
+    assert!(
+        !state
+            .db
+            .workspace()
+            .unwrap()
+            .files(&state.db)
+            .contains(&missed_id),
+        "scan alone missed the newly opened file"
+    );
+
+    // Also add a secondary compilation view missing from Workspace::files.
+    let secondary = state.vfs.add_view(missed_id);
+    let path = vlie_common::logical_path(state.vfs.file_path(missed_id));
+    apply_vfs_changes(
+        &mut state.db,
+        &[VfsChange::create(
+            secondary,
+            Arc::from(missed_text),
+            Language::Java,
+            path,
+            Durability::LOW,
+        )],
+    );
+    let ws = state.db.workspace().unwrap();
+    let without_open: Arc<[FileId]> = ws
+        .files(&state.db)
+        .iter()
+        .copied()
+        .filter(|&id| id != missed_id && id != secondary)
+        .collect();
+    ws.set_files(&mut state.db).to(without_open);
+
+    state.reapply_open_documents();
+    let files = state.db.workspace().unwrap().files(&state.db);
+    assert!(files.contains(&missed_id));
+    assert!(files.contains(&secondary));
+}
+
+/// REQ-8799: closing a document whose disk file exceeds the VFS size limit
+/// removes the overlay, clears the VFS hash, installs empty text in Salsa,
+/// keeps the file in the workspace, and recovers its text once the file
+/// shrinks back under the limit.
+#[tokio::test]
+async fn did_close_too_large_installs_empty_text_and_recovers_when_shrunk() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("Big.java");
+    std::fs::write(&path, "class Big { int a; }\n").unwrap();
+
+    let mut state = ServerState::for_test();
+    state.vfs = vlie_vfs::Vfs::new().with_max_file_size(64);
+    vlie_workspace::bootstrap_workspace(&mut state.db, &mut state.vfs, tmp.path());
+    let file = state.vfs.lookup(&path).unwrap();
+    let doc_uri = uri::from_path(&path);
+
+    open(&mut state, path.to_str().unwrap(), "class Big { int b; }\n");
+    assert!(state.vfs.has_overlay(file));
+
+    let huge = format!("class Big {{ /* {} */ }}\n", "x".repeat(128));
+    std::fs::write(&path, &huge).unwrap();
+    close(&mut state, doc_uri.clone());
+
+    assert!(!state.vfs.has_overlay(file));
+    assert!(!state.vfs.is_deleted(file));
+    assert!(state.vfs.content_hash(file).is_unknown());
+    assert_eq!(state.vfs.content(file).as_ref(), "");
+    let source = state.db.lookup_file(file).unwrap();
+    assert_eq!(source.content(&state.db).as_ref(), "");
+    assert!(
+        state
+            .db
+            .workspace()
+            .unwrap()
+            .files(&state.db)
+            .contains(&file)
+    );
+
+    let shrunk = "class Big { int ok; }\n";
+    std::fs::write(&path, shrunk).unwrap();
+    open(&mut state, path.to_str().unwrap(), "class Big { int c; }\n");
+    close(&mut state, doc_uri);
+    assert_eq!(
+        state.vfs.content_hash(file),
+        vlie_common::ContentHash::of(shrunk)
+    );
+    assert_eq!(state.vfs.content(file).as_ref(), shrunk);
+    assert_eq!(source.content(&state.db).as_ref(), shrunk);
+}
+
+/// REQ-1033, REQ-8799: an edit holds a document's text at LOW in every
+/// compilation view, and closing it onto the same text saved to disk writes
+/// it again at MEDIUM in every view, as an internal change.
+#[tokio::test]
+async fn closing_a_saved_document_holds_every_view_at_medium() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("Saved.java");
+    std::fs::write(&path, "class Saved {}\n").unwrap();
+
+    let mut state = ServerState::for_test();
+    vlie_workspace::bootstrap_workspace(&mut state.db, &mut state.vfs, tmp.path());
+    let file = state.vfs.lookup(&path).unwrap();
+    let view = state.vfs.add_view(file);
+    apply_vfs_changes(
+        &mut state.db,
+        &[VfsChange::create(
+            view,
+            state.vfs.content(file),
+            Language::Java,
+            vlie_common::logical_path(state.vfs.file_path(file)),
+            Durability::MEDIUM,
+        )],
+    );
+    let durabilities =
+        |state: &ServerState| [file, view].map(|id| state.db.file_durability(id).unwrap());
+    assert_eq!(durabilities(&state), [Durability::MEDIUM; 2]);
+
+    let edited = "class Saved { int edited; }\n";
+    open(&mut state, path.to_str().unwrap(), edited);
+    assert_eq!(durabilities(&state), [Durability::LOW; 2]);
+
+    std::fs::write(&path, edited).unwrap();
+    let before = state.internal_changes;
+    close(&mut state, uri::from_path(&path));
+    assert_eq!(durabilities(&state), [Durability::MEDIUM; 2]);
+    assert!(state.internal_changes > before);
+    for id in [file, view] {
+        let source = state.db.lookup_file(id).unwrap();
+        assert_eq!(source.content(&state.db).as_ref(), edited);
+    }
+}
+
+/// REQ-8797: closing a document whose text and durability already match the
+/// disk while a job holds a snapshot cancels nothing, so a publish a
+/// `didOpen` started, which no debounce starts again, still delivers; the
+/// close leaves its sweep to the idle ticker.
+#[tokio::test]
+async fn closing_an_unchanged_document_cancels_no_running_job() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("Unchanged.java");
+    let text = "class Unchanged {}\n";
+    std::fs::write(&path, text).unwrap();
+
+    let mut state = ServerState::for_test();
+    vlie_workspace::bootstrap_workspace(&mut state.db, &mut state.vfs, tmp.path());
+    open(&mut state, path.to_str().unwrap(), text);
+
+    // A job's snapshot, held on another thread as a running publish holds
+    // one, which a write or a sweep on the main loop would cancel.
+    let snapshot = state.db.clone();
+    let (closed, wait) = std::sync::mpsc::channel::<()>();
+    let job = std::thread::spawn(move || {
+        loop {
+            let revision_cancelled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                salsa::Database::unwind_if_revision_cancelled(&snapshot);
+            }))
+            .is_err();
+            if revision_cancelled {
+                return true;
+            }
+            if wait.try_recv().is_ok() {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    });
+    let before = state.internal_changes;
+    close(&mut state, uri::from_path(&path));
+    let _ = closed.send(());
+    assert!(
+        !job.join().unwrap(),
+        "closing an unchanged document must cancel no snapshot"
+    );
+    assert_eq!(state.internal_changes, before);
+}

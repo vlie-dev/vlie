@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=bb9e2b3049af7887 compiler.err.illegal.combination.of.modifiers@2:43
+abstract class Foo { abstract native void f(); }
+                           // ^^^^^^ J02012 abstract-native-method
+
+## Diagnostics
+  (count: 1)
+J02012    JAbstractNative                      A method cannot be both 'abstract' (no body) and 'native' (body supplied by JNI). Remove one of the modifiers.  2:31..2:37    "native"
+          reported  2:43

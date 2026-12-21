@@ -1,0 +1,445 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! A database rebuilt from another's inputs alone (ADR-0871).
+//!
+//! Salsa never evicts an interned value or a fixpoint memo, so a long-lived
+//! database keeps every type it ever interned. The rebuild copies the inputs,
+//! which are plain data keyed by [`FileId`], into a fresh database, and the
+//! caller drops the old one with everything Salsa held for it.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+use salsa::Durability;
+use vlie_common::FileId;
+
+use super::{Handles, VlieDatabase};
+use crate::{
+    ClasspathCompleteness, ClasspathInput, CompilerOptions, CompletionStats, DefaultBuild,
+    DiagnosticsConfig, ExtensionConfigFiles, ExtensionSet, ExternalDiagnostics, FileCompilations,
+    LanguageVersions, ModuleAssignments, ModulePlacements, ProjectConfig, SourceFile, SourcePaths,
+    Workspace,
+};
+
+impl VlieDatabase {
+    /// How many other handles on this database are alive: the snapshots and
+    /// worker clones taken from it, each of which a write waits for.
+    pub fn outstanding_snapshots(&self) -> usize {
+        Arc::strong_count(&self.files) - 1
+    }
+
+    /// `fresh`, an empty database, given this one's inputs and nothing it
+    /// computed: every source file under its [`FileId`] at the durability
+    /// its text was last set at, every singleton input and the availability
+    /// level. Queries on it answer as they do on this one, because Salsa
+    /// computes every result from the inputs.
+    ///
+    /// The caller builds `fresh`, because a Salsa event callback, such as
+    /// the one [`VlieDatabase::with_logs`] installs, moves into the storage
+    /// and can't be copied out of this one.
+    pub fn rebuild_into(&self, mut fresh: VlieDatabase) -> VlieDatabase {
+        debug_assert!(fresh.files.is_empty(), "rebuild into an empty database");
+        fresh.availability = Arc::new(AtomicU8::new(self.availability.load(Ordering::Acquire)));
+        let mut files: Vec<(FileId, SourceFile, Durability)> = self
+            .files
+            .iter()
+            .map(|entry| (*entry.key(), entry.value().file, entry.value().durability))
+            .collect();
+        // The rebuilt inputs take ids in file order, so two rebuilds of one
+        // database lay out the same.
+        files.sort_by_key(|(id, ..)| *id);
+        for (id, old, durability) in files {
+            let file = SourceFile::builder(
+                old.file_id(self),
+                old.content(self).clone(),
+                old.content_hash(self),
+                old.language(self),
+                old.path(self).clone(),
+            )
+            .reparse_base(old.reparse_base(self))
+            .persisted(old.persisted(self))
+            .undecodable(old.undecodable(self))
+            .durability(durability)
+            .new(&fresh);
+            fresh.insert_file(id, file);
+            fresh.set_file_durability(id, durability);
+        }
+        self.copy_singletons(&mut fresh);
+        fresh
+    }
+
+    /// Give `fresh` a copy of every singleton input this database has set.
+    ///
+    /// The copies go into one [`Handles::builder`] call, which takes every
+    /// handle by position, so a handle added to [`Handles`] and not copied
+    /// here fails to compile rather than vanishing in a rebuild. Each copy
+    /// is created as the original was, with `new` and no durability, and
+    /// the handles take `HIGH`, as [`VlieDatabase::from_storage`] gives them.
+    fn copy_singletons(&self, fresh: &mut VlieDatabase) {
+        let db = &*fresh;
+        let handles = Handles::builder(
+            self.classpath()
+                .map(|old| ClasspathInput::new(db, old.jars(self).clone())),
+            self.project_config()
+                .map(|old| ProjectConfig::new(db, old.config(self).clone())),
+            self.workspace_handle().map(|old| {
+                Workspace::builder(old.files(self).clone())
+                    .copy_keepers(old.copy_keepers(self).clone())
+                    .new(db)
+            }),
+            self.language_versions().map(|old| {
+                LanguageVersions::new(db, old.overrides(self).clone(), old.default(self))
+            }),
+            self.module_assignments().map(|old| {
+                ModuleAssignments::builder(
+                    old.by_file(self).clone(),
+                    old.dependencies(self).clone(),
+                )
+                .declared_modules(old.declared_modules(self).clone())
+                .generated_roots(old.generated_roots(self).clone())
+                .new(db)
+            }),
+            self.file_compilations().map(|old| {
+                FileCompilations::builder(old.by_file(self).clone(), old.compilations(self).clone())
+                    .tests(old.tests(self).clone())
+                    .jar_releases(old.jar_releases(self).clone())
+                    .new(db)
+            }),
+            self.completion_stats()
+                .map(|old| CompletionStats::new(db, old.counts(self).clone())),
+            self.classpath_completeness()
+                .map(|old| ClasspathCompleteness::new(db, old.incomplete(self).clone())),
+            self.default_build()
+                .map(|old| DefaultBuild::new(db, old.unbuilt(self).clone())),
+            self.module_placements()
+                .map(|old| ModulePlacements::new(db, old.by_file(self).clone())),
+            self.source_paths().map(|old| {
+                SourcePaths::new(
+                    db,
+                    old.by_module(self).clone(),
+                    old.default(self).clone(),
+                    old.files(self).clone(),
+                )
+            }),
+            self.compiler_options().map(|old| {
+                CompilerOptions::builder(
+                    old.by_module(self).clone(),
+                    old.by_compilation(self).clone(),
+                    old.default(self).clone(),
+                    old.descriptors(self).clone(),
+                    old.processor_archives(self).clone(),
+                )
+                .unpinned_compilations(old.unpinned_compilations(self).clone())
+                .unpinned_modules(old.unpinned_modules(self).clone())
+                .new(db)
+            }),
+            self.external_diagnostics().map(|old| {
+                ExternalDiagnostics::new(
+                    db,
+                    old.entries(self).clone(),
+                    old.generated_classes(self).clone(),
+                )
+            }),
+            self.diagnostics_config().map(|old| {
+                DiagnosticsConfig::new(
+                    db,
+                    old.disabled_rules(self).clone(),
+                    old.disabled_categories(self).clone(),
+                    old.severity_overrides(self).clone(),
+                    old.category_overrides(self).clone(),
+                    old.lint_enabled(self),
+                    old.lint_default_severity(self),
+                    old.min_severity(self),
+                )
+            }),
+            self.extension_set().map(|old| {
+                ExtensionSet::new(
+                    db,
+                    old.sources(self).clone(),
+                    old.enable(self).clone(),
+                    old.disable(self).clone(),
+                )
+            }),
+            None,
+        )
+        .durability(Durability::HIGH)
+        .new(db);
+        fresh.handles = Some(handles);
+        // The extension configuration files are the one handle set at
+        // `MEDIUM`, so it goes through its own setter.
+        if let Some(old) = self.extension_config_files() {
+            let new = ExtensionConfigFiles::new(
+                &*fresh,
+                old.root(self).clone(),
+                old.files(self).clone(),
+                old.imported(self).clone(),
+            );
+            fresh.set_extension_config_files(new);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use salsa::Setter;
+    use vlie_common::{ContentHash, Language};
+
+    use super::*;
+    use crate::{AvailabilityLevel, Db};
+
+    #[salsa::tracked(returns(copy))]
+    fn workspace_bytes(db: &dyn Db) -> usize {
+        let Some(workspace) = db.workspace() else {
+            return 0;
+        };
+        workspace
+            .files(db)
+            .iter()
+            .filter_map(|&id| db.lookup_file(id))
+            .map(|file| file.content(db).len())
+            .sum()
+    }
+
+    fn database() -> VlieDatabase {
+        let mut db = VlieDatabase::new();
+        let ids = [FileId::new(0), FileId::new(1)];
+        for (id, text) in ids.iter().zip(["class A {}", "class Bee {}"]) {
+            let file = SourceFile::new(
+                &db,
+                *id,
+                Arc::from(text),
+                ContentHash::of(text),
+                Language::Java,
+                format!("p/{text}.java").into(),
+            );
+            db.insert_file(*id, file);
+        }
+        let workspace = Workspace::new(&db, Arc::from(ids));
+        db.set_workspace_handle(workspace);
+        db.set_availability(AvailabilityLevel::FullSemantic);
+        db
+    }
+
+    /// ADR-0871: a rebuilt database answers every query as the original
+    /// does, under the same file ids, and keeps the availability level.
+    #[test]
+    fn a_rebuilt_database_answers_as_the_original() {
+        let db = database();
+        let before = workspace_bytes(&db);
+        let rebuilt = db.rebuild_into(VlieDatabase::new());
+        assert_eq!(workspace_bytes(&rebuilt), before);
+        assert_eq!(rebuilt.availability(), AvailabilityLevel::FullSemantic);
+        for id in [FileId::new(0), FileId::new(1)] {
+            let (old, new) = (
+                db.lookup_file(id).unwrap(),
+                rebuilt.lookup_file(id).unwrap(),
+            );
+            assert_eq!(old.content(&db), new.content(&rebuilt));
+            assert_eq!(old.path(&db), new.path(&rebuilt));
+        }
+    }
+
+    /// ADR-0871: each file keeps the durability the VFS last set its text
+    /// at, so a library file stays `HIGH` and an open document `LOW`.
+    #[test]
+    fn a_rebuild_keeps_each_files_durability() {
+        let mut db = VlieDatabase::new();
+        let changes = [
+            (FileId::new(0), "p/Lib.java", Durability::HIGH),
+            (FileId::new(1), "p/Open.java", Durability::MEDIUM),
+        ]
+        .map(|(id, path, durability)| crate::VfsChange::Create {
+            file_id: id,
+            content: Arc::from("class A {}"),
+            language: Language::Java,
+            path: path.into(),
+            durability,
+            undecodable: None,
+        });
+        crate::apply_vfs_changes(&mut db, &changes);
+        crate::apply_vfs_changes(
+            &mut db,
+            &[crate::VfsChange::modify(
+                FileId::new(1),
+                Arc::from("class B {}"),
+                Durability::LOW,
+            )],
+        );
+        let rebuilt = db.rebuild_into(VlieDatabase::new());
+        assert_eq!(
+            rebuilt.file_durability(FileId::new(0)),
+            Some(Durability::HIGH)
+        );
+        assert_eq!(
+            rebuilt.file_durability(FileId::new(1)),
+            Some(Durability::LOW)
+        );
+    }
+
+    /// ADR-0871: the rebuilt database shares no file table with the
+    /// original, so an edit to one never reaches the other.
+    #[test]
+    fn a_rebuilt_database_takes_edits_of_its_own() {
+        let db = database();
+        let mut rebuilt = db.rebuild_into(VlieDatabase::new());
+        let file = rebuilt.lookup_file(FileId::new(0)).unwrap();
+        file.set_content(&mut rebuilt)
+            .to(Arc::from("class Longer {}"));
+        assert_eq!(workspace_bytes(&rebuilt), 27);
+        assert_eq!(workspace_bytes(&db), 22);
+    }
+
+    /// ADR-0871: the database the caller hands in keeps its event callback,
+    /// so a rebuilt database with logs still logs the queries it runs.
+    #[test]
+    fn a_rebuild_keeps_the_event_callback_of_its_target() {
+        let db = database();
+        let logs: Arc<parking_lot::Mutex<Option<Vec<String>>>> =
+            Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
+        let rebuilt = db.rebuild_into(VlieDatabase::with_logs(logs.clone()));
+        workspace_bytes(&rebuilt);
+        let ran = logs.lock().take().unwrap();
+        assert!(
+            ran.iter().any(|event| event.contains("workspace_bytes")),
+            "the rebuilt database logged nothing: {ran:?}"
+        );
+    }
+
+    /// ADR-0871: every singleton handle set on a database is set on its
+    /// rebuild, with the same value.
+    #[test]
+    fn a_rebuild_copies_every_singleton_handle() {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        use smol_str::SmolStr;
+
+        let mut db = database();
+        let file = FileId::new(0);
+        let module = SmolStr::from("m");
+        db.set_classpath(ClasspathInput::new(&db, Arc::from([])));
+        db.set_project_config(ProjectConfig::new(
+            &db,
+            crate::ProjectModel {
+                name: "p".into(),
+                ..Default::default()
+            },
+        ));
+        db.set_language_versions(LanguageVersions::new(
+            &db,
+            BTreeMap::new(),
+            vlie_common::TargetVersions::default(),
+        ));
+        db.set_module_assignments(
+            ModuleAssignments::builder(BTreeMap::from([(file, module.clone())]), BTreeMap::new())
+                .declared_modules(BTreeMap::from([(module.clone(), module.clone())]))
+                .generated_roots(BTreeSet::from([SmolStr::new("out/generated")]))
+                .new(&db),
+        );
+        let test = crate::CompilationId {
+            module: module.clone(),
+            name: SmolStr::new("test"),
+        };
+        db.set_file_compilations(
+            FileCompilations::builder(BTreeMap::new(), BTreeMap::new())
+                .tests(BTreeSet::from([test.clone()]))
+                .jar_releases(BTreeMap::from([(test.clone(), 17)]))
+                .new(&db),
+        );
+        db.set_completion_stats(CompletionStats::new(
+            &db,
+            Arc::new(crate::UsageCounts::default()),
+        ));
+        db.set_classpath_completeness(ClasspathCompleteness::new(&db, BTreeSet::from([file])));
+        db.set_default_build(DefaultBuild::new(&db, BTreeSet::from([file])));
+        db.set_module_placements(ModulePlacements::new(&db, BTreeMap::new()));
+        db.set_source_paths(SourcePaths::new(
+            &db,
+            BTreeMap::new(),
+            Some(vec![module.clone()]),
+            BTreeSet::from([file]),
+        ));
+        db.set_compiler_options(
+            CompilerOptions::builder(
+                BTreeMap::new(),
+                BTreeMap::new(),
+                Arc::default(),
+                BTreeMap::new(),
+                Arc::from([]),
+            )
+            .unpinned_compilations(BTreeSet::from([test.clone()]))
+            .unpinned_modules(BTreeSet::from([module.clone()]))
+            .new(&db),
+        );
+        db.set_external_diagnostics(ExternalDiagnostics::new(&db, Arc::from([]), Arc::from([])));
+        db.set_diagnostics_config(DiagnosticsConfig::new(
+            &db,
+            BTreeSet::from(["J03001".to_string()]),
+            BTreeSet::new(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            false,
+            None,
+            None,
+        ));
+        db.set_extension_set(ExtensionSet::new(
+            &db,
+            Arc::from([]),
+            BTreeSet::from([module.clone()]),
+            BTreeSet::new(),
+        ));
+        db.set_extension_config_files(ExtensionConfigFiles::new(
+            &db,
+            module.clone(),
+            Arc::from([]),
+            Arc::from([]),
+        ));
+
+        let new = db.rebuild_into(VlieDatabase::new());
+        let n = &new;
+        assert!(n.classpath().is_some());
+        assert_eq!(n.project_config().unwrap().config(n).name, "p");
+        assert!(n.workspace_handle().is_some());
+        assert!(n.language_versions().is_some());
+        let assignments = n.module_assignments().unwrap();
+        assert_eq!(assignments.by_file(n).get(&file), Some(&module));
+        assert_eq!(assignments.declared_modules(n).get(&module), Some(&module));
+        assert!(assignments.generated_roots(n).contains("out/generated"));
+        assert!(n.file_compilations().unwrap().tests(n).contains(&test));
+        assert!(n.completion_stats().is_some());
+        assert!(
+            n.classpath_completeness()
+                .unwrap()
+                .incomplete(n)
+                .contains(&file)
+        );
+        assert!(n.default_build().unwrap().unbuilt(n).contains(&file));
+        assert!(n.module_placements().is_some());
+        assert_eq!(
+            n.source_paths().unwrap().default(n).as_deref(),
+            Some(&[module.clone()][..])
+        );
+        let options = n.compiler_options().unwrap();
+        assert!(options.unpinned_compilations(n).contains(&test));
+        assert!(options.unpinned_modules(n).contains(&test.module));
+        assert_eq!(n.file_compilations().unwrap().jar_releases(n)[&test], 17);
+        assert!(n.external_diagnostics().is_some());
+        let config = n.diagnostics_config().unwrap();
+        assert!(config.disabled_rules(n).contains("J03001"));
+        assert!(!config.lint_enabled(n));
+        assert!(n.extension_set().unwrap().enable(n).contains(&module));
+        assert_eq!(n.extension_config_files().unwrap().root(n), &module);
+    }
+
+    /// ADR-0871: every clone of a database counts as an outstanding
+    /// snapshot until it drops.
+    #[test]
+    fn clones_count_as_outstanding_snapshots() {
+        let db = database();
+        assert_eq!(db.outstanding_snapshots(), 0);
+        let snapshot = db.clone();
+        assert_eq!(db.outstanding_snapshots(), 1);
+        drop(snapshot);
+        assert_eq!(db.outstanding_snapshots(), 0);
+    }
+}

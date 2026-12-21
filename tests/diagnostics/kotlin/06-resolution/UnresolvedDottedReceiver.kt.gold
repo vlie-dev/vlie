@@ -1,0 +1,7 @@
+## Source
+fun f(): Int = nothere.length
+            // ^^^^^^^ K06004
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'nothere'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  1:16..1:23    "nothere"

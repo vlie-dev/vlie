@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=2e062731b7d6c607 compiler.err.expected3@2:44 compiler.err.expected3@2:45
+class Foo { void bar(int x) { switch (x) { @Annotate } } }
+                                        // ^ J01042 annotation-in-switch-body
+
+## Diagnostics
+  (count: 1)
+J01042    JUnexpectedInSwitchBody              This token cannot appear directly in a switch body. Use 'case' or 'default' labels.  2:44..2:45    "@"

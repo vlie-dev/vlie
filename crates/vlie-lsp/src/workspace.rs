@@ -1,0 +1,540 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Workspace folders, editor settings and file operations (ADR-0445,
+//! SPC-0266).
+//!
+//! The server keeps its workspace model equal to the editor's: folders come
+//! and go at runtime (REQ-9862), editor settings are read per folder and
+//! applied to every later result (REQ-9863, REQ-9864), and files the editor
+//! creates, renames or deletes reach the VFS at once, before the watcher
+//! reports them (REQ-9868). A key `.vlie.toml` sets wins over the editor's
+//! setting, because the project's own configuration is what every editor and
+//! `vlie check` share; the editor settings below are the ones `.vlie.toml`
+//! has no key for.
+
+mod file_ops;
+mod settings;
+
+use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use gen_lsp_types::{
+    DeleteFilesParams, DidChangeConfigurationNotification, DidChangeWatchedFilesNotification,
+    DidChangeWorkspaceFoldersNotification, DidCreateFilesNotification, DidDeleteFilesNotification,
+    DidRenameFilesNotification, FileChangeType, RenameFilesParams, Uri, WillCreateFilesRequest,
+    WillDeleteFilesRequest, WillRenameFilesRequest, WorkspaceOptions,
+};
+use serde_json::{Value, json};
+use vlie_common::ContentHash;
+use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
+
+use crate::router::Router;
+use crate::server::ServerState;
+use crate::uri;
+use crate::window::{self, SyncAccepted};
+
+use self::file_ops::{file_moves, moved_files_edit, will_create};
+pub use self::file_ops::{new_file_text, package_of};
+pub use self::settings::{
+    EditorSettings, SETTINGS, Setting, SettingKind, SyncMode, request_configuration,
+    settings_schema,
+};
+use self::settings::{SettingsArrived, apply_settings};
+
+/// The workspace capabilities the `initialize` result advertises: folder
+/// change notifications, and the file operations for Java and Kotlin files
+/// and for directories.
+pub fn options() -> WorkspaceOptions {
+    let filters = json!([
+        {"pattern": {"glob": "**/*.{java,kt,kts}", "matches": "file"}},
+        {"pattern": {"glob": "**/*", "matches": "folder"}}
+    ]);
+    serde_json::from_value(json!({
+        "workspaceFolders": {"supported": true, "changeNotifications": true},
+        "fileOperations": {
+            "didCreate": {"filters": filters},
+            "didRename": {"filters": filters},
+            "didDelete": {"filters": filters},
+            "willCreate": {"filters": [{"pattern": {"glob": "**/*.{java,kt,kts}", "matches": "file"}}]},
+            "willRename": {"filters": filters},
+            "willDelete": {"filters": filters}
+        }
+    }))
+    .unwrap_or_default()
+}
+
+/// The deepest workspace folder among `roots` that holds `path`.
+pub(crate) fn folder_holding(roots: &[PathBuf], path: &Path) -> Option<PathBuf> {
+    roots
+        .iter()
+        .filter(|root| path.starts_with(root))
+        .max_by_key(|root| root.components().count())
+        .cloned()
+}
+
+pub(crate) use crate::watch::register_watchers;
+
+/// Take `changes`, each a path and what happened to it, from the client's
+/// watchers or the server's own: a build file asks to sync, the
+/// configuration reloads, and a source or a directory of sources syncs.
+pub(crate) fn files_changed(
+    state: &mut ServerState,
+    changes: impl IntoIterator<Item = (PathBuf, ChangeKind)>,
+) {
+    let events = changes
+        .into_iter()
+        .map(|(path, kind)| vlie_vfs::RawFileEvent { path, kind })
+        .collect();
+    let mut sources = Vec::new();
+    for vlie_vfs::RawFileEvent { path, kind } in vlie_vfs::coalesce(events) {
+        if is_build_file(&path) {
+            let Some(root) = folder_holding(&state.roots, &path) else {
+                continue;
+            };
+            if !state.is_folder_trusted(&root) {
+                let refusal = vlie_project::untrusted_refusal(&root);
+                window::log_error(
+                    &state.client,
+                    format!("project sync of {} refused: {refusal}", root.display()),
+                );
+                continue;
+            }
+            // A sync runs when the user asks, or at once when they opted
+            // into it (REQ-9824).
+            match state.settings.sync {
+                SyncMode::Automatic => {
+                    let _ = state.client.emit(SyncAccepted(root));
+                }
+                SyncMode::Ask => {
+                    let text = std::fs::read_to_string(&path).unwrap_or_default();
+                    window::ask_to_sync(state, path, ContentHash::of(&text));
+                }
+            }
+            continue;
+        }
+        if path
+            .file_name()
+            .is_some_and(|name| name == vlie_project::CONFIG_FILE_NAME)
+        {
+            // The server reads the first folder's configuration only
+            // (#766), so any `.vlie.toml` event loads it again; an
+            // unchanged one costs the read and nothing else (REQ-9950).
+            if let Some(root) = state.roots.first().cloned()
+                && state.apply_project_config(&root)
+            {
+                crate::delivery::configuration_changed(state);
+            }
+            continue;
+        }
+        if crate::watch::is_extension_config(state, &path) {
+            crate::watch::reload_extension_config(state);
+            continue;
+        }
+        // A watcher reports a created or deleted directory as one event
+        // for the directory (BUG-0940).
+        sources.push((path, kind));
+    }
+    crate::disk_sync::sync_paths(state, sources);
+}
+
+fn is_source(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|e| e.to_str()),
+        Some("java" | "kt" | "kts")
+    )
+}
+
+fn is_build_file(path: &Path) -> bool {
+    matches!(
+        path.file_name().and_then(|n| n.to_str()),
+        Some(
+            "build.gradle"
+                | "build.gradle.kts"
+                | "settings.gradle"
+                | "settings.gradle.kts"
+                | "pom.xml"
+        )
+    )
+}
+
+fn file_language(path: &Path) -> FileLanguage {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("java") => FileLanguage::Java,
+        Some("kt") => FileLanguage::Kotlin,
+        Some("kts") => FileLanguage::KotlinScript,
+        _ => FileLanguage::Unknown,
+    }
+}
+
+/// Whether the editor holds the file at `path` open. The open documents are
+/// keyed by the path the editor gave, and a watcher or the VFS may name the
+/// same file by another, such as its canonical path through a symbolic link,
+/// so the file is matched by the identity the VFS gives it too.
+fn is_open(state: &ServerState, path: &Path) -> bool {
+    state.open.contains_key(path)
+        || state
+            .vfs
+            .lookup(path)
+            .is_some_and(|file| state.open.values().any(|document| document.file == file))
+}
+
+/// Bring the source file at `path` into the workspace from disk, or take it
+/// out when it no longer exists. An open document keeps its editor text.
+pub(crate) fn sync_source(state: &mut ServerState, path: &Path, kind: ChangeKind) {
+    if !is_source(path) || is_open(state, path) {
+        return;
+    }
+    state.synced_from_disk(path);
+    let change = match kind {
+        ChangeKind::Deleted => {
+            let Some(file) = state.vfs.lookup(path) else {
+                return;
+            };
+            if state.vfs.is_deleted(file) {
+                return;
+            }
+            state.vfs.mark_deleted(file);
+            ValidatedChange {
+                file,
+                new_content: Arc::from(""),
+                new_hash: ContentHash::UNKNOWN,
+                kind,
+                language: file_language(path),
+                path: vlie_common::logical_path(state.vfs.file_path(file)),
+                durability: FileDurability::Medium,
+                undecodable: None,
+            }
+        }
+        _ => {
+            let was_deleted = state
+                .vfs
+                .lookup(path)
+                .is_some_and(|file| state.vfs.is_deleted(file));
+            let file = state.vfs.intern_file(path, file_language(path));
+            // The VFS decodes the file with its source root's encoding, as
+            // the workspace scan read it (REQ-8268).
+            if state.vfs.load_file(file).is_err() {
+                return;
+            }
+            let ids = state.vfs.ids_of(file);
+            let missing = state.missing_from_db_or_workspace(&ids);
+            let effective_kind = if was_deleted || missing {
+                ChangeKind::Created
+            } else {
+                kind
+            };
+            ValidatedChange {
+                file,
+                new_hash: state.vfs.content_hash(file),
+                new_content: state.vfs.content(file),
+                kind: effective_kind,
+                language: file_language(path),
+                path: vlie_common::logical_path(state.vfs.file_path(file)),
+                durability: FileDurability::Medium,
+                undecodable: state.vfs.undecodable(file),
+            }
+        }
+    };
+    let summary = if change.kind == ChangeKind::Created
+        && state.db.lookup_file(change.file).is_none()
+    {
+        state.internal_change();
+        state.before_db_mutation();
+        vlie_workspace::apply_validated_changes(
+            &mut state.db,
+            &mut state.vfs,
+            &state.layout,
+            vec![change],
+        )
+    } else {
+        let pending = vlie_workspace::PendingChanges::prepare(&state.db, &state.vfs, vec![change]);
+        if !pending.writes(&state.db) {
+            return;
+        }
+        state.internal_change();
+        state.before_db_mutation();
+        pending.apply(&mut state.db, &state.vfs, &state.layout)
+    };
+    for file in summary.added {
+        state.usages.track(&state.vfs, file);
+    }
+    crate::delivery::files_changed(state);
+}
+
+/// Read every source a close or a disk change brought up to date while
+/// indexing read the workspace from the disk again, unless the editor holds
+/// it open, because installing the scan put back the read it made before:
+/// a file saved and closed gets its saved text, and one deleted leaves the
+/// workspace again (REQ-8799, REQ-8800).
+pub(crate) fn resync_after_indexing(state: &mut ServerState) {
+    let mut paths: Vec<PathBuf> = state.synced_while_indexing.drain().collect();
+    paths.sort();
+    for path in paths {
+        // A path whose existence can't be read is left as the scan read it,
+        // because a failed read never deletes a live file (REQ-8799).
+        let kind = match path.try_exists() {
+            Ok(false) => ChangeKind::Deleted,
+            Ok(true) | Err(_) => ChangeKind::Modified,
+        };
+        sync_source(state, &path, kind);
+    }
+}
+
+/// Bring every source file a change to `path` affects into line with the
+/// disk: the change names a file or a whole directory, as a file watcher, a
+/// file operation or a rename reports it.
+fn sync_path(state: &mut ServerState, path: &Path, kind: ChangeKind) {
+    for source in affected_sources(state, path, kind) {
+        sync_source(state, &source, kind);
+    }
+}
+
+/// The source files a change of `kind` to `path` affects. A deleted file or
+/// directory is gone from the disk, so the VFS names what it held, by its
+/// canonical path; a created one is read from the disk; a modified
+/// directory changes no file's text.
+fn affected_sources(state: &ServerState, path: &Path, kind: ChangeKind) -> Vec<PathBuf> {
+    match kind {
+        ChangeKind::Deleted => {
+            let path = Vfs::canonical_path(path);
+            state
+                .vfs
+                .all_files()
+                .map(|id| state.vfs.file_path(id).to_path_buf())
+                .filter(|p| p.starts_with(&path))
+                .collect()
+        }
+        ChangeKind::Created => sources_under(path),
+        _ if path.is_dir() => Vec::new(),
+        _ => vec![path.to_path_buf()],
+    }
+}
+
+/// Every source file under `path`, when it is a directory, or `path`.
+fn sources_under(path: &Path) -> Vec<PathBuf> {
+    if path.is_dir() {
+        walk(path)
+    } else {
+        vec![path.to_path_buf()]
+    }
+}
+
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(walk(&path));
+        } else if is_source(&path) {
+            out.push(path);
+        }
+    }
+    out
+}
+
+fn path_of(uri: &Uri) -> Option<PathBuf> {
+    uri::to_path(uri)
+}
+
+/// Register the workspace handlers.
+pub fn register(router: &mut Router<ServerState>) {
+    router
+        .notification::<DidChangeWorkspaceFoldersNotification>(|state, params| {
+            let removed: Vec<PathBuf> = params
+                .event
+                .removed
+                .iter()
+                .filter_map(|f| path_of(&f.uri))
+                .collect();
+            state.roots.retain(|root| !removed.contains(root));
+            for folder in &params.event.added {
+                if let Some(path) = path_of(&folder.uri)
+                    && !state.roots.contains(&path)
+                {
+                    state.roots.push(path);
+                }
+            }
+            // A removed folder's files leave the database, and an added
+            // folder is indexed in the background (REQ-9862).
+            state.reload();
+            request_configuration(state);
+            register_watchers(state);
+            ControlFlow::Continue(())
+        })
+        .notification::<DidChangeConfigurationNotification>(|state, params| {
+            if state.client.filter().negotiated().configuration {
+                request_configuration(state);
+            } else {
+                let section = params.settings.get("vlie").cloned().unwrap_or(Value::Null);
+                apply_settings(state, EditorSettings::from_sections(&[section]));
+            }
+            ControlFlow::Continue(())
+        })
+        .event::<SettingsArrived>(|state, SettingsArrived(sections)| {
+            apply_settings(state, EditorSettings::from_sections(&sections));
+            ControlFlow::Continue(())
+        })
+        .notification::<DidCreateFilesNotification>(|state, params| {
+            for file in params.files {
+                if let Some(path) = path_of(&file.uri) {
+                    sync_path(state, &path, ChangeKind::Created);
+                }
+            }
+            ControlFlow::Continue(())
+        })
+        .notification::<DidDeleteFilesNotification>(|state, params: DeleteFilesParams| {
+            for file in params.files {
+                if let Some(path) = path_of(&file.uri) {
+                    sync_path(state, &path, ChangeKind::Deleted);
+                }
+            }
+            ControlFlow::Continue(())
+        })
+        .notification::<DidRenameFilesNotification>(|state, params: RenameFilesParams| {
+            for file in params.files {
+                let (Some(old), Some(new)) = (path_of(&file.old_uri), path_of(&file.new_uri))
+                else {
+                    continue;
+                };
+                sync_path(state, &old, ChangeKind::Deleted);
+                sync_path(state, &new, ChangeKind::Created);
+            }
+            ControlFlow::Continue(())
+        })
+        .notification::<DidChangeWatchedFilesNotification>(|state, params| {
+            let changes = params.changes.into_iter().filter_map(|change| {
+                let kind = match change.kind {
+                    FileChangeType::Created => ChangeKind::Created,
+                    FileChangeType::Deleted => ChangeKind::Deleted,
+                    _ => ChangeKind::Modified,
+                };
+                path_of(&change.uri).map(|path| (path, kind))
+            });
+            files_changed(state, changes);
+            ControlFlow::Continue(())
+        })
+        .request::<WillCreateFilesRequest, _>(|state, params| {
+            std::future::ready(Ok(will_create(state, params)))
+        })
+        // A renamed or moved file renames its type or changes its package
+        // (REQ-9865, REQ-9866); an edit that can't be made whole is none,
+        // and the move goes ahead. The client applies the edit once, as the
+        // file moves, so a change during the run runs it again, and a
+        // failure answers an error instead of an empty edit. Each run reads
+        // the moved files and the edit context from the workspace as it
+        // stands then, so a run after a reload names the files by their new
+        // ids, once the workspace is indexed again.
+        .request::<WillRenameFilesRequest, _>(|state, params| {
+            crate::executor::on_snapshot_to_completion::<WillRenameFilesRequest, _, _, _>(
+                state,
+                move |state: &ServerState| {
+                    let moves = file_moves(state, &params).unwrap_or_default();
+                    let cx = crate::edits::EditContext::of(state);
+                    move |db: &vlie_salsa::VlieDatabase| moved_files_edit(db, &moves, &cx)
+                },
+            )
+        })
+        // Deleting a file needs no edit of other files (REQ-9869).
+        .request::<WillDeleteFilesRequest, _>(|_, _| std::future::ready(Ok(None)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_belongs_to_its_deepest_folder() {
+        let roots = [PathBuf::from("/w"), PathBuf::from("/w/app")];
+        assert_eq!(
+            folder_holding(&roots, Path::new("/w/app/build.gradle")),
+            Some(PathBuf::from("/w/app"))
+        );
+        assert_eq!(
+            folder_holding(&roots, Path::new("/w/pom.xml")),
+            Some(PathBuf::from("/w"))
+        );
+        assert_eq!(folder_holding(&roots, Path::new("/x/pom.xml")), None);
+    }
+
+    #[test]
+    fn build_files_and_sources_are_told_apart() {
+        assert!(is_build_file(Path::new("/w/app/build.gradle.kts")));
+        assert!(is_build_file(Path::new("/w/pom.xml")));
+        assert!(!is_build_file(Path::new("/w/App.java")));
+        assert!(is_source(Path::new("/w/App.kt")));
+    }
+
+    /// REQ-8796: a duplicate Modified event for an unchanged closed file
+    /// writes nothing across its views, advances no `internal_changes`,
+    /// records no snapshot-guard breach at 17 snapshots, and leaves a queued
+    /// request's snapshot intact so it completes without cancellation.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_duplicate_modified_event_neither_breaches_nor_cancels_a_queued_request() {
+        use salsa::Setter;
+        use vlie_salsa::Db;
+
+        let workspace = tempfile::tempdir().unwrap();
+        let path = workspace.path().join("A.java");
+        std::fs::write(&path, "class A {}\n").unwrap();
+
+        let mut state = ServerState::for_test();
+        vlie_workspace::bootstrap_workspace(&mut state.db, &mut state.vfs, workspace.path());
+        let primary = state.vfs.lookup(&path).unwrap();
+        let view = state.vfs.add_view(primary);
+        vlie_salsa::apply_vfs_changes(
+            &mut state.db,
+            &[vlie_salsa::VfsChange::create(
+                view,
+                Arc::from("class A {}\n"),
+                vlie_common::Language::Java,
+                path.to_string_lossy().as_ref().into(),
+                salsa::Durability::MEDIUM,
+            )],
+        );
+        let input = state.db.workspace().unwrap();
+        let mut files = input.files(&state.db).to_vec();
+        files.push(view);
+        input.set_files(&mut state.db).to(files.into());
+
+        let (runtime, release) = crate::executor::tests::occupied();
+        let held: Vec<_> = (0..crate::guard::MAX_OUTSTANDING_SNAPSHOTS)
+            .map(|_| state.snapshot())
+            .collect();
+        let queued = crate::executor::start_on(
+            &runtime,
+            state.snapshot(),
+            move |db: &vlie_salsa::VlieDatabase| {
+                db.lookup_file(primary).unwrap().content(db).to_string()
+            },
+            &mut state.snapshots,
+            crate::executor::Lease::default(),
+        );
+        assert_eq!(state.db.outstanding_snapshots(), 17);
+
+        let internal_before = state.internal_changes;
+        sync_source(&mut state, &path, ChangeKind::Modified);
+
+        assert_eq!(
+            state.internal_changes, internal_before,
+            "an unchanged closed file must not advance internal_changes"
+        );
+        let _ = release.send(());
+        let outcome = queued.await;
+        assert!(
+            matches!(outcome, crate::executor::Run::Done(ref text) if text == "class A {}\n"),
+            "a duplicate Modified event must not shed or cancel a queued request"
+        );
+        let next = state.snapshots.breach(std::time::Instant::now());
+        assert_eq!(
+            next.breaches_in_window, 1,
+            "a duplicate Modified event must not trip the snapshot guard"
+        );
+        drop(held);
+        runtime.shutdown_background();
+    }
+}

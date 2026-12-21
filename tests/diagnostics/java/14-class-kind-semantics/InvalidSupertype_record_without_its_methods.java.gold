@@ -1,0 +1,9 @@
+## Source
+//! tests: J14021 class-extends-record-without-its-methods
+//! verdict: javac 25.0.5 reject h=72f048323e949444 compiler.err.invalid.supertype.record@3:1
+class Tuple extends Record {}
+//~^ J14021 class-extends-record-without-its-methods
+
+## Diagnostics
+  (count: 1)
+J14021    JInvalidSupertype                    'Record' is extended only implicitly, by record declarations. Declare one instead, or extend another class.  3:1..3:6      "class"

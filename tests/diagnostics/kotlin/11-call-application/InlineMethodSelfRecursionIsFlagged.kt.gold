@@ -1,0 +1,11 @@
+## Source
+class C {
+    inline fun loop() {
+        loop()
+     // ^^^^^^ K11001
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K11001    KRecursionInInline                   An 'inline' function cannot call itself recursively. Remove 'inline', or restructure the recursion.  3:9..3:15     "loop()"

@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=a3dd22eb07c4f979 compiler.err.module.decl.sb.in.module-info.java@2:1 compiler.err.expected@2:13
+module foo { @Bar requires java.base; }
+          // ^ J01039 annotation-on-directive
+//~^^ J25033
+
+## Diagnostics
+  (count: 2)
+J25033    ModuleDeclarationOutsideModuleInfo   A module declaration belongs in a file named 'module-info.java'. Move it there.  2:1..2:7      "module"
+J01039    JUnexpectedInModule                  This token cannot appear in a module declaration. Use a valid module directive.  2:14..2:15    "@"
+          reported  2:13

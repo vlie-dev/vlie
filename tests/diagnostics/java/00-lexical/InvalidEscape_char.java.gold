@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=30c132f7573851e6 compiler.err.illegal.esc.char@2:22
+class A { char c = '\z'; }
+                // ^^^^ J00006 unknown-escape-in-char-literal
+
+## Diagnostics
+  (count: 1)
+J00006    JInvalidEscape                       Not a valid Java escape sequence. Use \n, \t, \r, \\, \", \', \b, \f, \s, \0, \uXXXX, or an octal escape.  2:20..2:24    "'\z'"

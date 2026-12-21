@@ -1,0 +1,66 @@
+## Source
+()[]{}.,;@
+
+## Diagnostics
+  (count: 9)
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:1..1:2      "("
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:2..1:3      ")"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:3..1:4      "["
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:4..1:5      "]"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:5..1:6      "{"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:6..1:7      "}"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:7..1:8      "."
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:8..1:9      ","
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:10..1:11    "@"
+
+## Lexer
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+DOT                          1  "."
+COMMA                        1  ","
+SEMICOLON                    1  ";"
+AT                           1  "@"
+
+## CST
+KT_SOURCE_FILE
+  ERROR
+    L_PAREN "("
+  ERROR
+    R_PAREN ")"
+  ERROR
+    L_BRACKET "["
+  ERROR
+    R_BRACKET "]"
+  ERROR
+    L_BRACE "{"
+  ERROR
+    R_BRACE "}"
+  ERROR
+    DOT "."
+  ERROR
+    COMMA ","
+  SEMICOLON ";"
+  ERROR
+    AT "@"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

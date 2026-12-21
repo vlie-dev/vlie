@@ -1,0 +1,9 @@
+## Source
+class C {
+    operator fun compareTo(o: C): Unit {}
+                               // ^^^^ K18003
+}
+
+## Diagnostics
+  (count: 1)
+K18003    KCompareToOperatorReturnsInt         Operator 'compareTo' must return 'Int', not 'Unit'. Change the declared return type to 'Int'.  2:35..2:39    "Unit"

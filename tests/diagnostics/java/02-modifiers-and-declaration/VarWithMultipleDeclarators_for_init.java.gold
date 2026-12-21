@@ -1,0 +1,15 @@
+## Source
+//! tests: J02001 for-init-declarators
+//! verdict: javac 25.0.5 reject h=e77512089feed16e compiler.err.restricted.type.not.allowed.compound@5:14
+class C {
+    void m() {
+        for (var i = 0, j = 10; i < j; i++) {
+            //~^ J02001 for-init-declarators
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J02001    JVarWithMultipleDeclarators          'var' can declare only one variable. Split this into separate declarations, e.g. 'var x = 1; var y = 2;'.  5:14..5:17    "var"
+          reported  5:31

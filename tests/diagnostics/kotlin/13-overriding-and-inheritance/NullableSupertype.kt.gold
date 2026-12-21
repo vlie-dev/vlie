@@ -1,0 +1,9 @@
+## Source
+interface Marker
+
+class Widget : Marker?
+            // ^^^^^^^ K13002
+
+## Diagnostics
+  (count: 1)
+K13002    KSupertypeListError                  Invalid supertype 'Marker?': a nullable type cannot be a supertype.  3:16..3:23    "Marker?"

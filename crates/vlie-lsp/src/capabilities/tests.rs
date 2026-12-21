@@ -1,0 +1,210 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use super::*;
+use serde_json::json;
+
+fn filtered(capabilities: Option<Value>, method: &str, mut message: Value) -> Value {
+    let filter = CapabilityFilter::new();
+    if let Some(capabilities) = capabilities {
+        filter.set_client(capabilities);
+    }
+    filter.apply(method, &mut message);
+    message
+}
+
+/// REQ-9819: a client that declares nothing gets no gated property.
+#[test]
+fn a_client_that_declares_nothing_gets_no_gated_form() {
+    let diagnostics = filtered(
+        None,
+        "textDocument/publishDiagnostics",
+        json!({"uri": "file:///A.java", "diagnostics": [{
+            "range": {}, "message": "m", "tags": [1], "data": 7,
+            "codeDescription": {"href": "https://x"},
+            "relatedInformation": []
+        }]}),
+    );
+    assert_eq!(
+        diagnostics["diagnostics"][0],
+        json!({"range": {}, "message": "m"})
+    );
+
+    let completion = filtered(
+        None,
+        "textDocument/completion",
+        json!([{
+            "label": "f", "deprecated": true, "tags": [1],
+            "labelDetails": {"detail": "()"},
+            "documentation": {"kind": "markdown", "value": "*x*"},
+            "textEdit": {"newText": "f", "insert": {"i": 0}, "replace": {"r": 0}}
+        }]),
+    );
+    assert_eq!(
+        completion[0],
+        json!({
+            "label": "f",
+            "documentation": {"kind": "plaintext", "value": "*x*"},
+            "textEdit": {"newText": "f", "range": {"r": 0}}
+        })
+    );
+
+    let edit = filtered(
+        None,
+        "textDocument/rename",
+        json!({"documentChanges": [
+            {"textDocument": {"uri": "file:///A.java", "version": 1}, "edits": [{"newText": "x"}]},
+            {"kind": "create", "uri": "file:///B.java"}
+        ]}),
+    );
+    assert_eq!(
+        edit,
+        json!({"changes": {"file:///A.java": [{"newText": "x"}]}})
+    );
+
+    let actions = filtered(
+        None,
+        "textDocument/codeAction",
+        json!([
+            {"title": "fix", "kind": "quickfix", "command": {"title": "fix", "command": "vlie.fix"}},
+            {"title": "edit only", "kind": "quickfix", "edit": {}}
+        ]),
+    );
+    assert_eq!(actions, json!([{"title": "fix", "command": "vlie.fix"}]));
+
+    // ADR-0460: Markdown, and kinds past the 3.0 baseline.
+    let hover = filtered(
+        None,
+        "textDocument/hover",
+        json!({"contents": {"kind": "markdown", "value": "`x`"}}),
+    );
+    assert_eq!(hover["contents"]["kind"], "plaintext");
+    let help = filtered(
+        None,
+        "textDocument/signatureHelp",
+        json!({"signatures": [{
+            "label": "f(x)",
+            "documentation": {"kind": "markdown", "value": "*f*"},
+            "parameters": [{"label": "x", "documentation": {"kind": "markdown", "value": "*x*"}}]
+        }]}),
+    );
+    assert_eq!(help["signatures"][0]["documentation"]["kind"], "plaintext");
+    assert_eq!(
+        help["signatures"][0]["parameters"][0]["documentation"]["kind"],
+        "plaintext"
+    );
+    let symbols = filtered(
+        None,
+        "textDocument/documentSymbol",
+        json!([{"name": "T", "kind": 26, "range": {}, "selectionRange": {}, "children": [
+            {"name": "E", "kind": 22, "range": {}, "selectionRange": {}}
+        ]}]),
+    );
+    assert_eq!(symbols[0]["kind"], 5, "a type parameter reads as a class");
+    assert_eq!(
+        symbols[0]["children"][0]["kind"], 8,
+        "an enum member as a field"
+    );
+    let items = filtered(
+        None,
+        "textDocument/completion",
+        json!([{"label": "x", "kind": 21}]),
+    );
+    assert_eq!(items[0]["kind"], 6, "a constant reads as a variable");
+}
+
+/// ADR-0460: a kind the client lists passes unchanged, and one it
+/// lacks falls to the nearest one it lists.
+#[test]
+fn a_kind_falls_back_only_where_the_client_lacks_it() {
+    let capabilities = json!({"textDocument": {
+        "documentSymbol": {"symbolKind": {"valueSet": [5, 26]}},
+        "completion": {"completionItemKind": {"valueSet": [6, 21]}}
+    }});
+    let symbols = filtered(
+        Some(capabilities.clone()),
+        "textDocument/documentSymbol",
+        json!([{"name": "T", "kind": 26, "range": {}, "selectionRange": {}},
+               {"name": "O", "kind": 19, "range": {}, "selectionRange": {}}]),
+    );
+    assert_eq!(symbols[0]["kind"], 26);
+    assert_eq!(symbols[1]["kind"], 5);
+    let items = filtered(
+        Some(capabilities),
+        "textDocument/completion",
+        json!([{"label": "c", "kind": 21}]),
+    );
+    assert_eq!(items[0]["kind"], 21);
+}
+
+/// REQ-9820: a client that takes the deprecated tag gets the tag, not
+/// the deprecated `deprecated` property.
+#[test]
+fn the_current_form_wins_where_the_client_supports_it() {
+    let capabilities = json!({"textDocument": {"completion": {"completionItem": {
+        "tagSupport": {"valueSet": [1]}, "deprecatedSupport": true
+    }}}});
+    let completion = filtered(
+        Some(capabilities),
+        "textDocument/completion",
+        json!({"isIncomplete": false, "items": [{"label": "f", "deprecated": true}]}),
+    );
+    assert_eq!(completion["items"][0], json!({"label": "f", "tags": [1]}));
+}
+
+/// REQ-9925: an action's diagnostic takes the gating of the path the
+/// client was sent it by, so it equals the one the client holds.
+#[test]
+fn an_action_diagnostic_is_gated_as_its_delivery() {
+    let action = json!([{"title": "t", "diagnostics": [{
+        "message": "m", "tags": [1], "codeDescription": {"href": "h"}
+    }]}]);
+    let literals = json!({"codeActionLiteralSupport": {}});
+    let push = json!({"textDocument": {
+        "codeAction": literals,
+        "publishDiagnostics": {"codeDescriptionSupport": true}
+    }});
+    let pushed = filtered(Some(push), "textDocument/codeAction", action.clone());
+    assert_eq!(
+        pushed[0]["diagnostics"][0],
+        json!({"message": "m", "codeDescription": {"href": "h"}})
+    );
+    let pull = json!({"textDocument": {
+        "codeAction": literals,
+        "publishDiagnostics": {"codeDescriptionSupport": true},
+        "diagnostic": {"tagSupport": {"valueSet": [1]}}
+    }});
+    let pulled = filtered(Some(pull), "textDocument/codeAction", action);
+    assert_eq!(
+        pulled[0]["diagnostics"][0],
+        json!({"message": "m", "tags": [1]})
+    );
+}
+
+#[test]
+fn declared_forms_pass_unchanged() {
+    let capabilities = json!({
+        "textDocument": {"publishDiagnostics": {
+            "relatedInformation": true, "tagSupport": {"valueSet": [1, 2]},
+            "codeDescriptionSupport": true, "dataSupport": true
+        }},
+        "workspace": {"workspaceEdit": {"documentChanges": true}}
+    });
+    let message = json!({"uri": "u", "diagnostics": [{
+        "message": "m", "tags": [2], "data": 1,
+        "codeDescription": {"href": "h"}, "relatedInformation": []
+    }]});
+    assert_eq!(
+        filtered(
+            Some(capabilities.clone()),
+            "textDocument/publishDiagnostics",
+            message.clone()
+        ),
+        message
+    );
+    let edit = json!({"documentChanges": [{"kind": "create", "uri": "u"}]});
+    assert_eq!(
+        filtered(Some(capabilities), "textDocument/rename", edit.clone()),
+        edit
+    );
+}

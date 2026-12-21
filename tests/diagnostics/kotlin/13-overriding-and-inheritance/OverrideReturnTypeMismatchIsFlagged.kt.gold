@@ -1,0 +1,17 @@
+## Source
+open class Animal
+open class Dog : Animal()
+open class Cat : Animal()
+
+abstract class Shelter {
+    abstract fun adopt(): Dog
+}
+
+abstract class CatShelter : Shelter() {
+    abstract override fun adopt(): Cat
+                       // ^^^^^ K13007
+}
+
+## Diagnostics
+  (count: 1)
+K13007    KOverrideReturnTypeMismatch          Return type of 'adopt' is not a subtype of the overridden member's return type. Make it conform to the overridden member.  10:27..10:32  "adopt"

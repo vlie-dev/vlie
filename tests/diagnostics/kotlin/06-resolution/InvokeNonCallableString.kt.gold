@@ -1,0 +1,9 @@
+## Source
+fun f(s: String) {
+    s()
+ // ^^^ K06007
+}
+
+## Diagnostics
+  (count: 1)
+K06007    KFunctionExpected                    Expression 's' of type 'String' cannot be invoked as a function — no 'invoke()' operator is found. Remove the call parentheses, or provide an 'invoke' operator.  2:5..2:8      "s()"

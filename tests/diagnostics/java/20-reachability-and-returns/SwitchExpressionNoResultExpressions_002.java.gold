@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f182397586303ddf compiler.err.switch.expression.no.result.expressions@2:38
+class T { int g(int y, E e) { return switch (y) { case 1 -> throw e; case 2 -> throw e; default -> throw e; }; } } class E extends RuntimeException {}
+                                  // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ J20007 every-arm-throws
+
+## Diagnostics
+  (count: 1)
+J20007    SwitchExpressionNoResultExpressions  This switch expression has no result value — every arm throws. Make at least one arm 'yield' a value.  2:38..2:110   "switch (y) { case 1 -> throw e; case 2 -> throw e; default -> throw e; }"

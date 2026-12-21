@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=1e47813a3ce618bd compiler.err.abstract.cant.be.accessed.directly(-,kindname.method)@2:88
+abstract class A { abstract String g(); } class B extends A { String g() { return super.g(); } }
+                                                                               // ^^^^^^^^^ J07005 abstract-superclass-method
+
+## Diagnostics
+  (count: 1)
+J07005    AbstractMemberAccessedDirectly       Abstract method 'g' cannot be accessed directly through 'super' — there is no implementation to call. Call a concrete implementation instead.  2:83..2:92    "super.g()"
+          reported  2:88

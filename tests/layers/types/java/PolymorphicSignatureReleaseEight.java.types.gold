@@ -1,0 +1,17 @@
+## Source
+//! release: 8
+//! verdict: javac 25.0.5 accept h=54ad670e2d64d586 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0
+import java.lang.invoke.MethodHandle;
+
+class PolymorphicSignatureReleaseEight {
+    long read(MethodHandle handle) throws Throwable {
+        return (long) handle.invokeExact();
+    }
+}
+
+## Inference: PolymorphicSignatureReleaseEight.read
+  350..357    " handle"             Path                MethodHandle!
+  350..371    " handle.invokeExact()"  Call                Long
+  343..371    " (long) handle.invokeExact()"  Cast                Long
+  328..372    ""                    Return              Nothing
+  326..378    " {"                  Block               Unit

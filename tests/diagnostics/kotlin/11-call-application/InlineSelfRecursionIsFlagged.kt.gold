@@ -1,0 +1,9 @@
+## Source
+inline fun f() {
+    f()
+ // ^^^ K11001
+}
+
+## Diagnostics
+  (count: 1)
+K11001    KRecursionInInline                   An 'inline' function cannot call itself recursively. Remove 'inline', or restructure the recursion.  2:5..2:8      "f()"

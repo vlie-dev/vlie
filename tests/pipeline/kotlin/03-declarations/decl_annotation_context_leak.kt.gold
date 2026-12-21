@@ -1,0 +1,378 @@
+## Source
+// Regression: annotation arg parsing leaked KUnexpectedInAnnotationArgument into
+// subsequent tokens, causing false K01031 on things like `private set`, `get()`, etc.
+
+var test7
+    @Suppress(
+        "UNUSED_VARIABLE"
+    )
+    get() = 42
+
+var test9 = 42; private set
+
+var test10 = 42
+    private set
+
+var test11 = 42
+    @Suppress(
+        "UNUSED_VARIABLE"
+    )
+    set(value) { field = value }
+
+@Suppress("X")
+class C {
+    @Suppress("Y")
+    val x = 1
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+LINE_COMMENT                81  "// Regression: annotation arg parsing leaked KUnexpectedInAnnotationArgument into"
+NEWLINE                      1  "\n"
+LINE_COMMENT                86  "// subsequent tokens, causing false K01031 on things like `private set`, `get()`, etc."
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_VAR_KW                    3  "var"
+WHITESPACE                   1  " "
+IDENT                        5  "test7"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+AT                           1  "@"
+IDENT                        8  "Suppress"
+L_PAREN                      1  "("
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART        15  "UNUSED_VARIABLE"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        3  "get"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "42"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_VAR_KW                    3  "var"
+WHITESPACE                   1  " "
+IDENT                        5  "test9"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "42"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+IDENT                        7  "private"
+WHITESPACE                   1  " "
+IDENT                        3  "set"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_VAR_KW                    3  "var"
+WHITESPACE                   1  " "
+IDENT                        6  "test10"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "42"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        7  "private"
+WHITESPACE                   1  " "
+IDENT                        3  "set"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_VAR_KW                    3  "var"
+WHITESPACE                   1  " "
+IDENT                        6  "test11"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  2  "42"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+AT                           1  "@"
+IDENT                        8  "Suppress"
+L_PAREN                      1  "("
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART        15  "UNUSED_VARIABLE"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        3  "set"
+L_PAREN                      1  "("
+IDENT                        5  "value"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        5  "field"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        5  "value"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+AT                           1  "@"
+IDENT                        8  "Suppress"
+L_PAREN                      1  "("
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         1  "X"
+STRING_TEMPLATE_END          1  """
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "C"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+AT                           1  "@"
+IDENT                        8  "Suppress"
+L_PAREN                      1  "("
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         1  "Y"
+STRING_TEMPLATE_END          1  """
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    LINE_COMMENT "// Regression: annotation arg parsing leaked KUnexpectedInAnnotationArgument into"
+    NEWLINE "\n"
+    LINE_COMMENT "// subsequent tokens, causing false K01031 on things like `private set`, `get()`, etc."
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_VAR_KW "var"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "test7"
+    KT_GETTER
+      KT_MODIFIER_LIST
+        KT_ANNOTATION
+          NEWLINE "\n"
+          WHITESPACE "    "
+          AT "@"
+          KT_ANNOTATION_ENTRY
+            KT_NAME_REF
+              IDENT "Suppress"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              KT_VALUE_ARG
+                KT_STRING_TEMPLATE_EXPR
+                  NEWLINE "\n"
+                  WHITESPACE "        "
+                  STRING_TEMPLATE_START "\""
+                  STRING_TEMPLATE_PART "UNUSED_VARIABLE"
+                  STRING_TEMPLATE_END "\""
+              NEWLINE "\n"
+              WHITESPACE "    "
+              R_PAREN ")"
+      NEWLINE "\n"
+      WHITESPACE "    "
+      IDENT "get"
+      KT_PARAM_LIST
+        L_PAREN "("
+        R_PAREN ")"
+      WHITESPACE " "
+      EQ "="
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "42"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_VAR_KW "var"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "test9"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "42"
+    SEMICOLON ";"
+    KT_SETTER
+      KT_MODIFIER_LIST
+        WHITESPACE " "
+        IDENT "private"
+      WHITESPACE " "
+      IDENT "set"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_VAR_KW "var"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "test10"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "42"
+    KT_SETTER
+      KT_MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        IDENT "private"
+      WHITESPACE " "
+      IDENT "set"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_VAR_KW "var"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "test11"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "42"
+    KT_SETTER
+      KT_MODIFIER_LIST
+        KT_ANNOTATION
+          NEWLINE "\n"
+          WHITESPACE "    "
+          AT "@"
+          KT_ANNOTATION_ENTRY
+            KT_NAME_REF
+              IDENT "Suppress"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              KT_VALUE_ARG
+                KT_STRING_TEMPLATE_EXPR
+                  NEWLINE "\n"
+                  WHITESPACE "        "
+                  STRING_TEMPLATE_START "\""
+                  STRING_TEMPLATE_PART "UNUSED_VARIABLE"
+                  STRING_TEMPLATE_END "\""
+              NEWLINE "\n"
+              WHITESPACE "    "
+              R_PAREN ")"
+      NEWLINE "\n"
+      WHITESPACE "    "
+      IDENT "set"
+      KT_PARAM_LIST
+        L_PAREN "("
+        KT_PARAM
+          KT_NAME
+            IDENT "value"
+        R_PAREN ")"
+      KT_BLOCK
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_BINARY_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "field"
+          WHITESPACE " "
+          EQ "="
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "value"
+        WHITESPACE " "
+        R_BRACE "}"
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      KT_ANNOTATION
+        NEWLINE "\n"
+        NEWLINE "\n"
+        AT "@"
+        KT_ANNOTATION_ENTRY
+          KT_NAME_REF
+            IDENT "Suppress"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            KT_VALUE_ARG
+              KT_STRING_TEMPLATE_EXPR
+                STRING_TEMPLATE_START "\""
+                STRING_TEMPLATE_PART "X"
+                STRING_TEMPLATE_END "\""
+            R_PAREN ")"
+    NEWLINE "\n"
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "C"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        KT_MODIFIER_LIST
+          KT_ANNOTATION
+            NEWLINE "\n"
+            WHITESPACE "    "
+            AT "@"
+            KT_ANNOTATION_ENTRY
+              KT_NAME_REF
+                IDENT "Suppress"
+              KT_VALUE_ARG_LIST
+                L_PAREN "("
+                KT_VALUE_ARG
+                  KT_STRING_TEMPLATE_EXPR
+                    STRING_TEMPLATE_START "\""
+                    STRING_TEMPLATE_PART "Y"
+                    STRING_TEMPLATE_END "\""
+                R_PAREN ")"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "x"
+        WHITESPACE " "
+        EQ "="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "1"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

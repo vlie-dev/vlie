@@ -1,0 +1,8 @@
+## Source
+@JvmInline
+value class V(val x: Int) : com.unknown.Base()
+                                     // ^^^^ K06001
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Base' in type position. Import the type, add the dependency, or correct the name.  2:41..2:45    "Base"

@@ -1,0 +1,197 @@
+## Source
+@interface MyAnnotation {
+    String value() default "";
+    int priority() default 0;
+    Class<?> type() default Object.class;
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+AT                           1  "@"
+INTERFACE_KW                 9  "interface"
+WHITESPACE                   1  " "
+IDENT                       12  "MyAnnotation"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+IDENT                        5  "value"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+DEFAULT_KW                   7  "default"
+WHITESPACE                   1  " "
+STRING_LITERAL               2  """"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        8  "priority"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+DEFAULT_KW                   7  "default"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        5  "Class"
+LT                           1  "<"
+QUESTION                     1  "?"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        4  "type"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+DEFAULT_KW                   7  "default"
+WHITESPACE                   1  " "
+IDENT                        6  "Object"
+DOT                          1  "."
+CLASS_KW                     5  "class"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  ANNOTATION_DECL
+    MODIFIER_LIST
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "MyAnnotation"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "String"
+        NAME
+          WHITESPACE " "
+          IDENT "value"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        WHITESPACE " "
+        DEFAULT_KW "default"
+        LITERAL_EXPR
+          WHITESPACE " "
+          STRING_LITERAL "\"\""
+        SEMICOLON ";"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "priority"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        WHITESPACE " "
+        DEFAULT_KW "default"
+        LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "0"
+        SEMICOLON ";"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Class"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              WILDCARD_TYPE
+                QUESTION "?"
+            GT ">"
+        NAME
+          WHITESPACE " "
+          IDENT "type"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        WHITESPACE " "
+        DEFAULT_KW "default"
+        CLASS_LITERAL_EXPR
+          NAME_EXPR
+            NAME_REF
+              WHITESPACE " "
+              IDENT "Object"
+          DOT "."
+          CLASS_KW "class"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (MyAnnotation.value)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (MyAnnotation.value)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (MyAnnotation.priority)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (MyAnnotation.priority)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (MyAnnotation.type)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (MyAnnotation.type)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## Inference: MyAnnotation.value
+  (no expressions)
+
+## Inference: MyAnnotation.priority
+  (no expressions)
+
+## Inference: MyAnnotation.type
+  (no expressions)
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

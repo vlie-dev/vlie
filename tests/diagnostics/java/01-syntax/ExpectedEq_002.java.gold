@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=ffa55f4dd66d7ed0 compiler.err.cant.resolve(-,kindname.class)@2:2 compiler.err.annotation.value.must.be.name.value@2:16 compiler.err.expected@2:17
+@Config(x = 1, y 2) class Baz {}
+             // ^ J01025 element-pair-without-equals
+//~^^ J06007 unresolved-annotation-type
+
+## Diagnostics
+  (count: 2)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Config'. Import it, add the dependency, or correct the name.  2:2..2:8      "Config"
+J01025    JExpectedEq                          An '=' is required here (e.g. in a variable declaration or annotation element). Add '='.  2:17..2:17    ""

@@ -1,0 +1,31 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! HIR body lowering — CST → HIR dehydration gateway.
+//!
+//! This module owns the `LoweringCtx` and the top-level entry point
+//! `lower_function_body`. Language-specific lowering is in `lower_java` and
+//! `lower_kotlin`.
+
+pub mod class_init;
+mod ctx;
+mod entry;
+mod util;
+
+pub(crate) mod lower_java;
+pub(crate) mod lower_kotlin;
+
+pub(crate) use ctx::LoweringCtx;
+pub(crate) use entry::record_sites;
+pub use entry::{
+    FieldInitBody, anonymous_method_item, declaring_function, inner_field_item, inner_member_item,
+    inner_method_info, is_default_constructor, is_enum_constant, is_initializer,
+    is_static_inner_member, java_field_init_body, java_local_class_field_inits,
+    lower_function_body,
+};
+pub use lower_java::FieldInit;
+pub(crate) use util::{
+    child_node, child_nodes, kt_value_arg_expr, kt_value_arg_name, node_ident_range,
+    node_ident_text, parse_char_literal, parse_float_literal, parse_float32_literal,
+    parse_java_int_literal, parse_kotlin_int_literal, ptr_of,
+};

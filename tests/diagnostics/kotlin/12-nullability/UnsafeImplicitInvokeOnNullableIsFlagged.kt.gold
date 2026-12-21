@@ -1,0 +1,7 @@
+## Source
+fun run(g: (() -> Int)?): Int = g()
+                             // ^^^ K12006
+
+## Diagnostics
+  (count: 1)
+K12006    KUnsafeImplicitInvokeCall            Implicit 'invoke' on a value of nullable function type '(() -> Int)?'. Use '?.invoke()', assert non-null with '!!', or guard with a null check.  1:33..1:36    "g()"

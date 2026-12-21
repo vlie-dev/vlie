@@ -1,0 +1,82 @@
+---
+id: SPC-0264
+artifact: spec
+status: live
+revised: 2026-12-20
+states:
+  [
+    REQ-8796,
+    REQ-9821,
+    REQ-9822,
+    REQ-9823,
+    REQ-9824,
+    REQ-9825,
+    REQ-9826,
+    REQ-9828,
+    REQ-9829,
+    REQ-9955,
+    REQ-9956,
+    REQ-0756,
+    REQ-0757,
+  ]
+---
+
+# LSP window messages, trace, and telemetry
+
+## Status
+
+| Field          | Value                                                                                                                                  |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                            |
+| Owning modules | `crates/vlie-lsp/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `sync.rs`, and `src/main.rs` (`install_lsp_log`) |
+
+All LSP window channels (`window/logMessage`, `window/showMessage`, `window/showMessageRequest`, `window/showDocument`, work-done progress, `$/logTrace`, `$/setTrace`, `telemetry/event`) and the stderr/`ClientLog` tracing pipeline are implemented.
+
+## Scope
+
+This specification defines how `vlie lsp` communicates out-of-band status, failures, prompts, progress, logs, traces, and opt-in telemetry to the editor and user. General LSP transport, middleware, and debug requests live in `SPC-0260`; workspace settings and build-file watching live in `SPC-0266`; and commands live in `SPC-0268`.
+
+## Boundary
+
+This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+
+## Behaviour
+
+### Notification policy and channels
+
+| Channel                                    | Helper(s) in `window.rs`                       | Policy                                                                                                                                                                                                                                                     |
+| ------------------------------------------ | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `window/logMessage`                        | `log_error`, `log_warning`, `log_debug`        | Logs recovered failures (`Error`, `REQ-9822`, including internal-error diagnostics `J90001` and `K90001` emitted by `delivery::log_internal_errors`), non-fatal warnings (`Warning`), and trace-gated debug lines (`Debug`, only when trace != `Off`)      |
+| `window/showMessage`                       | `show_once`, `show_warning`, `clear_condition` | Shows a session-degrading failure (e.g., invalid `.vlie.toml`) as `Warning` once per condition key until cleared (`REQ-9823`), or emits a rate-limited `Warning` when the snapshot mutation guard cancels analysis 3+ times within 60 seconds (`REQ-8796`) |
+| `window/showMessageRequest`                | `ask_to_sync`                                  | Prompts `"Sync"` / `"Not now"` on build-file change when `vlie.sync` is `"ask"`, deduplicated by `(path, ContentHash)` (`REQ-9824`)                                                                                                                        |
+| `window/showDocument`                      | `show_document`                                | Requests the editor to open and focus a URI returned by a command such as `vlie.openBuildFile` (`REQ-9825`)                                                                                                                                                |
+| `window/workDoneProgress/*` & `$/progress` | `start_progress`, `Progress`                   | Creates cancellable `vlie/<n>` progress tokens when the client declares `window.workDoneProgress` and handles `window/workDoneProgress/cancel` (`REQ-9826`)                                                                                                |
+| `$/logTrace` & `$/setTrace`                | `trace`, `SharedTrace`, `ClientLog`            | Follows `initialize.trace` and `$/setTrace` (`Off`, `Messages`, `Verbose`), silent at `Off` (`REQ-9821`)                                                                                                                                                   |
+| `telemetry/event`                          | `telemetry`, `TelemetryEvent`                  | Off by default; sent only when enabled via `initializationOptions.telemetry` or `vlie.telemetry` (`REQ-9828`, `REQ-9829`)                                                                                                                                  |
+
+The server logs each snapshot guard breach at `Warning` and limits editor warnings for repeated breaches to one every 60 seconds (`SPC-0260`). Recovered failures go to `window/logMessage`. Lost-feature notices use `window/showMessage` once per condition so editor users see why a feature is disabled.
+
+### Logging and client trace pipeline
+
+- **Stderr log (`src/main.rs::install_lsp_log`, `REQ-9955`)**: `vlie lsp` installs a `tracing_subscriber` writing plain, non-ANSI text to stderr so stdout remains reserved for JSON-RPC. `EnvFilter` reads `VLIE_LOG`, then `RUST_LOG`, falling back to `warn` when neither is set or when parsing fails (printing one stderr notice on an unparseable directive).
+- **Trace forwarding (`logging.rs::ClientLog`, `REQ-9956`)**: Every tracing event admitted by the filter — except targets starting with `async_lsp`, which would infinitely re-log `$/logTrace` itself — is forwarded to attached sessions whose `SharedTrace` is `Messages` or `Verbose`. Logs forward to `$/logTrace` rather than `window/logMessage` because debug logs would bury `REQ-9822` recovered-failure messages and could not be silenced by the client's trace level. A thread-local `SENDING` guard prevents recursive logging.
+- `ClientLog` skips event formatting entirely when all attached sessions trace at `Off`, and detaches closed sessions via `Attached` drop because `Off` sessions never attempt or fail a send.
+- `message` formats as `<LEVEL> <message>`.
+- At `Verbose`, `verbose` carries `<target>` followed by `name=value` event fields; at `Messages`, `verbose` is omitted.
+- **Panic logging (`logging.rs::log_panics`, `REQ-8311`)**: A process-wide panic hook logs each real panic once with thread name, location, and message while ignoring `salsa::Cancelled`. Each panic is logged once because the panic hook runs at the originating panic site while Salsa's subsequent propagations unwind via `resume_unwind`, bypassing the hook. When no `tracing` subscriber is installed (for example, in tests), `log_panics` delegates to the prior panic hook.
+
+### Sync prompts, work-done progress, and telemetry privacy
+
+- **Build-file sync (`workspace.rs`, `window.rs`, `sync.rs`, `REQ-9824`, `REQ-0756`, `REQ-0757`)**: Every build-file sync path checks `ServerState::is_folder_trusted` before prompting or spawning a sync job. For an untrusted folder (either `initializationOptions.trusted: false` or omitted and absent from `trust.toml`), the server logs the refusal via `window/logMessage` (`Error`) and neither prompts nor spawns a build process. For a trusted folder, when a watched build file changes on disk and `vlie.sync` is `"ask"` (default), `window::ask_to_sync` prompts once per `(path, ContentHash)`; accepting `"Sync"` emits `SyncAccepted(root)`, while declining or ignoring leaves the hash recorded so the server does not re-prompt until the file changes again. When `vlie.sync` is `"automatic"` in a trusted folder, `workspace.rs` emits `SyncAccepted(root)` immediately. `sync.rs` forwards `ServerState::client_trust` into `SyncOptions::with_trust_policy` so `vlie_project::sync` enforces the same trust gate before running Gradle or Maven. Remove the `vlie.sync = "automatic"` opt-in if unexpected builds cost more than the prompts it saves.
+- **Cancellable progress (`window.rs`, `REQ-9826`)**: `start_progress` sends `window/workDoneProgress/create`, emits `WorkDoneProgressBegin` (`cancellable: true`), and hands `Progress` to the work handler via `ProgressReady`. Receiving `window/workDoneProgress/cancel` flips the token's `AtomicBool`, which long-running loops (such as workspace indexing in `server.rs`) poll between phases. If the client lacks work-done progress support or refuses token creation, the work runs with a silent `Progress`.
+- **Telemetry privacy by type (`window.rs::TelemetryEvent`, `REQ-9828`, `REQ-9829`)**: `TelemetryEvent` contains only four fields — `event: &'static str`, `version: &'static str`, `counts: BTreeMap<&'static str, u64>`, and `durations_ms: BTreeMap<&'static str, u64>` — making it impossible for source text, file paths, symbol names, or project names to enter telemetry payloads. `telemetry/event` covers opt-in client notifications only; the server sends no telemetry to any remote endpoint.
+
+## Failure paths
+
+| Source                                          | Current behavior                                                              |
+| ----------------------------------------------- | ----------------------------------------------------------------------------- |
+| Client refuses `window/workDoneProgress/create` | Work runs immediately with a silent `Progress` (`token: None`)                |
+| Client lacks `window.workDoneProgress`          | Work runs immediately without progress notifications                          |
+| `window/showMessageRequest` unanswered/declined | `(path, ContentHash)` stays recorded; not re-asked until file content changes |
+| `window/showDocument` fails or is rejected      | Logged as a warning via `tracing::warn!`; command already returned `null`     |
+| Invalid `VLIE_LOG` / `RUST_LOG` filter          | Warning printed once to stderr; falls back to `warn`                          |

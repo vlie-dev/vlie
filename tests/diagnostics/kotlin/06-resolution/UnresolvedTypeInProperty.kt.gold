@@ -1,0 +1,8 @@
+## Source
+val service: PaymentGateway = connect()
+          // ^^^^^^^^^^^^^^ K06001
+val retries: Int = 3
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'PaymentGateway' in type position. Import the type, add the dependency, or correct the name.  1:14..1:28    "PaymentGateway"

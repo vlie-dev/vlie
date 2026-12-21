@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e8adaeba9f54acce compiler.err.module.decl.sb.in.module-info.java@2:1 compiler.err.duplicate.requires@2:63
+module m { requires java.sql; requires java.xml; requires java.sql; }
+                                              // ^^^^^^^^^^^^^^^^^^ J25003 same-module-twice
+//~^^ J25033 module-declaration-in-another-file
+
+## Diagnostics
+  (count: 2)
+J25033    ModuleDeclarationOutsideModuleInfo   A module declaration belongs in a file named 'module-info.java'. Move it there.  2:1..2:7      "module"
+J25003    DuplicateRequires                    Module 'java.sql' is required more than once. Remove the duplicate 'requires'.  2:50..2:68    "requires java.sql;"

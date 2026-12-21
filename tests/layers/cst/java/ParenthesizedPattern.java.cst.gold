@@ -1,0 +1,214 @@
+## Source
+class ParenthesizedPattern {
+    void instanceOf(Object value) {
+        if (value instanceof (String s) && s.isEmpty()) {
+            System.out.println(s);
+        }
+    }
+
+    String switchExpr(Object value) {
+        return switch (value) {
+            case (String s) when s.isEmpty() -> s;
+            default -> "";
+        };
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "ParenthesizedPattern"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "instanceOf"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "value"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          IF_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            IF_KW "if"
+            WHITESPACE " "
+            L_PAREN "("
+            BINARY_EXPR
+              INSTANCEOF_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    IDENT "value"
+                WHITESPACE " "
+                INSTANCEOF_KW "instanceof"
+                TYPE_PATTERN
+                  WHITESPACE " "
+                  L_PAREN "("
+                  TYPE_PATTERN
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "String"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "s"
+                  R_PAREN ")"
+              WHITESPACE " "
+              AMP_AMP "&&"
+              CALL_EXPR
+                FIELD_ACCESS_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "s"
+                  DOT "."
+                  NAME_REF
+                    IDENT "isEmpty"
+                ARG_LIST
+                  L_PAREN "("
+                  R_PAREN ")"
+            R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              EXPR_STMT
+                CALL_EXPR
+                  FIELD_ACCESS_EXPR
+                    FIELD_ACCESS_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          IDENT "System"
+                      DOT "."
+                      NAME_REF
+                        IDENT "out"
+                    DOT "."
+                    NAME_REF
+                      IDENT "println"
+                  ARG_LIST
+                    L_PAREN "("
+                    NAME_EXPR
+                      NAME_REF
+                        IDENT "s"
+                    R_PAREN ")"
+                SEMICOLON ";"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "String"
+        NAME
+          WHITESPACE " "
+          IDENT "switchExpr"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "value"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            SWITCH_EXPR
+              WHITESPACE " "
+              SWITCH_KW "switch"
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_EXPR
+                NAME_REF
+                  IDENT "value"
+              R_PAREN ")"
+              SWITCH_BODY
+                WHITESPACE " "
+                L_BRACE "{"
+                SWITCH_RULE
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  CASE_KW "case"
+                  TYPE_PATTERN
+                    WHITESPACE " "
+                    L_PAREN "("
+                    TYPE_PATTERN
+                      CLASS_TYPE
+                        NAME_REF
+                          IDENT "String"
+                      NAME
+                        WHITESPACE " "
+                        IDENT "s"
+                    R_PAREN ")"
+                  WHITESPACE " "
+                  IDENT "when"
+                  CALL_EXPR
+                    FIELD_ACCESS_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "s"
+                      DOT "."
+                      NAME_REF
+                        IDENT "isEmpty"
+                    ARG_LIST
+                      L_PAREN "("
+                      R_PAREN ")"
+                  WHITESPACE " "
+                  ARROW "->"
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "s"
+                  SEMICOLON ";"
+                SWITCH_RULE
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  DEFAULT_KW "default"
+                  WHITESPACE " "
+                  ARROW "->"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    STRING_LITERAL "\"\""
+                  SEMICOLON ";"
+                NEWLINE "\n"
+                WHITESPACE "        "
+                R_BRACE "}"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

@@ -1,0 +1,15 @@
+## Source
+interface Left {
+    fun describe(): String = "left"
+}
+
+interface Right {
+    fun describe(): String = "right"
+}
+
+class Both : Left, Right
+   // ^^^^ K13006
+
+## Diagnostics
+  (count: 1)
+K13006    KInheritedMemberConflict             Class 'Both' inherits conflicting members named 'describe' from unrelated supertypes. Override 'describe' to disambiguate.  9:7..9:11     "Both"

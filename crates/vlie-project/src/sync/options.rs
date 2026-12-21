@@ -1,0 +1,478 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a sync is asked to do, and how it fails.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use thiserror::Error;
+
+/// How long one build-tool invocation may run before the sync kills it and
+/// fails with [`SyncError::Timeout`] (REQ-1130).
+///
+/// An hour per invocation, because the largest corpus builds model in about
+/// fourteen minutes with their source generators, and a slow network or a
+/// cold Gradle distribution download multiplies that; a lower value fails
+/// real builds, a higher one leaves a hung build tool running longer.
+pub const DEFAULT_BUILD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+
+/// A build tool a sync runs, Gradle or Maven, the only two `vlie sync`
+/// reads (REQ-8704).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum BuildTool {
+    /// Gradle, through the build's wrapper or the `gradle` on `PATH`.
+    Gradle,
+    /// Maven, through the build's wrapper or the `mvn` on `PATH`.
+    Maven,
+}
+
+impl std::fmt::Display for BuildTool {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Gradle => "Gradle",
+            Self::Maven => "Maven",
+        })
+    }
+}
+
+/// Why a sync wrote no model: each variant is something the user does
+/// differently about, and its message says what (REQ-1128).
+#[derive(Debug, Error)]
+pub enum SyncError {
+    /// The caller stopped the build sync before it published its model.
+    #[error("the sync was cancelled")]
+    Cancelled,
+    /// An existing project model could not be loaded.
+    #[error(transparent)]
+    ProjectConfig(#[from] super::config::ProjectConfigError),
+    /// The caller and the user trust list did not authorize this build root.
+    #[error(
+        "this workspace isn't trusted, so its {build_tool} build won't run; \
+         run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model"
+    )]
+    Untrusted {
+        /// Name of the build tool that would have run.
+        build_tool: &'static str,
+    },
+    /// Both sync attempts observed changes to build inputs.
+    #[error("the build files kept changing while the sync ran, so no model was written")]
+    BuildFilesChanged,
+    /// The original failure and the error encountered while recording it.
+    #[error("{failure}; the failure couldn't be recorded in .vlie/sync-run.json: {record_error}")]
+    FailureUnrecorded {
+        /// Why the sync failed.
+        failure: String,
+        /// Why the run record could not be written.
+        record_error: std::io::Error,
+    },
+    /// The run record could not be written before the build started.
+    #[error("the sync couldn't record its run in .vlie/sync-run.json, so it started no build: {0}")]
+    RunUnrecorded(std::io::Error),
+    /// An equal sync completed with this failure while the caller waited.
+    #[error("{0}")]
+    Repeated(String),
+    /// The build has no Gradle wrapper and no `gradle` is on `PATH`
+    /// (REQ-1141).
+    #[error(
+        "no Gradle wrapper or system Gradle found; run `gradle wrapper` in the project to add \
+         a wrapper, or install Gradle"
+    )]
+    NoGradle,
+    /// The build has no Maven wrapper and no `mvn` is on `PATH` (REQ-1141).
+    #[error(
+        "no Maven wrapper or system Maven found; install Maven and put `mvn` on PATH, or add \
+         the Maven wrapper"
+    )]
+    NoMaven,
+    /// The directory holds neither a Maven nor a Gradle build, the only two
+    /// `vlie sync` reads (REQ-8704).
+    #[error("no Maven or Gradle build found")]
+    NoBuild,
+    /// The build tool found no JVM to run on (REQ-1131).
+    #[error("JVM not found. Install JDK 17+ or set JAVA_HOME")]
+    NoJvm,
+    /// Gradle wrote no model; the payload is the first relevant lines of
+    /// what it reported (REQ-1142).
+    #[error("Gradle failed: {0}")]
+    GradleFailed(String),
+    /// Maven couldn't describe the reactor; the payload is the first
+    /// relevant lines of what it reported (REQ-1142).
+    #[error("Maven failed: {0}")]
+    MavenFailed(String),
+    /// The build's wrapper isn't executable and the sync couldn't make it so
+    /// (REQ-1139).
+    #[error(
+        "the wrapper {} is not executable and its executable bit couldn't be set ({reason}); \
+         run `chmod +x` on it",
+        path.display()
+    )]
+    WrapperNotExecutable {
+        /// The wrapper script.
+        path: PathBuf,
+        /// Why setting its permissions failed.
+        reason: std::io::Error,
+    },
+    /// The build tool needed the network to resolve the build and couldn't
+    /// reach it (REQ-1140).
+    #[error("network required but unavailable: {detail}; {}", network_hint(*offline))]
+    NetworkUnavailable {
+        /// The line of the build tool's output that names the failure.
+        detail: String,
+        /// Whether the sync already ran offline, so only building the
+        /// project once can fill the caches.
+        offline: bool,
+    },
+    /// A build-tool invocation ran past [`SyncOptions::timeout`] and was
+    /// killed (REQ-1130).
+    #[error("{tool} did not finish within {} s and was killed", after.as_secs())]
+    Timeout {
+        /// The build tool that was killed.
+        tool: BuildTool,
+        /// How long it ran.
+        after: Duration,
+    },
+    /// The build tool's model output didn't parse.
+    #[error("failed to parse build output: {0}")]
+    ParseError(String),
+    /// `.vlie/project.json` couldn't be written.
+    #[error("failed to write project.json: {0}")]
+    WriteError(String),
+    /// A file or process operation failed.
+    #[error("IO error: {0}")]
+    IoError(#[from] std::io::Error),
+}
+
+impl SyncError {
+    /// Whether workspace trust prevented the sync from starting.
+    pub fn is_untrusted(&self) -> bool {
+        matches!(self, Self::Untrusted { .. })
+    }
+
+    /// The user-facing message for a workspace trust refusal.
+    pub fn refusal_message(&self) -> Option<String> {
+        self.is_untrusted().then(|| format!("vlie: {self}"))
+    }
+
+    /// Whether the error ends the whole sync, however best-effort the run
+    /// that met it: a build tool killed for running past its timeout, whose
+    /// next run would hang as long (REQ-1130), or no JVM to run one on
+    /// (REQ-1131). A model a sync goes on to write without such a run would
+    /// read as complete while missing what the run was for.
+    pub(super) fn ends_sync(&self) -> bool {
+        matches!(self, Self::Timeout { .. } | Self::NoJvm | Self::Cancelled)
+    }
+}
+
+/// What a sync that couldn't reach the network suggests: an offline sync,
+/// which resolves from the local caches, unless it ran offline already, and
+/// building the project once with its own tool, which fills them.
+fn network_hint(offline: bool) -> &'static str {
+    if offline {
+        "build the project once with its own build tool so its dependencies are cached"
+    } else {
+        "run `vlie sync --offline` to resolve from the local caches, or build the project once \
+         with its own build tool so its dependencies are cached"
+    }
+}
+
+/// The sink a sync hands each human-readable progress and warning line
+/// to, besides `tracing` (REQ-9515).
+#[derive(Clone)]
+struct SyncProgress(Arc<dyn Fn(&str) + Send + Sync>);
+
+impl std::fmt::Debug for SyncProgress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SyncProgress(..)")
+    }
+}
+
+/// What one `vlie sync` is asked to do.
+#[derive(Clone, Debug)]
+pub struct SyncOptions {
+    /// Project root directory.
+    pub project_dir: PathBuf,
+    /// The build tool to sync with, in place of the one the directory's
+    /// build files name.
+    pub build_system: Option<BuildTool>,
+    /// Skip network dependency downloads.
+    pub offline: bool,
+    /// Show build system output.
+    pub verbose: bool,
+    /// Compile the whole Maven project, even one built since it last changed
+    /// or with no annotation processor (ADR-0760).
+    pub build: bool,
+    /// Rebuild the model from the build tool alone, reusing nothing an
+    /// earlier sync left: no earlier `.vlie/project.json`, which [`sync`]
+    /// removes before it detects the build and of which only the working
+    /// set carries over, no interrupted Gradle output, and no Maven skip of
+    /// a module built since it last changed (REQ-8698).
+    ///
+    /// [`sync`]: super::sync
+    pub resync: bool,
+    /// How long one build-tool invocation may run before it is killed
+    /// (REQ-1130).
+    pub timeout: Duration,
+    /// The capture of the diagnostics the build's javac reports while the
+    /// sync compiles (ADR-0592); `None` runs the compile uncaptured.
+    pub capture: Option<super::capture::CaptureKit>,
+    /// How caller trust and the per-user list authorize build roots.
+    pub trust_policy: crate::TrustPolicy,
+    /// Optional per-user configuration directory containing `trust.toml`.
+    pub trust_config_dir: Option<PathBuf>,
+    /// A referenced sub-build allowed to inherit trust from the outer root.
+    pub(crate) inherited_subbuild: Option<PathBuf>,
+    /// The sink each progress and warning line goes to besides `tracing`,
+    /// such as stderr in `vlie sync`; `None` logs them through `tracing` only.
+    progress: Option<SyncProgress>,
+    cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+}
+
+impl SyncOptions {
+    /// The options of a plain sync of the build at `project_dir`.
+    pub fn new(project_dir: PathBuf) -> Self {
+        Self {
+            project_dir,
+            build_system: None,
+            offline: false,
+            verbose: false,
+            build: false,
+            resync: false,
+            timeout: DEFAULT_BUILD_TIMEOUT,
+            capture: None,
+            trust_policy: crate::TrustPolicy::UserList,
+            trust_config_dir: None,
+            inherited_subbuild: None,
+            progress: None,
+            cancel: None,
+        }
+    }
+
+    /// Stop the sync when its caller sets `cancel`.
+    pub fn cancellable(mut self, cancel: Arc<std::sync::atomic::AtomicBool>) -> Self {
+        self.cancel = Some(cancel);
+        self
+    }
+
+    pub(super) fn cleanup_options(&self) -> Self {
+        let mut options = self.clone();
+        options.cancel = None;
+        options
+    }
+
+    pub(super) fn check_cancelled(&self) -> Result<(), SyncError> {
+        if self
+            .cancel
+            .as_ref()
+            .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::SeqCst))
+        {
+            return Err(SyncError::Cancelled);
+        }
+        Ok(())
+    }
+
+    /// Hand each progress and warning line the sync reports to `sink` in
+    /// place of `tracing` (REQ-9515, REQ-3983), such as stderr in the
+    /// `vlie sync` command, so a command that also logs `tracing` to stderr
+    /// shows each line once.
+    pub fn with_progress(mut self, sink: impl Fn(&str) + Send + Sync + 'static) -> Self {
+        self.progress = Some(SyncProgress(Arc::new(sink)));
+        self
+    }
+
+    /// Authorize an explicitly referenced sub-build for the trust check.
+    pub(crate) fn with_inherited_subbuild(&self, subbuild: &Path) -> Self {
+        let mut next = self.clone();
+        next.inherited_subbuild = Some(subbuild.to_path_buf());
+        next
+    }
+
+    /// Clear inherited authorization before probing a separate build root.
+    pub(crate) fn without_inherited_subbuild(&self) -> Self {
+        let mut next = self.clone();
+        next.inherited_subbuild = None;
+        next
+    }
+
+    /// Set how the caller's trust interacts with the per-user list.
+    pub fn with_trust_policy(mut self, policy: crate::TrustPolicy) -> Self {
+        self.trust_policy = policy;
+        self
+    }
+
+    /// Override the per-user directory holding `trust.toml`.
+    pub fn with_trust_config_dir(mut self, dir: PathBuf) -> Self {
+        self.trust_config_dir = Some(dir);
+        self
+    }
+
+    /// Hand an informational progress line to the progress sink, or log it
+    /// through `tracing` when there is none.
+    pub(crate) fn report_info(&self, message: &str) {
+        match &self.progress {
+            Some(sink) => (sink.0)(message),
+            None => tracing::info!("{message}"),
+        }
+    }
+
+    /// Hand a warning line to the progress sink, or log it through
+    /// `tracing` when there is none.
+    pub(crate) fn report_warn(&self, message: &str) {
+        match &self.progress {
+            Some(sink) => (sink.0)(message),
+            None => tracing::warn!("{message}"),
+        }
+    }
+
+    /// Compile the whole Maven project whatever its compile records and its
+    /// processors say.
+    pub fn build(mut self) -> Self {
+        self.build = true;
+        self
+    }
+
+    /// Resolve from the build tools' local caches only.
+    pub fn offline(mut self) -> Self {
+        self.offline = true;
+        self
+    }
+
+    /// Show the build tool's output.
+    pub fn verbose(mut self) -> Self {
+        self.verbose = true;
+        self
+    }
+
+    /// Rebuild the model from the build tool alone, reusing nothing an
+    /// earlier sync left.
+    pub fn resync(mut self) -> Self {
+        self.resync = true;
+        self
+    }
+
+    /// Kill a build-tool invocation that runs longer than `timeout`.
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// Sync with `tool` whatever the build files name.
+    pub fn build_system(mut self, tool: BuildTool) -> Self {
+        self.build_system = Some(tool);
+        self
+    }
+
+    /// Sync with `tool` when given, else with the tool the build files name.
+    pub fn with_build_system(mut self, tool: Option<BuildTool>) -> Self {
+        self.build_system = tool;
+        self
+    }
+
+    /// Resolve offline when `condition` holds.
+    pub fn offline_if(mut self, condition: bool) -> Self {
+        self.offline = condition;
+        self
+    }
+
+    /// Show the build tool's output when `condition` holds.
+    pub fn verbose_if(mut self, condition: bool) -> Self {
+        self.verbose = condition;
+        self
+    }
+
+    /// Rebuild from scratch when `condition` holds.
+    pub fn resync_if(mut self, condition: bool) -> Self {
+        self.resync = condition;
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sync_options_builder() {
+        let options = SyncOptions::new(PathBuf::from("/test"))
+            .verbose_if(true)
+            .offline_if(true)
+            .resync_if(true)
+            .timeout(Duration::from_secs(5))
+            .with_build_system(Some(BuildTool::Gradle));
+
+        assert!(options.verbose);
+        assert!(options.offline);
+        assert!(options.resync);
+        assert_eq!(options.timeout, Duration::from_secs(5));
+        assert_eq!(options.build_system, Some(BuildTool::Gradle));
+    }
+
+    #[test]
+    fn sync_options_defaults() {
+        let options = SyncOptions::new(PathBuf::from("/test"));
+        assert!(!options.verbose);
+        assert!(!options.offline);
+        assert!(!options.resync);
+        assert_eq!(options.timeout, DEFAULT_BUILD_TIMEOUT);
+        assert!(options.build_system.is_none());
+    }
+
+    /// REQ-9515: each progress and warning line reaches the sink, in the
+    /// order the sync reported them.
+    #[test]
+    fn sync_options_progress_sink_receives_info_and_warnings_in_order() {
+        let lines = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let sink = Arc::clone(&lines);
+        let options = SyncOptions::new(PathBuf::from("."))
+            .with_progress(move |line| sink.lock().push(line.to_owned()));
+        options.report_info("Maven run: help:effective-pom, 1.2 s");
+        options.report_warn("Warning: partial sync");
+        assert_eq!(
+            *lines.lock(),
+            vec![
+                "Maven run: help:effective-pom, 1.2 s".to_string(),
+                "Warning: partial sync".to_string(),
+            ]
+        );
+    }
+
+    /// REQ-1141: a sync that finds no build tool says how to get one.
+    #[test]
+    fn a_missing_build_tool_says_how_to_get_one() {
+        assert!(SyncError::NoGradle.to_string().contains("`gradle wrapper`"));
+        assert!(SyncError::NoMaven.to_string().contains("install Maven"));
+    }
+
+    /// REQ-1140: a sync that couldn't reach the network suggests an offline
+    /// sync, unless it was one, and building the project once.
+    #[test]
+    fn a_network_failure_suggests_an_offline_sync_or_a_build() {
+        let online = SyncError::NetworkUnavailable {
+            detail: "java.net.UnknownHostException: repo.example".into(),
+            offline: false,
+        }
+        .to_string();
+        assert!(online.starts_with("network required but unavailable: java.net."));
+        assert!(online.contains("`vlie sync --offline`"), "{online}");
+        assert!(online.contains("build the project once"), "{online}");
+        let offline = SyncError::NetworkUnavailable {
+            detail: "No cached version of a:b:1 available for offline mode.".into(),
+            offline: true,
+        }
+        .to_string();
+        assert!(!offline.contains("--offline"), "{offline}");
+        assert!(offline.contains("build the project once"), "{offline}");
+    }
+
+    /// REQ-1130: a timeout names the tool and how long it ran.
+    #[test]
+    fn a_timeout_names_the_tool_and_its_duration() {
+        let message = SyncError::Timeout {
+            tool: BuildTool::Maven,
+            after: Duration::from_secs(90),
+        }
+        .to_string();
+        assert_eq!(message, "Maven did not finish within 90 s and was killed");
+    }
+}

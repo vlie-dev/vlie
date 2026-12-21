@@ -1,0 +1,933 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Salsa tracked queries for parsing and diagnostics.
+//!
+//! Provides [`ParseResult`], [`diet_cst`], [`full_cst`], [`expanded_cst`],
+//! and the diagnostic phase queries [`lexer_diagnostics`], [`parser_diagnostics`],
+//! [`syntax_check_diagnostics`], and [`syntax_diagnostics`].
+//!
+//! See `project/specs/SPC-0470-parse-queries.md` for
+//! the phase boundaries this module implements.
+
+use std::sync::Arc;
+
+use rowan::{TextRange, TextSize};
+use smol_str::SmolStr;
+use vlie_common::counters::AnalysisPhase;
+use vlie_common::{Diagnostic, DiagnosticKind, JavacStage};
+use vlie_salsa::{Db, Language, SourceFile};
+
+use crate::analysis::{ParentMap, builtin_syntax_checks, run_enabled_checks};
+use crate::{ParseMode, SyntaxNode as ParserSyntaxNode, parse_java, parse_kotlin};
+
+/// Result of a parse query: a green tree plus parser diagnostics.
+///
+/// Stores [`rowan::GreenNode`] (which is `Send + Sync`) rather than
+/// [`crate::SyntaxNode`] because Rowan syntax nodes are `!Send + !Sync`.
+/// Call [`ParseResult::cst()`] to obtain a [`crate::SyntaxNode`] when needed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParseResult {
+    green: Arc<rowan::GreenNode>,
+    pub errors: Arc<[Diagnostic]>,
+}
+
+impl ParseResult {
+    pub fn new(green: rowan::GreenNode, errors: Arc<[Diagnostic]>) -> Self {
+        Self {
+            green: Arc::new(green),
+            errors,
+        }
+    }
+
+    pub fn empty() -> Self {
+        let green = rowan::GreenNode::new(
+            rowan::SyntaxKind(0),
+            std::iter::empty::<rowan::NodeOrToken<rowan::GreenNode, rowan::GreenToken>>(),
+        );
+        Self {
+            green: Arc::new(green),
+            errors: Arc::from([]),
+        }
+    }
+
+    /// Get the concrete syntax tree root node.
+    pub fn cst(&self) -> ParserSyntaxNode {
+        ParserSyntaxNode::new_root((*self.green).clone())
+    }
+
+    /// Get the underlying green node (for incremental reparsing).
+    pub fn green(&self) -> &rowan::GreenNode {
+        &self.green
+    }
+}
+
+fn run_parser(content: &str, language: Language, mode: ParseMode) -> ParseResult {
+    match mode {
+        ParseMode::Full => crate::counters::FULL_PARSES.incr(),
+        ParseMode::Diet => crate::counters::DIET_PARSES.incr(),
+    }
+    vlie_common::phase_spans::phase_span(AnalysisPhase::Parsing, || {
+        parse_with(content, language, mode)
+    })
+}
+
+fn parse_with(content: &str, language: Language, mode: ParseMode) -> ParseResult {
+    match language {
+        Language::Java => {
+            let parse = parse_java(content, mode);
+            ParseResult::new(parse.green().clone(), parse.errors().into())
+        }
+        Language::Kotlin | Language::KotlinScript => {
+            let parse = parse_kotlin(content, mode);
+            ParseResult::new(parse.green().clone(), parse.errors().into())
+        }
+        Language::Unknown | Language::Scala | Language::Groovy | Language::Clojure => {
+            ParseResult::empty()
+        }
+    }
+}
+
+/// Sorts `diagnostics` by position, then code, and keeps every one of them
+/// (REQ-1273).
+fn sorted(mut diagnostics: Vec<Diagnostic>) -> Arc<[Diagnostic]> {
+    diagnostics.sort_by_key(|d| (d.range.start(), d.code()));
+    Arc::from(diagnostics)
+}
+
+/// Lexer-emitted diagnostics for a file.
+///
+/// Lexing is identical for diet and full parse modes, so this query re-lexes
+/// independently rather than reading either parse query's output. It is the
+/// cheapest diagnostic phase and is safe to run for every file, including
+/// background indexing.
+///
+/// A Java file's byte sequences its encoding couldn't map come first, as
+/// `J00033` at the U+FFFD that stands for each (REQ-4074): javac's decoder
+/// reports them before the scanner reads the text, and javac keeps one error
+/// per position, so the lexer's own error at such a position, `J00001` for
+/// the U+FFFD in code, isn't reported (REQ-4076).
+#[salsa::tracked(lru = 128, returns(clone))]
+pub fn lexer_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
+    let content = file.content(db);
+    let diagnostics = match file.language(db) {
+        Language::Java => {
+            let lexed = crate::lexer::java::token_stream(content).diagnostics;
+            match file.undecodable(db) {
+                Some(undecodable) => with_undecodable(&undecodable, lexed),
+                None => lexed,
+            }
+        }
+        Language::Kotlin | Language::KotlinScript => {
+            crate::lexer::kotlin::token_stream(content).diagnostics
+        }
+        Language::Unknown | Language::Scala | Language::Groovy | Language::Clojure => Vec::new(),
+    };
+    Arc::from(diagnostics)
+}
+
+/// `J00033` for each of `undecodable`'s sequences, then each of `lexed`
+/// except an error at a position a sequence is reported at.
+fn with_undecodable(
+    undecodable: &vlie_common::Undecodable,
+    lexed: Vec<Diagnostic>,
+) -> Vec<Diagnostic> {
+    let replacement = TextSize::of('\u{FFFD}');
+    let mut diagnostics: Vec<Diagnostic> = undecodable
+        .sequences
+        .iter()
+        .map(|sequence| {
+            let start = TextSize::from(sequence.offset);
+            Diagnostic::with_args(
+                DiagnosticKind::IllegalCharForEncoding,
+                TextRange::at(start, replacement),
+                [SmolStr::new(sequence.hex()), undecodable.encoding.clone()],
+            )
+        })
+        .collect();
+    // The sequences are in text order, so their starts are sorted.
+    let reported: Vec<TextSize> = diagnostics.iter().map(|d| d.range.start()).collect();
+    diagnostics.extend(lexed.into_iter().filter(|d| {
+        d.kind.default_severity() != vlie_common::Severity::Error
+            || reported.binary_search(&d.range.start()).is_err()
+    }));
+    diagnostics
+}
+
+/// Parser-emitted diagnostics for a file.
+///
+/// Built on [`diet_cst`], not [`full_cst`]: background indexing must
+/// never trigger a full parse, only the declaration-only diet parse it
+/// already needs for `item_tree`. Open files get the complete picture
+/// (including body-level parser errors) via [`syntax_diagnostics`], which
+/// is built on `full_cst` instead.
+#[salsa::tracked(lru = 128, returns(clone))]
+pub fn parser_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
+    diet_cst(db, file).errors
+}
+
+/// Built-in syntax analysis diagnostics for a file.
+///
+/// Runs the per-language built-in [`SyntaxCheck`](crate::analysis::SyntaxCheck)
+/// registry over the full CST. Callers must restrict this query to open or
+/// explicitly requested files — it is not safe to run on every file in a
+/// large workspace on every keystroke.
+///
+/// A check that reports only a configurable diagnostic runs only when the
+/// resolved configuration leaves that diagnostic on (REQ-3915). Asking reads
+/// the configuration inside this query, so changing it re-runs the query.
+#[salsa::tracked(lru = 128, returns(clone))]
+pub fn syntax_check_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
+    let language = file.language(db);
+    let checks = builtin_syntax_checks(language);
+    if checks.is_empty() {
+        return Arc::from([]);
+    }
+    let parse = full_cst(db, file);
+    vlie_common::phase_spans::phase_span(AnalysisPhase::SemanticChecks, || {
+        crate::counters::SYNTAX_CHECK_FILES.incr();
+        let root = parse.cst();
+        let parent_map = ParentMap::build(&root);
+        let target_versions = vlie_salsa::resolve_target_versions(db, file.file_id(db));
+        Arc::from(run_enabled_checks(
+            &root,
+            &parent_map,
+            file.file_id(db),
+            language,
+            checks,
+            target_versions,
+            &|kind| vlie_salsa::check_enabled(db, file.file_id(db), kind),
+        ))
+    })
+}
+
+/// Phase 0 diagnostic aggregation for open files.
+///
+/// Combines [`lexer_diagnostics`], full-parse-based parser diagnostics, and
+/// [`syntax_check_diagnostics`], then sorts them, keeping every one
+/// (REQ-1273). Unlike [`parser_diagnostics`], the parser diagnostics here
+/// come from [`full_cst`] so body-level parser errors are included — this
+/// query is for open/requested files only, which already pay for a full
+/// parse.
+///
+/// The parser finds a redundant nullable marker (`T??`, K12012) while it
+/// builds the tree, which has to happen whatever the configuration says, so
+/// the finding costs nothing extra. Its check is the decision to report it,
+/// made here against the resolved configuration (REQ-3915); the parse itself
+/// never reads the configuration, so its tree stays the same under any
+/// setting.
+///
+/// Each Java finding carries the javac stage that reports it (ADR-0414): the
+/// one its code or its emission names, else the stage of the list it comes
+/// from, so a rewrite here keeps the stage of the finding it rewrites.
+#[salsa::tracked(lru = 128, returns(clone))]
+pub fn syntax_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
+    let java = file.language(db) == Language::Java;
+    let staged = |d: Diagnostic, stage: JavacStage| {
+        if java && d.javac_stage().is_none() {
+            d.with_javac_stage(stage)
+        } else {
+            d
+        }
+    };
+    let mut diagnostics = Vec::new();
+    diagnostics.extend(
+        lexer_diagnostics(db, file)
+            .iter()
+            .map(|d| staged(d.clone(), JavacStage::Lexer)),
+    );
+    let parse = full_cst(db, file);
+    let mut redundant_nullable = None;
+    let mut java_version = None;
+    for error in parse.errors.iter() {
+        // A semicolon before an import is an error from Java 21 and a
+        // warning below it (JLS 7.3), and the parse can't know the release.
+        if error.kind == DiagnosticKind::JExtraneousSemicolon
+            && *java_version.get_or_insert_with(|| {
+                vlie_salsa::resolve_target_versions(db, file.file_id(db)).java
+            }) < vlie_common::JavaVersion::V21
+        {
+            let kind = DiagnosticKind::JExtraneousSemicolonBeforeImport;
+            if vlie_salsa::check_enabled(db, file.file_id(db), kind) {
+                vlie_common::counters::record_check(kind);
+                let mut warning = error.clone();
+                warning.kind = kind;
+                diagnostics.push(staged(warning, JavacStage::Syntax));
+            }
+            continue;
+        }
+        if error.kind == DiagnosticKind::KNullableTypeMultiple {
+            let report = *redundant_nullable.get_or_insert_with(|| {
+                vlie_salsa::check_enabled(
+                    db,
+                    file.file_id(db),
+                    DiagnosticKind::KNullableTypeMultiple,
+                )
+            });
+            if !report {
+                continue;
+            }
+            vlie_common::counters::record_check(DiagnosticKind::KNullableTypeMultiple);
+        }
+        diagnostics.push(staged(error.clone(), JavacStage::Syntax));
+    }
+    diagnostics.extend(
+        syntax_check_diagnostics(db, file)
+            .iter()
+            .map(|d| staged(d.clone(), JavacStage::Attribution)),
+    );
+    sorted(diagnostics)
+}
+
+/// Diet-parse a source file (declarations only, bodies elided).
+///
+/// When the file's last change was one edit of an open document inside one
+/// skipped body, only that body's stub is re-lexed and spliced into the
+/// previous diet tree (REQ-9912). The result equals a fresh diet parse either
+/// way (REQ-1039).
+///
+/// Its memo is bounded (REQ-9897): a closed file keeps its item tree and
+/// drops its diet tree when evicted, and parses it again if a query needs it.
+#[salsa::tracked(lru = 1024, returns(clone))]
+pub fn diet_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
+    let content = file.content(db);
+    let language = file.language(db);
+    if let Some(base) = file.reparse_base(db)
+        && let Some(parse) = reparse_from(&base, content, language, ParseMode::Diet)
+    {
+        return parse;
+    }
+    run_parser(content, language, ParseMode::Diet)
+}
+
+/// Full-parse a source file (complete CST with all method bodies).
+///
+/// When the file's last change was one edit of an open document, and that
+/// edit lies inside one method or function body, only that body is reparsed
+/// and spliced into the previous tree (REQ-9883). The result equals a fresh
+/// parse of the same text either way (REQ-1039).
+#[salsa::tracked(lru = 64, returns(clone))]
+pub fn full_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
+    vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::Parse, || {
+        let content = file.content(db);
+        let language = file.language(db);
+        if let Some(base) = file.reparse_base(db)
+            && let Some(parse) = reparse_from(&base, content, language, ParseMode::Full)
+        {
+            return parse;
+        }
+        run_parser(content, language, ParseMode::Full)
+    })
+}
+
+/// The incremental `mode` parse of `content` from `base`, or `None` when the
+/// base doesn't lead to `content` or the reparser declines.
+fn reparse_from(
+    base: &vlie_salsa::ReparseBase,
+    content: &str,
+    language: Language,
+    mode: ParseMode,
+) -> Option<ParseResult> {
+    let edit = crate::TextEdit::new(base.edit_range, base.inserted.clone());
+    let start = usize::from(base.edit_range.start());
+    let end = usize::from(base.edit_range.end());
+    let leads_to_content = base.old_text.len() - (end - start) + base.inserted.len()
+        == content.len()
+        && content.get(..start) == base.old_text.get(..start)
+        && content.get(start..start + base.inserted.len()) == Some(&*base.inserted)
+        && content.get(start + base.inserted.len()..) == base.old_text.get(end..);
+    if !leads_to_content {
+        return None;
+    }
+    let (old_green, old_errors) = match mode {
+        ParseMode::Full => (&base.green, &base.errors),
+        ParseMode::Diet => (&base.diet_green, &base.diet_errors),
+    };
+    let (green, errors) =
+        crate::incremental_reparse(old_green, old_errors, &base.old_text, &edit, language, mode)?;
+    Some(ParseResult::new(green, Arc::from(errors)))
+}
+
+/// Apply one edit to an open document, keeping its current full and diet
+/// parses as the base the next [`full_cst`] and [`diet_cst`] reparse from
+/// (REQ-9883, REQ-9912).
+///
+/// The caller is the change pipeline's handler for an editor's change event;
+/// a reload from disk or a batch of edits sets the content directly instead,
+/// and clears the base so the next parse starts fresh.
+pub fn edit_open_document<D: Db>(db: &mut D, file: SourceFile, edit: &crate::TextEdit) {
+    use salsa::Setter;
+    let old = full_cst(db, file);
+    let old_diet = diet_cst(db, file);
+    let old_text = file.content(db).clone();
+    let new_text: Arc<str> = Arc::from(crate::apply_edits(&old_text, std::slice::from_ref(edit)));
+    let base = vlie_salsa::ReparseBase {
+        green: old.green().clone(),
+        errors: old.errors.clone(),
+        diet_green: old_diet.green().clone(),
+        diet_errors: old_diet.errors.clone(),
+        old_text,
+        edit_range: edit.range,
+        inserted: edit.new_text.clone(),
+    };
+    file.set_reparse_base(db)
+        .with_durability(salsa::Durability::LOW)
+        .to(Some(Arc::new(base)));
+    file.set_content_hash(db)
+        .to(vlie_common::ContentHash::of(&new_text));
+    file.set_content(db)
+        .with_durability(salsa::Durability::LOW)
+        .to(new_text);
+    db.set_file_durability(file.file_id(db), salsa::Durability::LOW);
+    // An editor's text has no bytes, so no sequence of them stays
+    // undecodable (REQ-8271).
+    if file.undecodable(db).is_some() {
+        file.set_undecodable(db).to(None);
+    }
+}
+
+/// Macro expansion query (currently a passthrough).
+///
+/// Returns the diet-parse result unchanged. Future Groovy AST / Kotlin
+/// compiler plugins will replace this with real macro expansion. It holds the
+/// same tree as [`diet_cst`], so it shares that query's bound.
+#[salsa::tracked(lru = 1024, returns(clone))]
+pub fn expanded_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
+    diet_cst(db, file)
+}
+
+/// Ergonomic trait for parse query access.
+///
+/// Automatically implemented for any type implementing [`salsa::Database`].
+pub trait ParseDb: Db {
+    fn diet_cst(&self, file: SourceFile) -> ParseResult;
+    fn full_cst(&self, file: SourceFile) -> ParseResult;
+    fn expanded_cst(&self, file: SourceFile) -> ParseResult;
+    fn lexer_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]>;
+    fn parser_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]>;
+    fn syntax_check_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]>;
+    fn syntax_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]>;
+}
+
+impl<T> ParseDb for T
+where
+    T: Db,
+{
+    fn diet_cst(&self, file: SourceFile) -> ParseResult {
+        diet_cst(self, file)
+    }
+
+    fn full_cst(&self, file: SourceFile) -> ParseResult {
+        full_cst(self, file)
+    }
+
+    fn expanded_cst(&self, file: SourceFile) -> ParseResult {
+        expanded_cst(self, file)
+    }
+
+    fn lexer_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]> {
+        lexer_diagnostics(self, file)
+    }
+
+    fn parser_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]> {
+        parser_diagnostics(self, file)
+    }
+
+    fn syntax_check_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]> {
+        syntax_check_diagnostics(self, file)
+    }
+
+    fn syntax_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]> {
+        syntax_diagnostics(self, file)
+    }
+}
+
+/// The diet tree memo's default capacity, matching its `lru` attribute, and
+/// what `[analysis] diet_trees` overrides.
+const DIET_CAPACITY: usize = 1024;
+
+/// Keep at most `trees` diet trees in memory, or every tree when `trees` is
+/// `0`, as `[analysis] diet_trees` asks.
+pub fn set_diet_capacity(db: &mut dyn Db, trees: usize) {
+    diet_cst::set_lru_capacity(db, trees);
+    expanded_cst::set_lru_capacity(db, trees);
+}
+
+/// Size this crate's memo capacities for `budget`.
+///
+/// See [`vlie_common::MemoBudget::Pool`] for why the pool term is sized not
+/// to change anything at today's core counts.
+pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
+    // A full CST is the largest thing any query retains, so it gets the
+    // smallest per-worker allowance.
+    if let Some(cap) = budget.capacity(64, 4) {
+        full_cst::set_lru_capacity(db, cap);
+    }
+    // Diet trees are read across files, wherever a declaration's location is
+    // resolved back to its node, so the allowance is wide enough that a
+    // worker's neighborhood of referenced files stays parsed.
+    if let Some(cap) = budget.capacity(DIET_CAPACITY, 64) {
+        diet_cst::set_lru_capacity(db, cap);
+        expanded_cst::set_lru_capacity(db, cap);
+    }
+    let Some(others) = budget.capacity(128, 8) else {
+        return;
+    };
+    lexer_diagnostics::set_lru_capacity(db, others);
+    parser_diagnostics::set_lru_capacity(db, others);
+    syntax_check_diagnostics::set_lru_capacity(db, others);
+    syntax_diagnostics::set_lru_capacity(db, others);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use vlie_common::ContentHash;
+    use vlie_salsa::{AvailabilityLevel, Language, SourceFile, VlieDatabase};
+
+    fn setup_db() -> VlieDatabase {
+        let mut db = VlieDatabase::new();
+        db.set_availability(AvailabilityLevel::FullyParsed);
+        db
+    }
+
+    #[test]
+    fn parse_result_empty() {
+        let result = ParseResult::empty();
+        assert!(result.errors.is_empty());
+    }
+
+    #[test]
+    fn diet_parse_java_simple() {
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(1);
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from("package com.example; public class Foo {}"),
+            ContentHash::of("package com.example; public class Foo {}"),
+            Language::Java,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+
+        let result = diet_cst(&db, db.lookup_file(file_id).unwrap());
+        assert!(result.errors.is_empty());
+        assert!(result.cst().text().to_string().contains("Foo"));
+    }
+
+    #[test]
+    fn diet_parse_kotlin_simple() {
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(2);
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from("package com.example\nclass Foo"),
+            ContentHash::of("package com.example\nclass Foo"),
+            Language::Kotlin,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+
+        let result = diet_cst(&db, db.lookup_file(file_id).unwrap());
+        assert!(result.errors.is_empty());
+    }
+
+    #[test]
+    fn full_parse_java_simple() {
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(3);
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from("package com.example; public class Foo { void bar() {} }"),
+            ContentHash::of("package com.example; public class Foo { void bar() {} }"),
+            Language::Java,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+
+        let result = full_cst(&db, db.lookup_file(file_id).unwrap());
+        assert!(result.errors.is_empty());
+        assert!(result.cst().text().to_string().contains("bar"));
+    }
+
+    #[test]
+    fn expand_macros_passthrough() {
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(4);
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from("package com.example; public class Foo {}"),
+            ContentHash::of("package com.example; public class Foo {}"),
+            Language::Java,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+
+        let expanded = expanded_cst(&db, db.lookup_file(file_id).unwrap());
+        let diet = diet_cst(&db, db.lookup_file(file_id).unwrap());
+
+        assert_eq!(expanded.cst().text(), diet.cst().text());
+        assert_eq!(expanded.errors.len(), diet.errors.len());
+    }
+
+    #[test]
+    fn parse_result_empty_is_valid() {
+        let result = ParseResult::empty();
+        assert!(result.errors.is_empty());
+        assert_eq!(result.cst().text().to_string(), "");
+    }
+
+    #[test]
+    fn diet_parse_returns_errors_for_invalid_syntax() {
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(9);
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from("public class { }"),
+            ContentHash::of("public class { }"),
+            Language::Java,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+
+        let result = diet_cst(&db, db.lookup_file(file_id).unwrap());
+        // Should produce CST even with errors
+        assert!(!result.cst().text().to_string().is_empty());
+    }
+
+    #[test]
+    fn full_parse_lru_attribute_is_present() {
+        // This test just verifies the LRU attribute compiles.
+        // Actual LRU behavior is tested by salsa internals.
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(10);
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from("class Foo {}"),
+            ContentHash::of("class Foo {}"),
+            Language::Java,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+
+        // Call twice to potentially exercise LRU path
+        let _ = full_cst(&db, db.lookup_file(file_id).unwrap());
+        let _ = full_cst(&db, db.lookup_file(file_id).unwrap());
+    }
+
+    /// Verifies that `ParseResult` equality is structural (tree comparison), not
+    /// pointer-based. If `rowan::GreenNode`'s `PartialEq` were pointer-based,
+    /// Salsa would fail to backdate identical parse trees, triggering unnecessary
+    /// re-computation on every keystroke for unchanged files.
+    #[test]
+    fn parse_result_equality_is_structural() {
+        let source = "package com.example; public class Foo {}";
+        let result1 = run_parser(source, Language::Java, ParseMode::Diet);
+        let result2 = run_parser(source, Language::Java, ParseMode::Diet);
+
+        // Two independent parses of identical source must compare equal so that
+        // Salsa can backdate the memoized value without propagating invalidation.
+        assert_eq!(
+            result1, result2,
+            "ParseResult equality must be structural, not pointer-based"
+        );
+
+        // A whitespace-only change must also compare equal (diet parse elides bodies).
+        let source_ws = "package com.example; public class Foo {   }";
+        let result3 = run_parser(source_ws, Language::Java, ParseMode::Diet);
+        // Diet parse may or may not consider whitespace — at minimum, same source = same tree.
+        let result4 = run_parser(source_ws, Language::Java, ParseMode::Diet);
+        assert_eq!(
+            result3, result4,
+            "same whitespace source must produce equal ParseResult"
+        );
+    }
+
+    fn insert_java(db: &mut VlieDatabase, file_id: u32, content: &str) -> SourceFile {
+        insert_file(db, file_id, content, Language::Java)
+    }
+
+    fn insert_kotlin(db: &mut VlieDatabase, file_id: u32, content: &str) -> SourceFile {
+        insert_file(db, file_id, content, Language::Kotlin)
+    }
+
+    fn insert_file(
+        db: &mut VlieDatabase,
+        file_id: u32,
+        content: &str,
+        language: Language,
+    ) -> SourceFile {
+        let id = vlie_common::FileId::new(file_id);
+        let sf = SourceFile::new(
+            db,
+            id,
+            Arc::from(content),
+            ContentHash::of(content),
+            language,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(id, sf);
+        sf
+    }
+
+    #[test]
+    fn lexer_diagnostics_reports_invalid_character() {
+        let mut db = setup_db();
+        let sf = insert_java(&mut db, 20, "class Foo { int x = `; }");
+
+        let diagnostics = lexer_diagnostics(&db, sf);
+        assert!(
+            !diagnostics.is_empty(),
+            "backtick is not valid Java and must produce a lexer diagnostic"
+        );
+    }
+
+    /// REQ-4074, REQ-4076: each undecodable sequence is `J00033` at its
+    /// U+FFFD with its bytes and encoding, and the `J00001` the U+FFFD in
+    /// code draws isn't reported; an editor's edit clears them.
+    #[test]
+    fn lexer_diagnostics_reports_undecodable_bytes_in_place_of_the_lexer_error() {
+        use salsa::Setter;
+        let mut db = setup_db();
+        let text = "class A { int x = 1 \u{fffd}+ 2; }";
+        let sf = insert_java(&mut db, 40, text);
+        let offset = text.find('\u{fffd}').unwrap() as u32;
+        assert!(
+            lexer_diagnostics(&db, sf)
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::JUnexpectedChar),
+            "a U+FFFD in code is an illegal character to the lexer"
+        );
+        let undecodable = vlie_common::Undecodable {
+            encoding: SmolStr::new("UTF-8"),
+            sequences: Box::from([vlie_common::UndecodableSequence {
+                offset,
+                bytes: Box::from([0xFEu8].as_slice()),
+            }]),
+        };
+        sf.set_undecodable(&mut db).to(Some(Arc::new(undecodable)));
+        let diagnostics = lexer_diagnostics(&db, sf);
+        let codes: Vec<&str> = diagnostics.iter().map(|d| d.code()).collect();
+        assert_eq!(codes, ["J00033"]);
+        assert_eq!(u32::from(diagnostics[0].range.start()), offset);
+        assert_eq!(
+            diagnostics[0].message(),
+            "The bytes FE don't encode a character in UTF-8, so the file reads U+FFFD here. Save the file as UTF-8, or compile it with the encoding it is written in."
+        );
+
+        let edit = crate::TextEdit::new(rowan::TextRange::empty(0.into()), " ");
+        edit_open_document(&mut db, sf, &edit);
+        assert!(
+            lexer_diagnostics(&db, sf)
+                .iter()
+                .all(|d| d.kind != DiagnosticKind::IllegalCharForEncoding)
+        );
+    }
+
+    #[test]
+    fn lexer_diagnostics_empty_for_valid_source() {
+        let mut db = setup_db();
+        let sf = insert_java(&mut db, 21, "class Foo {}");
+
+        assert!(lexer_diagnostics(&db, sf).is_empty());
+    }
+
+    #[test]
+    fn parser_diagnostics_is_built_on_diet_parse() {
+        let mut db = setup_db();
+        // A body-only syntax error is invisible to diet parse (bodies are
+        // stubbed out), so parser_diagnostics must not report it — this is
+        // the whole point of basing it on diet_cst rather than full_cst.
+        let sf = insert_java(&mut db, 22, "class Foo { void bar() { ( } }");
+
+        let diet_errors = diet_cst(&db, sf).errors;
+        let parser_diags = parser_diagnostics(&db, sf);
+        assert_eq!(parser_diags.len(), diet_errors.len());
+        assert_eq!(*parser_diags, *diet_errors);
+    }
+
+    #[test]
+    fn syntax_check_diagnostics_reports_builtin_check() {
+        let mut db = setup_db();
+        let sf = insert_java(&mut db, 23, "class Foo { void bar(int... a, int b) {} }");
+
+        let diagnostics = syntax_check_diagnostics(&db, sf);
+        assert!(
+            !diagnostics.is_empty(),
+            "varargs not in last position must be reported by the syntax analysis"
+        );
+    }
+
+    #[test]
+    fn syntax_diagnostics_includes_body_level_parser_errors() {
+        let mut db = setup_db();
+        // diet_cst stubs the body, so parser_diagnostics misses this error;
+        // syntax_diagnostics is built on full_cst and must catch it.
+        let sf = insert_java(&mut db, 24, "class Foo { void bar() { ( } }");
+
+        let aggregate = syntax_diagnostics(&db, sf);
+        let diet_based = parser_diagnostics(&db, sf);
+        assert!(
+            aggregate.len() >= diet_based.len(),
+            "full-parse-based aggregate must not lose diagnostics diet_cst already finds"
+        );
+        assert!(
+            !aggregate.is_empty(),
+            "unmatched paren inside a method body must surface via syntax_diagnostics"
+        );
+    }
+
+    #[test]
+    fn syntax_diagnostics_is_sorted_and_deduplicated_by_phase() {
+        let mut db = setup_db();
+        let sf = insert_java(&mut db, 25, "class Foo {}");
+
+        let diagnostics = syntax_diagnostics(&db, sf);
+        let mut sorted = diagnostics.to_vec();
+        sorted.sort_by_key(|d| (d.range.start(), d.code()));
+        assert_eq!(*diagnostics, *sorted);
+    }
+
+    #[test]
+    fn lexer_diagnostics_reports_invalid_character_kotlin() {
+        let mut db = setup_db();
+        let sf = insert_kotlin(&mut db, 26, "class Foo { val x = `; }");
+
+        let diagnostics = lexer_diagnostics(&db, sf);
+        assert!(
+            !diagnostics.is_empty(),
+            "backtick-prefixed garbage is not a valid Kotlin token"
+        );
+    }
+
+    #[test]
+    fn parser_diagnostics_is_built_on_diet_parse_kotlin() {
+        let mut db = setup_db();
+        let sf = insert_kotlin(&mut db, 27, "class Foo { fun bar() { ( } }");
+
+        let diet_errors = diet_cst(&db, sf).errors;
+        let parser_diags = parser_diagnostics(&db, sf);
+        assert_eq!(*parser_diags, *diet_errors);
+    }
+
+    #[test]
+    fn parser_diagnostics_tracks_missing_kotlin_function_body() {
+        let mut db = setup_db();
+        let header = "class A {\n    fun f(): Int";
+        let source = format!("{header}\n}}");
+        let sf = insert_kotlin(&mut db, 41, &source);
+        let missing_body_ranges = |diagnostics: &[Diagnostic]| {
+            diagnostics
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::KConcreteFunctionWithoutBody)
+                .map(|d| d.range)
+                .collect::<Vec<_>>()
+        };
+
+        let ranges = missing_body_ranges(&parser_diagnostics(&db, sf));
+        assert_eq!(
+            ranges.len(),
+            1,
+            "diet diagnostics must report the missing body"
+        );
+        assert_eq!(missing_body_ranges(&full_cst(&db, sf).errors), ranges);
+        assert_eq!(missing_body_ranges(&syntax_diagnostics(&db, sf)), ranges);
+
+        let body = " = 1";
+        let start = TextSize::of(header);
+        let insert = crate::TextEdit::new(TextRange::empty(start), body);
+        edit_open_document(&mut db, sf, &insert);
+        assert!(missing_body_ranges(&parser_diagnostics(&db, sf)).is_empty());
+
+        let remove = crate::TextEdit::new(TextRange::at(start, TextSize::of(body)), "");
+        edit_open_document(&mut db, sf, &remove);
+        assert_eq!(missing_body_ranges(&parser_diagnostics(&db, sf)), ranges);
+    }
+
+    #[test]
+    fn syntax_check_diagnostics_reports_builtin_check_kotlin() {
+        let mut db = setup_db();
+        // A `val` property cannot declare a setter (K02012).
+        let sf = insert_kotlin(
+            &mut db,
+            28,
+            "class Foo { val x: Int = 1\n    set(value) { field = value } }",
+        );
+
+        let diagnostics = syntax_check_diagnostics(&db, sf);
+        assert!(
+            !diagnostics.is_empty(),
+            "val with setter must be reported by the Kotlin syntax analysis"
+        );
+    }
+
+    #[test]
+    fn syntax_check_diagnostics_empty_for_languages_without_checks() {
+        let mut db = setup_db();
+        let sf = insert_file(&mut db, 29, "anything", Language::Unknown);
+
+        assert!(syntax_check_diagnostics(&db, sf).is_empty());
+    }
+
+    #[test]
+    fn syntax_diagnostics_includes_lexer_diagnostics() {
+        let mut db = setup_db();
+        let sf = insert_java(&mut db, 30, "class Foo { int x = `; }");
+
+        let aggregate = syntax_diagnostics(&db, sf);
+        let lexer_diags = lexer_diagnostics(&db, sf);
+        assert!(!lexer_diags.is_empty());
+        // The aggregate stamps each Java finding with its javac stage, so a
+        // lexer finding is found by its code and range.
+        for diag in lexer_diags.iter() {
+            assert!(
+                aggregate
+                    .iter()
+                    .any(|d| d.kind == diag.kind && d.range == diag.range),
+                "syntax_diagnostics must include every lexer diagnostic"
+            );
+        }
+    }
+
+    #[test]
+    fn syntax_diagnostics_keeps_every_finding_of_a_file() {
+        use vlie_common::DiagnosticKind;
+
+        let mut db = setup_db();
+        let source = format!("class Foo {{ void bar() {{ {} }} }}", "break; ".repeat(150));
+        let sf = insert_java(&mut db, 26, &source);
+
+        let breaks = syntax_diagnostics(&db, sf)
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::JBreakOutsideSwitchOrLoop)
+            .count();
+        assert_eq!(breaks, 150);
+    }
+
+    #[test]
+    fn sorted_orders_by_range_then_code() {
+        use vlie_common::DiagnosticKind;
+
+        let diagnostics = vec![
+            Diagnostic::new(
+                DiagnosticKind::JUnexpectedChar,
+                rowan::TextRange::new(5.into(), 6.into()),
+            ),
+            Diagnostic::new(
+                DiagnosticKind::JPrematureEOF,
+                rowan::TextRange::new(0.into(), 1.into()),
+            ),
+        ];
+
+        let result = sorted(diagnostics);
+        assert_eq!(result[0].range.start(), 0.into());
+        assert_eq!(result[1].range.start(), 5.into());
+    }
+}

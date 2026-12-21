@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=cdfd7aa4aac76892 compiler.err.intf.meth.cant.have.body@2:33
+@interface Ann { String value() { return ""; } }
+                             // ^^^^^^^^^^^^^^ J14004 element-with-body
+
+## Diagnostics
+  (count: 1)
+J14004    JAnnotationTypeWithBody              annotation type members cannot have bodies          2:33..2:47    "{ return ""; }"

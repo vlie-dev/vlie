@@ -1,0 +1,10 @@
+## Source
+fun f(v: Int) = when {
+    1, 2 -> "low"
+ // ^^^^^^^^^^^^^ K22007
+    else -> "other"
+}
+
+## Diagnostics
+  (count: 1)
+K22007    KWhenStructureError                  This 'when' is structurally invalid. A comma-separated condition needs a subject, and a guard cannot stand without one.  2:5..2:18     "1, 2 -> "low""

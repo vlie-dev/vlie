@@ -1,0 +1,29 @@
+## Source
+//! tests: J06005 lombok-val-takes-initializer-type
+//! processors: lombok
+//! expect: none
+//! verdict: javac 25.0.5 accept h=27c1c1844a4b59cc
+// ===== file: lombok/val.java =====
+package lombok;
+public @interface val {}
+// ===== file: p/Vals.java =====
+package p;
+
+import java.util.ArrayList;
+import lombok.val;
+
+class Vals {
+    int run() {
+        val a = "x";
+        val b = new ArrayList<String>();
+        b.add(a.trim());
+        int total = 0;
+        for (val s : b) {
+            total += s.length();
+        }
+        return total;
+    }
+}
+
+## Diagnostics
+  (count: 0)

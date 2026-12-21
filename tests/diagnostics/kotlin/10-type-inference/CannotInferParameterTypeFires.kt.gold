@@ -1,0 +1,9 @@
+## Source
+fun useDeferred() {
+    val f = { x -> x }
+           // ^ K10006
+}
+
+## Diagnostics
+  (count: 1)
+K10006    KCannotInferParameterType            Cannot infer a type for parameter 'x'. Declare it explicitly.  2:15..2:16    "x"

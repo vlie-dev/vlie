@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=547b06801747c529 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:11 compiler.err.expected2@2:31
+class C { Map<String, Integer x; }
+                           // ^ J01026 unclosed-type-arguments
+//~^^ J06007
+
+## Diagnostics
+  (count: 2)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Map'. Import it, add the dependency, or correct the name.  2:11..2:14    "Map"
+J01026    JExpectedGt                          A closing '>' is required to close the type argument list. Add '>'.  2:31..2:32    "x"

@@ -1,0 +1,10 @@
+## Source
+fun interface Handler {
+    fun handle()
+    val name: String
+     // ^^^^ K14015
+}
+
+## Diagnostics
+  (count: 1)
+K14015    KFunInterfaceAbstractProperty        A 'fun interface' cannot have abstract properties. Give the property a getter, or move it out of the functional interface.  3:9..3:13     "name"

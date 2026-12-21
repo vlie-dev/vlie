@@ -1,0 +1,64 @@
+## Source
+"count: ${x + 1}"
+
+## Diagnostics
+  (count: 8)
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:1..1:2      """
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:2..1:9      "count: "
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:9..1:11     "${"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:11..1:12    "x"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:13..1:14    "+"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:15..1:16    "1"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:16..1:17    "}"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:17..1:18    """
+
+## Lexer
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         7  "count: "
+TEMPLATE_ENTRY_START         2  "${"
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+TEMPLATE_ENTRY_END           1  "}"
+STRING_TEMPLATE_END          1  """
+
+## CST
+KT_SOURCE_FILE
+  ERROR
+    STRING_TEMPLATE_START "\""
+  ERROR
+    STRING_TEMPLATE_PART "count: "
+  ERROR
+    TEMPLATE_ENTRY_START "${"
+  ERROR
+    IDENT "x"
+  ERROR
+    WHITESPACE " "
+    PLUS "+"
+  ERROR
+    WHITESPACE " "
+    INT_LITERAL "1"
+  ERROR
+    TEMPLATE_ENTRY_END "}"
+  ERROR
+    STRING_TEMPLATE_END "\""
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

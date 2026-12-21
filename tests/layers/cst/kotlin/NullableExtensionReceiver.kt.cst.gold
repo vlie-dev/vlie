@@ -1,0 +1,136 @@
+## Source
+val String?.sizeOrZero: Int get() = this?.length ?: 0
+val kotlin.String? .isAbsent: Boolean get() = this == null
+fun String?.present() = this != null
+val String.size: Int get() = length
+
+## CST
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_RECEIVER_TYPE
+      KT_NULLABLE_TYPE
+        KT_USER_TYPE
+          WHITESPACE " "
+          IDENT "String"
+        QUESTION "?"
+    DOT "."
+    KT_NAME
+      IDENT "sizeOrZero"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    KT_GETTER
+      WHITESPACE " "
+      IDENT "get"
+      KT_PARAM_LIST
+        L_PAREN "("
+        R_PAREN ")"
+      WHITESPACE " "
+      EQ "="
+      KT_ELVIS_EXPR
+        KT_SAFE_ACCESS_EXPR
+          KT_THIS_EXPR
+            WHITESPACE " "
+            KT_THIS_KW "this"
+          SAFE_DOT "?."
+          KT_NAME_REF
+            IDENT "length"
+        WHITESPACE " "
+        ELVIS "?:"
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "0"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_RECEIVER_TYPE
+      KT_NULLABLE_TYPE
+        KT_USER_TYPE
+          WHITESPACE " "
+          IDENT "kotlin"
+          DOT "."
+          IDENT "String"
+        QUESTION "?"
+    WHITESPACE " "
+    DOT "."
+    KT_NAME
+      IDENT "isAbsent"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Boolean"
+    KT_GETTER
+      WHITESPACE " "
+      IDENT "get"
+      KT_PARAM_LIST
+        L_PAREN "("
+        R_PAREN ")"
+      WHITESPACE " "
+      EQ "="
+      KT_BINARY_EXPR
+        KT_THIS_EXPR
+          WHITESPACE " "
+          KT_THIS_KW "this"
+        WHITESPACE " "
+        EQ_EQ "=="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          KT_NULL_KW "null"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_RECEIVER_TYPE
+      KT_NULLABLE_TYPE
+        KT_USER_TYPE
+          WHITESPACE " "
+          IDENT "String"
+        QUESTION "?"
+    DOT "."
+    KT_NAME
+      IDENT "present"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_THIS_EXPR
+        WHITESPACE " "
+        KT_THIS_KW "this"
+      WHITESPACE " "
+      BANG_EQ "!="
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        KT_NULL_KW "null"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_RECEIVER_TYPE
+      KT_USER_TYPE
+        WHITESPACE " "
+        IDENT "String"
+    DOT "."
+    KT_NAME
+      IDENT "size"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    KT_GETTER
+      WHITESPACE " "
+      IDENT "get"
+      KT_PARAM_LIST
+        L_PAREN "("
+        R_PAREN ")"
+      WHITESPACE " "
+      EQ "="
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "length"
+  NEWLINE "\n"

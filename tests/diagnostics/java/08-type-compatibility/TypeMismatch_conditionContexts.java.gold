@@ -1,0 +1,19 @@
+## Source
+//! verdict: javac 25.0.5 reject h=354f36ab6a96388c compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@3:26 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@5:23 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@7:39 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@9:27
+class A {
+    void loop() { while (1) { } }
+//                       ^ J08001 non-boolean-condition
+    void cond() { if ("s") { } }
+//                    ^^^ J08001 non-boolean-condition
+    void ternaryCondition() { int z = 1 ? 2 : 3; }
+//                                    ^ J08001 non-boolean-condition
+    void idx(int[] a) { a["0"] = 1; }
+//                        ^^^ J08001 non-integral-array-index
+}
+
+## Diagnostics
+  (count: 4)
+J08001    TypeMismatch                         Incompatible types: 'int' cannot be converted to 'boolean'. Convert the value, or change the declared type.  3:26..3:27    "1"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'boolean'. Convert the value, or change the declared type.  5:23..5:26    ""s""
+J08001    TypeMismatch                         Incompatible types: 'int' cannot be converted to 'boolean'. Convert the value, or change the declared type.  7:39..7:40    "1"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  9:27..9:30    ""0""

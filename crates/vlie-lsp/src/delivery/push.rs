@@ -1,0 +1,269 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Push delivery runs one open batch followed by finite closed-file ticks.
+
+use std::collections::VecDeque;
+use std::path::PathBuf;
+
+use gen_lsp_types::{PublishDiagnosticsNotification, PublishDiagnosticsParams, Uri};
+use rustc_hash::FxHashSet;
+use vlie_common::FileId;
+use vlie_salsa::VlieDatabase;
+
+use crate::diagnostics::{FileReport, compilation_reports, resume_cancellation};
+use crate::executor::{Reruns, on_each_job, on_job, spawn_job};
+use crate::router::Router;
+use crate::server::ServerState;
+use crate::uri;
+
+use super::{Batch, Mode, Target, log_internal_errors};
+
+/// Limit the work between turns of the main loop, even for large prior sets.
+const CLOSED_BATCH: usize = 16;
+
+#[derive(Clone)]
+pub(super) enum Publish {
+    All,
+    Opened(FileId),
+    WillSave(FileId),
+    Selected(std::sync::Arc<rustc_hash::FxHashSet<FileId>>),
+}
+
+struct Computed {
+    generation: u64,
+    reports: Vec<ComputedReport>,
+    descriptors: Vec<(PathBuf, FileReport)>,
+    scope: Publish,
+}
+
+struct Closed {
+    generation: u64,
+    reports: Vec<ComputedReport>,
+}
+
+struct ComputedReport {
+    file: FileId,
+    uri: Uri,
+    version: Option<i32>,
+    report: FileReport,
+}
+
+pub(super) fn publish(state: &mut ServerState, scope: Publish) {
+    let mut targets: Vec<_> = state
+        .open
+        .iter()
+        .filter(|(_, doc)| match &scope {
+            Publish::All => true,
+            Publish::Opened(file) | Publish::WillSave(file) => doc.file == *file,
+            Publish::Selected(files) => files.contains(&doc.file),
+        })
+        .map(|(path, doc)| Target {
+            file: doc.file,
+            views: state.vfs.ids_of(doc.file),
+            uri: uri::from_path(path),
+            version: Some(doc.version),
+        })
+        .collect();
+    let active = state.delivery.last_active;
+    targets.sort_unstable_by_key(|t| (Some(t.file) != active, t.file));
+    let batch = Batch::new(state, targets);
+    let generation = state.delivery.generation;
+    spawn_job(state, "publish", Reruns::AFTER_INTERNAL, move |db| {
+        Computed {
+            generation,
+            reports: compute(db, &batch),
+            descriptors: compilation_reports(db, batch.config, batch.rendering),
+            scope: scope.clone(),
+        }
+    });
+}
+
+fn compute(db: &VlieDatabase, batch: &Batch) -> Vec<ComputedReport> {
+    let plan = batch.plan(db);
+    let reports = vlie_analysis::diagnostics_for(db, &plan.units, &plan.schedule, batch.jobs)
+        .unwrap_or_else(|_| resume_cancellation(db));
+    batch
+        .targets
+        .iter()
+        .zip(plan.ranges)
+        .filter_map(|(target, range)| {
+            // A missing closed file clears the report the editor still holds.
+            if range.is_empty() && target.version.is_some() {
+                return None;
+            }
+            Some(ComputedReport {
+                file: target.file,
+                uri: target.uri.clone(),
+                version: target.version,
+                report: batch.render(db, &reports[range]),
+            })
+        })
+        .collect()
+}
+
+pub(super) fn register(router: &mut Router<ServerState>) {
+    // willSave and didSave cover disjoint sets, so both results matter.
+    on_each_job::<Computed>(router, |state, computed| {
+        if computed.generation != state.delivery.generation || state.delivery.mode != Mode::Push {
+            return;
+        }
+        publish_computed(state, computed.reports);
+        publish_descriptors(state, computed.descriptors);
+        if !matches!(computed.scope, Publish::WillSave(_)) {
+            let open: FxHashSet<_> = state.open.values().map(|doc| doc.file).collect();
+            state.delivery.closed = state
+                .delivery
+                .prior_diagnostics
+                .keys()
+                .copied()
+                .filter(|file| !open.contains(file))
+                .collect();
+            tick(state);
+        }
+    });
+    on_job::<Closed>(router, |state, closed| {
+        if closed.generation == state.delivery.generation && state.delivery.mode == Mode::Push {
+            publish_computed(state, closed.reports);
+            tick(state);
+        }
+    });
+}
+
+fn take_batch(queue: &mut VecDeque<FileId>) -> impl Iterator<Item = FileId> + '_ {
+    queue.drain(..queue.len().min(CLOSED_BATCH))
+}
+
+fn tick(state: &mut ServerState) {
+    let targets: Vec<_> = take_batch(&mut state.delivery.closed)
+        .filter_map(|file| {
+            let uri = state.delivery.prior_diagnostics.get(&file)?.clone();
+            Some(Target {
+                file,
+                views: state.vfs.ids_of(file),
+                uri,
+                version: None,
+            })
+        })
+        .collect();
+    if targets.is_empty() {
+        return;
+    }
+    let generation = state.delivery.generation;
+    let batch = Batch::new(state, targets);
+    spawn_job(state, "publish-closed", Reruns::AFTER_INTERNAL, move |db| {
+        Closed {
+            generation,
+            reports: compute(db, &batch),
+        }
+    });
+}
+
+fn publish_computed(state: &mut ServerState, reports: Vec<ComputedReport>) {
+    for computed in reports {
+        let current = state
+            .open
+            .values()
+            .find(|doc| doc.file == computed.file)
+            .map(|doc| doc.version);
+        if current != computed.version {
+            continue;
+        }
+        let empty = computed.report.items.is_empty();
+        if empty {
+            state.delivery.prior_diagnostics.remove(&computed.file);
+        }
+        if state.delivery.published.get(&computed.file) == Some(&computed.report.result_id) {
+            continue;
+        }
+        log_internal_errors(&state.client, &computed.uri, &computed.report);
+        let sent =
+            state
+                .client
+                .notify::<PublishDiagnosticsNotification>(PublishDiagnosticsParams {
+                    uri: computed.uri.clone(),
+                    version: computed.version,
+                    diagnostics: computed.report.items,
+                });
+        if sent.is_ok() {
+            if !empty {
+                state
+                    .delivery
+                    .prior_diagnostics
+                    .insert(computed.file, computed.uri);
+            }
+            state
+                .delivery
+                .published
+                .insert(computed.file, computed.report.result_id);
+        }
+    }
+}
+
+fn publish_descriptors(state: &mut ServerState, descriptors: Vec<(PathBuf, FileReport)>) {
+    for (path, report) in descriptors {
+        let last = state.delivery.published_descriptors.get(&path);
+        // An empty report goes out only to clear one the client holds.
+        if last == Some(&report.result_id) || (last.is_none() && report.items.is_empty()) {
+            continue;
+        }
+        let sent =
+            state
+                .client
+                .notify::<PublishDiagnosticsNotification>(PublishDiagnosticsParams {
+                    uri: uri::from_path(&path),
+                    version: None,
+                    diagnostics: report.items,
+                });
+        if sent.is_ok() {
+            state
+                .delivery
+                .published_descriptors
+                .insert(path, report.result_id);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_open_and_reopened_closed_reports_cannot_clear_current_diagnostics() {
+        let mut state = ServerState::for_test();
+        let file = FileId::new(1);
+        let uri = Uri::from("file:///User.java");
+        state.open.insert(
+            "/User.java".into(),
+            crate::server::OpenDocument { file, version: 3 },
+        );
+        state.delivery.prior_diagnostics.insert(file, uri.clone());
+        for version in [Some(2), None, Some(3)] {
+            publish_computed(
+                &mut state,
+                vec![ComputedReport {
+                    file,
+                    uri: uri.clone(),
+                    version,
+                    report: FileReport::empty(),
+                }],
+            );
+            assert_eq!(
+                state.delivery.prior_diagnostics.contains_key(&file),
+                version != Some(3)
+            );
+        }
+    }
+
+    #[test]
+    fn closed_ticks_drain_a_bounded_prefix_without_repeating_files() {
+        let mut queue: VecDeque<_> = (0..35).map(FileId::new).collect();
+        let mut seen = Vec::new();
+        for size in [16, 16, 3, 0] {
+            let batch: Vec<_> = take_batch(&mut queue).collect();
+            assert_eq!(batch.len(), size);
+            seen.extend(batch);
+        }
+        assert!(seen.into_iter().eq((0..35).map(FileId::new)));
+    }
+}

@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Vlie Development Team
+# SPDX-License-Identifier: Apache-2.0
+
+# Checks staged formatting and SPDX headers, so a commit waits about a
+# second: rustfmt for Rust, prettier and markdownlint for Markdown. It reads
+# each file as staged, not as it sits on disk, so a partly staged file is
+# judged by what the commit will hold. Clippy, the build and the tests are
+# `mise run gate` and CI. Install with `mise run hooks`; skip once with
+# `git commit --no-verify`.
+set -uo pipefail
+
+rust=()
+markdown=()
+while IFS= read -r -d '' path; do
+  case "$path" in
+    *.rs) rust+=("$path") ;;
+    *.md) markdown+=("$path") ;;
+  esac
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+failed=0
+fail() {
+  echo "pre-commit: $1" >&2
+  failed=1
+}
+
+require() {
+  command -v "$1" > /dev/null && return 0
+  echo "pre-commit: $1 isn't on PATH; run \`mise install\` and commit from a shell mise activates" >&2
+  exit 1
+}
+
+# `rustfmt --check` passes anything read from stdin, so the staged text is
+# formatted and compared instead. Reading stdin also keeps rustfmt from
+# following `mod` declarations into files the commit doesn't hold.
+require python3
+python3 tools/license-headers.py --staged || fail "staged license headers need attention"
+
+if ((${#rust[@]})); then
+  require rustfmt
+  for path in "${rust[@]}"; do
+    staged=$(git show ":$path")
+    formatted=$(printf '%s\n' "$staged" | rustfmt --edition 2024 --emit stdout 2> /dev/null) \
+      || { fail "rustfmt can't parse $path"; continue; }
+    [ "$formatted" = "$staged" ] || fail "$path isn't formatted; run \`cargo fmt\`"
+  done
+fi
+
+if ((${#markdown[@]})); then
+  require prettier
+  require markdownlint-cli2
+  for path in "${markdown[@]}"; do
+    staged=$(git show ":$path")
+    formatted=$(printf '%s\n' "$staged" | prettier --stdin-filepath "$path" 2> /dev/null) \
+      || { fail "prettier can't parse $path"; continue; }
+    [ "$formatted" = "$staged" ] || fail "$path isn't formatted; run \`mise run fmt-md\`"
+    printf '%s\n' "$staged" | markdownlint-cli2 - > /dev/null 2>&1 \
+      || fail "$path has markdownlint findings; run \`markdownlint-cli2 $path\`"
+  done
+fi
+
+exit "$failed"

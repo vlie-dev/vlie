@@ -1,0 +1,61 @@
+## Source
+//! tests: J07001 type-variable-in-static-body-class-signature
+//! verdict: javac 25.0.5 reject h=c8b0cef0dc8a9d5a compiler.err.non-static.cant.be.ref(-,kindname.type.variable)@10:13 compiler.err.non-static.cant.be.ref(-,kindname.type.variable)@14:13 compiler.err.non-static.cant.be.ref(-,kindname.type.variable)@20:20 compiler.err.non-static.cant.be.ref(-,kindname.type.variable)@23:13 compiler.err.non-static.cant.be.ref(-,kindname.type.variable)@28:13 compiler.err.non-static.cant.be.ref(-,kindname.type.variable)@34:20 compiler.err.non-static.cant.be.ref(-,kindname.type.variable)@36:34 compiler.err.non-static.cant.be.ref(-,kindname.type.variable)@39:13 compiler.err.non-static.cant.be.ref(-,kindname.type.variable)@44:13
+// A type variable of an enclosing class or method is an instance entity: a
+// local or anonymous class in a static method can't name the class's, and a
+// local record, interface or enum, which is implicitly static, can't name
+// the class's or the method's (JLS 6.5.5.1, 8.1.3).
+class Holder<T> {
+    static void inStaticMethod() {
+        class Local {
+            T field;
+//          ^ J07001 type-variable-in-static-body-class-signature
+        }
+        Object anonymous = new Object() {
+            T field;
+//          ^ J07001 type-variable-in-static-body-class-signature
+        };
+    }
+
+    void inInstanceMethod() {
+        record Rec(T value) {}
+//                 ^ J07001 type-variable-in-static-body-class-signature
+        interface Getter {
+            T get();
+//          ^ J07001 type-variable-in-static-body-class-signature
+        }
+        enum Kind {
+            ONE;
+            T field;
+//          ^ J07001 type-variable-in-static-body-class-signature
+        }
+    }
+
+    <M> void generic() {
+        record Rec(M value) {}
+//                 ^ J07001 type-variable-in-static-body-class-signature
+        record Bounded<X extends M>(X value) {}
+//                               ^ J07001 type-variable-in-static-body-class-signature
+        interface Getter {
+            M get();
+//          ^ J07001 type-variable-in-static-body-class-signature
+        }
+        enum Kind {
+            ONE;
+            M field;
+//          ^ J07001 type-variable-in-static-body-class-signature
+        }
+    }
+}
+
+## Diagnostics
+  (count: 9)
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'T' cannot be referenced from a static context. Make it static, or access it through an instance.  10:13..10:14  "T"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'T' cannot be referenced from a static context. Make it static, or access it through an instance.  14:13..14:14  "T"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'T' cannot be referenced from a static context. Make it static, or access it through an instance.  20:20..20:21  "T"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'T' cannot be referenced from a static context. Make it static, or access it through an instance.  23:13..23:14  "T"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'T' cannot be referenced from a static context. Make it static, or access it through an instance.  28:13..28:14  "T"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'M' cannot be referenced from a static context. Make it static, or access it through an instance.  34:20..34:21  "M"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'M' cannot be referenced from a static context. Make it static, or access it through an instance.  36:34..36:35  "M"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'M' cannot be referenced from a static context. Make it static, or access it through an instance.  39:13..39:14  "M"
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'M' cannot be referenced from a static context. Make it static, or access it through an instance.  44:13..44:14  "M"

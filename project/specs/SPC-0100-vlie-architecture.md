@@ -1,0 +1,288 @@
+---
+id: SPC-0100
+artifact: spec
+status: live
+revised: 2026-12-20
+states:
+  [
+    REQ-9460,
+    REQ-9461,
+    REQ-0305,
+    REQ-1000,
+    REQ-1001,
+    REQ-1002,
+    REQ-1003,
+    REQ-1004,
+    REQ-1005,
+    REQ-1006,
+    REQ-1007,
+    REQ-1008,
+    REQ-1009,
+    REQ-1010,
+    REQ-1011,
+    REQ-1012,
+    REQ-1013,
+    REQ-1475,
+    REQ-1476,
+    REQ-1477,
+    REQ-1478,
+    REQ-1479,
+    REQ-1480,
+    REQ-1481,
+    REQ-1482,
+    REQ-1483,
+    REQ-3509,
+    REQ-9891,
+    REQ-9910,
+    REQ-6213,
+    REQ-6222,
+  ]
+---
+
+# Vlie architecture: layers, crates, and the analysis pipeline
+
+## Status
+
+| Dimension            | Current state                                                                                                                                                              |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `fmt`, `sync`, `lsp`, `version`), and LSP 3.18.0 server |
+| Owning crates        | Workspace root `vlie` (`src/`) and 25 member crates under `crates/vlie-*`                                                                                                  |
+
+## Scope
+
+This is the parent specification for Vlie as a whole: its architecture layers, the crates that implement them, the permitted dependency directions between layers, the end-to-end path from a file change to a diagnostic or editor response, and the platform invariants every child specification inherits. Detailed contracts for individual subsystems live in their respective child specifications.
+
+Child specification areas:
+
+- **Core infrastructure**: Salsa query database (`SPC-0110`), invalidation firewall and cache policy (`SPC-0120`), multi-file analysis driver (`SPC-0130`), VFS and change pipeline (`SPC-0140`), workspace bootstrap (`SPC-0150`), project model and `vlie sync` (`SPC-0160`), library stub disk cache and incremental reparse (`SPC-0170`), persistent LMDB store (`SPC-0175`), and target language versions (`SPC-0180`).
+- **Frontend and analysis**: Parsing pipeline contract (`SPC-0190`), semantic error recovery and diagnostic emission (`SPC-0200`), Kotlin semantic front-end layers (`SPC-0210`), Kotlin scripts (`SPC-0215`), diagnostic model and phase ownership (`SPC-0230`), diagnostic composition (`SPC-0240`), and linting (`SPC-0250`).
+- **Service layer, LSP, and IDE features**: Service layer (`SPC-0220`), LSP server and delivery/workspace/command sub-specs (`SPC-0260`–`SPC-0268`), symbol index (`SPC-0270`), navigation, document structure, inline values, and colors (`SPC-0280`–`SPC-0286`), find references (`SPC-0290`), completion (`SPC-0300`), hover and signature help (`SPC-0310`), semantic tokens (`SPC-0320`), Starlark extension engine (`SPC-0330`), formatter (`SPC-0340`), refactoring transactions (`SPC-0350`), rename (`SPC-0360`), and quick fixes and code actions (`SPC-0370`).
+
+## Boundary
+
+Vlie ships as a single static Rust binary per platform with no runtime dependencies (`REQ-1475`). It consumes project metadata (`.vlie/project.json`, `.vlie.toml`), Java and Kotlin source files, JARs, `.class` directories, and JDK images (`jimage`, `ct.sym`, `rt.jar`), and exposes two interfaces over one engine:
+
+| Interface | Consumer          | Purpose                                                                                                               |
+| --------- | ----------------- | --------------------------------------------------------------------------------------------------------------------- |
+| CLI       | CI and automation | Deterministic checking (`text`, `compact`, `json`, `sarif`, `agent`), formatting (`fmt`), build sync, LSP entry point |
+| LSP       | Editors           | LSP 3.18.0 over stdio: navigation, completion, formatting, diagnostics, refactoring, semantic tokens                  |
+
+The `vlie` binary (`src/main.rs`) exposes `sync`, `trust`, `check`, `fmt`, `lsp` (including `--settings-schema`), `version`, and the hidden `bench workspace` measurement command.
+
+Vlie is not an IDE, a build system, an AI agent, an editor replacement, or a compiler: it does not generate bytecode (`REQ-1480`), does not execute annotation processors (`REQ-1481`), and does not replace Gradle or Maven (`REQ-1483`).
+
+### Layers and permitted dependencies
+
+Dependencies flow downward only: a crate never depends on a crate in a layer above it (`REQ-1000`). HIR code never depends on service APIs (`REQ-1001`), and parser code never depends on the LSP (`REQ-1002`). Every change keeps the parser, HIR, semantic, LSP, and Starlark boundaries intact (`REQ-0305`).
+
+Contributors may rewrite freely inside a crate when the design demands it, but keep the parser, HIR, semantic, LSP, and Starlark boundaries intact even when blurring one would produce a smaller diff. When a defect shows that a boundary itself is drawn in the wrong place, redraw the boundary through the method's design step and update this specification with the code rather than working around it.
+
+The current workspace dependency graph across runtime crates (omitting test/gold dev-dependencies and developer-tooling crates):
+
+```mermaid
+graph TD
+ BIN["Binary CLI: vlie"]
+ LSP["LSP server: vlie-lsp"]
+ SVC["Service & indexes: vlie-service"]
+ WSP["Workspace bridge: vlie-workspace"]
+ ANA["Analysis & driver: vlie-analysis"]
+ CFG["Flow & CFG: vlie-cfg"]
+ INF["Type inference: vlie-infer"]
+ RES["Name resolution: vlie-resolve"]
+ HIR["HIR lowering: vlie-hir"]
+ DEF["Declarations & ItemTree: vlie-def"]
+ TYP["Type model: vlie-types"]
+ PAR["Parser & syntax checks: vlie-parser"]
+ FMT["Formatter: vlie-formatter"]
+ STB["Library stubs: vlie-stubs"]
+ SAL["Salsa DB: vlie-salsa"]
+ VFS["VFS & pipeline: vlie-vfs"]
+ PRJ["Project model & sync: vlie-project"]
+ STR["LMDB store: vlie-store"]
+ STA["Starlark engine: vlie-starlark"]
+ CMN["Common: vlie-common"]
+
+ BIN --> LSP
+ BIN --> SVC
+ BIN --> FMT
+ BIN --> WSP
+ BIN --> ANA
+ LSP --> SVC
+ LSP --> WSP
+ LSP --> ANA
+ SVC --> INF
+ SVC --> RES
+ SVC --> HIR
+ SVC --> DEF
+ SVC --> PAR
+ SVC --> FMT
+ SVC --> STB
+ SVC --> STR
+ FMT --> PAR
+ FMT --> CMN
+ WSP --> PRJ
+ WSP --> VFS
+ WSP --> STB
+ WSP --> STA
+ WSP --> SAL
+ ANA --> CFG
+ CFG --> INF
+ INF --> RES
+ INF --> STB
+ RES --> HIR
+ HIR --> DEF
+ DEF --> PAR
+ DEF --> TYP
+ DEF --> STB
+ DEF --> STR
+ DEF --> STA
+ PAR --> SAL
+ TYP --> SAL
+ STB --> SAL
+ STB --> STR
+ STR --> CMN
+ SAL --> CMN
+ VFS --> CMN
+ PRJ --> CMN
+```
+
+Key structural properties of the workspace graph:
+
+- `vlie-vfs` and `vlie-project` depend only on `vlie-common`, not `vlie-salsa`; `vlie-workspace` bridges them into `vlie-salsa` (`SPC-0150`).
+- `vlie-store` depends on `vlie-common` for the `FileId` archive adapter. `vlie-starlark` has no workspace crate dependencies.
+- `vlie-formatter` depends only on `vlie-parser` and `vlie-common` (never `vlie-salsa`) and runs per-file formatting outside Salsa (`SPC-0110`, `SPC-0340`).
+- Per-file symbol, word-filter, trigram, declaration-hash, and usage indexes live in `vlie-service` as Salsa queries backed by `vlie-store` (`SPC-0270`).
+- `vlie-def` depends directly on `vlie-starlark` to run bundled Java processor plugins.
+
+### Workspace crates
+
+The workspace comprises the root `vlie` crate plus 25 member crates declared in `Cargo.toml`:
+
+| Crate            | Owns                                                                                                                                                                        |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vlie` (root)    | CLI binary (`src/main.rs`), `vlie check` orchestration (`src/lib.rs`), formatters (`text`, `compact`, `json`, `sarif`, `agent`), and `vlie bench workspace`                 |
+| `vlie-common`    | `FileId`, `ContentHash`, `SyntaxKind`, `Language`, `Diagnostic`, `DiagnosticKind` descriptor table, `JavacStage`, `Severity`, `JavaVersion`, `KotlinVersion`                |
+| `vlie-store`     | Workspace and shared library LMDB environments (`heed`), each with nine versioned tables of checksummed `rkyv` archives and a metadata table (`SPC-0175`)                   |
+| `vlie-starlark`  | Sandboxed Starlark runtime, deterministic step/heap budget (`SPC-0330`), and processor plugin data model; depends on neither Salsa nor `vlie-def`                           |
+| `vlie-salsa`     | `VlieDatabase`, `Db` trait, Salsa inputs (`Handles`, `SourceFile`, `Workspace`, `DiagnosticsConfig`, `CompilerOptions`, etc.), interned IDs, `AvailabilityLevel`, `TestDb`  |
+| `vlie-vfs`       | Canonical file interning, editor overlays, encoding decode, native watcher, background scanner, and dual-channel `ChangePipeline`                                           |
+| `vlie-project`   | Convention detection, Gradle and Maven `vlie sync` (`.vlie/project.json`), `.vlie.toml` configuration loading, and cache/JDK resolvers; workspace trust and sync freshness. |
+| `vlie-stubs`     | `.class`, JAR, `jimage`/`ct.sym`, and Kotlin `@Metadata` / `.kotlin_builtins` readers; `ClassStub`, per-archive indexes, and LMDB stub persistence                          |
+| `vlie-parser`    | Java and Kotlin lexers, hand-written recursive-descent parsers, lossless `rowan` CST, typed AST, incremental body reparse, diet parse, syntax checks                        |
+| `vlie-types`     | Interned `Type<'db>`, `TypeKind`, `Nullability`, `TypeArg`, `PrimitiveType`, `InferTy`, and Java/Kotlin mapped-type conversions                                             |
+| `vlie-def`       | `ItemTree`, declaration collectors, `DeclProvider`, `type_decl`, `workspace_type_index`, JVM projection, expect/actual index, Starlark plugin adapter                       |
+| `vlie-hir`       | Unified Java/Kotlin HIR (`Expr`, `Pat`, `Stmt`, `Body`, `BodySourceMap`), lowering, `FunctionLoc`, `DefId`, and local scope trees                                           |
+| `vlie-resolve`   | Name resolution, `file_import_map`, scope lookup, visible names, constant evaluation, sealed hierarchies, and source-path resolution                                        |
+| `vlie-infer`     | Bidirectional body inference (`infer_body`), constraint solver, overload selection, subtype checker, smart casts, and inference diagnostics                                 |
+| `vlie-cfg`       | Control-flow graph builder, worklist dataflow analyses (reachability, definite assignment, field init, exhaustiveness, liveness), flow diagnostics                          |
+| `vlie-analysis`  | `all_diagnostics`, multi-file parallel `driver` (`diagnostics_for`), semantic and HIR check passes, JPMS `module_graph`, suppressions, classfile checks                     |
+| `vlie-workspace` | Workspace bootstrap, source-root and classpath scanning, `.vlie.toml` and extension application, and VFS-to-Salsa change application                                        |
+| `vlie-formatter` | Salsa-free `FormatElement` IR, lossless comment attachment, language-agnostic Wadler-Lindig printer, Java/Kotlin CST frontends, range slicing, and canonical import layout  |
+| `vlie-service`   | Protocol-agnostic IDE features (completion, hover, signature help, navigation, references, rename, hierarchy, hints, fixes, transactions) and indexes                       |
+| `vlie-lsp`       | LSP 3.18.0 stdio server (`async-lsp` + `gen-lsp-types`), 7-layer middleware stack, typed router, capability filter, progressive feature registration                        |
+| `vlie-gold`      | Unified gold test output format, fixture headers, and JDK/Kotlin stdlib harness wiring                                                                                      |
+| `vlie-testsuite` | Diagnostics gold suite (`tests/diagnostics`), coverage, counts, counterpart, and Salsa fixpoint-eviction guard tests                                                        |
+| `vlie-xtask`     | `cargo xtask` dispatcher running `codegen`, `check-jobs`, `sweep`, `verify`, and `worktree-seed` directly and forwarding engine jobs; links no workspace crate              |
+| `vlie-corpus`    | Upstream source corpus download and checks (`corpus`), and real-world project checking (`check-corpus`)                                                                     |
+| `vlie-bench`     | Local performance and LSP server comparison harness (`bench check`, `edit`, `parse`, `compare`, `workspace`, `lsp`, `keystroke`, `servers`)                                 |
+| `vlie-oracle`    | `javac` and `kotlinc` conformance oracle (`oracle`) and recorded fixture verdict runner (`verdict`)                                                                         |
+
+Every development job starts through `cargo xtask <job>`, which runs `codegen`, `check-jobs`, `sweep`, `verify`, and `worktree-seed` directly and forwards `corpus`, `check-corpus`, `bench`, `oracle`, and `verdict` to their own crates in its active build profile (`REQ-9460`). Hot-loop tasks in `mise.toml` invoke `vlie-corpus`, `vlie-bench`, and `vlie-oracle` directly to avoid nested `cargo run` overhead while `cargo xtask <job>` remains the single CLI entry point forwarding every job. Because `vlie-xtask` links no workspace crate at all (only `anyhow`, `clap`, and `ungrammar`), `cargo xtask codegen` builds and runs even when `vlie-parser` or `vlie-common` does not compile, and edits to analysis crates leave `vlie-xtask` nothing to recompile (`REQ-9461`).
+
+## Behaviour
+
+The Kotlin library boundary accepts class metadata, built-ins, module mappings and metadata KLIBs. Compiler settings and source-set edges live in the compilation model. Semantic consumers read these records without a running JVM.
+
+### Syntax and semantics are separate layers
+
+| Property  | Syntax layer                                            | Semantic layer                                        |
+| --------- | ------------------------------------------------------- | ----------------------------------------------------- |
+| Contains  | Tokens, trivia, `SyntaxNode`, `TextRange`, lossless CST | `ItemTree`, HIR, `Type`, `DefId`, arenas              |
+| Invariant | Preserves every byte: whitespace, comments, `ERROR`     | Compact IDs and interned values; no `SyntaxNode`      |
+| On error  | Never panics; emits `ERROR` nodes                       | Returns partial results; `Type::Error` stops cascades |
+
+Lowering is a one-way dehydration from lossless CST to compact semantic structures; no long-lived semantic data or Salsa query return stores a `SyntaxNode` (`REQ-1003`, `REQ-0401`, `SPC-0110`). Keeping syntax pointers out of semantic structures prevents trivia and formatting edits from invalidating semantic queries and allows `full_cst` and `diet_cst` to be LRU-evicted without affecting semantic results; the trade-off is a one-way lowering pass and routing reverse source-location lookups through `BodySourceMap` (`SPC-0610`). When the parser or a semantic analyzer encounters a local error, it emits an error node or sentinel, records the diagnostic, and returns partial results rather than aborting (`REQ-3509`).
+
+Each Java diagnostic descriptor in `crates/vlie-common/src/diagnostics/kind.rs` carries an optional `JavacStage` (`Attribution`, `Lexer`, `Parser`, `Syntax`, `Flow`, `Modules`) defaulting from its emitting stage. `vlie-analysis::all_diagnostics` runs every Java stage unconditionally rather than hiding downstream stages on a failed parse, using `JavacStage` to match `javac`'s syntax-error mark pruning (`REQ-9787`) and per-body flow gating (`SPC-0200`). For Kotlin files, `all_diagnostics` suppresses error-recovery-sensitive flow and unresolved-symbol diagnostics whenever syntax diagnostics are present.
+
+### Compiler errors and configurable diagnostics
+
+Every diagnostic is defined once in the `diagnostics!` table in `crates/vlie-common/src/diagnostics/kind.rs` with a letterless code `<Lang><MM><NNN>` (for example `J03001` or `K12002`), where severity is a descriptor field (`LevelRule::Fixed` or `LevelRule::Gated`), never part of the code (`SPC-0230`).
+
+| Property     | Non-configurable compiler errors                      | Configurable diagnostics (warnings, lints, hints)                     |
+| ------------ | ----------------------------------------------------- | --------------------------------------------------------------------- |
+| Suppressible | No — always reported at their default `Error` level   | Yes — `.vlie.toml` and compiler `-Xlint` / `-nowarn` control them     |
+| Config input | None — `check_enabled` returns `true` without reading | `DiagnosticsConfig` and compilation `JavacOptions`                    |
+| Resolution   | `resolve_severity` ignores overrides                  | `resolve_severity` applies per-code, per-category, and `[lint]` rules |
+
+Hard compiler errors (including lexer, parser, and syntax-analysis errors) never depend on `DiagnosticsConfig` and cannot be disabled or downgraded (`REQ-1004`). Syntax and hard compiler errors remain non-configurable so users cannot silence broken syntax that would corrupt downstream analysis and so `.vlie.toml` edits never invalidate parse, lexer, or `ItemTree` caches; the accepted trade-off is that a false parser or lexer error on new syntax cannot be suppressed in configuration and must be fixed in the parser. For configurable diagnostics, stages call `vlie_salsa::check_enabled` before running a check so disabled checks cost zero work (`REQ-3915`, `REQ-7420`). This reads `DiagnosticsConfig` inside configurable check queries (`syntax_check_diagnostics`, `syntax_diagnostics`, `semantic_diagnostics`, `hir_diagnostics`, and gated checks inside `vlie-infer`), while leaving `diet_cst`, `full_cst`, `lexer_diagnostics`, and `item_tree` independent of configuration (`SPC-0250`).
+
+### Processing pipeline
+
+1. **Input and VFS (`vlie-vfs` -> `vlie-workspace` -> `vlie-salsa`)**: Disk changes enter at `Durability::MEDIUM` and editor buffer overlays at `Durability::LOW`. Updating a `SourceFile` bumps the Salsa revision and cancels in-flight read queries on other snapshots. For single ranged edits inside an open document's body, `vlie-lsp` calls `vlie_parser::queries::edit_open_document` to preserve incremental reparse bases (`SPC-0170`). Source file contents enter analysis through `vlie-vfs` (`REQ-1008`, `SPC-0140`), with `vlie-workspace` bridging VFS state into `vlie-salsa` (`SPC-0150`).
+2. **Parsing (`vlie-parser`)**. `diet_cst` (LRU 1,024) skips method bodies and feeds `parser_diagnostics`, `item_tree`, and Java declaration hashes. `full_cst` (LRU 64) supplies complete bodies for syntax checks, HIR lowering, Kotlin declaration hashes, module graphs, and usage queries. The word filter lexes file contents directly. Syntax checks read only the materialized `SyntaxNode` and call no tracked query (`REQ-1006`).
+3. **Declarations and persistent store (`vlie-def`, `vlie-stubs`, `vlie-store`)**: `item_tree` acts as the invalidation firewall between syntax and semantics, reading pre-populated entries from `vlie-store` (LMDB) when content hashes match. `workspace_type_index` combines workspace declarations and `ClasspathInput` archive indexes (`vlie-stubs`), with per-compilation views (`FileCompilations`, `SPC-0160`).
+4. **Semantic and flow queries (`vlie-hir`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`, `vlie-analysis`)**: `function_body` lowers CST bodies to HIR; `file_import_map` builds per-file imports; `inference` / `type_diagnostics` types bodies; `file_flow_diagnostics` runs CFG dataflow; `semantic_diagnostics`, `hir_diagnostics`, `module_diagnostics`, and `external::file_diagnostics` complete file diagnostics. `all_diagnostics` merges, filters, and sorts them, and `vlie_analysis::diagnostics_for` drives multi-file parallel execution over cloned `Db + Clone + Send` handles.
+5. **Service and protocol layers (`vlie-service`, `vlie-lsp`, `vlie`)**: `vlie-service` answers IDE queries and maintains persisted per-file indexes (`word_filter`, `text_search`, `workspace_symbols`, `declarations`, `usages`). `vlie-lsp` and the `vlie` CLI translate service and driver outputs without holding external locks across Salsa calls (`REQ-1013`).
+
+### Availability levels
+
+The server serves features progressively before workspace indexing and classpath loading finish (`REQ-1012`). One four-level enum, `AvailabilityLevel` (`crates/vlie-salsa/src/lib.rs`), is shared across the database, service layer, and LSP registration (`REQ-9891`):
+
+| Level             | Meaning                                                       | Current transitions and LSP gating                                                                                                                                                                                                                                                                                                                                |
+| ----------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Lexical`         | Initial state; VFS and open buffers available                 | Default at DB creation; unlocks text sync, folding, selection ranges, document links, linked editing, on-type indentation                                                                                                                                                                                                                                         |
+| `OpenFilesParsed` | Open files have full CST and syntax diagnostics               | The first open buffer or the workspace scan enables declaration hover, source signatures and syntax diagnostics                                                                                                                                                                                                                                                   |
+| `FullyParsed`     | Workspace source files indexed into Salsa                     | Set by `apply_workspace_scan` (`vlie-workspace`), and by the language server once it has installed every scan, also when there is none; unlocks document/workspace symbols, definition, declaration, implementation, type hierarchy, monikers                                                                                                                     |
+| `FullSemantic`    | JDK, Kotlin stdlib, and dependency classpath wired into Salsa | Set by `apply_classpath` (`vlie-workspace`); unlocks complete diagnostics, completion, inline completion (`inlineCompletion`), inferred hover and overload selection, type definition (`typeDefinition`), document highlight (`documentHighlight`), references, rename, semantic tokens, inlay hints, code actions, lenses, call hierarchy, inline values, colors |
+
+During startup, `AvailabilityLevel` only rises in declaration order (`REQ-9910`). It is stored outside Salsa in an `AtomicU8` on `VlieDatabase` (`crates/vlie-salsa/src/db.rs`) and advanced via compare-and-exchange in `set_availability`, so advancing availability invalidates no memoized queries (`REQ-1035`, `SPC-0110`). The LSP executor gates requests before snapshot creation. Untracked service entry points select partial answers and diagnostic stages. `vlie check` always requests the full pipeline.
+
+Every language server session reaches `FullSemantic`, because the server indexes whatever the workspace holds (`SPC-0260`). A session with no workspace root has no source to scan, so it reaches `FullyParsed` at once and `FullSemantic` with the platform classpath alone: the detected JDK and the Kotlin standard library. A session whose client cancels the source scan installs none of the workspace's sources and continues the same way. No session stays below `FullSemantic` once its disk jobs end.
+
+### One engine for every interface
+
+CLI and LSP call the same `vlie-service` functions, `vlie-analysis::driver`, and Salsa queries so results carry the same meaning across interfaces (`REQ-1009`). Protocol adapters translate requests, positions, and wire formats only and own no semantic rules (`REQ-1010`).
+
+Vlie implements its own native Rust semantic model (`vlie-types`, `vlie-def`, `vlie-hir`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`, `vlie-analysis`, `vlie-service`) rather than embedding an existing IDE analysis API or JVM compiler frontend so analysis remains zero-JVM, Salsa-incremental, headless, and exposed through one stable service API across interfaces; accuracy against `javac` and `kotlinc` is verified through compiler-conformance testing (`vlie-oracle`, `vlie-corpus`, and `tests/diagnostics`).
+
+Normal analysis never starts a JVM; only build synchronization (`vlie sync`, trusted pre-answer sync when build files changed, or trusted LSP sync) invokes Gradle or Maven to produce `.vlie/project.json` (`REQ-1011`, `REQ-0756`, `REQ-0678`). Every build-execution path checks the per-user trust gate in `vlie-project` before spawning Gradle, Maven, or a wrapper script. Keeping normal analysis zero-JVM avoids requiring a JDK runtime for startup or distribution and keeps cold start fast, because Rust-native bytecode stubs (`vlie-stubs`, `SPC-0730`) provide the declaration facts needed for resolution and type checking without executing bytecode. The trade-off is maintaining Vlie's own class-file, JAR, and `jimage` readers plus the shared LMDB stub cache (`SPC-0175`), and requiring `vlie sync` for build-generated sources unless modeled by a live extension (`SPC-0330`, `SPC-0331`).
+
+### Product targets
+
+Product targets are tracked as measured goals to investigate on a miss in `vlie bench` rather than hard CI gates, because wall-clock and RSS measurements vary across runs (`SPC-0830`):
+
+| Target                    | Value                                       |
+| ------------------------- | ------------------------------------------- |
+| RAM                       | Under 500 MB (`REQ-1476`)                   |
+| Cold startup              | Under one second (`REQ-1477`)               |
+| Warm interactive response | Under 50 ms (`REQ-1478`)                    |
+| CLI output                | Deterministic (`REQ-1479`)                  |
+| Code scanning             | SARIF output from `vlie check` (`REQ-1482`) |
+
+### Workspace lints and Rust hygiene
+
+Every workspace crate (the root `vlie` package and all 24 member crates under `crates/`) inherits `[lints] workspace = true` from root `Cargo.toml`, with `[workspace.lints.clippy]` and root `clippy.toml` enforcing Vlie's Rust hygiene rules at compile time (`REQ-6213`, verified by `crates/vlie-testsuite/tests/it/workspace_lints.rs`):
+
+- **Denied Clippy lints (`[workspace.lints.clippy]`):** All 22 workspace lints declared in root `Cargo.toml`, enforcing suppression hygiene (`allow_attributes`, `allow_attributes_without_reason`), `unsafe` documentation (`undocumented_unsafe_blocks`, `missing_safety_doc`), debugging and unimplemented placeholder macros (`dbg_macro`, `unimplemented`, and placeholder-macro denial), non-test `.unwrap()` denial (`unwrap_used`), banned standard collections and locks (`disallowed_types`), banned methods (`disallowed_methods`), library stdout/stderr isolation (`print_stdout`, `print_stderr`), safe teardown (`exit`, `mem_forget`), compact enums and errors (`large_enum_variant`, `result_large_err`), allocation and ownership hygiene (`redundant_clone`, `cloned_instead_of_copied`, `inefficient_to_string`, `needless_pass_by_value`), and uniform control flow (`manual_let_else`, `semicolon_if_nothing_returned`). Blanket `panic` and `expect_used` denial is deliberately absent, because a proven invariant may `.expect("invariant: ...")` and an `assert!` may guard one.
+- **Workspace thresholds, banned methods and banned types (`clippy.toml`):** `allow-unwrap-in-tests = true`, `allow-print-in-tests = true`, `enum-variant-size-threshold = 128` (the byte difference between an enum's largest variant and its second largest above which `large_enum_variant` fires, not a bound on a variant's own size), `disallowed-methods` forbidding `vlie_types::kind::Type::new_raw` and the unchecked slice and string accessors (`slice::get_unchecked`, `slice::get_unchecked_mut`, `str::get_unchecked`, `str::get_unchecked_mut`, `core::str::from_utf8_unchecked`, `core::str::from_utf8_unchecked_mut`, the inherent `str::from_utf8_unchecked` and `str::from_utf8_unchecked_mut`, and `String::from_utf8_unchecked`), and `disallowed-types` forbidding `std::collections::HashMap`, `std::collections::HashSet`, `std::sync::Mutex`, and `std::sync::RwLock`. `result_large_err` fires on an error type of 128 bytes or more, its default threshold.
+- **Workspace-wide hashing and cancellation-safe locks:** Internal maps and sets use `rustc_hash::{FxHashMap, FxHashSet}` (or `BTreeMap`/`BTreeSet`/`IndexMap` where deterministic order is observable) and internal locks use `parking_lot::{Mutex, RwLock}`, both pinned once in `[workspace.dependencies]`. Using `parking_lot` prevents Salsa cancellation unwinds from poisoning locks (`REQ-1013`). Where an external protocol type requires `std::collections::HashMap` (`gen_lsp_types::WorkspaceEdit::changes` in `crates/vlie-lsp/src/edits.rs`), the wire map is constructed directly at that boundary under a reasoned `#[expect(clippy::disallowed_types, ...)]`.
+- **Library I/O and process teardown isolation:** Library crates, the library halves of the command-line packages, and test harnesses log exclusively through `tracing`, with no `log` dependency and zero `print_stdout`/`print_stderr` suppressions, protecting `vlie lsp`'s stdio JSON-RPC stream and stderr pipes (`REQ-8876`). A library hands what its caller must show back as data or through a caller-supplied sink: `vlie_workspace::apply_classpath` returns each `ClasspathWarning`, `vlie_analysis::forcing_totals` returns the forcing pass's measurements, `vlie::run_check_scoped` and `vlie::Session::open` deliver classpath and extension warnings to the caller's sink at discovery, and `vlie_project::SyncOptions::with_progress` takes the caller's sink for sync progress lines. Only the five CLI binary crate roots (`src/main.rs`, `crates/vlie-xtask/src/main.rs`, `crates/vlie-bench/src/main.rs`, `crates/vlie-oracle/src/main.rs`, `crates/vlie-corpus/src/main.rs`) declare crate-root `#![expect(clippy::print_stdout|print_stderr, reason = "...")]`, so only modules those roots declare print; `vlie-corpus`'s library keeps only the shared, non-printing `rusage` module. `workspace_lints.rs` scans workspace Rust sources for actual print-lint attributes outside comments and string literals and inspects every Cargo dependency table (including `[workspace.dependencies]`, target-specific `[target.<cfg>.*-dependencies]` tables, and renamed `package = "log"` entries) so any unexpected expectation or `log` dependency fails the suite. Only `fn main` in a CLI binary root calls `std::process::exit` (enforced by both `clippy::exit` on free functions and `workspace_lints.rs`'s lexical scan across `impl`/`trait` methods and non-root modules), ensuring destructors run on every exit path below `main`.
+- **Compact enum layouts and zero `#[allow]`:** Oversized cold enum variants (such as `NestedCall` payloads in `vlie-infer`'s `LambdaResult` and `JoinedKind`) are boxed behind `Box<T>`, and every excused lint uses `#[expect(clippy::..., reason = "...")]` so stale suppressions fail the build.
+
+### Developer environment
+
+`mise.toml` configures the repository as a monorepo root covering the Rust workspace, `grammars/`, and `editors/*` (`SPC-0880`). Every tool run by a gate check or CI job is pinned to an exact release in one place: `rust-toolchain.toml` pins Rust (read by `rustup toolchain install` and `mise`), and root `mise.toml` pins JDK (`temurin-25.0.5+8.0.LTS`), Kotlin (`2.4.20`), Node.js (`26.14.0`), Gradle, Maven, `cargo-nextest`, `cargo-deny`, `markdownlint-cli2`, and `prettier`. CI installs from those pins via `jdx/mise-action` (with `install: false` and an explicit `version` pin) so local and CI runs agree and upstream releases cannot break `main` without a commit.
+
+The JDK pin (`temurin-25.0.5+8.0.LTS`) matches the `javac` version recorded in `tests/oracle/reference.toml` (`25.0.5`) so `cargo xtask verdict` accepts `$(mise where java)/bin/java` directly, and both pins move together. Development helpers that no gate check depends on (`gh`, `cargo-fuzz`, `cargo-watch`, `flamegraph`, `cargo-machete`) track `latest`. Two workflow files carry explicit release pins aligned with root `mise.toml`: `.github/workflows/vscode.yml` repeats root `mise.toml`'s `node-version` (`26.14.0`) because it runs without `mise`, and `.github/workflows/ci.yml` downloads `kotlin-stdlib-2.4.20.jar` (verified by SHA-256 checksum) and pins `java@temurin-27.0.1.1+4` for the JDK 27 `jimage` 1.1 test (`REQ-6036, REQ-6037`). Every GitHub Action in `.github/workflows/` is pinned to a full commit SHA, every job pins an explicit runner image release (never `*-latest`, though weekly runner image updates can shift preinstalled system packages), and each tool pin moves in a dedicated commit alongside any fixes required by the new release (or immediately if a pinned release becomes unavailable upstream).
+
+Local verification runs through tiered `mise` tasks backed by `cargo xtask verify` (`mise run verify-fast` for inner-loop crate and affected gold checks, `mise run verify` before commits, and `mise run verify-push` for full CI-parity local checks), alongside `mise run gate` (formatting, Clippy, `cargo xtask codegen --check`, rustdoc, build, and Markdown checks), `mise run test` (full workspace tests, doctests, layer tests, and the diagnostics gold suite, `SPC-0790`), and `mise run worktree-seed` (copy-on-write `target/debug` seeding across parallel worktrees).
+
+Root `Cargo.toml` bounds disk usage during development builds: `[profile.dev]` sets `debug = "line-tables-only"` for workspace crates (preserving `file:line` backtraces) and `[profile.dev.package."*"]` sets `debug = false` for dependencies (preventing ~120 MiB test binaries and runner disk exhaustion), while `[profile.debugging]` provides full debug info in its own target directory when a debugger needs local variables. `cargo xtask sweep` (`mise run sweep`, `crates/vlie-xtask/src/sweep.rs`) prunes Cargo 1.100 `target/<profile>/build/<crate>/<hash>/` variants unused for `--days` (default `1`, by fingerprint access time) and incremental caches (by modification time), always retaining the newest variant of each crate and unit kind, skipping locked profiles, and deleting `fingerprint/` before outputs so an interrupted sweep stays rebuildable.
+
+## Failure paths
+
+- **Layer violations**: A dependency added in the wrong direction violates `REQ-1000` and `REQ-0305`.
+- **Parser and semantic resilience**: The parser never panics and returns a lossless CST with `ERROR` nodes (`SPC-0190`). Semantic passes bound recursion depth (`vlie_common::depth`) and return poisoned partial results (`SPC-0200`); `vlie-analysis::driver` catches unexpected per-unit panics and converts them to `J90001` / `K90001` internal-error diagnostics (`SPC-0130`).
+- **Salsa cancellation**: Salsa signals cancellation by unwinding with `salsa::Cancelled`; `Cargo.toml` keeps `panic = "unwind"` across all profiles (`REQ-1045`, `SPC-0110`).
+- **Starlark sandboxing**: Processor plugins in `vlie-starlark` execute without filesystem access, network access, `load` (`enable_load = false`), or any host function that grants or revokes workspace trust, bounded deterministically by `Budget::default` (`1,000,000` statements, `10 MiB` heap, `MAX_CALL_STACK = 200`, `SPC-0330`).

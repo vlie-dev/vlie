@@ -1,0 +1,217 @@
+## Source
+class F { void f() { synchronized (lock) { x(); } } final Object lock = new Object(); void x() {} }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "F"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+SYNCHRONIZED_KW             12  "synchronized"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        4  "lock"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+FINAL_KW                     5  "final"
+WHITESPACE                   1  " "
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        4  "lock"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+NEW_KW                       3  "new"
+WHITESPACE                   1  " "
+IDENT                        6  "Object"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "F"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "f"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          SYNCHRONIZED_STMT
+            WHITESPACE " "
+            SYNCHRONIZED_KW "synchronized"
+            WHITESPACE " "
+            L_PAREN "("
+            NAME_EXPR
+              NAME_REF
+                IDENT "lock"
+            R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              EXPR_STMT
+                CALL_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "x"
+                  ARG_LIST
+                    L_PAREN "("
+                    R_PAREN ")"
+                SEMICOLON ";"
+              WHITESPACE " "
+              R_BRACE "}"
+          WHITESPACE " "
+          R_BRACE "}"
+      FIELD_DECL
+        MODIFIER_LIST
+          WHITESPACE " "
+          FINAL_KW "final"
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "lock"
+          WHITESPACE " "
+          EQ "="
+          NEW_EXPR
+            WHITESPACE " "
+            NEW_KW "new"
+            CLASS_TYPE
+              NAME_REF
+                WHITESPACE " "
+                IDENT "Object"
+            ARG_LIST
+              L_PAREN "("
+              R_PAREN ")"
+        SEMICOLON ";"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "x"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (F.f)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 42..47, kind: EXPR_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 20..49, kind: SYNCHRONIZED_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["lock"] }) @Some(CstPtr { range: 35..39, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Call(method: "x", args: [], type_args: []) @Some(CstPtr { range: 42..46, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 40..49, kind: BLOCK })
+    Idx::<Expr<'_>>(3) = Expr::Synchronized(Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 20..49, kind: SYNCHRONIZED_STMT })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 18..51, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (F.f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+}
+
+## HIR (F.x)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 94..97, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (F.x)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: F.f
+  35..39      "lock"                Path                Object!
+  42..46      " x()"                Call                Unit
+  40..49      " { x(); }"           Block               Unit
+  20..49      " synchronized (lock) { x(); }"  Synchronized        Unit
+  18..51      " { synchronized (lock) { x(); } }"  Block               Unit
+
+## Inference: F.x
+  94..97      " {}"                 Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

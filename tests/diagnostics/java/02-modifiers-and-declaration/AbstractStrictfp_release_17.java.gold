@@ -1,0 +1,18 @@
+## Source
+//! release: 17
+//! verdict: javac 25.0.5 reject h=514b17069c72baa4 compiler.err.illegal.combination.of.modifiers@4:28 compiler.warn.strictfp@4:28 compiler.err.illegal.combination.of.modifiers@6:26 compiler.warn.strictfp@6:26
+abstract class Actions {
+    abstract strictfp void act(); //~ J02014 abstract-strictfp-method
+    //~^ J02017 strictfp-on-method
+    native strictfp void run(); //~ J02009 native-strictfp-method
+    //~^ J02017 strictfp-on-method
+}
+
+## Diagnostics
+  (count: 4)
+J02014    JAbstractStrictfp                    A method cannot be both 'abstract' and 'strictfp'. Remove one of the modifiers ('strictfp' has been deprecated since Java 17).  4:14..4:22    "strictfp"
+          reported  4:28
+J02017    JRedundantStrictfp                   'strictfp' has no effect: from Java 17 on, every floating-point expression is evaluated strictly. Remove it.  4:28..4:31    "act"
+J02009    JConflictingModifiers                These modifiers conflict (e.g. 'public' with 'private'). Keep only one of them.  6:12..6:20    "strictfp"
+          reported  6:26
+J02017    JRedundantStrictfp                   'strictfp' has no effect: from Java 17 on, every floating-point expression is evaluated strictly. Remove it.  6:26..6:29    "run"

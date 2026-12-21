@@ -1,0 +1,40 @@
+## Source
+//! tests: J08010 inapplicable-parameter-types
+//! tests: J08010 static-method-in-bound-lookup
+//! tests: J08010 inaccessible-method
+//! tests: J08010 array-constructor-arity
+//! verdict: javac 25.0.5 reject h=15d4192a8fe0d4cf compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@20:20 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@22:24 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@24:26 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@26:25 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@28:26
+class References {
+    interface Sink {
+        void take(Integer value);
+    }
+
+    static void take(String s) { }
+
+    static void none() { }
+
+    static void none(String s) { }
+
+    static void shared() { }
+
+    void check(Object o) {
+        Sink one = References::take;
+//~^ J08010 inapplicable-parameter-types
+        Sink several = References::none;
+//~^ J08010 inapplicable-parameter-types
+        Runnable bound = new References()::shared;
+//~^ J08010 static-method-in-bound-lookup
+        Runnable copy = o::clone;
+//~^ J08010 inaccessible-method
+        Runnable array = String[]::new;
+//~^ J08010 array-constructor-arity
+    }
+}
+
+## Diagnostics
+  (count: 5)
+J08010    InvalidMethodReference               Invalid method reference to 'take' of 'References': no method of the name applies to the target's parameter types. Reference a method the target's function type can call.  20:20..20:36  "References::take"
+J08010    InvalidMethodReference               Invalid method reference to 'none' of 'References': no method of the name applies to the target's parameter types. Reference a method the target's function type can call.  22:24..22:40  "References::none"
+J08010    InvalidMethodReference               Invalid method reference to 'shared' of 'References': the method is static, but the reference is bound to an instance. Reference a method the target's function type can call.  24:26..24:50  "new References()::shared"
+J08010    InvalidMethodReference               Invalid method reference to 'clone' of 'Object': the method isn't accessible here. Reference a method the target's function type can call.  26:25..26:33  "o::clone"
+J08010    InvalidMethodReference               Invalid method reference to 'new' of 'String[]': an array constructor takes one 'int' length. Reference a method the target's function type can call.  28:26..28:39  "String[]::new"

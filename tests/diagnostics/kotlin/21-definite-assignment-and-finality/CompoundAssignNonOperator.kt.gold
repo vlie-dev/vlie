@@ -1,0 +1,11 @@
+## Source
+class Box { fun plusAssign(x: Int) {} }
+fun box(): Box = Box()
+
+fun add() {
+    box() += 1 //~ K21003 missing-operator
+}
+
+## Diagnostics
+  (count: 1)
+K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  5:5..5:10     "box()"

@@ -1,0 +1,12 @@
+## Source
+//! options: --limit-modules java.base
+//! tests: J25045 module-outside-limit-modules
+//! verdict: javac 25.0.5 reject h=5a3e07a22ae2ed9b compiler.err.import.module.does.not.read.unnamed@4:1
+import module java.compiler;
+//~^ J25045 module-outside-limit-modules
+
+class C {}
+
+## Diagnostics
+  (count: 1)
+J25045    ImportModuleDoesNotReadUnnamed       Module 'java.compiler' is imported, and the unnamed module doesn't read it. Pass '--add-modules java.compiler' to the compiler.  4:1..4:29     "import module java.compiler;"

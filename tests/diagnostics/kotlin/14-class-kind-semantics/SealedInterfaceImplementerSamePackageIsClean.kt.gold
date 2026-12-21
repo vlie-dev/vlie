@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+sealed interface Shape
+
+class Circle : Shape
+
+## Diagnostics
+  (count: 0)

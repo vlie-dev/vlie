@@ -1,0 +1,1236 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The function type of a functional interface (JLS 9.8, 9.9), and the checks
+//! of a Java lambda or method reference against the target it converts to
+//! (JLS 15.13.2, 15.27.3).
+//!
+//! [`descriptor`] is the one place that decides whether a type is a
+//! functional interface and, when it is, what its function type is: the
+//! inference reads the function type from it, and the checks here report each
+//! reason a target is none.
+
+use vlie_def::TypeRef;
+use vlie_hir::{Expr, ExprId};
+use vlie_resolve::ResolvedName;
+use vlie_salsa::{DeclOrigin, TypeId};
+use vlie_types::{InferTy, Type, TypeArg, TypeKind};
+
+use crate::context::InferenceContext;
+use crate::subtype_checker::{FunctionalShape, SubtypeChecker, functional_shape};
+
+use super::call::substitute_type_params;
+use super::candidate::{Candidate, Site};
+use super::entry::object_type;
+
+/// The function type of a functional interface (JLS 9.9): its one abstract
+/// method's parameter, return and thrown types, with the interface's type
+/// arguments substituted.
+pub(crate) struct FunctionType<'db> {
+    pub params: Vec<Type<'db>>,
+    pub ret: Type<'db>,
+    /// The method's `throws` clause, which a lambda or method reference must
+    /// fit (JLS 11.2.3, 15.13.2) and which bounds a `throws` inference
+    /// variable it mentions (JLS 18.2.5).
+    pub thrown: Vec<Type<'db>>,
+    /// Whether the method declares type parameters of its own, which a
+    /// method reference can implement and a lambda can't (JLS 15.27.3).
+    pub generic: bool,
+}
+
+/// Why a type is no functional interface (JLS 9.8), each a reason javac names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NotFunctional<'db> {
+    /// A class, an enum, a record or an annotation interface.
+    NotInterface,
+    /// An interface with no abstract method.
+    NoAbstracts,
+    /// An interface with abstract methods of more than one signature.
+    SeveralAbstracts,
+    /// One abstract signature, but no one of its methods has a return type
+    /// substitutable for every other's (JLS 9.9).
+    IncompatibleDescriptors,
+    /// An intersection with this component, which is no interface.
+    IntersectionComponent(Type<'db>),
+}
+
+/// What a type is as the target of a lambda or a method reference.
+pub(crate) enum Descriptor<'db> {
+    /// A functional interface, with its function type.
+    Function(FunctionType<'db>),
+    /// No functional interface, for the reason given.
+    NotFunctional(NotFunctional<'db>),
+    /// A type whose declaration or members can't be read, so nothing may be
+    /// concluded from it.
+    Unknown,
+}
+
+/// The function type of `ty` when it is a functional interface (JLS 9.8,
+/// 9.9), `None` otherwise.
+pub(crate) fn function_type<'db>(
+    ty: Type<'db>,
+    ctx: &InferenceContext<'db>,
+) -> Option<FunctionType<'db>> {
+    match descriptor(ty, ctx) {
+        Descriptor::Function(f) => Some(f),
+        Descriptor::NotFunctional(_) | Descriptor::Unknown => None,
+    }
+}
+
+/// What `ty` is as the target of a lambda or method reference (JLS 9.8, 9.9).
+///
+/// A class or interface type is a functional interface when the abstract
+/// methods it declares and inherits, less those `Object` declares publicly
+/// and those a default overrides, have one signature, and one of them has a
+/// return type substitutable for every other's. An intersection is one when
+/// every component is an interface and together they induce one such method.
+pub(crate) fn descriptor<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> Descriptor<'db> {
+    match ty.kind(ctx.db) {
+        TypeKind::Applied { base, args, .. } => {
+            // A Kotlin `suspend` function type reaches the JVM CPS-transformed:
+            // the lambda's own return type moves into a trailing
+            // `Continuation<? super R>` parameter and the SAM's return becomes
+            // the erased `Object`. Reading the SAM literally therefore
+            // constrains the lambda body against `Object` and leaves `R`
+            // entirely unconstrained. See
+            // `project/specs/SPC-0560-kotlin-inference-and-smart-casts.md`
+            // § "Suspend lambdas across the classpath boundary".
+            // A Java target is the class file's `FunctionN` itself, its
+            // `Continuation` an ordinary last parameter: junit's
+            // `runBlocking(ctx, (scope, continuation) -> ..)` declares both.
+            if !super::flow::is_java(ctx)
+                && let Some((params, ret)) = super::func::suspend_sam_signature(ctx.db, *base, args)
+            {
+                return Descriptor::Function(FunctionType {
+                    params,
+                    ret,
+                    thrown: Vec::new(),
+                    generic: false,
+                });
+            }
+            match functional_shape(ctx.db, ctx.view, *base) {
+                None => Descriptor::Unknown,
+                Some(FunctionalShape::NotInterface) => {
+                    Descriptor::NotFunctional(NotFunctional::NotInterface)
+                }
+                Some(FunctionalShape::NoAbstracts) => {
+                    Descriptor::NotFunctional(NotFunctional::NoAbstracts)
+                }
+                Some(FunctionalShape::SeveralAbstracts) => {
+                    Descriptor::NotFunctional(NotFunctional::SeveralAbstracts)
+                }
+                Some(FunctionalShape::Functional { method, merged }) => {
+                    let Some(first) = member_function_type(ctx, ty, *base, method) else {
+                        return Descriptor::Unknown;
+                    };
+                    if merged.is_empty() {
+                        return Descriptor::Function(first);
+                    }
+                    let Some(others) = merged
+                        .iter()
+                        .map(|&m| member_function_type(ctx, ty, *base, m))
+                        .collect::<Option<Vec<_>>>()
+                    else {
+                        return Descriptor::Unknown;
+                    };
+                    merge_descriptors(ctx, std::iter::once(first).chain(others).collect())
+                }
+            }
+        }
+        TypeKind::Intersection(parts) => intersection_descriptor(ctx, parts),
+        _ => Descriptor::Unknown,
+    }
+}
+
+/// The function type of an intersection (JLS 9.9): each component must be an
+/// interface, and the abstract methods of the components must be one method
+/// of the notional interface that extends them all, the same name with
+/// override-equivalent signatures, as `D & E` with a `void test()` in each
+/// is. Those methods merge as an interface's inherited ones do.
+fn intersection_descriptor<'db>(
+    ctx: &InferenceContext<'db>,
+    parts: &[Type<'db>],
+) -> Descriptor<'db> {
+    type Signature = (smol_str::SmolStr, Box<[String]>);
+    let mut groups: Vec<(Signature, Vec<FunctionType<'db>>)> = Vec::new();
+    let mut several = false;
+    for &part in parts {
+        let TypeKind::Applied { base, .. } = part.kind(ctx.db) else {
+            return Descriptor::Unknown;
+        };
+        if part.is_bare(ctx.db, vlie_salsa::WellKnownType::JavaLangObject) {
+            continue;
+        }
+        let shape = functional_shape(ctx.db, ctx.view, *base);
+        if shape == Some(FunctionalShape::NotInterface) {
+            return Descriptor::NotFunctional(NotFunctional::IntersectionComponent(part));
+        }
+        match descriptor(part, ctx) {
+            Descriptor::Function(f) => {
+                let Some(FunctionalShape::Functional {
+                    method: (owner, index),
+                    ..
+                }) = shape
+                else {
+                    return Descriptor::Unknown;
+                };
+                let Some(member) = ctx.type_decl(owner).member(ctx.db, index) else {
+                    return Descriptor::Unknown;
+                };
+                let Some(erased) = crate::member_parameters::erased_parameter_names(
+                    ctx.db, ctx.view, *base, owner, index,
+                ) else {
+                    return Descriptor::Unknown;
+                };
+                let signature = (smol_str::SmolStr::new(member.name.as_str()), erased);
+                match groups.iter_mut().find(|(s, _)| *s == signature) {
+                    Some((_, functions)) => functions.push(f),
+                    None => groups.push((signature, vec![f])),
+                }
+            }
+            Descriptor::NotFunctional(NotFunctional::NoAbstracts) => {}
+            Descriptor::NotFunctional(_) => several = true,
+            Descriptor::Unknown => return Descriptor::Unknown,
+        }
+    }
+    if several || groups.len() > 1 {
+        return Descriptor::NotFunctional(NotFunctional::SeveralAbstracts);
+    }
+    match groups.pop() {
+        None => Descriptor::NotFunctional(NotFunctional::NoAbstracts),
+        Some((_, mut functions)) if functions.len() == 1 => {
+            Descriptor::Function(functions.swap_remove(0))
+        }
+        Some((_, functions)) => merge_descriptors(ctx, functions),
+    }
+}
+
+/// The function type of override-equivalent abstract methods inherited
+/// together (JLS 9.9): the first whose return type is substitutable for every
+/// other's, throwing what all of them allow, or none when no return fits all.
+fn merge_descriptors<'db>(
+    ctx: &InferenceContext<'db>,
+    methods: Vec<FunctionType<'db>>,
+) -> Descriptor<'db> {
+    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
+    let substitutable = |checker: &mut SubtypeChecker<'db>, r1: Type<'db>, r2: Type<'db>| match (
+        r1.kind(ctx.db),
+        r2.kind(ctx.db),
+    ) {
+        (TypeKind::Unit, _) | (_, TypeKind::Unit) => {
+            matches!(r1.kind(ctx.db), TypeKind::Unit) && matches!(r2.kind(ctx.db), TypeKind::Unit)
+        }
+        (TypeKind::Primitive(a), TypeKind::Primitive(b)) => a == b,
+        (TypeKind::Primitive(_), _) | (_, TypeKind::Primitive(_)) => false,
+        _ => checker.is_subtype(r1, r2),
+    };
+    let Some(chosen) = (0..methods.len()).find(|&i| {
+        methods
+            .iter()
+            .all(|other| substitutable(&mut checker, methods[i].ret, other.ret))
+    }) else {
+        return Descriptor::NotFunctional(NotFunctional::IncompatibleDescriptors);
+    };
+    let thrown: Vec<Type<'db>> = methods[chosen]
+        .thrown
+        .iter()
+        .copied()
+        .filter(|&t| {
+            methods
+                .iter()
+                .all(|other| other.thrown.iter().any(|&o| checker.is_subtype(t, o)))
+        })
+        .collect();
+    let mut methods = methods;
+    let mut function = methods.swap_remove(chosen);
+    function.thrown = thrown;
+    Descriptor::Function(function)
+}
+
+/// The function type of the abstract method `member` of a superinterface of
+/// `ty` (or of `ty`'s own declaration `base`), read as a member of `ty`: its
+/// declaring interface's type parameters take the arguments `ty` gives them.
+fn member_function_type<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: Type<'db>,
+    base: TypeId<'db>,
+    (owner, member_index): (TypeId<'db>, u32),
+) -> Option<FunctionType<'db>> {
+    let owner_ty = if owner == base {
+        ty
+    } else {
+        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, ty)
+            .iter()
+            .copied()
+            .find(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == owner))?
+    };
+    let TypeKind::Applied { args, .. } = owner_ty.kind(ctx.db) else {
+        return None;
+    };
+    // A wildcard argument stands for its bound in the function type; an
+    // unbounded one for its type parameter's declared bound, or `Object`
+    // where that bound names the interface's own type parameters (JLS 9.9):
+    // `(Listener<?>) (message, session) -> ...` for `Listener<M extends
+    // Message>` takes `message` as a `Message`.
+    let cls_solved: Vec<Type<'db>> = args
+        .iter()
+        .enumerate()
+        .map(|(index, a)| match a {
+            TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => *t,
+            TypeArg::Star => unbounded_wildcard_parameter(ctx, owner, index as u16),
+        })
+        .collect();
+    // The method as its declaration states it, a source one's types resolved
+    // in the file that declares it, not the lambda's (JLS 6.5), and the
+    // interface's type parameters then taking `ty`'s arguments.
+    let declared = Candidate::of(
+        ctx,
+        &ResolvedName::Member {
+            owner,
+            member_index,
+        },
+        Site::Declared,
+    )?;
+    let substitute = |t: Type<'db>| substitute_type_params(ctx, owner, t, &cls_solved);
+    Some(FunctionType {
+        generic: declared.is_generic(),
+        params: declared.params.into_iter().map(substitute).collect(),
+        ret: substitute(declared.result.read(ctx)),
+        thrown: declared.thrown.into_iter().map(substitute).collect(),
+    })
+}
+
+/// The type an unbounded wildcard argument of `owner`'s `index`-th type
+/// parameter stands for in a function type (JLS 9.9): the parameter's
+/// declared bound, or `Object` when it has none or names a type parameter.
+fn unbounded_wildcard_parameter<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+) -> Type<'db> {
+    let bounds = super::call::resolve_type_param_bound_types(ctx, owner, index);
+    match bounds.as_slice() {
+        [bound] if !names_a_type_variable(ctx, *bound) => *bound,
+        _ => object_type(ctx.db, ctx.view),
+    }
+}
+
+/// Whether `ty` names a type variable anywhere in it.
+fn names_a_type_variable<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+    match ty.kind(ctx.db) {
+        TypeKind::TypeParam { .. } => true,
+        TypeKind::Applied { args, .. } => args
+            .iter()
+            .filter_map(super::call::type_arg_inner)
+            .any(|a| names_a_type_variable(ctx, a)),
+        TypeKind::Array(elem) => names_a_type_variable(ctx, *elem),
+        _ => false,
+    }
+}
+
+/// The target a Java lambda or method reference converts to outside an
+/// invocation: the type of the cast it is the operand of, or the target of
+/// the assignment context it stands in. An argument's target is the chosen
+/// method's parameter, which the call's own checks weigh.
+/// `casts` maps each cast's operand to the cast.
+fn conversion_target<'db>(
+    ctx: &InferenceContext<'db>,
+    casts: &rustc_hash::FxHashMap<ExprId<'db>, ExprId<'db>>,
+    expr: ExprId<'db>,
+) -> Option<Type<'db>> {
+    if let Some(&cast) = casts.get(&expr) {
+        return match ctx.in_progress.expr_tys.get(cast) {
+            Some(InferTy::Resolved(t)) => Some(*t),
+            _ => None,
+        };
+    }
+    ctx.in_progress.assignment_targets.get(&expr).copied()
+}
+
+/// Whether `ty` is known well enough to decide a conversion to it: no error,
+/// no inference variable and no type parameter anywhere in it.
+fn decidable<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+    match ty.kind(ctx.db) {
+        TypeKind::Error | TypeKind::InferVar { .. } | TypeKind::TypeParam { .. } => false,
+        TypeKind::Applied { args, outer, .. } => {
+            args.iter()
+                .filter_map(super::call::type_arg_inner)
+                .all(|t| decidable(ctx, t))
+                && outer.is_none_or(|o| decidable(ctx, o))
+        }
+        TypeKind::Array(e) => decidable(ctx, *e),
+        TypeKind::Intersection(parts) => parts.iter().all(|t| decidable(ctx, *t)),
+        TypeKind::Primitive(_) | TypeKind::Unit => true,
+        _ => false,
+    }
+}
+
+/// Checks each Java lambda and method reference of the body against the
+/// target it converts to outside an invocation (JLS 15.13.2, 15.27.3): the
+/// target must be a functional interface, a lambda must declare the
+/// parameters of its function type and implement no generic method, and a
+/// method reference's method must return what the function type does.
+pub(super) fn check_java_functional_exprs<'db>(ctx: &mut InferenceContext<'db>) {
+    let exprs: Vec<ExprId<'db>> = ctx
+        .bwsm
+        .body
+        .exprs
+        .iter()
+        .filter(|(_, e)| matches!(e, Expr::Lambda { .. } | Expr::MethodRef { .. }))
+        .map(|(id, _)| id)
+        .collect();
+    if exprs.is_empty() {
+        return;
+    }
+    let casts: rustc_hash::FxHashMap<ExprId<'db>, ExprId<'db>> = ctx
+        .bwsm
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(id, e)| match e {
+            Expr::Cast { expr: operand, .. } => Some((*operand, id)),
+            _ => None,
+        })
+        .collect();
+    for expr in exprs {
+        let Some(target) = conversion_target(ctx, &casts, expr) else {
+            continue;
+        };
+        if !decidable(ctx, target) {
+            continue;
+        }
+        let lambda = matches!(ctx.bwsm.body.exprs[expr], Expr::Lambda { .. });
+        match descriptor(target, ctx) {
+            Descriptor::Unknown => {}
+            Descriptor::NotFunctional(reason) => report_not_functional(ctx, expr, target, reason),
+            Descriptor::Function(function) if lambda => check_lambda(ctx, expr, target, &function),
+            Descriptor::Function(function) => check_method_ref(ctx, expr, &function),
+        }
+    }
+}
+
+fn report_not_functional<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr: ExprId<'db>,
+    target: Type<'db>,
+    reason: NotFunctional<'db>,
+) {
+    use vlie_common::DiagnosticKind as K;
+    let (kind, shown) = match reason {
+        NotFunctional::NotInterface => (K::NotAFunctionalInterface, target),
+        NotFunctional::NoAbstracts => (K::FunctionalInterfaceWithoutAbstractMethod, target),
+        NotFunctional::SeveralAbstracts => {
+            (K::FunctionalInterfaceWithSeveralAbstractMethods, target)
+        }
+        NotFunctional::IncompatibleDescriptors => (K::IncompatibleFunctionDescriptors, target),
+        NotFunctional::IntersectionComponent(part) => {
+            (K::IntersectionTargetComponentNotInterface, part)
+        }
+    };
+    let shown = ctx.type_printer().display_type(shown);
+    let range = ctx.expr_diagnostic_range(expr);
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            kind,
+            range,
+            [smol_str::SmolStr::new(shown)],
+        ));
+}
+
+/// JLS 15.27.3: a lambda is compatible with a function type only when the
+/// method is not generic, the lambda has as many parameters as it, and a
+/// declared parameter type is the function type's own.
+fn check_lambda<'db>(
+    ctx: &mut InferenceContext<'db>,
+    lambda: ExprId<'db>,
+    target: Type<'db>,
+    function: &FunctionType<'db>,
+) {
+    use vlie_common::DiagnosticKind as K;
+    let Expr::Lambda {
+        params,
+        param_types,
+        ..
+    } = &ctx.bwsm.body.exprs[lambda]
+    else {
+        return;
+    };
+    // A parameter the parser couldn't read leaves the lambda's arity and
+    // types unknown, so nothing about them can be judged, as javac leaves an
+    // erroneous lambda unchecked (REQ-5352).
+    if params
+        .iter()
+        .any(|&p| matches!(ctx.bwsm.body.pats[p], vlie_hir::Pat::Missing))
+    {
+        return;
+    }
+    let range = ctx.expr_diagnostic_range(lambda);
+    if function.generic {
+        let shown = ctx.type_printer().display_type(target);
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                K::GenericLambdaTarget,
+                range,
+                [smol_str::SmolStr::new(shown)],
+            ));
+        return;
+    }
+    let explicit = !param_types.is_empty()
+        && param_types
+            .iter()
+            .all(|t| t.as_ref().is_some_and(|tr| !is_var(tr)));
+    let wildcard = matches!(target.kind(ctx.db), TypeKind::Applied { args, .. }
+        if args.iter().any(|a| !matches!(a, TypeArg::Invariant(_))));
+    // JLS 18.5.3: an explicitly typed lambda's target is the
+    // parameterization its parameter types infer, which must be a subtype of
+    // the wildcard-parameterized target, and whose function type its
+    // parameters must declare, as javac's `instantiateFunctionalInterface`,
+    // `checkLambdaCompatible` and target check find in that order.
+    if explicit && wildcard && params.len() == function.params.len() {
+        let declared: Vec<Type<'db>> = param_types
+            .iter()
+            .flatten()
+            .map(|tr| {
+                super::resolve::resolve_type_ref_in_body_scope(ctx, tr, ctx.expr_position(lambda))
+            })
+            .collect();
+        let shown_target = ctx.type_printer().display_type(target);
+        match explicit_parameterization(ctx, target, &declared) {
+            None => {}
+            Some(Parameterization::NoInstance) => {
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        K::NoFunctionalInterfaceInstance,
+                        range,
+                        [smol_str::SmolStr::new(shown_target)],
+                    ));
+            }
+            Some(Parameterization::Inferred { inferred, ground }) => {
+                if !SubtypeChecker::new(ctx.db, ctx.view).is_subtype(inferred, target) {
+                    let shown = ctx.type_printer().display_type(ground);
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_common::Diagnostic::with_args(
+                            K::TypeMismatch,
+                            range,
+                            [
+                                smol_str::SmolStr::new(shown),
+                                smol_str::SmolStr::new(shown_target),
+                            ],
+                        ));
+                } else if let Descriptor::Function(grounded) = descriptor(ground, ctx)
+                    && grounded.params.len() == declared.len()
+                    && grounded
+                        .params
+                        .iter()
+                        .zip(&declared)
+                        .any(|(&expected, &own)| {
+                            decidable(ctx, own)
+                                && decidable(ctx, expected)
+                                && !same_type(ctx, own, expected)
+                        })
+                {
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_common::Diagnostic::with_args(
+                            K::LambdaParameterTypesMismatch,
+                            range,
+                            [smol_str::SmolStr::new(shown_target)],
+                        ));
+                }
+            }
+        }
+        return;
+    }
+    let mismatch = params.len() != function.params.len()
+        || param_types
+            .iter()
+            .zip(&function.params)
+            .any(|(declared, &expected)| {
+                declared
+                    .as_ref()
+                    .filter(|tr| !is_var(tr))
+                    .is_some_and(|tr| {
+                        let declared = super::resolve::resolve_type_ref_in_body_scope(
+                            ctx,
+                            tr,
+                            ctx.expr_position(lambda),
+                        );
+                        decidable(ctx, declared)
+                            && decidable(ctx, expected)
+                            && !same_type(ctx, declared, expected)
+                    })
+            });
+    if mismatch {
+        let shown = ctx.type_printer().display_type(target);
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                K::LambdaParameterTypesMismatch,
+                range,
+                [smol_str::SmolStr::new(shown)],
+            ));
+    }
+}
+
+/// What JLS 18.5.3 infers for an explicitly typed lambda and its
+/// wildcard-parameterized target.
+enum Parameterization<'db> {
+    /// No parameterization takes the lambda's parameter types: one differs
+    /// from a type the function type fixes, or a type argument they infer is
+    /// outside its type parameter's bounds (javac's
+    /// `no.suitable.functional.intf.inst`).
+    NoInstance,
+    /// The parameterization `F<A'1, ..., A'm>`, each type argument the
+    /// parameter types infer in place of the target's, the others kept, and
+    /// `ground`, its JLS 9.9 non-wildcard parameterization, the lambda's
+    /// ground target.
+    Inferred {
+        inferred: Type<'db>,
+        ground: Type<'db>,
+    },
+}
+
+/// The ground target type an explicitly typed lambda whose parameter types are
+/// `declared` has against `target` (JLS 15.27.3, 18.2.1): `target` itself
+/// unless it is wildcard-parameterized, then the parameterization JLS 18.5.3
+/// infers from `declared`, paired with that parameterization, which must be
+/// a subtype of `target`. So `(Unit u) -> u.decls()` meets
+/// `Function<? super JUnit, R>` as a `Function<Unit, R>`, and `Unit` is no
+/// `JUnit`. `None` beside `target` when there is nothing to infer, or no
+/// parameterization takes the parameters, which the function type of
+/// `target` then fails to declare.
+pub(super) fn explicit_lambda_target<'db>(
+    ctx: &InferenceContext<'db>,
+    target: Type<'db>,
+    declared: &[Type<'db>],
+) -> (Type<'db>, Option<Type<'db>>) {
+    let wildcard = matches!(target.kind(ctx.db), TypeKind::Applied { args, .. }
+        if args.iter().any(|a| !matches!(a, TypeArg::Invariant(_))));
+    if !wildcard {
+        return (target, None);
+    }
+    match explicit_parameterization(ctx, target, declared) {
+        Some(Parameterization::Inferred { inferred, ground }) => (ground, Some(inferred)),
+        Some(Parameterization::NoInstance) | None => (target, None),
+    }
+}
+
+/// JLS 18.5.3 for an explicitly typed lambda whose parameter types are
+/// `declared` and whose target `target` is wildcard-parameterized, as javac's
+/// `instantiateFunctionalInterface` computes it: each parameter type of the
+/// function type of `F<α1, ..., αm>` equals the lambda's, and each `αi` takes
+/// the first type an equality gives it, or keeps the target's argument. Two
+/// equalities that disagree leave the first, which the lambda's parameters
+/// then fail to declare. `None` when the interface or a type can't be read.
+fn explicit_parameterization<'db>(
+    ctx: &InferenceContext<'db>,
+    target: Type<'db>,
+    declared: &[Type<'db>],
+) -> Option<Parameterization<'db>> {
+    let TypeKind::Applied { base, args, outer } = target.kind(ctx.db) else {
+        return None;
+    };
+    let generic_args: Box<[TypeArg<'db>]> = (0..args.len())
+        .map(|i| {
+            TypeArg::Invariant(Type::new(
+                ctx.db,
+                TypeKind::TypeParam {
+                    owner: *base,
+                    index: i as u16,
+                },
+                vlie_types::Nullability::NotNull,
+            ))
+        })
+        .collect();
+    let generic = Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: *base,
+            args: generic_args,
+            outer: *outer,
+        },
+        target.nullability(ctx.db),
+    );
+    let Descriptor::Function(function) = descriptor(generic, ctx) else {
+        return None;
+    };
+    let mut instantiation: Vec<Option<Type<'db>>> = vec![None; args.len()];
+    for (&param, &own) in function.params.iter().zip(declared) {
+        if !decidable(ctx, own) {
+            return None;
+        }
+        if !equate_parameter(ctx, *base, param, own, &mut instantiation)? {
+            return Some(Parameterization::NoInstance);
+        }
+    }
+    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
+    for (index, inferred) in instantiation.iter().enumerate() {
+        let Some(inferred) = inferred else {
+            continue;
+        };
+        // A class-file interface's bounds are read from its signature as a
+        // source one's are from its declaration.
+        let bounds = super::call::resolve_type_param_bound_types(ctx, *base, index as u16);
+        for bound in bounds {
+            if decidable(ctx, bound) && !checker.is_subtype(*inferred, bound) {
+                return Some(Parameterization::NoInstance);
+            }
+        }
+    }
+    let inferred_args: Box<[TypeArg<'db>]> = args
+        .iter()
+        .zip(&instantiation)
+        .map(|(arg, inferred)| inferred.map_or_else(|| arg.clone(), TypeArg::Invariant))
+        .collect();
+    // JLS 9.9: a wildcard left in place stands for its bound, `?` for the
+    // type parameter's declared bound, as the function type reads it.
+    let ground_args: Box<[TypeArg<'db>]> = inferred_args
+        .iter()
+        .enumerate()
+        .map(|(index, arg)| match arg {
+            TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
+                TypeArg::Invariant(*t)
+            }
+            TypeArg::Star => {
+                TypeArg::Invariant(unbounded_wildcard_parameter(ctx, *base, index as u16))
+            }
+        })
+        .collect();
+    let parameterized = |args: Box<[TypeArg<'db>]>| {
+        Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: *base,
+                args,
+                outer: *outer,
+            },
+            target.nullability(ctx.db),
+        )
+    };
+    Some(Parameterization::Inferred {
+        inferred: parameterized(inferred_args),
+        ground: parameterized(ground_args),
+    })
+}
+
+/// `‹own = param›` (JLS 18.2.4) for a parameter type `param` of the function
+/// type of `owner`'s generic declaration and the lambda's own parameter type
+/// there, recording in `instantiation` the first type each of `owner`'s type
+/// parameters equals, as javac's `instantiateFunctionalInterface` keeps it.
+/// `Some(false)` when the two can't be equal, `None` when it can't be told.
+fn equate_parameter<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    param: Type<'db>,
+    own: Type<'db>,
+    instantiation: &mut [Option<Type<'db>>],
+) -> Option<bool> {
+    if let TypeKind::TypeParam { owner: o, index } = param.kind(ctx.db)
+        && *o == owner
+    {
+        let slot = instantiation.get_mut(usize::from(*index))?;
+        slot.get_or_insert(own);
+        return Some(true);
+    }
+    if !names_type_param_of(ctx, param, owner) {
+        return decidable(ctx, param).then(|| same_type(ctx, param, own));
+    }
+    match (param.kind(ctx.db), own.kind(ctx.db)) {
+        (
+            TypeKind::Applied {
+                base: pb, args: pa, ..
+            },
+            TypeKind::Applied {
+                base: ob, args: oa, ..
+            },
+        ) if pb == ob && pa.len() == oa.len() => {
+            for (p, o) in pa.iter().zip(oa.iter()) {
+                let equal = match (p, o) {
+                    (TypeArg::Invariant(p), TypeArg::Invariant(o))
+                    | (TypeArg::Covariant(p), TypeArg::Covariant(o))
+                    | (TypeArg::Contravariant(p), TypeArg::Contravariant(o)) => {
+                        equate_parameter(ctx, owner, *p, *o, instantiation)?
+                    }
+                    (TypeArg::Star, TypeArg::Star) => true,
+                    _ => false,
+                };
+                if !equal {
+                    return Some(false);
+                }
+            }
+            Some(true)
+        }
+        (TypeKind::Array(p), TypeKind::Array(o)) => {
+            equate_parameter(ctx, owner, *p, *o, instantiation)
+        }
+        _ => Some(false),
+    }
+}
+
+/// Whether `ty` names one of `owner`'s type parameters anywhere in it.
+fn names_type_param_of<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: Type<'db>,
+    owner: TypeId<'db>,
+) -> bool {
+    match ty.kind(ctx.db) {
+        TypeKind::TypeParam { owner: o, .. } => *o == owner,
+        TypeKind::Applied { args, .. } => args
+            .iter()
+            .filter_map(super::call::type_arg_inner)
+            .any(|a| names_type_param_of(ctx, a, owner)),
+        TypeKind::Array(elem) => names_type_param_of(ctx, *elem, owner),
+        _ => false,
+    }
+}
+
+/// Whether the lambda parameter type `tr` is `var`, which declares none.
+fn is_var(tr: &TypeRef) -> bool {
+    matches!(tr, TypeRef::Named { qualifier, name, type_args, .. }
+        if qualifier.is_empty() && type_args.is_empty() && name.as_str() == "var")
+}
+
+/// Whether `a` and `b` are the same type, each a subtype of the other.
+fn same_type<'db>(ctx: &InferenceContext<'db>, a: Type<'db>, b: Type<'db>) -> bool {
+    let a = a.with_nullability_stripped(ctx.db);
+    let b = b.with_nullability_stripped(ctx.db);
+    if a == b {
+        return true;
+    }
+    if matches!(a.kind(ctx.db), TypeKind::Primitive(_))
+        || matches!(b.kind(ctx.db), TypeKind::Primitive(_))
+    {
+        return false;
+    }
+    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
+    checker.is_subtype(a, b) && checker.is_subtype(b, a)
+}
+
+/// A method reference against its function type: it must have a compile-time
+/// declaration (JLS 15.13.1) whose result fits the function type's
+/// (JLS 15.13.2).
+fn check_method_ref<'db>(
+    ctx: &mut InferenceContext<'db>,
+    mref: ExprId<'db>,
+    function: &FunctionType<'db>,
+) {
+    if !check_method_ref_declaration(ctx, mref, function) {
+        check_method_ref_result(ctx, mref, function);
+    }
+}
+
+/// Whether `ty` converts to `int` by unary numeric promotion, as an array
+/// constructor reference's one argument must (JLS 15.13.1, 15.10.1).
+fn promotes_to_int<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+    use vlie_types::PrimitiveType as P;
+    let primitive = match ty.kind(ctx.db) {
+        TypeKind::Primitive(p) => Some(*p),
+        _ => super::flow::java_operand(ctx.db, &InferTy::Resolved(ty)).and_then(|o| match o {
+            vlie_types::constant::Operand::Boxed(p) => Some(p),
+            _ => None,
+        }),
+    };
+    matches!(primitive, Some(P::Byte | P::Short | P::Char | P::Int))
+}
+
+/// The package `tid` is declared in, dotted.
+fn package_of(ctx: &InferenceContext<'_>, tid: TypeId<'_>) -> String {
+    tid.fqn(ctx.db).package.to_string()
+}
+
+/// Whether the body under inference may not use the member `member` of
+/// `owner` through a method reference whose qualifier is of class
+/// `qualifier`, `bound` when an expression supplies it (JLS 6.6): the member
+/// is out of reach, or its class is, or it is a protected instance member of
+/// a class in another package reached through a qualifier that is no subclass
+/// of the class the reference stands in (JLS 6.6.2.1).
+fn method_ref_access_denied<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member: &vlie_def::MemberDecl,
+    qualifier: TypeId<'db>,
+    bound: bool,
+) -> bool {
+    use vlie_def::Visibility;
+    if super::resolve::member_access_denied(ctx, owner, member.visibility) {
+        return true;
+    }
+    let class_visibility = ctx.type_decl(qualifier).visibility(ctx.db);
+    if class_visibility == Visibility::Private
+        && super::resolve::member_access_denied(ctx, qualifier, Visibility::Private)
+    {
+        return true;
+    }
+    if member.visibility != Visibility::Protected
+        || member.modifiers.contains(vlie_def::Modifiers::STATIC)
+        || !bound
+    {
+        return false;
+    }
+    let Some(from) = super::resolve::enclosing_owner_type_id(ctx) else {
+        return false;
+    };
+    // Weighed only from a top-level class, whose subclass relation alone
+    // decides the access; a nested class may reach the member through any
+    // class enclosing it.
+    if from.fqn(ctx.db).class_path.len() != 1 || package_of(ctx, from) == package_of(ctx, owner) {
+        return false;
+    }
+    let raw = |tid: TypeId<'db>| {
+        Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: tid,
+                args: Box::new([]),
+                outer: None,
+            },
+            vlie_types::Nullability::NotNull,
+        )
+    };
+    let reaches = qualifier == from
+        || crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, raw(qualifier))
+            .iter()
+            .any(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == from));
+    !reaches
+}
+
+/// Pushes `kind` for the method reference `mref` with `args`, and takes its
+/// compile-time declaration away, so nothing else weighs the method it has
+/// none of.
+fn report_method_ref<'db, const N: usize>(
+    ctx: &mut InferenceContext<'db>,
+    mref: ExprId<'db>,
+    kind: vlie_common::DiagnosticKind,
+    args: [String; N],
+) {
+    let range = ctx.expr_diagnostic_range(mref);
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            kind,
+            range,
+            args.map(smol_str::SmolStr::new),
+        ));
+    ctx.in_progress.method_ref_resolutions.insert(mref, None);
+}
+
+/// JLS 15.13.1: the compile-time declaration of the method reference `mref`
+/// for `function`, reporting the reason it has none. Returns whether it
+/// reported.
+///
+/// A reference whose name no member of its qualifier has, a static method
+/// reached through a parameterized qualifier, and a raw constructor reference
+/// with explicit type arguments are each an `invalid.mref` of their own; a
+/// reference whose methods none applies to the function type's parameters,
+/// a bound reference to a static method, and an inaccessible method are a
+/// reference incompatible with its target.
+fn check_method_ref_declaration<'db>(
+    ctx: &mut InferenceContext<'db>,
+    mref: ExprId<'db>,
+    function: &FunctionType<'db>,
+) -> bool {
+    use super::func::MethodRefOwner;
+    use vlie_common::DiagnosticKind as K;
+    let range = ctx.expr_diagnostic_range(mref);
+    if ctx
+        .in_progress
+        .diagnostics
+        .iter()
+        .any(|d| d.range == range && d.kind == K::InvalidMethodReference)
+    {
+        return true;
+    }
+    let Some(owner) = super::func::method_ref_owner(ctx, mref) else {
+        return false;
+    };
+    let (qualifier_args, method_args) = ctx
+        .java_sites()
+        .method_refs
+        .get(&mref)
+        .map_or((false, false), |site| {
+            (site.qualifier_type_args, site.method_type_args)
+        });
+    let (tid, bound, name) = match owner {
+        MethodRefOwner::Array => {
+            if function.params.len() == 1 && promotes_to_int(ctx, function.params[0]) {
+                return false;
+            }
+            let Expr::MethodRef {
+                type_ref: Some(array),
+                ..
+            } = &ctx.bwsm.body.exprs[mref]
+            else {
+                return false;
+            };
+            let array = super::resolve::resolve_type_ref_in_body_scope(
+                ctx,
+                &array.clone(),
+                ctx.expr_position(mref),
+            );
+            let shown = ctx.type_printer().display_type(array);
+            report_method_ref(
+                ctx,
+                mref,
+                K::InvalidMethodReference,
+                [
+                    "new".to_string(),
+                    shown,
+                    "an array constructor takes one 'int' length".to_string(),
+                ],
+            );
+            return true;
+        }
+        MethodRefOwner::Type { tid, bound, name } => (tid, bound, name),
+    };
+    let qualifier_shown = if matches!(tid.origin(ctx.db), DeclOrigin::Anonymous { .. }) {
+        "<anonymous>".to_string()
+    } else {
+        ctx.type_printer().display_type(Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: tid,
+                args: Box::new([]),
+                outer: None,
+            },
+            vlie_types::Nullability::NotNull,
+        ))
+    };
+    if name == "new" {
+        // A raw constructor reference infers its class's type arguments,
+        // which explicit constructor type arguments can't join (JLS 15.13.1).
+        if method_args
+            && !qualifier_args
+            && crate::supertypes::is_generic_class(ctx.db, ctx.view, tid)
+        {
+            report_method_ref(
+                ctx,
+                mref,
+                K::MethodReferenceNotResolved,
+                [format!(
+                    "the raw constructor reference of '{qualifier_shown}' can't take explicit type arguments"
+                )],
+            );
+            return true;
+        }
+        return false;
+    }
+    let Some(site) = super::func::reference_site(ctx, mref).map(std::borrow::Cow::into_owned)
+    else {
+        return false;
+    };
+    let candidates = &site.candidates;
+    if candidates.is_empty() {
+        let qualifier = Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: tid,
+                args: Box::new([]),
+                outer: None,
+            },
+            vlie_types::Nullability::NotNull,
+        );
+        if !super::resolve::supertypes_fully_resolved(ctx, qualifier) {
+            return false;
+        }
+        report_method_ref(
+            ctx,
+            mref,
+            K::MethodReferenceNotResolved,
+            [format!("'{qualifier_shown}' has no method '{name}'")],
+        );
+        return true;
+    }
+    if !function.params.iter().all(|&p| decidable(ctx, p)) {
+        return false;
+    }
+    let declaration = site.declaration(ctx, &function.params);
+    if let super::func::Declaration::Ambiguous = declaration {
+        report_method_ref(
+            ctx,
+            mref,
+            K::InvalidMethodReference,
+            [
+                name.to_string(),
+                qualifier_shown,
+                "the reference is ambiguous: two methods of the name take the target's parameters, and neither is more specific".to_string(),
+            ],
+        );
+        return true;
+    }
+    let Some((owner, member_index)) = declaration.found() else {
+        // Weighed only where no candidate is generic, so no inference of its
+        // own stands between the parameters and applicability.
+        let plain = candidates.iter().all(|c| match c {
+            vlie_resolve::ResolvedName::Member {
+                owner,
+                member_index,
+            } => {
+                !crate::supertypes::is_generic_class(ctx.db, ctx.view, *owner)
+                    && ctx
+                        .type_decl(*owner)
+                        .member_generic_signature(ctx.db, *member_index)
+                        .is_none()
+                    && !source_method_is_generic(ctx, *owner, *member_index)
+            }
+            _ => false,
+        });
+        if !plain {
+            return false;
+        }
+        report_method_ref(
+            ctx,
+            mref,
+            K::InvalidMethodReference,
+            [
+                name.to_string(),
+                qualifier_shown,
+                "no method of the name applies to the target's parameter types".to_string(),
+            ],
+        );
+        return true;
+    };
+    let Some(member) = ctx.type_decl(owner).member(ctx.db, member_index) else {
+        return false;
+    };
+    let is_static = member.modifiers.contains(vlie_def::Modifiers::STATIC);
+    if bound && is_static {
+        report_method_ref(
+            ctx,
+            mref,
+            K::InvalidMethodReference,
+            [
+                name.to_string(),
+                qualifier_shown,
+                "the method is static, but the reference is bound to an instance".to_string(),
+            ],
+        );
+        return true;
+    }
+    if !bound && is_static && qualifier_args {
+        report_method_ref(
+            ctx,
+            mref,
+            K::MethodReferenceNotResolved,
+            [format!(
+                "the static method '{name}' can't be referenced through the parameterized type '{qualifier_shown}<...>'"
+            )],
+        );
+        return true;
+    }
+    if method_ref_access_denied(ctx, owner, &member, tid, bound) {
+        report_method_ref(
+            ctx,
+            mref,
+            K::InvalidMethodReference,
+            [
+                name.to_string(),
+                qualifier_shown,
+                "the method isn't accessible here".to_string(),
+            ],
+        );
+        return true;
+    }
+    false
+}
+
+/// Whether the method `member_index` of the source class `owner` declares
+/// type parameters of its own.
+fn source_method_is_generic<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> bool {
+    use vlie_def::{MemberItem, class_item_for_fqn};
+    let DeclOrigin::Source(file) = owner.origin(ctx.db) else {
+        return false;
+    };
+    ctx.db
+        .lookup_file(file)
+        .and_then(|sf| {
+            let cls = class_item_for_fqn(ctx.declarations(sf), &owner.fqn(ctx.db))?;
+            match cls.members.get(member_index as usize)? {
+                MemberItem::Method(m) => Some(!m.type_params.is_empty()),
+                _ => None,
+            }
+        })
+        .unwrap_or(true)
+}
+
+/// JLS 15.13.2: a method reference is compatible with a function type whose
+/// result isn't `void` only when its compile-time declaration returns a value
+/// that converts to that result in an assignment context. Weighed for a
+/// declaration whose return type names no type variable, so it is the
+/// reference's result whatever the function type.
+fn check_method_ref_result<'db>(
+    ctx: &mut InferenceContext<'db>,
+    mref: ExprId<'db>,
+    function: &FunctionType<'db>,
+) {
+    // An exact reference names its one method whatever the function type,
+    // so the method's result is the reference's own (JLS 15.13.1).
+    if matches!(function.ret.kind(ctx.db), TypeKind::Unit)
+        || !decidable(ctx, function.ret)
+        || !super::func::method_ref_is_exact(ctx, mref)
+    {
+        return;
+    }
+    let Some(&Some((owner, member_index))) = ctx.in_progress.method_ref_resolutions.get(mref)
+    else {
+        return;
+    };
+    let decl = ctx.type_decl(owner);
+    let Some(member) = decl.member(ctx.db, member_index) else {
+        return;
+    };
+    if !matches!(member.kind, vlie_def::MemberDeclKind::Method { .. }) {
+        return;
+    }
+    // A classfile signature names a type variable by its bare name, which
+    // reads back as no type variable; a method of a generic class or a
+    // generic method is left alone there, unless its result is the one its
+    // qualifier gives it, as `Object.getClass`'s `Class<? extends |Q|>` is.
+    let generic_class_file_member = matches!(owner.origin(ctx.db), DeclOrigin::Bytecode)
+        && (!decl.type_params(ctx.db).is_empty()
+            || decl
+                .member_generic_signature(ctx.db, member_index)
+                .is_some());
+    let InferTy::Resolved(signature) =
+        super::resolve::member_type_from_index(ctx, owner, member_index)
+    else {
+        return;
+    };
+    let declared = match super::func::method_ref_owner(ctx, mref) {
+        Some(super::func::MethodRefOwner::Type { tid, name, .. }) => {
+            super::func::method_ref_declared_result(ctx, tid, owner, &name, signature)
+        }
+        _ => signature,
+    };
+    if generic_class_file_member && declared == signature {
+        return;
+    }
+    let fits = match declared.kind(ctx.db) {
+        TypeKind::Unit => false,
+        _ if !decidable(ctx, declared) => return,
+        _ => SubtypeChecker::new(ctx.db, ctx.view).is_assignable(declared, function.ret),
+    };
+    if fits {
+        return;
+    }
+    let printer = ctx.type_printer();
+    let (found, want) = (
+        printer.display_type(declared),
+        printer.display_type(function.ret),
+    );
+    let range = ctx.expr_diagnostic_range(mref);
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            vlie_common::DiagnosticKind::MethodReferenceReturnIncompatible,
+            range,
+            [smol_str::SmolStr::new(found), smol_str::SmolStr::new(want)],
+        ));
+}

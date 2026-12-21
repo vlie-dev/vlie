@@ -1,0 +1,32 @@
+## Source
+// hello
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+LINE_COMMENT                 8  "// hello"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  LINE_COMMENT "// hello"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

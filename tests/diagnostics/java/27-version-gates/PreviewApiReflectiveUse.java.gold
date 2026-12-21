@@ -1,0 +1,19 @@
+## Source
+//! tests: J27024 reflective-preview-type-without-preview
+//! verdict: javac 25.0.5 accept h=82ad214b41651cfc compiler.warn.is.preview.reflective@6:5 compiler.warn.is.preview.reflective@10:41
+import javax.lang.model.util.ElementScannerPreview;
+
+class R {
+    ElementScannerPreview<Void, Void> scanner;
+    //~^ J27024 reflective-preview-type-without-preview
+
+    Object make() {
+        return new javax.lang.model.util.SimpleTypeVisitorPreview<Void, Void>() {};
+        //~^ J27024 reflective-preview-type-without-preview
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J27024    PreviewApiReflectiveUse              'javax.lang.model.util.ElementScannerPreview' is a reflective preview API, which may change or go away in a future release. Avoid it where a final API serves.  6:5..6:26     "ElementScannerPreview"
+J27024    PreviewApiReflectiveUse              'javax.lang.model.util.SimpleTypeVisitorPreview' is a reflective preview API, which may change or go away in a future release. Avoid it where a final API serves.  10:41..10:66  ".SimpleTypeVisitorPreview"

@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b21ecb12f5f0ca3c compiler.err.expected@2:14
+class Foo { @++ void bar() {} }
+         // ^ J01024 operator-after-at
+
+## Diagnostics
+  (count: 1)
+J01024    JExpectedAt                          An '@' is required here to start an annotation. Add '@' followed by the annotation name.  2:13..2:14    "@"
+          reported  2:14

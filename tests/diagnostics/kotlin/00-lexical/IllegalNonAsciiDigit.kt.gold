@@ -1,0 +1,11 @@
+## Source
+val x = ٠123
+     // ^ K00003
+     // ^ K01022
+      // ^^^ K01020
+
+## Diagnostics
+  (count: 3)
+K00003    KIllegalNonAsciiDigit                non-ASCII digit in numeric literal                  1:9..1:10     "٠"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  1:9..1:10     "٠"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:10..1:13    "123"

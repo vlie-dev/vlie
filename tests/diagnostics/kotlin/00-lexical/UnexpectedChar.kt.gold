@@ -1,0 +1,10 @@
+## Source
+val x = §
+     // ^ K00001 unexpected-character
+     // ^ K01022
+val y = 42
+
+## Diagnostics
+  (count: 2)
+K00001    KUnexpectedChar                      unexpected character                                1:9..1:10     "§"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  1:9..1:10     "§"

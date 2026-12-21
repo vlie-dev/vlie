@@ -1,0 +1,371 @@
+## Source
+import java.util.function.Function;
+
+class Lambda {
+    Function<Integer, Integer> increment() {
+        return x -> x + 1;
+    }
+
+    Function<Integer, Integer> incrementBlock() {
+        return (Integer x) -> {
+            return x + 1;
+        };
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IMPORT_KW                    6  "import"
+WHITESPACE                   1  " "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        8  "function"
+DOT                          1  "."
+IDENT                        8  "Function"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        6  "Lambda"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        8  "Function"
+LT                           1  "<"
+IDENT                        7  "Integer"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        7  "Integer"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        9  "increment"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        8  "Function"
+LT                           1  "<"
+IDENT                        7  "Integer"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        7  "Integer"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                       14  "incrementBlock"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        7  "Integer"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "util"
+    DOT "."
+    NAME_REF
+      IDENT "function"
+    DOT "."
+    NAME_REF
+      IDENT "Function"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Lambda"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Function"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "Integer"
+            COMMA ","
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "Integer"
+            GT ">"
+        NAME
+          WHITESPACE " "
+          IDENT "increment"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            LAMBDA_EXPR
+              PARAM_LIST
+                PARAM
+                  NAME
+                    WHITESPACE " "
+                    IDENT "x"
+              WHITESPACE " "
+              ARROW "->"
+              BINARY_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "x"
+                WHITESPACE " "
+                PLUS "+"
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "1"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Function"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "Integer"
+            COMMA ","
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "Integer"
+            GT ">"
+        NAME
+          WHITESPACE " "
+          IDENT "incrementBlock"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            LAMBDA_EXPR
+              PARAM_LIST
+                WHITESPACE " "
+                L_PAREN "("
+                PARAM
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "Integer"
+                  NAME
+                    WHITESPACE " "
+                    IDENT "x"
+                R_PAREN ")"
+              WHITESPACE " "
+              ARROW "->"
+              BLOCK
+                WHITESPACE " "
+                L_BRACE "{"
+                RETURN_STMT
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  RETURN_KW "return"
+                  BINARY_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "x"
+                    WHITESPACE " "
+                    PLUS "+"
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "1"
+                  SEMICOLON ";"
+                NEWLINE "\n"
+                WHITESPACE "        "
+                R_BRACE "}"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (Lambda.increment)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 111..113, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 111..113, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 96..123, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 116..118, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 120..122, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Add, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 116..122, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [None], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 111..122, kind: LAMBDA_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Return(value: Idx::<Expr<'_>>(3), target: None) @Some(CstPtr { range: 96..123, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 94..129, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(5))
+}
+
+## Scopes (Lambda.increment)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## HIR (Lambda.incrementBlock)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 197..206, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 197..206, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 212..238, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 180..249, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 231..233, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 235..237, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Add, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 231..237, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Return(value: Idx::<Expr<'_>>(2), target: None) @Some(CstPtr { range: 212..238, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 210..248, kind: BLOCK })
+    Idx::<Expr<'_>>(5) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("Integer"), type_args: [], qualifier_args: [], nullable: Unknown })], return_type: None, body: Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 195..248, kind: LAMBDA_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Return(value: Idx::<Expr<'_>>(5), target: None) @Some(CstPtr { range: 180..249, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 178..255, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(7))
+}
+
+## Scopes (Lambda.incrementBlock)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+}
+
+## Inference: Lambda.increment
+  116..118    " x"                  Path                Integer!
+  120..122    " 1"                  Literal             Int
+  116..122    " x + 1"              BinaryOp            Int
+  111..122    " x -> x + 1"         Lambda              Function<Integer!, Integer!>!
+  96..123     ""                    Return              Nothing
+  94..129     " {"                  Block               Unit
+
+## Inference: Lambda.incrementBlock
+  231..233    " x"                  Path                Integer!
+  235..237    " 1"                  Literal             Int
+  231..237    " x + 1"              BinaryOp            Int
+  212..238    ""                    Return              Nothing
+  210..248    " {"                  Block               Unit
+  195..248    " (Integer x) -> {"   Lambda              (Integer!) -> Int
+  180..249    ""                    Return              Nothing
+  178..255    " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+  Function -> Type(<resolved>)
+
+on_demand:
+  Package(java.lang)

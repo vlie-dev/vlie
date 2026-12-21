@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=931dc77229c79aaf compiler.err.qualified.new.of.static.class@2:44
+class Outer { static class S {} void f() { this.new S(); } }
+                                        // ^^^^^^^^^^^^ J07004 static-member-class
+
+## Diagnostics
+  (count: 1)
+J07004    QualifiedNewOfStaticClass            'S' is a static nested class and cannot be created with a qualified 'new' — use an unqualified 'new' with the qualified type name instead.  2:44..2:56    "this.new S()"

@@ -1,0 +1,17 @@
+## Source
+val a = 0bz
+     // ^^ K00011 binary-prefix-before-letter
+       // ^ K01020
+val b = 0Bfoo
+     // ^^ K00011 binary-prefix-before-f
+       // ^^^ K01020
+val c = 0b
+     // ^^ K00011 bare-binary-prefix
+
+## Diagnostics
+  (count: 5)
+K00011    KInvalidNumericLiteral               invalid numeric literal                             1:9..1:11     "0b"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:11..1:12    "z"
+K00011    KInvalidNumericLiteral               invalid numeric literal                             4:9..4:11     "0B"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  4:11..4:14    "foo"
+K00011    KInvalidNumericLiteral               invalid numeric literal                             7:9..7:11     "0b"

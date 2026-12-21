@@ -1,0 +1,162 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Where discovery finds a workspace's sources, kept after the scan so a
+//! file that appears later joins the workspace by the same rules and in the
+//! same place the next scan gives it.
+//!
+//! Discovery walks each module's roots in module order, each root in file
+//! name order, and the first root that walks and compiles a file claims it.
+//! The workspace's file list keeps that order, because when two files
+//! declare one type the earlier wins (REQ-8540), and the workspace
+//! declaration fingerprint hashes the files in it. A file the editor opened
+//! or a watcher reported must therefore land where the scan would put it,
+//! or a restart would see another order and resolve everything again
+//! (REQ-9895).
+
+use std::path::{Path, PathBuf};
+
+use vlie_salsa::FileId;
+use vlie_vfs::{DiskReader, ExclusionSet, FileLanguage, Vfs};
+
+/// The roots one or more scans walked, in walk order.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SourceOrder {
+    roots: Vec<LayoutRoot>,
+    /// How many workspace folders the layout holds.
+    folders: usize,
+}
+
+#[derive(Clone, Debug)]
+struct LayoutRoot {
+    /// The workspace folder whose scan walked the root.
+    folder: usize,
+    /// The canonical root, as the walk read it.
+    path: PathBuf,
+    /// Whether the build names the root, so the build-output exclusions
+    /// don't apply below it.
+    trusted: bool,
+    /// Whether only Java files on it count, as on a source path.
+    java_only: bool,
+    /// The patterns of files under the root the build's compiler skips.
+    excludes: Vec<String>,
+}
+
+/// Where a file stands in the workspace's order: its folder, whether it is
+/// a further compilation view (which every scan lists after the folder's
+/// files), its root's rank and its path under the root.
+type Order<'a> = (usize, bool, usize, &'a Path);
+
+impl SourceOrder {
+    /// Record a root the scan walks next.
+    pub(crate) fn push_root(
+        &mut self,
+        path: PathBuf,
+        trusted: bool,
+        java_only: bool,
+        excludes: Vec<String>,
+    ) {
+        self.roots.push(LayoutRoot {
+            folder: 0,
+            path,
+            trusted,
+            java_only,
+            excludes,
+        });
+        self.folders = 1;
+    }
+
+    /// Follow this layout with the layout of the next workspace folder's
+    /// scan, whose files the workspace lists after this one's.
+    pub(crate) fn append(&mut self, next: SourceOrder) {
+        let folder = self.folders;
+        self.roots.extend(next.roots.into_iter().map(|mut root| {
+            root.folder += folder;
+            root
+        }));
+        self.folders += next.folders;
+    }
+
+    /// The rank of the root that claims `path` and that root, as the walk
+    /// finds it: the first root that holds the file, walks into its
+    /// directory and compiles it.
+    fn claim<'a>(&self, path: &'a Path) -> Option<(usize, &LayoutRoot, &'a Path)> {
+        let language = walked_language(path)?;
+        self.roots.iter().enumerate().find_map(move |(rank, root)| {
+            let relative = path.strip_prefix(&root.path).ok()?;
+            let walked = (!root.java_only || language == FileLanguage::Java)
+                && walked_below(relative)
+                && (root.excludes.is_empty()
+                    || !vlie_project::sync::excluded_by(&root.excludes, relative));
+            walked.then_some((rank, root, relative))
+        })
+    }
+
+    /// Whether the scan would index the source file at `path`, a canonical
+    /// path: a root claims it, and unless the build names that root, no
+    /// build-output exclusion of `reader` covers it.
+    pub(crate) fn admits(&self, path: &Path, reader: &DiskReader) -> bool {
+        self.claim(path)
+            .is_some_and(|(_, root, _)| reader.admits(path, root.trusted))
+    }
+
+    /// Where `file` stands in the scan's order, or `None` for a file no root
+    /// claims, which goes last.
+    fn order<'a>(&self, vfs: &'a Vfs, file: FileId) -> Option<Order<'a>> {
+        let path = vfs.file_path(file);
+        let (rank, root, relative) = self.claim(path)?;
+        let view = vfs
+            .ids_of(file)
+            .first()
+            .is_some_and(|&primary| primary != file);
+        Some((root.folder, view, rank, relative))
+    }
+
+    /// The position in `files` the scan gives `file`: before the first file
+    /// that follows it in the scan's order.
+    pub(crate) fn position(&self, vfs: &Vfs, files: &[FileId], file: FileId) -> usize {
+        let Some(order) = self.order(vfs, file) else {
+            return files.len();
+        };
+        files
+            .iter()
+            .position(|&other| self.order(vfs, other).is_none_or(|o| o > order))
+            .unwrap_or(files.len())
+    }
+}
+
+/// The language a walk gives the file at `path`, or `None` for a file it
+/// skips: one of no source language, or a build script, which is never
+/// ordinary source whichever root holds it.
+pub(crate) fn walked_language(path: &Path) -> Option<FileLanguage> {
+    let language = FileLanguage::from_path(path);
+    (language != FileLanguage::Unknown && !ExclusionSet::names_build_config(path))
+        .then_some(language)
+}
+
+/// Whether the walk descends to a file at `relative` below its root: no
+/// directory on the way is a non-source directory of a `src/main` or
+/// `src/test` strictly inside the root, such as `src/main/resources`.
+fn walked_below(relative: &Path) -> bool {
+    let dirs: Vec<&std::ffi::OsStr> = relative.parent().into_iter().flat_map(Path::iter).collect();
+    // The walk filters a directory at depth three or more, whose parent and
+    // grandparent then lie inside the root.
+    (2..dirs.len()).all(|depth| walked_dir(dirs[depth], dirs[depth - 1], dirs[depth - 2]))
+}
+
+/// Whether the walk enters directory `name`, at depth three or more, below
+/// `parent` and `grandparent`.
+pub(crate) fn walked_dir(
+    name: &std::ffi::OsStr,
+    parent: &std::ffi::OsStr,
+    grandparent: &std::ffi::OsStr,
+) -> bool {
+    const RECOGNIZED_SRC_SUBDIRS: &[&str] = &["java", "kotlin"];
+    if name
+        .to_str()
+        .is_none_or(|name| RECOGNIZED_SRC_SUBDIRS.contains(&name))
+    {
+        return true;
+    }
+    !((parent == "main" || parent == "test") && grandparent == "src")
+}

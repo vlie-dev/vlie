@@ -1,0 +1,12 @@
+## Source
+fun f() {
+    class Local {
+        @JvmInline
+        value class Nested(val v: Int)
+                 // ^^^^^^ K14020
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K14020    KLocalValueClass                     A 'value' class cannot be local. Declare 'Nested' at the top level or as a nested member of a class.  4:21..4:27    "Nested"

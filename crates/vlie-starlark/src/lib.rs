@@ -1,0 +1,69 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The Starlark runtime for Vlie's extensions (ADR-0686, SPC-0330).
+//!
+//! An extension is a directory with a `vlie-extension.toml` manifest and the
+//! `.star` files it names. Its processor plugin adds the members an
+//! annotation processor generates, such as Lombok's getters. This crate
+//! reads the manifest, loads the plugin, calls its `members(cls)` on one
+//! class under a deterministic statement and heap budget, and checks what
+//! it returns. It knows neither Salsa nor the item tree: [`api`] is the
+//! data model a plugin reads and writes, and `vlie-def` converts the item
+//! tree to and from it.
+//!
+//! The extensions Vlie ships live in the repository's `extensions/`
+//! directory and are compiled in; [`bundled`] loads each one once per
+//! process.
+
+pub mod api;
+mod convert;
+mod engine;
+pub mod manifest;
+
+use std::sync::OnceLock;
+
+pub use engine::{Budget, Extension, LoadError, PluginFailure};
+pub use manifest::{API_VERSION, MANIFEST_FILE, Manifest, ManifestError};
+
+/// One bundled extension's manifest and entry file.
+#[derive(Copy, Clone, Debug)]
+pub struct BundledSource {
+    pub manifest: &'static str,
+    pub entry: &'static str,
+}
+
+/// The bundled extensions' sources, in a fixed order.
+pub const BUNDLED: &[BundledSource] = &[BundledSource {
+    manifest: include_str!("../../../extensions/lombok/vlie-extension.toml"),
+    entry: include_str!("../../../extensions/lombok/lombok.star"),
+}];
+
+/// Every bundled extension that loads, in [`BUNDLED`]'s order. One that
+/// fails is left out and logged; this crate's tests load each, so a broken
+/// bundled extension fails the build's tests rather than a user's run.
+pub fn bundled() -> &'static [Extension] {
+    static LOADED: OnceLock<Vec<Extension>> = OnceLock::new();
+    LOADED.get_or_init(|| {
+        BUNDLED
+            .iter()
+            .filter_map(
+                |source| match Extension::from_files(source.manifest, source.entry) {
+                    Ok(extension) => Some(extension),
+                    Err(e) => {
+                        tracing::error!("a bundled extension failed to load: {e}");
+                        None
+                    }
+                },
+            )
+            .collect()
+    })
+}
+
+/// The bundled extension named `name`.
+pub fn bundled_named(name: &str) -> Option<&'static Extension> {
+    bundled().iter().find(|e| e.name() == name)
+}
+
+#[cfg(test)]
+mod tests;

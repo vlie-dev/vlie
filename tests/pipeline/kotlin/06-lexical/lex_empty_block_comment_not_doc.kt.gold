@@ -1,0 +1,30 @@
+## Source
+/**/
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+BLOCK_COMMENT                4  "/**/"
+
+## CST
+KT_SOURCE_FILE
+  BLOCK_COMMENT "/**/"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

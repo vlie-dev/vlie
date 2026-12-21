@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=2c19d9c150232f5f compiler.err.not.def.public.cant.access@7:34
+// ===== file: A.java =====
+package p;
+public class A { int count; }
+// ===== file: B.java =====
+package q;
+class B { int f(p.A a) { return a.count; } }
+                             // ^^^^^^^ J04001 package-private-field-from-another-package
+
+## Diagnostics
+  (count: 1)
+J04001    InaccessibleMember                   'count' has package-private access in 'A' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type.  7:33..7:40    "a.count"

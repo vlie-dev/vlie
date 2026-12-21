@@ -1,0 +1,76 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Interned structs: Name, InternedPath, JarId, TypeId, Type, ScopeId, MemberId.
+
+use smol_str::SmolStr;
+
+use crate::FileId;
+use crate::core_types::{DeclOrigin, FqName};
+
+#[salsa::interned]
+pub struct Name {
+    #[returns(clone)]
+    pub text: SmolStr,
+}
+
+#[salsa::interned]
+pub struct InternedPath {
+    #[returns(clone)]
+    pub path: SmolStr,
+}
+
+#[salsa::interned]
+pub struct JarId {
+    /// JAR path as a UTF-8 string. Using [`SmolStr`] avoids a `PathBuf` heap
+    /// allocation per interning call; small paths are stored inline.
+    #[returns(ref)]
+    pub path: SmolStr,
+    #[returns(clone)]
+    pub hash: [u8; 16],
+    /// The Java release the archive is read at, as [`crate::JarEntry::release`]
+    /// says; part of the identity, so each release gets its own index.
+    #[returns(clone)]
+    pub release: Option<u16>,
+}
+
+#[salsa::interned(debug)]
+pub struct TypeId {
+    /// Where the type is declared, borrowed from the interned value; see
+    /// [`TypeId::origin`] for an owned copy.
+    #[get(origin_ref)]
+    #[returns(ref)]
+    pub origin: DeclOrigin,
+    #[returns(clone)]
+    pub fqn: FqName,
+}
+
+impl<'db> TypeId<'db> {
+    /// An owned copy of [`TypeId::origin_ref`], for a caller that keeps or
+    /// takes apart the origin. An anonymous or local class's origin holds
+    /// boxed paths, so a hot path that only tests the origin, such as
+    /// computing a type's flags, borrows it instead.
+    pub fn origin(self, db: &'db dyn crate::Db) -> DeclOrigin {
+        self.origin_ref(db).clone()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MemberId {
+    pub owner_id: u32,
+    pub index: u32,
+}
+
+impl MemberId {
+    pub fn new(owner_id: u32, index: u32) -> Self {
+        Self { owner_id, index }
+    }
+}
+
+#[salsa::interned]
+pub struct ScopeId {
+    #[returns(clone)]
+    pub file: FileId,
+    #[returns(clone)]
+    pub scope_path: Box<[u32]>,
+}

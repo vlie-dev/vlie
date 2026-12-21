@@ -1,0 +1,23 @@
+## Source
+//! tests: J06001 annotation-value-missing-package
+//! verdict: javac 25.0.5 reject h=41c6dee1df0072b2 compiler.err.doesnt.exist@5:18 compiler.err.doesnt.exist@7:15 compiler.err.doesnt.exist@10:19
+@interface Mark { int value(); }
+class Values {
+    @Mark(no.such.pkg.X) int f;
+//        ^^^^^^^ J06001 annotation-value-missing-package
+    @Mark(nope.Thing.X) int g;
+//        ^^^^ J06001 annotation-value-missing-package
+    void m() {
+        @Mark(nope.Thing.X) int local = 0;
+//            ^^^^ J06001 annotation-value-missing-package
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J06001    UnresolvedQualifierSegment           Cannot resolve the qualifier 'no.such'. Check the package or type name, add the dependency, or import the type.  5:11..5:18    "no.such"
+          reported  5:18
+J06001    UnresolvedQualifierSegment           Cannot resolve the qualifier 'nope'. Check the package or type name, add the dependency, or import the type.  7:11..7:15    "nope"
+          reported  7:15
+J06001    UnresolvedQualifierSegment           Cannot resolve the qualifier 'nope'. Check the package or type name, add the dependency, or import the type.  10:15..10:19  "nope"
+          reported  10:19

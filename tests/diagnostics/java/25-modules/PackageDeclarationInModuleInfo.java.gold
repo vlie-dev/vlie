@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=06f06e6dc0997bf1 compiler.err.no.pkg.in.module-info.java@3:1
+// ===== file: m/module-info.java =====
+package p;
+//~^ J25013 package-declaration-before-module
+module m {}
+
+## Diagnostics
+  (count: 1)
+J25013    PackageDeclarationInModuleInfo       A 'package' declaration is not allowed in a module declaration. Remove it.  3:1..3:11     "package p;"

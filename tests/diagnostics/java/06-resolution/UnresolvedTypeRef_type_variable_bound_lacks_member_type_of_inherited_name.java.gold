@@ -1,0 +1,18 @@
+## Source
+//! tests: J06007 type-variable-bound-lacks-member-type
+//! verdict: javac 25.0.5 reject h=086ddbb3d5c5db2b compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@10:6
+class Base {}
+class S {
+    static class T {
+        static class Q {}
+    }
+}
+class C<T extends Base> extends S {
+    T.Q q;
+    //~^ J06007 type-variable-bound-lacks-member-type
+}
+
+## Diagnostics
+  (count: 1)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Q'. Import it, add the dependency, or correct the name.  10:7..10:8    "Q"
+          reported  10:6

@@ -1,0 +1,11 @@
+## Source
+private class Hidden
+
+fun leak(h: Hidden): Hidden = h
+         // ^^^^^^ K04001
+                  // ^^^^^^ K04001
+
+## Diagnostics
+  (count: 2)
+K04001    KExposedVisibility                   'leak' exposes the parameter type 'Hidden', which is less visible than 'leak' itself. Widen 'Hidden', or reduce the visibility of 'leak'.  3:13..3:19    "Hidden"
+K04001    KExposedVisibility                   'leak' exposes the return type 'Hidden', which is less visible than 'leak' itself. Widen 'Hidden', or reduce the visibility of 'leak'.  3:22..3:28    "Hidden"

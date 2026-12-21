@@ -1,0 +1,16 @@
+## Source
+//! tests: J33013 source-and-target-6
+//! tests: J33014 source-and-target-6
+//! from: cglib/cglib/pom.xml
+//! source: 6
+//! compilation: J33008 J33013 J33014
+//! verdict: javac 25.0.5 reject h=d1249fd756d8391c compiler.err.option.removed.source@0:0 compiler.err.option.removed.target@0:0 compiler.warn.source.no.bootclasspath(compiler.misc.source.no.bootclasspath.with.target,-)@0:0
+class SourceSix {}
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33008 Source level 6 without '--release' compiles against this JDK's classes, not those of Java 6, so the code may call an API the older release lacks. Use '--release 6'.
+J33013 Source level 6 is no longer supported; this compilation's javac compiles source level 8 or newer. Compile at a newer level.
+J33014 Target level 6 is no longer supported; this compilation's javac compiles for target 8 or newer. Compile for a newer release.

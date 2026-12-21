@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=90bc918233fa18bb compiler.err.unclosed.str.lit@2:1 compiler.err.premature.eof@4:1
+"unclosed
+//~^ J00004 string-ended-by-line-break
+
+## Diagnostics
+  (count: 1)
+J00004    JUnterminatedString                  This string literal is not closed before the end of the line or file. Add a closing double-quote.  2:1..2:10     ""unclosed"

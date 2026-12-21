@@ -1,0 +1,15 @@
+## Source
+@RequiresOptIn(level = RequiresOptIn.Level.ERROR)
+annotation class Unstable
+
+@Unstable
+class UnstableApi
+
+fun caller() {
+    UnstableApi()
+ // ^^^^^^^^^^^^^ K15001
+}
+
+## Diagnostics
+  (count: 1)
+K15001    KOptInUsageError                     'UnstableApi' is experimental and requires opt-in. Add '@OptIn(Unstable::class)' to the use site, or propagate '@Unstable' to the caller.  8:5..8:18     "UnstableApi()"

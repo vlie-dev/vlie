@@ -1,0 +1,268 @@
+{
+  "general": {
+    "positionEncodings": ["utf-16"],
+    "staleRequestSupport": {
+      "cancel": true,
+      "retryOnContentModified": [
+        "textDocument/semanticTokens/full",
+        "textDocument/semanticTokens/range",
+        "textDocument/semanticTokens/full/delta"
+      ]
+    },
+    "regularExpressions": { "engine": "ECMAScript", "version": "ES2020" },
+    "markdown": { "parser": "marked", "version": "1.1.0" }
+  },
+  "window": {
+    "workDoneProgress": true,
+    "showMessage": {
+      "messageActionItem": { "additionalPropertiesSupport": true }
+    },
+    "showDocument": { "support": true }
+  },
+  "workspace": {
+    "applyEdit": true,
+    "workspaceEdit": {
+      "documentChanges": true,
+      "resourceOperations": ["create", "rename", "delete"],
+      "failureHandling": "textOnlyTransactional",
+      "normalizesLineEndings": true,
+      "changeAnnotationSupport": { "groupsOnLabel": true },
+      "metadataSupport": true,
+      "snippetEditSupport": true
+    },
+    "didChangeConfiguration": { "dynamicRegistration": true },
+    "didChangeWatchedFiles": {
+      "dynamicRegistration": true,
+      "relativePatternSupport": true
+    },
+    "symbol": {
+      "dynamicRegistration": true,
+      "symbolKind": {
+        "valueSet": [
+          1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+          21, 22, 23, 24, 25, 26
+        ]
+      },
+      "tagSupport": { "valueSet": [1] },
+      "resolveSupport": { "properties": ["location.range"] }
+    },
+    "executeCommand": { "dynamicRegistration": true },
+    "workspaceFolders": true,
+    "configuration": true,
+    "semanticTokens": { "refreshSupport": true },
+    "codeLens": { "refreshSupport": true },
+    "inlayHint": { "refreshSupport": true },
+    "inlineValue": { "refreshSupport": true },
+    "diagnostics": { "refreshSupport": true },
+    "foldingRange": { "refreshSupport": true },
+    "fileOperations": {
+      "dynamicRegistration": true,
+      "didCreate": true,
+      "willCreate": true,
+      "didRename": true,
+      "willRename": true,
+      "didDelete": true,
+      "willDelete": true
+    }
+  },
+  "textDocument": {
+    "synchronization": {
+      "dynamicRegistration": true,
+      "willSave": true,
+      "willSaveWaitUntil": true,
+      "didSave": true
+    },
+    "completion": {
+      "dynamicRegistration": true,
+      "contextSupport": true,
+      "insertTextMode": 2,
+      "completionItem": {
+        "snippetSupport": true,
+        "commitCharactersSupport": true,
+        "documentationFormat": ["markdown", "plaintext"],
+        "deprecatedSupport": true,
+        "preselectSupport": true,
+        "tagSupport": { "valueSet": [1] },
+        "insertReplaceSupport": true,
+        "resolveSupport": {
+          "properties": ["documentation", "detail", "additionalTextEdits"]
+        },
+        "insertTextModeSupport": { "valueSet": [1, 2] },
+        "labelDetailsSupport": true
+      },
+      "completionItemKind": {
+        "valueSet": [
+          1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+          21, 22, 23, 24, 25
+        ]
+      },
+      "completionList": {
+        "itemDefaults": [
+          "commitCharacters",
+          "editRange",
+          "insertTextFormat",
+          "insertTextMode",
+          "data"
+        ],
+        "applyKindSupport": true
+      }
+    },
+    "hover": {
+      "dynamicRegistration": true,
+      "contentFormat": ["markdown", "plaintext"]
+    },
+    "signatureHelp": {
+      "dynamicRegistration": true,
+      "contextSupport": true,
+      "signatureInformation": {
+        "documentationFormat": ["markdown", "plaintext"],
+        "parameterInformation": { "labelOffsetSupport": true },
+        "activeParameterSupport": true,
+        "noActiveParameterSupport": true
+      }
+    },
+    "declaration": { "dynamicRegistration": true, "linkSupport": true },
+    "definition": { "dynamicRegistration": true, "linkSupport": true },
+    "typeDefinition": { "dynamicRegistration": true, "linkSupport": true },
+    "implementation": { "dynamicRegistration": true, "linkSupport": true },
+    "references": { "dynamicRegistration": true },
+    "documentHighlight": { "dynamicRegistration": true },
+    "documentSymbol": {
+      "dynamicRegistration": true,
+      "symbolKind": {
+        "valueSet": [
+          1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+          21, 22, 23, 24, 25, 26
+        ]
+      },
+      "hierarchicalDocumentSymbolSupport": true,
+      "tagSupport": { "valueSet": [1] },
+      "labelSupport": true
+    },
+    "codeAction": {
+      "dynamicRegistration": true,
+      "isPreferredSupport": true,
+      "disabledSupport": true,
+      "dataSupport": true,
+      "resolveSupport": { "properties": ["edit", "command"] },
+      "codeActionLiteralSupport": {
+        "codeActionKind": {
+          "valueSet": [
+            "",
+            "quickfix",
+            "refactor",
+            "refactor.extract",
+            "refactor.inline",
+            "refactor.move",
+            "refactor.rewrite",
+            "source",
+            "source.organizeImports",
+            "source.fixAll"
+          ]
+        }
+      },
+      "honorsChangeAnnotations": true,
+      "documentationSupport": true,
+      "tagSupport": { "valueSet": [1] }
+    },
+    "codeLens": {
+      "dynamicRegistration": true,
+      "resolveSupport": { "properties": ["command"] }
+    },
+    "documentLink": { "dynamicRegistration": true, "tooltipSupport": true },
+    "colorProvider": { "dynamicRegistration": true },
+    "formatting": { "dynamicRegistration": true },
+    "rangeFormatting": { "dynamicRegistration": true, "rangesSupport": true },
+    "onTypeFormatting": { "dynamicRegistration": true },
+    "rename": {
+      "dynamicRegistration": true,
+      "prepareSupport": true,
+      "prepareSupportDefaultBehavior": 1,
+      "honorsChangeAnnotations": true
+    },
+    "publishDiagnostics": {
+      "relatedInformation": true,
+      "versionSupport": true,
+      "tagSupport": { "valueSet": [1, 2] },
+      "codeDescriptionSupport": true,
+      "dataSupport": true
+    },
+    "foldingRange": {
+      "dynamicRegistration": true,
+      "rangeLimit": 5000,
+      "lineFoldingOnly": true,
+      "foldingRangeKind": { "valueSet": ["comment", "imports", "region"] },
+      "foldingRange": { "collapsedText": false }
+    },
+    "selectionRange": { "dynamicRegistration": true },
+    "linkedEditingRange": { "dynamicRegistration": true },
+    "callHierarchy": { "dynamicRegistration": true },
+    "typeHierarchy": { "dynamicRegistration": true },
+    "semanticTokens": {
+      "dynamicRegistration": true,
+      "requests": { "range": true, "full": { "delta": true } },
+      "tokenTypes": [
+        "namespace",
+        "type",
+        "class",
+        "enum",
+        "interface",
+        "struct",
+        "typeParameter",
+        "parameter",
+        "variable",
+        "property",
+        "enumMember",
+        "event",
+        "function",
+        "method",
+        "macro",
+        "keyword",
+        "modifier",
+        "comment",
+        "string",
+        "number",
+        "regexp",
+        "operator",
+        "decorator",
+        "label"
+      ],
+      "tokenModifiers": [
+        "declaration",
+        "definition",
+        "readonly",
+        "static",
+        "deprecated",
+        "abstract",
+        "async",
+        "modification",
+        "documentation",
+        "defaultLibrary"
+      ],
+      "formats": ["relative"],
+      "overlappingTokenSupport": false,
+      "multilineTokenSupport": false,
+      "serverCancelSupport": true,
+      "augmentsSyntaxTokens": true
+    },
+    "moniker": { "dynamicRegistration": true },
+    "inlayHint": {
+      "dynamicRegistration": true,
+      "resolveSupport": {
+        "properties": [
+          "tooltip",
+          "textEdits",
+          "label.tooltip",
+          "label.location",
+          "label.command"
+        ]
+      }
+    },
+    "inlineValue": { "dynamicRegistration": true },
+    "diagnostic": {
+      "dynamicRegistration": true,
+      "relatedDocumentSupport": true,
+      "markupMessageSupport": true
+    }
+  }
+}

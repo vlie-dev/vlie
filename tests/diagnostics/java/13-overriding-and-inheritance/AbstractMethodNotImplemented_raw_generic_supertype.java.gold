@@ -1,0 +1,17 @@
+## Source
+//! tests: J13008 raw-generic-supertype
+//! verdict: javac 25.0.5 reject h=380a0c6756edfe5e compiler.err.does.not.override.abstract@7:1 compiler.err.does.not.override.abstract@10:1
+abstract class Handler<T> {
+    abstract void handle(T value);
+}
+
+class RawHandler extends Handler {}
+//~^ J13008 raw-generic-supertype
+
+class RawComparable implements Comparable {}
+//~^ J13008 raw-generic-supertype
+
+## Diagnostics
+  (count: 2)
+J13008    AbstractMethodNotImplemented         'RawHandler' is not abstract and does not override abstract method 'handle' in 'Handler'. Implement 'handle', or declare 'RawHandler' abstract.  7:1..7:17     "class RawHandler"
+J13008    AbstractMethodNotImplemented         'RawComparable' is not abstract and does not override abstract method 'compareTo' in 'Comparable'. Implement 'compareTo', or declare 'RawComparable' abstract.  10:1..10:20   "class RawComparable"

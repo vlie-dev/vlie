@@ -1,0 +1,600 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The abstract method a class leaves without an implementation (JLS
+//! 8.1.1.1, 8.4.8), as javac's `Types.firstUnimplementedAbstract` finds it,
+//! for a named, local or anonymous class alike.
+
+use rustc_hash::FxHashSet;
+use vlie_def::{ClassKind, Name, Visibility};
+use vlie_salsa::{Db, DeclOrigin, FileId, TypeId, WellKnownType};
+
+pub(crate) mod hierarchy;
+
+pub use hierarchy::{InheritedMethod, InheritedMethodClosure, inherited_method_closure};
+use hierarchy::{InheritedMethod as Method, Shape};
+
+/// An abstract method a class inherits or declares and implements nowhere.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnimplementedAbstract<'db> {
+    /// The class or interface that declares the method.
+    pub owner: TypeId<'db>,
+    /// The method's name.
+    pub name: Name,
+}
+
+/// The first abstract method `class` leaves unimplemented, in javac's order:
+/// the class's own methods, then its superclass's closure, then each
+/// interface's, each type's methods last declared first, and only in the
+/// class itself, an abstract class or an interface. A method is implemented
+/// by a concrete instance method of the same name whose parameters have the
+/// same erasures as members of `class` (JLS 8.4.2), declared by a class of
+/// the closure or as a default by an interface that is a subtype of the
+/// abstract method's (JLS 8.4.8.4, 9.4.1.3), as javac's `implementation`
+/// and `interfaceCandidates` find one.
+///
+/// `None` when every abstract method is implemented, and when a supertype
+/// doesn't resolve or a signature can't be read, because the answer is then
+/// unknown. A library class's methods are those of the copy the compilation
+/// of `from` reads (ADR-0571).
+pub fn first_unimplemented_abstract<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    class: TypeId<'db>,
+) -> Option<UnimplementedAbstract<'db>> {
+    let set = closure_members(db, from, class)?;
+    let (closure, methods, shapes) = (&set.order, &set.methods, &set.shapes);
+    let shape_of = |t: TypeId<'db>| shapes.iter().find(|(s, _)| *s == t).map(|(_, k)| *k);
+    // A method a delegate field gives the class, Lombok's `@Delegate`, is
+    // one the class declares (REQ-1495).
+    let delegated = crate::delegates::delegated_methods(db, from, class);
+    // The superclass chain, `class` first and `Object` last.
+    let chain: Vec<TypeId<'db>> = closure
+        .iter()
+        .copied()
+        .filter(|t| shape_of(*t) != Some(Shape::Interface))
+        .collect();
+    // `d` overrides `m` when their parameters have the same erasures as
+    // members of `class`, or as members of `d`'s own class, which may reach
+    // `m`'s with arguments a raw `class` erases (JLS 8.4.8.1): a raw
+    // subclass of `Enum` still inherits `compareTo` implemented.
+    let overrides = |d: &Method<'db>, m: &Method<'db>, erasures: &[String]| {
+        let as_declared = || {
+            let own = crate::member_parameters::erased_parameter_names(
+                db,
+                vlie_def::ClassViewKey::of_file(db, from),
+                d.owner,
+                d.owner,
+                d.index,
+            );
+            let overridden = crate::member_parameters::erased_parameter_names(
+                db,
+                vlie_def::ClassViewKey::of_file(db, from),
+                d.owner,
+                m.owner,
+                m.index,
+            );
+            matches!((own, overridden), (Some(a), Some(b)) if a == b)
+        };
+        !std::ptr::eq(d, m)
+            && d.name == m.name
+            && !d.is_static
+            && (d.erasures.as_deref().is_none_or(|e| e == erasures) || as_declared())
+    };
+    // javac searches the class, and an abstract class or interface it
+    // reaches through others of those kinds alone: a concrete superclass is
+    // taken as complete, and nothing above it is searched
+    // (`firstUnimplementedAbstractImpl`).
+    let searched: FxHashSet<TypeId<'db>> = {
+        let mut searched = FxHashSet::default();
+        let mut stack = vec![class];
+        while let Some(t) = stack.pop() {
+            let open =
+                t == class || matches!(shape_of(t), Some(Shape::Interface | Shape::AbstractClass));
+            if open && searched.insert(t) {
+                stack.extend_from_slice(set.direct(t));
+            }
+        }
+        searched
+    };
+    for m in methods.iter().filter(|m| m.is_abstract && !m.is_static) {
+        if !searched.contains(&m.owner) || implicitly_implemented(db, class, m) {
+            continue;
+        }
+        let Some(erasures) = &m.erasures else {
+            continue;
+        };
+        if delegated
+            .iter()
+            .any(|d| d.name == m.name && d.erasures[..] == erasures[..])
+        {
+            continue;
+        }
+        // javac's `implementation`: the first method of the superclass
+        // chain, lowest first, that overrides `m`, abstract or not; `m`
+        // itself when its own class comes first.
+        let in_class = chain.iter().find_map(|&c| {
+            if c == m.owner {
+                return Some(false);
+            }
+            methods
+                .iter()
+                .any(|d| d.owner == c && overrides(d, m, erasures))
+                .then_some(true)
+        });
+        // javac's `interfaceCandidates`: a method of an interface that is a
+        // subtype of `m`'s owner, a default or one that redeclares `m`.
+        let implemented = in_class == Some(true)
+            || methods.iter().any(|d| {
+                shape_of(d.owner) == Some(Shape::Interface)
+                    && d.owner != m.owner
+                    && overrides(d, m, erasures)
+                    && set.reaches(d.owner, m.owner)
+            });
+        if !implemented {
+            return Some(UnimplementedAbstract {
+                owner: m.owner,
+                name: m.name.clone(),
+            });
+        }
+    }
+    None
+}
+pub(crate) fn closure_members<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    class: TypeId<'db>,
+) -> Option<std::sync::Arc<InheritedMethodClosure<'db>>> {
+    let set = inherited_method_closure(db, vlie_def::ClassViewKey::of_file(db, from), class);
+    set.complete.then_some(set)
+}
+
+/// The methods javac's `Check.checkOverride` reads for a deprecated
+/// override of the instance method at member `index` of `class`: the
+/// implementation `class`'s superclass chain gives the method, and each
+/// interface method it overrides that `class` implements directly or that
+/// no superclass implements (`isDeprecatedOverrideIgnorable`). A method
+/// overrides another of its name whose parameters have the same erasures
+/// as members of `class` (JLS 8.4.8.1). Empty when the closure can't be
+/// read. A library class's methods are those of the copy the compilation of
+/// `from` reads (ADR-0571). Each of `class`'s own instance methods is
+/// answered with its member index, from one read of the closure.
+pub fn deprecation_checked_overrides<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    class: TypeId<'db>,
+) -> rustc_hash::FxHashMap<u32, Vec<(TypeId<'db>, u32)>> {
+    let mut all = rustc_hash::FxHashMap::default();
+    let Some(set) = closure_members(db, from, class) else {
+        return all;
+    };
+    let (closure, methods, shapes) = (&set.order, &set.methods, &set.shapes);
+    let shape_of = |t: TypeId<'db>| shapes.iter().find(|(s, _)| *s == t).map(|(_, k)| *k);
+    let direct = set.direct(class);
+    for m in methods.iter().filter(|m| m.owner == class && !m.is_static) {
+        let Some(erasures) = &m.erasures else {
+            continue;
+        };
+        let overrides = |d: &Method<'db>| {
+            d.owner != class
+                && d.name == m.name
+                && !d.is_static
+                && d.visibility != Visibility::Private
+                && d.erasures.as_deref() == Some(&erasures[..])
+        };
+        let mut out = Vec::new();
+        let implementation = closure
+            .iter()
+            .filter(|t| **t != class && shape_of(**t) != Some(Shape::Interface))
+            .find_map(|&c| methods.iter().find(|d| d.owner == c && overrides(d)));
+        if let Some(d) = implementation {
+            out.push((d.owner, d.index));
+        }
+        for d in methods
+            .iter()
+            .filter(|d| shape_of(d.owner) == Some(Shape::Interface) && overrides(d))
+        {
+            if direct.contains(&d.owner) || implementation.is_none() {
+                out.push((d.owner, d.index));
+            }
+        }
+        all.insert(m.index, out);
+    }
+    all
+}
+
+/// The methods each instance method of `class` overrides (JLS 8.4.8.1):
+/// every method of its closure of the same name whose parameters have the
+/// same erasures as members of `class`, which `class` would inherit, keyed
+/// by the overriding method's member index in `class`. A method is left out
+/// when its own parameters, or those of a supertype method of its name,
+/// can't be read, because whether it overrides is then unknown; `None` when
+/// the closure can't be read. A library class's methods are those of the
+/// copy the compilation of `from` reads (ADR-0571).
+pub fn overridden_methods<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    class: TypeId<'db>,
+) -> Option<rustc_hash::FxHashMap<u32, Vec<(TypeId<'db>, u32)>>> {
+    let set = closure_members(db, from, class)?;
+    let methods = &set.methods;
+    let mut all = rustc_hash::FxHashMap::default();
+    for m in methods.iter().filter(|m| m.owner == class && !m.is_static) {
+        let Some(erasures) = &m.erasures else {
+            continue;
+        };
+        let namesakes: Vec<&Method<'db>> = methods
+            .iter()
+            .filter(|d| d.owner != class && d.name == m.name && !d.is_static)
+            .collect();
+        if namesakes.iter().any(|d| d.erasures.is_none()) {
+            continue;
+        }
+        let overridden = namesakes
+            .into_iter()
+            .filter(|d| d.erasures.as_deref() == Some(&erasures[..]))
+            .map(|d| (d.owner, d.index))
+            .collect();
+        all.insert(m.index, overridden);
+    }
+    Some(all)
+}
+
+/// A method a class inherits that implements an abstract method of an
+/// interface the class names directly, as javac's
+/// `Check.checkImplementations` pairs them for `checkOverride`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct InheritedImplementation<'db> {
+    /// The class of the superclass chain that declares the implementation.
+    pub owner: TypeId<'db>,
+    /// The implementation's member index in `owner`.
+    pub index: u32,
+    /// The interface that declares the abstract method.
+    pub abstract_owner: TypeId<'db>,
+    /// The abstract method's member index in `abstract_owner`.
+    pub abstract_index: u32,
+}
+
+/// The abstract interface methods of class `class`, of the interfaces it
+/// names in its `implements` clause, that a superclass implements: javac's
+/// `Check.checkImplementations` finds each abstract method's implementation
+/// in the class's superclass chain (`MethodSymbol.implementation`) and runs
+/// `checkOverride` on one the class inherits, whose deprecation check
+/// `isDeprecatedOverrideIgnorable` passes over unless the class implements
+/// the interface directly. A method implements another of its name whose
+/// parameters have the same erasures as members of `class` (JLS 8.4.8.1).
+/// Empty for an interface, and when the closure can't be read.
+pub fn inherited_interface_implementations<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    class: TypeId<'db>,
+) -> Vec<InheritedImplementation<'db>> {
+    let Some(set) = closure_members(db, from, class) else {
+        return Vec::new();
+    };
+    let (closure, methods, shapes) = (&set.order, &set.methods, &set.shapes);
+    let shape_of = |t: TypeId<'db>| shapes.iter().find(|(s, _)| *s == t).map(|(_, k)| *k);
+    if shape_of(class) == Some(Shape::Interface) {
+        return Vec::new();
+    }
+    let direct = set.direct(class);
+    // The superclass chain, `class` first and `Object` last.
+    let chain: Vec<TypeId<'db>> = closure
+        .iter()
+        .copied()
+        .filter(|t| shape_of(*t) != Some(Shape::Interface))
+        .collect();
+    let mut out = Vec::new();
+    for m in methods.iter().filter(|m| {
+        m.is_abstract
+            && !m.is_static
+            && shape_of(m.owner) == Some(Shape::Interface)
+            && direct.contains(&m.owner)
+    }) {
+        let Some(erasures) = &m.erasures else {
+            continue;
+        };
+        let implementation = chain.iter().find_map(|&c| {
+            methods.iter().find(|d| {
+                d.owner == c
+                    && d.name == m.name
+                    && !d.is_static
+                    && d.visibility != Visibility::Private
+                    && d.erasures.as_deref() == Some(&erasures[..])
+            })
+        });
+        if let Some(d) = implementation
+            && d.owner != class
+        {
+            out.push(InheritedImplementation {
+                owner: d.owner,
+                index: d.index,
+                abstract_owner: m.owner,
+                abstract_index: m.index,
+            });
+        }
+    }
+    out
+}
+
+/// A method's name and its parameter erasures, read as members of a class.
+type Signature<'a> = (&'a Name, &'a [String]);
+
+/// A method's parameter erasures.
+type Erasures = Box<[String]>;
+
+/// Why a class inherits one method signature from interfaces in conflict.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum InheritedConflictReason {
+    /// Defaults from two interfaces, neither a subtype of the other.
+    UnrelatedDefaults,
+    /// A default from one interface and an abstract method from another,
+    /// inherited by an interface or an abstract class.
+    DefaultAndAbstract,
+    /// Abstract methods whose return types neither of which can stand for
+    /// the other, inherited by an interface or an abstract class.
+    IncompatibleReturns,
+}
+
+/// A method signature a class inherits from interfaces in conflict.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InheritedConflict {
+    /// The method's name.
+    pub name: Name,
+    /// Why the inherited methods conflict.
+    pub reason: InheritedConflictReason,
+}
+
+/// The instance method signatures `class` inherits only from interfaces,
+/// through two or more none of which is a subtype of another's, without
+/// declaring the signature itself, where javac reports the interfaces as
+/// incompatible (JLS 8.4.8.4, 9.4.1.3; `Check.checkDefaultMethodClashes`
+/// and `Check.checkCompatibleAbstracts`): defaults from two of them, or, in
+/// an interface or an abstract class, a default and an abstract method, or
+/// abstract methods whose return types neither of which can stand for the
+/// other. A method of a class in the closure, `Object`'s included, is
+/// inherited over every interface's of its signature and settles it.
+///
+/// Signatures are the parameter erasures read as members of `class`, ordered
+/// by name and then erasures. Empty when a supertype doesn't resolve. A
+/// library class's methods are those of the copy the compilation of `from`
+/// reads (ADR-0571).
+pub fn inherited_interface_conflicts<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    class: TypeId<'db>,
+) -> Vec<InheritedConflict> {
+    let Some(set) = closure_members(db, from, class) else {
+        return Vec::new();
+    };
+    let (methods, shapes) = (&set.methods, &set.shapes);
+    let Some(source) = db.lookup_file(from) else {
+        return Vec::new();
+    };
+    let fim = vlie_resolve::file_import_map(db, source);
+    let shape_of = |t: TypeId<'db>| shapes.iter().find(|(s, _)| *s == t).map(|(_, k)| *k);
+    let may_stay_abstract = shape_of(class) != Some(Shape::Class);
+    let own: FxHashSet<(&Name, &[String])> = methods
+        .iter()
+        .filter(|m| m.owner == class)
+        .filter_map(|m| Some((&m.name, m.erasures.as_deref()?)))
+        .collect();
+    let mut signatures: Vec<(Signature<'_>, Vec<&Method<'db>>)> = Vec::new();
+    for m in methods.iter().filter(|m| m.owner != class && !m.is_static) {
+        let Some(erasures) = m.erasures.as_deref() else {
+            continue;
+        };
+        let key = (&m.name, erasures);
+        if own.contains(&key) {
+            continue;
+        }
+        match signatures.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, owners)) if owners.iter().any(|o| o.owner == m.owner) => {}
+            Some((_, owners)) => owners.push(m),
+            None => signatures.push((key, vec![m])),
+        }
+    }
+    signatures.sort_by(|((a, x), _), ((b, y), _)| (a.as_str(), x).cmp(&(b.as_str(), y)));
+    let mut out = Vec::new();
+    for ((name, _), owners) in signatures {
+        if owners
+            .iter()
+            .any(|m| shape_of(m.owner) != Some(Shape::Interface))
+        {
+            continue;
+        }
+        // A method another contributor's interface overrides, being its
+        // subtype, isn't inherited.
+        let effective: Vec<&Method<'db>> = owners
+            .iter()
+            .copied()
+            .filter(|a| {
+                !owners
+                    .iter()
+                    .any(|b| b.owner != a.owner && set.reaches(b.owner, a.owner))
+            })
+            .collect();
+        if effective.len() < 2 {
+            continue;
+        }
+        let diff_ret = effective.iter().enumerate().any(|(i, a)| {
+            effective.iter().skip(i + 1).any(|b| {
+                crate::member_parameters::inherited_returns_compatible(
+                    db,
+                    &fim,
+                    class,
+                    (a.owner, a.index),
+                    (b.owner, b.index),
+                ) == Some(false)
+            })
+        });
+        let defaults = effective.iter().filter(|m| !m.is_abstract).count();
+        let abstracts = effective.len() - defaults;
+        let reason = if diff_ret && may_stay_abstract && defaults == 0 {
+            InheritedConflictReason::IncompatibleReturns
+        } else if defaults >= 2 {
+            InheritedConflictReason::UnrelatedDefaults
+        } else if defaults == 1 && abstracts >= 1 && may_stay_abstract {
+            InheritedConflictReason::DefaultAndAbstract
+        } else {
+            continue;
+        };
+        out.push(InheritedConflict {
+            name: name.clone(),
+            reason,
+        });
+    }
+    out
+}
+
+/// What two methods of one generic supertype collide as, once `class`'s
+/// type arguments substitute into it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ParameterizedCollisionKind {
+    /// Two concrete methods, inherited by a class (javac's
+    /// `concrete.inheritance.conflict`).
+    ConcreteMethods,
+    /// Two methods whose return types neither of which can stand for the
+    /// other (`incompatible.diff.ret.same.type`).
+    ReturnTypes,
+}
+
+/// Two methods of one generic supertype that coincide in `class`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParameterizedCollision<'db> {
+    /// The direct supertype that declares both methods.
+    pub supertype: TypeId<'db>,
+    /// The methods' name.
+    pub name: Name,
+    /// How they collide.
+    pub kind: ParameterizedCollisionKind,
+}
+
+/// The methods of each generic source class or interface `class` names as a
+/// direct supertype that declare different signatures but have the same
+/// parameter erasures read as members of `class` (JLS 8.4.8.4, 9.4.1.3), as
+/// javac's `Check.checkCompatibleConcretes` and `firstDirectIncompatibility`
+/// compare them: two concrete methods inherited by a class, or two whose
+/// return types, read as members of `class`, neither of which can stand for
+/// the other. A signature `class` declares itself is left to its own rules.
+/// One collision per signature and supertype. Empty when a supertype
+/// doesn't resolve.
+pub fn parameterized_collisions<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    class: TypeId<'db>,
+) -> Vec<ParameterizedCollision<'db>> {
+    let Some(set) = closure_members(db, from, class) else {
+        return Vec::new();
+    };
+    let (methods, shapes) = (&set.methods, &set.shapes);
+    let Some(source) = db.lookup_file(from) else {
+        return Vec::new();
+    };
+    let fim = vlie_resolve::file_import_map(db, source);
+    let view = vlie_def::ClassViewKey::of_file(db, from);
+    let is_class = shapes
+        .iter()
+        .any(|(t, s)| *t == class && *s != Shape::Interface);
+    let own: FxHashSet<(&Name, &[String])> = methods
+        .iter()
+        .filter(|m| m.owner == class)
+        .filter_map(|m| Some((&m.name, m.erasures.as_deref()?)))
+        .collect();
+    let mut out = Vec::new();
+    for &sid in set.direct(class) {
+        if vlie_hir::class_type_params(db, view, sid).is_empty() {
+            continue;
+        }
+        let mut declared: Vec<(&Method<'db>, &[String], Erasures)> = methods
+            .iter()
+            .filter(|m| m.owner == sid && !m.is_static && m.visibility != Visibility::Private)
+            .filter_map(|m| {
+                let as_declared =
+                    crate::member_parameters::erased_parameter_names(db, view, sid, sid, m.index)?;
+                Some((m, m.erasures.as_deref()?, as_declared))
+            })
+            .collect();
+        declared.sort_by_key(|(m, ..)| m.index);
+        let mut reported: Vec<(&Name, &[String])> = Vec::new();
+        for (i, (a, key, a_declared)) in declared.iter().enumerate() {
+            let signature = (&a.name, *key);
+            if own.contains(&signature) || reported.contains(&signature) {
+                continue;
+            }
+            for (b, other_key, b_declared) in declared.iter().skip(i + 1) {
+                if b.name != a.name || other_key != key || b_declared == a_declared {
+                    continue;
+                }
+                let kind = if is_class && !a.is_abstract && !b.is_abstract {
+                    ParameterizedCollisionKind::ConcreteMethods
+                } else if crate::member_parameters::inherited_returns_compatible(
+                    db,
+                    &fim,
+                    class,
+                    (a.owner, a.index),
+                    (b.owner, b.index),
+                ) == Some(false)
+                {
+                    ParameterizedCollisionKind::ReturnTypes
+                } else {
+                    continue;
+                };
+                out.push(ParameterizedCollision {
+                    supertype: sid,
+                    name: a.name.clone(),
+                    kind,
+                });
+                reported.push(signature);
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Whether javac marks the source enum `enum_class` abstract: a constant has
+/// a class body, so the enum isn't implicitly final (JLS 8.9), and the enum
+/// leaves an abstract method unimplemented (`ClassSymbol.markAbstractIfNeeded`).
+/// A constant without a class body then creates an abstract class.
+pub(crate) fn enum_marked_abstract<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    enum_class: TypeId<'db>,
+) -> bool {
+    source_class(db, vlie_def::ClassViewKey::of_file(db, from), enum_class)
+        .is_some_and(|item| item.is_implicitly_sealed_enum())
+        && first_unimplemented_abstract(db, from, enum_class).is_some()
+}
+
+/// Whether a record implements `m` with a member it declares implicitly:
+/// `java.lang.Record`'s `equals`, `hashCode` and `toString` (JLS 8.10.3).
+fn implicitly_implemented<'db>(db: &'db dyn Db, class: TypeId<'db>, m: &Method<'db>) -> bool {
+    m.owner.is(db, WellKnownType::JavaLangRecord)
+        && source_or_local_kind(db, class) == Some(ClassKind::Record)
+}
+
+fn source_or_local_kind(db: &dyn Db, class: TypeId<'_>) -> Option<ClassKind> {
+    match class.origin(db) {
+        // Only a Java record is asked about, which every view reads alike.
+        DeclOrigin::Source(_) => {
+            source_class(db, vlie_def::ClassViewKey::POOL, class).map(|c| c.kind)
+        }
+        DeclOrigin::Local { .. } => vlie_hir::local_class_item(db, class).map(|c| c.kind),
+        _ => None,
+    }
+}
+
+/// The item that declares the source class `t`.
+fn source_class<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    t: TypeId<'db>,
+) -> Option<vlie_def::ClassItem> {
+    let DeclOrigin::Source(file) = t.origin(db) else {
+        return None;
+    };
+    let tree = vlie_def::declarations_in(db, view, db.lookup_file(file)?);
+    let loc = vlie_def::locate_class_path(tree, &t.fqn(db).class_path)?;
+    vlie_def::navigate_class_item(tree, &loc).cloned()
+}

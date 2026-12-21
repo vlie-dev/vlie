@@ -1,0 +1,20 @@
+## Source
+//! tests: J01002 try-resource-declarators
+//! at: J01001@8:34 J01004@12:2
+//! verdict: javac 25.0.5 reject h=4e7ab5c12f14619a compiler.err.expected@8:27 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@8:29 compiler.err.expected@8:34 compiler.err.premature.eof@12:2
+class C implements AutoCloseable {
+    public void close() {}
+
+    void m() {
+        try (C a = new C(), b = a) { }
+        //~^ J01002 try-resource-declarators
+//~^^ J06004
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J01002    JExpectedRParen                      A closing parenthesis ')' is required to close this '(' construct. Add ')'.  8:27..8:27    ""
+J06004    UnresolvedName                       Cannot find symbol 'b'. Check the spelling, import the type, or declare the variable.  8:29..8:30    "b"
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  8:34..8:34    ""
+J01004    JExpectedRBrace                      A closing brace '}' is required to close this block. Add '}'.  12:2..12:2    ""

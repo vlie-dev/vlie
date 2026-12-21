@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=637ade5649ebc1e1 compiler.err.expected@2:31 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@2:32 compiler.err.expected@2:37
+class Foo { void bar() { while x > 0 {} } }
+                           // ^ J01022 while-without-parenthesis
+                                 // ^ J01002
+//~^^^ J06004
+
+## Diagnostics
+  (count: 3)
+J01022    JExpectedLParen                      An opening parenthesis '(' is required here. Add '('.  2:31..2:31    ""
+J06004    UnresolvedName                       Cannot find symbol 'x'. Check the spelling, import the type, or declare the variable.  2:32..2:33    "x"
+J01002    JExpectedRParen                      A closing parenthesis ')' is required to close this '(' construct. Add ')'.  2:37..2:37    ""

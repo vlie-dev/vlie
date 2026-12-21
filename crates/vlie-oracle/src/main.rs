@@ -1,0 +1,52 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The conformance oracle: runs `vlie check`, `javac` and `kotlinc` on the same
+//! files and reports where they disagree (ADR-0395).
+//!
+//! It drives the `vlie` binary as a user does and links only `vlie-common`, for
+//! the descriptor table, `vlie-project`, for the project file it writes and
+//! reads, and `vlie-stubs`, for the module each archive is.
+//! Run it through `cargo xtask oracle`, which forwards its arguments here
+//! (ADR-0408).
+
+#![expect(
+    clippy::print_stdout,
+    reason = "vlie-oracle is a command-line binary that writes oracle reports to stdout"
+)]
+#![expect(
+    clippy::print_stderr,
+    reason = "vlie-oracle is a command-line binary that writes progress and warnings to stderr"
+)]
+
+mod jdk;
+mod oracle;
+mod verdict;
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(
+    name = "vlie-oracle",
+    about = "Compare vlie check with javac and kotlinc"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Compare `vlie check` with `javac` and `kotlinc` on the same files.
+    Oracle(oracle::OracleArgs),
+    /// Record javac's verdict in each Java diagnostics fixture's header.
+    Verdict(verdict::VerdictArgs),
+}
+
+fn main() -> Result<()> {
+    match Cli::parse().command {
+        Command::Oracle(args) => oracle::run(args),
+        Command::Verdict(args) => verdict::run(&args),
+    }
+}

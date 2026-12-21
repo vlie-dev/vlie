@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=1cbc80b2ac273db8 compiler.err.invalid.accessor.method.in.record(compiler.misc.accessor.return.type.doesnt.match,-)@2:31
+record R(int x) { public long x() { return 0; } }
+                           // ^ J14013 wrong-return-type
+
+## Diagnostics
+  (count: 1)
+J14013    InvalidRecordAccessor                Invalid accessor 'x': its return type must match the component type, and it must be public, neither static nor generic, and declare no 'throws'.  2:31..2:32    "x"

@@ -1,0 +1,9 @@
+## Source
+class Producer<out T>(val value: T)
+
+fun f(): Producer<out String>? = null
+               // ^^^^^^^^^^ K09018
+
+## Diagnostics
+  (count: 1)
+K09018    KRedundantProjection                 Projection 'out' is redundant: type parameter 'T' is already declared 'out'. Remove the projection.  3:19..3:29    "out String"

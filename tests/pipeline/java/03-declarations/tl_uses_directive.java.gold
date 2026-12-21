@@ -1,0 +1,67 @@
+## Source
+// ===== file: m/module-info.java =====
+module m { uses java.util.spi.ToolProvider; }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IDENT                        6  "module"
+WHITESPACE                   1  " "
+IDENT                        1  "m"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        4  "uses"
+WHITESPACE                   1  " "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        3  "spi"
+DOT                          1  "."
+IDENT                       12  "ToolProvider"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "m"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "uses"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "java"
+        DOT "."
+        NAME_REF
+          IDENT "util"
+        DOT "."
+        NAME_REF
+          IDENT "spi"
+        DOT "."
+        NAME_REF
+          IDENT "ToolProvider"
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

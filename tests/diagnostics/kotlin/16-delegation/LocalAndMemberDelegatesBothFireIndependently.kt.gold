@@ -1,0 +1,17 @@
+## Source
+object Broken
+
+class Holder {
+    val member by Broken
+               // ^^^^^^ K16007
+}
+
+fun f() {
+    val local by Broken
+              // ^^^^^^ K16006
+}
+
+## Diagnostics
+  (count: 2)
+K16007    KDelegatedPropertyMemberOperatorContract  Delegate operator 'getValue' on this class-level property: no applicable 'getValue' function was found on the delegate.  4:19..4:25    "Broken"
+K16006    KDelegateOperatorContractError       Delegate operator 'getValue' on this property: no applicable 'getValue' function was found on the delegate.  9:18..9:24    "Broken"

@@ -1,0 +1,25 @@
+## Source
+//! enable: J50002
+//! verdict: javac 25.0.5 accept h=3526a38863a3b15c
+// A local nothing reads, whether it has an initializer, assignments or
+// neither, and a lambda's own local.
+class UnusedLocalVariable_never_read {
+    void f(int input) {
+        int count = input;
+        //  ^ J50002 local-never-read
+        String label;
+        //     ^ J50002 local-never-read
+        label = "x";
+        Runnable r = () -> {
+            int inner = 2;
+            //  ^ J50002 local-never-read
+        };
+        r.run();
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J50002    UnusedLocalVariable                  Local variable 'count' is never read. Remove it, or use its value.  7:13..7:18    "count"
+J50002    UnusedLocalVariable                  Local variable 'label' is never read. Remove it, or use its value.  9:16..9:21    "label"
+J50002    UnusedLocalVariable                  Local variable 'inner' is never read. Remove it, or use its value.  13:17..13:22  "inner"

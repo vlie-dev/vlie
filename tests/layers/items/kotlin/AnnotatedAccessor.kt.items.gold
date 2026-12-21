@@ -1,0 +1,289 @@
+## Source
+var names: List<@Label String> = emptyList()
+    get
+    private set(value) { field = value }
+
+class C {
+    var x: Int = 0
+        get() = field
+        set(v) { field = v }
+    val y = 1
+}
+
+fun label(value: @Label String): @Label String = value
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Property(
+            PropertyItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "names",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_ref: Some(
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "List",
+                        ),
+                        type_args: [
+                            Annotated {
+                                annotations: [
+                                    Annotation {
+                                        name: Name(
+                                            "Label",
+                                        ),
+                                        qualifier: None,
+                                        arguments: [],
+                                        use_site: None,
+                                    },
+                                ],
+                                inner: Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "String",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            },
+                        ],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ),
+                is_var: true,
+                has_getter: true,
+                has_setter: true,
+                accessors: [
+                    PropertyAccessor {
+                        ast_id: FileAstId(
+                            1,
+                        ),
+                        setter: false,
+                        has_body: false,
+                        visibility: Public,
+                        annotations: [],
+                    },
+                    PropertyAccessor {
+                        ast_id: FileAstId(
+                            2,
+                        ),
+                        setter: true,
+                        has_body: true,
+                        visibility: Private,
+                        annotations: [],
+                    },
+                ],
+                type_params: [],
+                setter_visibility: Some(
+                    Private,
+                ),
+                has_delegate: false,
+                has_initializer: true,
+                annotations: [],
+                receiver_type: None,
+                context_params: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    3,
+                ),
+                name: Some(
+                    Name(
+                        "C",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                4,
+                            ),
+                            name: Name(
+                                "x",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Int",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            is_var: true,
+                            has_getter: true,
+                            has_setter: true,
+                            accessors: [
+                                PropertyAccessor {
+                                    ast_id: FileAstId(
+                                        5,
+                                    ),
+                                    setter: false,
+                                    has_body: true,
+                                    visibility: Public,
+                                    annotations: [],
+                                },
+                                PropertyAccessor {
+                                    ast_id: FileAstId(
+                                        6,
+                                    ),
+                                    setter: true,
+                                    has_body: true,
+                                    visibility: Public,
+                                    annotations: [],
+                                },
+                            ],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: false,
+                            has_initializer: true,
+                            annotations: [],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                7,
+                            ),
+                            name: Name(
+                                "y",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: None,
+                            is_var: false,
+                            has_getter: false,
+                            has_setter: false,
+                            accessors: [],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: false,
+                            has_initializer: true,
+                            annotations: [],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    8,
+                ),
+                name: Name(
+                    "label",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [
+                    ParamItem {
+                        name: Name(
+                            "value",
+                        ),
+                        type_ref: Annotated {
+                            annotations: [
+                                Annotation {
+                                    name: Name(
+                                        "Label",
+                                    ),
+                                    qualifier: None,
+                                    arguments: [],
+                                    use_site: None,
+                                },
+                            ],
+                            inner: Named {
+                                qualifier: [],
+                                name: Name(
+                                    "String",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        },
+                        has_default: false,
+                        annotations: [],
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                ],
+                return_type: Some(
+                    Annotated {
+                        annotations: [
+                            Annotation {
+                                name: Name(
+                                    "Label",
+                                ),
+                                qualifier: None,
+                                arguments: [],
+                                use_site: None,
+                            },
+                        ],
+                        inner: Named {
+                            qualifier: [],
+                            name: Name(
+                                "String",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                    },
+                ),
+                receiver_type: None,
+                context_params: [],
+                annotations: [],
+                has_body: true,
+                has_expression_body: true,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

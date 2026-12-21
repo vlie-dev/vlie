@@ -1,0 +1,9 @@
+## Source
+sealed class S private constructor(val n: Int) {
+    public constructor() : this(0)
+ // ^^^^^^ K14013
+}
+
+## Diagnostics
+  (count: 1)
+K14013    KNonPrivateOrProtectedConstructorInSealed  A sealed class constructor may only be 'private' or 'protected'. Remove the modifier, or use 'protected'.  2:5..2:11     "public"

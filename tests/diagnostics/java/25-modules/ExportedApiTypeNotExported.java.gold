@@ -1,0 +1,61 @@
+## Source
+//! tests: J25021 member-signature
+//! xlint: exports
+//! verdict: javac 25.0.5 accept h=fd824fa4dcb31e38 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@25:12 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@27:12 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@29:24 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@31:21 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@33:31 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@35:23 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@37:27 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@39:12 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@41:16 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@41:19 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@44:14
+// ===== file: m/module-info.java =====
+module m {
+    exports m.api;
+}
+// ===== file: m/m/internal/I.java =====
+package m.internal;
+
+public class I {}
+// ===== file: m/m/internal/Ex.java =====
+package m.internal;
+
+public class Ex extends Exception {}
+// ===== file: m/m/api/A.java =====
+package m.api;
+
+import java.util.List;
+import java.util.Map;
+import m.internal.Ex;
+import m.internal.I;
+
+public class A {
+    public I field;
+    //~^ J25021 member-signature
+    public I get() { return null; }
+    //~^ J25021 member-signature
+    protected void put(I value) {}
+    //~^ J25021 member-signature
+    public void all(I... values) {}
+    //~^ J25021 member-signature
+    public void fail() throws Ex {}
+    //~^ J25021 member-signature
+    public <T extends I> void bound(T value) {}
+    //~^ J25021 member-signature
+    public List<? extends I> wildcard() { return null; }
+    //~^ J25021 member-signature
+    public I[][] matrix() { return null; }
+    //~^ J25021 member-signature
+    public Map<I, I> twice() { return null; }
+    //~^ J25021 member-signature
+    //~^^ J25021 member-signature
+    public A(I value) {}
+    //~^ J25021 member-signature
+}
+
+## Diagnostics
+  (count: 11)
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  25:12..25:13  "I"
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  27:12..27:13  "I"
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  29:24..29:25  "I"
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  31:21..31:22  "I"
+J25021    ExportedApiTypeNotExported           class 'm.internal.Ex' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  33:31..33:33  "Ex"
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  35:23..35:24  "I"
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  37:27..37:28  "I"
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  39:12..39:13  "I"
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  41:16..41:17  "I"
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  41:19..41:20  "I"
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  44:14..44:15  "I"

@@ -1,0 +1,1295 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Casting conversion between reference types (JLS 5.5, 5.1.6): whether a
+//! value of one type can be cast to another, and whether that cast is
+//! checked or unchecked at run time.
+//!
+//! One relation answers three questions that javac answers with its one
+//! `Types.isCastable`: a cast with no casting conversion (J08007), a cast the
+//! run time can't check (J09012), and an `instanceof` whose test isn't safe
+//! (J08017). A reference cast between two class types related by subclassing
+//! fails when the two meet a common class with provably distinct type
+//! arguments (JLS 4.5, javac's `disjointTypes`), and is unchecked when the
+//! target's arguments aren't implied by the operand's (javac's
+//! `giveWarning`). A cast from a type variable reads its bound, and a cast to
+//! one is unchecked. Two unrelated classes never cast, and an interface casts
+//! to any class that isn't final, or to a final class that implements it.
+//!
+//! What can't be judged is [`Castability::Unknown`]: a boxing or unboxing cast, a
+//! function type, an intersection, an inference variable or an `Error`
+//! anywhere in either type, which the callers read as a checked cast, so a
+//! type Vlie doesn't know never makes a cast an error.
+
+use vlie_def::ClassViewKey;
+use vlie_salsa::{Db, TypeId, WellKnownType};
+use vlie_types::{Nullability, PrimitiveType, Type, TypeArg, TypeKind};
+
+use crate::subtype_checker::SubtypeChecker;
+use crate::supertypes::SupertypeView;
+
+/// Whether converting a primitive value of type `from` to `to` is
+/// unconditionally exact (JLS 5.5, JEP 507): identity on every primitive type,
+/// widening from `byte`/`short`/`char` to any wider numeric type, `int` to
+/// `long` or `double`, and `float` to `double`. Lossy widenings (`int` to
+/// `float`, `long` to `float` or `double`) are not unconditionally exact.
+pub fn is_unconditionally_exact_primitive(from: PrimitiveType, to: PrimitiveType) -> bool {
+    use PrimitiveType as P;
+    from == to
+        || matches!(
+            (from, to),
+            (P::Byte, P::Short | P::Int | P::Long | P::Float | P::Double)
+                | (P::Short, P::Int | P::Long | P::Float | P::Double)
+                | (P::Char, P::Int | P::Long | P::Float | P::Double)
+                | (P::Int, P::Long | P::Double)
+                | (P::Float, P::Double)
+        )
+}
+
+/// Whether a type pattern of type `pattern` is unconditional for a value of
+/// type `matched` (JLS 14.30.3, JEP 507):
+///
+/// - primitive `matched` to primitive `pattern`: unconditionally exact;
+/// - primitive `matched` to reference `pattern`: `boxed(matched)` is a subtype
+///   of `pattern`;
+/// - reference `matched` to primitive `pattern`: never unconditional (a
+///   reference value may be `null`);
+/// - reference `matched` to reference `pattern`: `erasure(matched)` is a
+///   subtype of `erasure(pattern)`.
+///
+/// Returns `None` when either type cannot be judged.
+pub fn is_unconditional_pattern_match<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    matched: Type<'db>,
+    pattern: Type<'db>,
+) -> Option<bool> {
+    let (matched, pattern) = (strip(db, matched), strip(db, pattern));
+    match (matched.kind(db), pattern.kind(db)) {
+        (TypeKind::Primitive(p), TypeKind::Primitive(q)) => {
+            Some(is_unconditionally_exact_primitive(*p, *q))
+        }
+        (TypeKind::Primitive(p), _) => {
+            if matches!(pattern.kind(db), TypeKind::Never) || !judgeable(db, pattern) {
+                return None;
+            }
+            let boxed = crate::subtype_checker::primitives::boxed_type(*p, db, view);
+            if !judgeable(db, boxed) {
+                return None;
+            }
+            Some(subtype(db, view, boxed, pattern))
+        }
+        (
+            TypeKind::Applied { .. }
+            | TypeKind::Array(_)
+            | TypeKind::TypeParam { .. }
+            | TypeKind::Captured { .. }
+            | TypeKind::Never,
+            TypeKind::Primitive(_),
+        ) => Some(false),
+        (TypeKind::Applied { base: s, .. }, TypeKind::Applied { base: p, .. }) => {
+            if vlie_def::type_decl_in(db, view, *p).kind(db) == vlie_def::DeclKind::Error {
+                return None;
+            }
+            let erased = |c: TypeId<'db>| {
+                crate::supertypes::erased_class_type(db, view, c, Nullability::NotNull)
+            };
+            Some(s == p || subtype(db, view, erased(*s), erased(*p)))
+        }
+        (TypeKind::Array(_), TypeKind::Applied { base: p, .. }) if is_array_supertype(db, *p) => {
+            Some(true)
+        }
+        _ => None,
+    }
+}
+
+/// The primitive type whose wrapper class `class` is, or `None`.
+pub fn boxed_primitive_of(db: &dyn Db, class: TypeId<'_>) -> Option<PrimitiveType> {
+    let fqn = class.fqn(db);
+    if fqn.is(WellKnownType::JavaLangBoolean) {
+        Some(PrimitiveType::Boolean)
+    } else if fqn.is(WellKnownType::JavaLangByte) {
+        Some(PrimitiveType::Byte)
+    } else if fqn.is(WellKnownType::JavaLangShort) {
+        Some(PrimitiveType::Short)
+    } else if fqn.is(WellKnownType::JavaLangCharacter) {
+        Some(PrimitiveType::Char)
+    } else if fqn.is(WellKnownType::JavaLangInteger) {
+        Some(PrimitiveType::Int)
+    } else if fqn.is(WellKnownType::JavaLangLong) {
+        Some(PrimitiveType::Long)
+    } else if fqn.is(WellKnownType::JavaLangFloat) {
+        Some(PrimitiveType::Float)
+    } else if fqn.is(WellKnownType::JavaLangDouble) {
+        Some(PrimitiveType::Double)
+    } else {
+        None
+    }
+}
+
+/// How a value of one type casts to another (JLS 5.5).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Castability {
+    /// No casting conversion exists: javac's `inconvertible.types`.
+    Never,
+    /// The cast is checked in full at run time.
+    Checked,
+    /// The cast is allowed, but the run time can't check the target's type
+    /// arguments: javac's `unchecked.cast.to.type` (JLS 5.1.6.2).
+    Unchecked,
+    /// Vlie can't judge the cast.
+    Unknown,
+}
+
+/// How a value of type `from` casts to type `to`, in code
+/// that reads library classes through `view` (ADR-0620).
+pub(crate) fn castability<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    from: Type<'db>,
+    to: Type<'db>,
+) -> Castability {
+    // JLS 5.5: a void invocation has no value to convert.
+    if matches!(from.kind(db), TypeKind::Unit)
+        && (matches!(to.kind(db), TypeKind::Primitive(_)) || judgeable(db, to))
+    {
+        return Castability::Never;
+    }
+    // Numeric primitives cast to one another, boolean only to itself.
+    if let (TypeKind::Primitive(a), TypeKind::Primitive(b)) = (from.kind(db), to.kind(db)) {
+        use vlie_types::PrimitiveType::Boolean;
+        return if (*a == Boolean) == (*b == Boolean) {
+            Castability::Checked
+        } else {
+            Castability::Never
+        };
+    }
+    // JLS 5.5: a primitive type casts to a reference type only by boxing
+    // followed by widening reference conversion (`boxed(p) <: to`).
+    if let TypeKind::Primitive(p) = from.kind(db) {
+        if matches!(to.kind(db), TypeKind::Never) || !judgeable(db, to) {
+            return Castability::Unknown;
+        }
+        let boxed = crate::subtype_checker::primitives::boxed_type(*p, db, view);
+        if !judgeable(db, boxed) {
+            return Castability::Unknown;
+        }
+        return if subtype(db, view, boxed, strip(db, to)) {
+            Castability::Checked
+        } else {
+            Castability::Never
+        };
+    }
+    // JLS 5.5: a reference type casts to a primitive type either by unboxing
+    // a wrapper class followed by widening primitive conversion, or by
+    // casting the reference to the target primitive's wrapper class.
+    if let TypeKind::Primitive(p) = to.kind(db) {
+        if !judgeable(db, from) {
+            return Castability::Unknown;
+        }
+        return ref_to_primitive_cast(db, view, strip(db, from), *p, 0);
+    }
+    if !judgeable(db, from) || !judgeable(db, to) {
+        return Castability::Unknown;
+    }
+    cast(db, view, strip(db, from), strip(db, to), 0)
+}
+
+fn ref_to_primitive_cast<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    from: Type<'db>,
+    to: PrimitiveType,
+    depth: u8,
+) -> Castability {
+    if depth > MAX_DEPTH {
+        return Castability::Unknown;
+    }
+    match from.kind(db) {
+        TypeKind::Never | TypeKind::Array(_) => Castability::Never,
+        TypeKind::TypeParam { .. } | TypeKind::Captured { .. } => {
+            let Some(uppers) = upper_bounds(db, view, from) else {
+                return Castability::Unknown;
+            };
+            all_of(
+                uppers
+                    .iter()
+                    .map(|upper| ref_to_primitive_cast(db, view, *upper, to, depth + 1)),
+            )
+        }
+        TypeKind::Applied { base, .. } => {
+            if let Some(q) = boxed_primitive_of(db, *base) {
+                return if q == to || crate::subtype_checker::primitives::can_widen_primitive(q, to)
+                {
+                    Castability::Checked
+                } else {
+                    Castability::Never
+                };
+            }
+            let boxed = crate::subtype_checker::primitives::boxed_type(to, db, view);
+            if !judgeable(db, boxed) {
+                return Castability::Unknown;
+            }
+            cast(db, view, from, boxed, depth + 1)
+        }
+        _ => Castability::Unknown,
+    }
+}
+
+/// Nesting deeper than this is no cast a program writes, and stops an
+/// F-bounded variable's bound from recursing for ever.
+const MAX_DEPTH: u8 = 8;
+
+fn cast<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    t: Type<'db>,
+    s: Type<'db>,
+    depth: u8,
+) -> Castability {
+    if depth > MAX_DEPTH {
+        return Castability::Unknown;
+    }
+    if same(db, t, s) {
+        return Castability::Checked;
+    }
+    match (t.kind(db), s.kind(db)) {
+        (TypeKind::Never, _) => Castability::Checked,
+        // A variable whose bound is an intersection casts as each of the
+        // intersection's types does, javac's `visitCompoundType`.
+        (TypeKind::TypeParam { .. } | TypeKind::Captured { .. }, _) => {
+            let Some(uppers) = upper_bounds(db, view, t) else {
+                return Castability::Unknown;
+            };
+            let from_bounds = all_of(
+                uppers
+                    .iter()
+                    .map(|upper| cast(db, view, *upper, s, depth + 1)),
+            );
+            if is_type_variable(db, s) {
+                if subtype(db, view, t, s) {
+                    return Castability::Checked;
+                }
+                return unchecked_unless_never(from_bounds);
+            }
+            from_bounds
+        }
+        (TypeKind::Applied { .. } | TypeKind::Array(_), TypeKind::TypeParam { .. })
+        | (TypeKind::Applied { .. } | TypeKind::Array(_), TypeKind::Captured { .. }) => {
+            let Some(uppers) = upper_bounds(db, view, s) else {
+                return Castability::Unknown;
+            };
+            unchecked_unless_never(all_of(
+                uppers
+                    .iter()
+                    .map(|upper| cast(db, view, t, *upper, depth + 1)),
+            ))
+        }
+        (TypeKind::Applied { .. }, TypeKind::Applied { .. }) => class_cast(db, view, t, s, depth),
+        (TypeKind::Array(te), TypeKind::Array(se)) => match (te.kind(db), se.kind(db)) {
+            (TypeKind::Primitive(a), TypeKind::Primitive(b)) => {
+                if a == b {
+                    Castability::Checked
+                } else {
+                    Castability::Never
+                }
+            }
+            (TypeKind::Primitive(_), _) | (_, TypeKind::Primitive(_)) => Castability::Never,
+            _ => cast(db, view, *te, *se, depth + 1),
+        },
+        // A downcast from an array's supertype to an array type (JLS
+        // 4.10.3): the run time checks the array's class, so the cast is
+        // unchecked when the element type isn't reifiable, `(E[]) Array.
+        // newInstance(type, 0)` among them (javac's `visitClassType`).
+        (TypeKind::Applied { base, .. }, TypeKind::Array(_)) if is_array_supertype(db, *base) => {
+            if s.is_reifiable(db) {
+                Castability::Checked
+            } else {
+                Castability::Unchecked
+            }
+        }
+        _ => Castability::Unknown,
+    }
+}
+
+/// Whether `class` is a supertype of every array type: `Object`,
+/// `Cloneable` or `java.io.Serializable` (JLS 4.10.3).
+pub(crate) fn is_array_supertype<'db>(db: &'db dyn Db, class: TypeId<'db>) -> bool {
+    let fqn = class.fqn(db);
+    fqn.is(WellKnownType::JavaLangObject)
+        || fqn.is(WellKnownType::JavaLangCloneable)
+        || fqn.is(WellKnownType::JavaIoSerializable)
+}
+
+/// A cast between two class types (javac's `isCastable` on a class type).
+fn class_cast<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    t: Type<'db>,
+    s: Type<'db>,
+    depth: u8,
+) -> Castability {
+    let (TypeKind::Applied { base: tb, .. }, TypeKind::Applied { base: sb, .. }) =
+        (t.kind(db), s.kind(db))
+    else {
+        return Castability::Unknown;
+    };
+    let (tb, sb) = (*tb, *sb);
+    let erased =
+        |c: TypeId<'db>| crate::supertypes::erased_class_type(db, view, c, Nullability::NotNull);
+    let upcast = tb == sb || subtype(db, view, erased(tb), erased(sb));
+    let downcast = !upcast && subtype(db, view, erased(sb), erased(tb));
+    if upcast || downcast {
+        if crate::supertypes::is_raw_class_type(db, view, s) {
+            return Castability::Checked;
+        }
+        if crate::supertypes::is_raw_class_type(db, view, t) {
+            return if unbounded(db, view, s) {
+                Castability::Checked
+            } else {
+                Castability::Unchecked
+            };
+        }
+        // `a`'s class is the subclass; the two meet at `b`'s class.
+        let (a, b) = if upcast { (t, s) } else { (s, t) };
+        let TypeKind::Applied { base: bb, .. } = b.kind(db) else {
+            return Castability::Unknown;
+        };
+        let Some(a_as_b) = as_super(db, view, a, *bb) else {
+            return Castability::Unknown;
+        };
+        if disjoint_params(db, view, &all_params(db, a_as_b), &all_params(db, b), depth) {
+            return Castability::Never;
+        }
+        return if give_warning(db, view, t, s) {
+            Castability::Unchecked
+        } else {
+            Castability::Checked
+        };
+    }
+    let (t_interface, s_interface) = (is_interface(db, view, tb), is_interface(db, view, sb));
+    if !t_interface && !s_interface {
+        return Castability::Never;
+    }
+    // A side cast between an interface and a class or another interface. The
+    // run time checks the target's class, so a reifiable target is checked;
+    // otherwise the cast is unchecked when the arguments the two types imply
+    // at what they share don't settle the target's (javac's `sideCast` and
+    // `sideCastFinal`). `reverse` says the target is the class side.
+    let reverse = !s_interface;
+    let (from, interface) = if reverse { (s, t) } else { (t, s) };
+    let unchecked = |warn: bool| {
+        if warn && !(unbounded(db, view, s) || s.is_reifiable(db)) {
+            Castability::Unchecked
+        } else {
+            Castability::Checked
+        }
+    };
+    let give = |t1: Type<'db>, t2: Type<'db>| {
+        if reverse {
+            give_warning(db, view, t2, t1)
+        } else {
+            give_warning(db, view, t1, t2)
+        }
+    };
+    if let TypeKind::Applied { base: cb, .. } = from.kind(db)
+        && !is_interface(db, view, *cb)
+        && is_final(db, view, *cb)
+    {
+        // A final class casts only to an interface it implements, with
+        // arguments its own don't contradict (`sideCastFinal`).
+        let TypeKind::Applied { base: ib, .. } = interface.kind(db) else {
+            return Castability::Unknown;
+        };
+        let Some(class_as_interface) = as_super(db, view, from, *ib) else {
+            return Castability::Never;
+        };
+        if disjoint_params(
+            db,
+            view,
+            &all_params(db, class_as_interface),
+            &all_params(db, interface),
+            depth,
+        ) {
+            return Castability::Never;
+        }
+        return unchecked(give(class_as_interface, interface));
+    }
+    // Two non-final types meet at the interfaces of the interface side that
+    // the other side's class implements (`sideCast`, `superClosure`).
+    let TypeKind::Applied { base: fb, .. } = from.kind(db) else {
+        return Castability::Unknown;
+    };
+    let common = super_closure(db, view, interface, erased(*fb), 0);
+    let mut warn = common.is_empty();
+    for shared in common {
+        let TypeKind::Applied { base: sb, .. } = shared.kind(db) else {
+            return Castability::Unknown;
+        };
+        let Some(from_as_shared) = as_super(db, view, from, *sb) else {
+            return Castability::Unknown;
+        };
+        if disjoint_params(
+            db,
+            view,
+            &all_params(db, from_as_shared),
+            &all_params(db, shared),
+            depth,
+        ) {
+            return Castability::Never;
+        }
+        warn = warn || give(from_as_shared, shared);
+    }
+    unchecked(warn)
+}
+
+/// The superinterfaces of the interface type `ty`, at any depth, that the
+/// class `class` (an erased class type) implements, each the nearest one on
+/// its path, parameterized as `ty` sees them (javac's `superClosure`).
+fn super_closure<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+    class: Type<'db>,
+    depth: u8,
+) -> Vec<Type<'db>> {
+    let TypeKind::Applied { base, .. } = ty.kind(db) else {
+        return Vec::new();
+    };
+    let mut out: Vec<Type<'db>> = Vec::new();
+    for interface in crate::supertypes::direct_supertypes(db, view, *base) {
+        if !is_interface(db, view, interface) {
+            continue;
+        }
+        let Some(seen) = as_super(db, view, ty, interface) else {
+            continue;
+        };
+        let erased =
+            crate::supertypes::erased_class_type(db, view, interface, Nullability::NotNull);
+        let found = if subtype(db, view, class, erased) {
+            vec![seen]
+        } else if depth < MAX_DEPTH {
+            super_closure(db, view, seen, class, depth + 1)
+        } else {
+            Vec::new()
+        };
+        for f in found {
+            if !out.iter().any(|o| same(db, *o, f)) {
+                out.push(f);
+            }
+        }
+    }
+    out
+}
+
+/// Whether casting `from` to `to` leaves `to`'s type arguments unchecked
+/// (javac's `giveWarning`): `to` is parameterized with an argument other
+/// than `?`, `from` is no subtype of it, and the parameterization of `to`'s
+/// class that `from`'s arguments imply isn't contained in `to`.
+fn give_warning<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    from: Type<'db>,
+    to: Type<'db>,
+) -> bool {
+    if unbounded(db, view, to) || all_params(db, to).is_empty() || subtype(db, view, from, to) {
+        return false;
+    }
+    let TypeKind::Applied { base: to_base, .. } = to.kind(db) else {
+        return false;
+    };
+    let Some(sub) = as_sub(db, view, from, *to_base) else {
+        return true;
+    };
+    let (to_params, sub_params) = (all_params(db, to), all_params(db, sub));
+    to_params.len() != sub_params.len()
+        || to_params
+            .iter()
+            .zip(&sub_params)
+            .any(|(t, s)| !contains(db, view, t, s))
+}
+
+/// The parameterization of `class`, a subclass of `from`'s class, whose
+/// supertype at `from`'s class has `from`'s arguments: a type parameter of
+/// `class` that reaches no argument of `from` is a `?` (javac's `asSub`).
+/// `None` when `from`'s class isn't reached with arguments.
+fn as_sub<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    from: Type<'db>,
+    class: TypeId<'db>,
+) -> Option<Type<'db>> {
+    let TypeKind::Applied {
+        base: from_base,
+        args: from_args,
+        ..
+    } = from.kind(db)
+    else {
+        return None;
+    };
+    if *from_base == class {
+        return Some(from);
+    }
+    let count = vlie_hir::class_type_params(db, view, class).len();
+    let own: Vec<TypeArg<'db>> = (0..count as u16)
+        .map(|index| {
+            TypeArg::Invariant(Type::new(
+                db,
+                TypeKind::TypeParam {
+                    owner: class,
+                    index,
+                },
+                Nullability::NotNull,
+            ))
+        })
+        .collect();
+    let SupertypeView::Args(seen) =
+        crate::supertypes::supertype_view(db, view, class, &own, *from_base)?
+    else {
+        return None;
+    };
+    if seen.len() != from_args.len() {
+        return None;
+    }
+    let mut solved: Vec<Option<TypeArg<'db>>> = vec![None; count];
+    for (v, actual) in seen.iter().zip(from_args.iter()) {
+        adapt(db, v, actual, class, &mut solved)?;
+    }
+    let solved = unsolved_as_param_or_wildcard(db, from, class, solved);
+    // An inner class's supertype can name its enclosing class's type
+    // variables, which `from` decides too, as javac's `asSub` reads every
+    // parameter a class has: `UnicastProcessor<T>.UnicastQueueSubscription
+    // extends BasicIntQueueSubscription<T>` seen from a
+    // `BasicIntQueueSubscription<Integer>` is
+    // `UnicastProcessor<Integer>.UnicastQueueSubscription`.
+    let outer = inner_class_enclosing(db, view, class).and_then(|enclosing| {
+        let count = vlie_hir::class_type_params(db, view, enclosing).len();
+        if count == 0 {
+            return None;
+        }
+        let mut solved: Vec<Option<TypeArg<'db>>> = vec![None; count];
+        for (v, actual) in seen.iter().zip(from_args.iter()) {
+            adapt(db, v, actual, enclosing, &mut solved)?;
+        }
+        Some(Type::new(
+            db,
+            TypeKind::Applied {
+                base: enclosing,
+                args: unsolved_as_param_or_wildcard(db, from, enclosing, solved).into_boxed_slice(),
+                outer: None,
+            },
+            Nullability::NotNull,
+        ))
+    });
+    Some(Type::new(
+        db,
+        TypeKind::Applied {
+            base: class,
+            args: solved.into_boxed_slice(),
+            outer,
+        },
+        Nullability::NotNull,
+    ))
+}
+
+/// `owner`'s type arguments from `solved`, each one the adaptation left
+/// unsolved taken as javac's `Types.asSub` takes it: the rigid parameter
+/// itself when `from` already names it (`!t.contains(l.head)`), else `?`.
+fn unsolved_as_param_or_wildcard<'db>(
+    db: &'db dyn Db,
+    from: Type<'db>,
+    owner: TypeId<'db>,
+    solved: Vec<Option<TypeArg<'db>>>,
+) -> Vec<TypeArg<'db>> {
+    solved
+        .into_iter()
+        .enumerate()
+        .map(|(i, s)| {
+            s.unwrap_or_else(|| {
+                let named = u16::try_from(i)
+                    .ok()
+                    .filter(|&index| from.mentions_type_param(db, owner, index));
+                match named {
+                    Some(index) => TypeArg::Invariant(Type::new(
+                        db,
+                        TypeKind::TypeParam { owner, index },
+                        Nullability::NotNull,
+                    )),
+                    None => TypeArg::Star,
+                }
+            })
+        })
+        .collect()
+}
+
+/// The class enclosing `class` when `class` is an inner class, a member class
+/// with no `static` modifier, whose instances have an enclosing instance.
+fn inner_class_enclosing<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> Option<TypeId<'db>> {
+    let decl = vlie_def::type_decl_in(db, view, class);
+    (decl.kind(db).is_class_like() && !decl.modifiers(db).contains(vlie_def::Modifiers::STATIC))
+        .then(|| vlie_def::enclosing_class_type_id(db, class))
+        .flatten()
+}
+
+/// Binds each type parameter of `class` that `pattern` mentions to the part
+/// of `actual` at its place, at any depth, as javac's `Types.adapt` does for
+/// `asSub`: `EntryComparator<K, V>` seen as `Comparator<Pair<K, V>>` against
+/// a `Comparator<Pair<String, Integer>>` binds `K` and `V`. `None` when one
+/// parameter meets two different parts, which javac's `AdaptFailure` is.
+fn adapt<'db>(
+    db: &'db dyn Db,
+    pattern: &TypeArg<'db>,
+    actual: &TypeArg<'db>,
+    class: TypeId<'db>,
+    solved: &mut [Option<TypeArg<'db>>],
+) -> Option<()> {
+    let (p, a) = match (pattern, actual) {
+        (TypeArg::Invariant(p), _) => {
+            if let TypeKind::TypeParam { owner, index } = p.kind(db)
+                && *owner == class
+            {
+                let Some(slot) = solved.get_mut(usize::from(*index)) else {
+                    return Some(());
+                };
+                return match slot {
+                    Some(bound) if !same_arg(db, bound, actual) => None,
+                    _ => {
+                        *slot = Some(actual.clone());
+                        Some(())
+                    }
+                };
+            }
+            let TypeArg::Invariant(a) = actual else {
+                return Some(());
+            };
+            (*p, *a)
+        }
+        (TypeArg::Covariant(p), TypeArg::Covariant(a))
+        | (TypeArg::Contravariant(p), TypeArg::Contravariant(a)) => (*p, *a),
+        _ => return Some(()),
+    };
+    match (p.kind(db), a.kind(db)) {
+        (
+            TypeKind::Applied {
+                base: pb,
+                args: pargs,
+                ..
+            },
+            TypeKind::Applied {
+                base: ab,
+                args: aargs,
+                ..
+            },
+        ) if pb == ab && pargs.len() == aargs.len() => {
+            for (pa, aa) in pargs.iter().zip(aargs.iter()) {
+                adapt(db, pa, aa, class, solved)?;
+            }
+            Some(())
+        }
+        (TypeKind::Array(pe), TypeKind::Array(ae)) => adapt(
+            db,
+            &TypeArg::Invariant(*pe),
+            &TypeArg::Invariant(*ae),
+            class,
+            solved,
+        ),
+        _ => Some(()),
+    }
+}
+
+/// Whether two type arguments are the same, by variance and by type.
+fn same_arg<'db>(db: &'db dyn Db, a: &TypeArg<'db>, b: &TypeArg<'db>) -> bool {
+    match (a, b) {
+        (TypeArg::Star, TypeArg::Star) => true,
+        (TypeArg::Invariant(x), TypeArg::Invariant(y))
+        | (TypeArg::Covariant(x), TypeArg::Covariant(y))
+        | (TypeArg::Contravariant(x), TypeArg::Contravariant(y)) => same(db, *x, *y),
+        _ => false,
+    }
+}
+
+/// The supertype of the class type `ty` at the class `target`, `ty` itself
+/// when it is of that class (javac's `asSuper`).
+fn as_super<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+    target: TypeId<'db>,
+) -> Option<Type<'db>> {
+    let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
+        return None;
+    };
+    if *base == target {
+        return Some(ty);
+    }
+    let args = match crate::supertypes::supertype_view(db, view, *base, args, target)? {
+        SupertypeView::Args(args) => args,
+        SupertypeView::Raw => Box::new([]),
+    };
+    Some(Type::new(
+        db,
+        TypeKind::Applied {
+            base: target,
+            args,
+            outer: None,
+        },
+        Nullability::NotNull,
+    ))
+}
+
+/// The type arguments of a class type and of each class type enclosing it,
+/// outermost first (javac's `allparams`).
+fn all_params<'db>(db: &'db dyn Db, ty: Type<'db>) -> Vec<TypeArg<'db>> {
+    match ty.kind(db) {
+        TypeKind::Applied { args, outer, .. } => {
+            let mut params = outer.map(|o| all_params(db, o)).unwrap_or_default();
+            params.extend(args.iter().cloned());
+            params
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Whether two argument lists hold a pair of provably distinct arguments,
+/// so no type has both parameterizations (JLS 4.5, javac's
+/// `disjointTypes`). Lists of different lengths, a raw side among them,
+/// decide nothing.
+fn disjoint_params<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    a: &[TypeArg<'db>],
+    b: &[TypeArg<'db>],
+    depth: u8,
+) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .any(|(x, y)| disjoint(db, view, &as_wildcard(db, x), &as_wildcard(db, y), depth))
+}
+
+/// A capture in a type-argument position as the wildcard it stands for, as
+/// javac's `isCastable` rewrites one before comparing arguments
+/// (`Types.rewriteQuantifiers`): `? super L` for a capture with the lower
+/// bound `L`, `?` for one bounded by `Object`, and `? extends U` for its upper
+/// bound `U` otherwise. A bound that is itself a capture reads as that
+/// capture's own bound on the same side, as javac's rewriter visits it.
+fn as_wildcard<'db>(db: &'db dyn Db, arg: &TypeArg<'db>) -> TypeArg<'db> {
+    as_wildcard_depth(db, arg, 0)
+}
+
+fn as_wildcard_depth<'db>(db: &'db dyn Db, arg: &TypeArg<'db>, depth: u8) -> TypeArg<'db> {
+    let TypeArg::Invariant(t) = arg else {
+        return arg.clone();
+    };
+    let TypeKind::Captured { upper, lower, .. } = t.kind(db) else {
+        return arg.clone();
+    };
+    if let Some(lower) = lower {
+        let mut lower = *lower;
+        while let TypeKind::Captured { lower: deeper, .. } = lower.kind(db) {
+            match deeper {
+                Some(deeper) => lower = *deeper,
+                None => return TypeArg::Star,
+            }
+        }
+        return TypeArg::Contravariant(rewrite_captures(db, lower, depth + 1));
+    }
+    // Where an F-bounded capture's bound names the capture itself (or a
+    // sibling capture placeholder from simultaneous capture conversion), that
+    // argument reads as the wildcard the capture stands for (see
+    // `TypeKind::Captured`).
+    let mut upper = self_reference_as_wildcard(db, *t, *upper);
+    while let TypeKind::Captured { upper: deeper, .. } = upper.kind(db) {
+        upper = self_reference_as_wildcard(db, upper, *deeper);
+    }
+    if upper.is_bare(db, WellKnownType::JavaLangObject) {
+        TypeArg::Star
+    } else {
+        TypeArg::Covariant(rewrite_captures(db, upper, depth + 1))
+    }
+}
+
+/// `upper`, the bound of the capture `capture`, with each type argument that
+/// is a capture self-placeholder of `capture`'s owner read as `?`.
+fn self_reference_as_wildcard<'db>(
+    db: &'db dyn Db,
+    capture: Type<'db>,
+    upper: Type<'db>,
+) -> Type<'db> {
+    let TypeKind::Captured { owner, .. } = capture.kind(db) else {
+        return upper;
+    };
+    let TypeKind::Applied { base, args, outer } = upper.kind(db) else {
+        return upper;
+    };
+    let args: Box<[TypeArg<'db>]> = args
+        .iter()
+        .map(|a| match a {
+            TypeArg::Invariant(t) if t.is_capture_placeholder_of(db, *owner) => TypeArg::Star,
+            other => other.clone(),
+        })
+        .collect();
+    Type::new(
+        db,
+        TypeKind::Applied {
+            base: *base,
+            args,
+            outer: *outer,
+        },
+        upper.nullability(db),
+    )
+}
+
+/// `t` with each capture in a type-argument position, at any depth, read as
+/// the wildcard it stands for, as javac's rewriter visits a bound's own
+/// arguments: the capture of `AbstractProject<?, ?>`'s `R extends
+/// AbstractBuild<P, R>` is bounded by `AbstractBuild<CAP of P, ?>`, which
+/// reads as `AbstractBuild<? extends AbstractProject<?, ?>, ?>`, so a
+/// `MatrixBuild` is no provably distinct argument.
+fn rewrite_captures<'db>(db: &'db dyn Db, t: Type<'db>, depth: u8) -> Type<'db> {
+    let TypeKind::Applied { base, args, outer } = t.kind(db) else {
+        return t;
+    };
+    if depth > MAX_DEPTH {
+        return t;
+    }
+    let args: Box<[TypeArg<'db>]> = args
+        .iter()
+        .map(|a| match a {
+            TypeArg::Invariant(x) if matches!(x.kind(db), TypeKind::Captured { .. }) => {
+                if depth >= MAX_DEPTH {
+                    TypeArg::Star
+                } else {
+                    as_wildcard_depth(db, a, depth + 1)
+                }
+            }
+            TypeArg::Invariant(x) => TypeArg::Invariant(rewrite_captures(db, *x, depth + 1)),
+            TypeArg::Covariant(x) => TypeArg::Covariant(rewrite_captures(db, *x, depth + 1)),
+            TypeArg::Contravariant(x) => {
+                TypeArg::Contravariant(rewrite_captures(db, *x, depth + 1))
+            }
+            TypeArg::Star => TypeArg::Star,
+        })
+        .collect();
+    Type::new(
+        db,
+        TypeKind::Applied {
+            base: *base,
+            args,
+            outer: *outer,
+        },
+        t.nullability(db),
+    )
+}
+
+/// Whether no type is contained in both arguments (javac's `disjointType`).
+fn disjoint<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    a: &TypeArg<'db>,
+    b: &TypeArg<'db>,
+    depth: u8,
+) -> bool {
+    use TypeArg::{Contravariant, Covariant, Invariant, Star};
+    match (a, b) {
+        (Star, _) | (_, Star) => false,
+        (Invariant(x), Invariant(y)) => {
+            not_soft_subtype(db, view, *x, *y, depth) || not_soft_subtype(db, view, *y, *x, depth)
+        }
+        (Covariant(upper), Invariant(x)) | (Invariant(x), Covariant(upper)) => {
+            not_soft_subtype(db, view, *x, *upper, depth)
+        }
+        (Contravariant(lower), Invariant(x)) | (Invariant(x), Contravariant(lower)) => {
+            not_soft_subtype(db, view, *lower, *x, depth)
+        }
+        (Covariant(u1), Covariant(u2)) => cast(db, view, *u1, *u2, depth + 1) == Castability::Never,
+        (Covariant(upper), Contravariant(lower)) | (Contravariant(lower), Covariant(upper)) => {
+            not_soft_subtype(db, view, *lower, *upper, depth)
+        }
+        (Contravariant(_), Contravariant(_)) => false,
+    }
+}
+
+/// Whether `t` provably isn't a subtype of `s` where either may stand for
+/// some type (javac's `notSoftSubtype`): a type variable `t` stands for any
+/// type its bound casts to, and a type variable or captured `s` for its
+/// bound.
+fn not_soft_subtype<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    t: Type<'db>,
+    s: Type<'db>,
+    depth: u8,
+) -> bool {
+    if same(db, t, s) || depth > MAX_DEPTH {
+        return false;
+    }
+    // javac's `relaxBound`: a type variable reads as the erasure of the first
+    // bound up its chain of variable bounds that isn't itself a variable
+    // (`skipTypeVars`), so `V1 extends V` relaxes to `Object`, not to `V`.
+    let relaxed = |s: Type<'db>| -> Option<Type<'db>> {
+        if !is_type_variable(db, s) {
+            return Some(s);
+        }
+        let mut s = s;
+        for _ in 0..=MAX_DEPTH {
+            if !is_type_variable(db, s) {
+                return Some(erasure(db, view, s));
+            }
+            s = upper_bound(db, view, s)?;
+        }
+        None
+    };
+    if is_type_variable(db, t) {
+        let (Some(upper), Some(s)) = (upper_bound(db, view, t), relaxed(s)) else {
+            return false;
+        };
+        return cast(db, view, upper, s, depth + 1) == Castability::Never;
+    }
+    let Some(s) = relaxed(s) else {
+        return false;
+    };
+    !subtype(db, view, t, s)
+}
+
+/// Whether the argument `outer` contains the argument `inner` (JLS 4.5.1).
+fn contains<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    outer: &TypeArg<'db>,
+    inner: &TypeArg<'db>,
+) -> bool {
+    use TypeArg::{Contravariant, Covariant, Invariant};
+    if outer.is_unbounded_wildcard(db) {
+        return true;
+    }
+    match (outer, inner) {
+        (Invariant(o), Invariant(i)) => same(db, *o, *i),
+        (Covariant(o), Invariant(i) | Covariant(i)) => subtype(db, view, *i, *o),
+        (Contravariant(o), Invariant(i) | Contravariant(i)) => subtype(db, view, *o, *i),
+        _ => false,
+    }
+}
+
+/// The upper bounds of a type variable or a captured variable (JLS 4.4,
+/// 5.1.10): its declared bounds, each type of an intersection apart, or
+/// `Object` when it declares none. `None` for a bound that can't be read.
+fn upper_bounds<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Option<Vec<Type<'db>>> {
+    let declared: Vec<Type<'db>> = match ty.kind(db) {
+        TypeKind::TypeParam { owner, index } => {
+            let bounds =
+                crate::declared_bounds::declared_bounds_as_written(db, view, *owner, *index)?;
+            if bounds.is_empty() {
+                return Some(vec![crate::supertypes::object_type(db, view)]);
+            }
+            bounds.to_vec()
+        }
+        TypeKind::Captured { upper, .. } => vec![*upper],
+        _ => return None,
+    };
+    declared
+        .into_iter()
+        .flat_map(|d| match d.kind(db) {
+            TypeKind::Intersection(parts) => parts.to_vec(),
+            _ => vec![d],
+        })
+        .map(|d| judgeable(db, d).then(|| strip(db, d)))
+        .collect()
+}
+
+/// The one upper bound of a type variable or a captured variable; `None`
+/// for an intersection, which `not_soft_subtype` doesn't judge.
+fn upper_bound<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Option<Type<'db>> {
+    match upper_bounds(db, view, ty)?.as_slice() {
+        [one] => Some(*one),
+        _ => None,
+    }
+}
+
+/// How a cast goes that must go as each of several casts does: never when
+/// one never does, unknown when one is unknown, and unchecked when one is.
+fn all_of(casts: impl Iterator<Item = Castability>) -> Castability {
+    let casts: Vec<Castability> = casts.collect();
+    if casts.contains(&Castability::Never) {
+        Castability::Never
+    } else if casts.contains(&Castability::Unknown) {
+        Castability::Unknown
+    } else if casts.contains(&Castability::Unchecked) {
+        Castability::Unchecked
+    } else {
+        Castability::Checked
+    }
+}
+
+/// The erasure of a reference type (JLS 4.6), as `not_soft_subtype` relaxes
+/// a type variable's bound.
+fn erasure<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> Type<'db> {
+    match ty.kind(db) {
+        TypeKind::Applied { base, .. } => {
+            crate::supertypes::erased_class_type(db, view, *base, Nullability::NotNull)
+        }
+        TypeKind::Array(elem) => Type::new(
+            db,
+            TypeKind::Array(erasure(db, view, *elem)),
+            Nullability::NotNull,
+        ),
+        _ => ty,
+    }
+}
+
+fn unchecked_unless_never(c: Castability) -> Castability {
+    match c {
+        Castability::Never => Castability::Never,
+        Castability::Unknown => Castability::Unknown,
+        Castability::Checked | Castability::Unchecked => Castability::Unchecked,
+    }
+}
+
+fn is_type_variable<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+    matches!(
+        ty.kind(db),
+        TypeKind::TypeParam { .. } | TypeKind::Captured { .. }
+    )
+}
+
+/// Whether a class type's arguments, and its enclosing types', are all
+/// unbounded or absent (javac's `isUnbounded`): each contains the unbounded
+/// wildcard of its parameter, so a `? extends B` whose parameter's declared
+/// bound is within `B` counts, as `NodeList<? extends Node>` of a
+/// `NodeList<N extends Node>` does.
+fn unbounded<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> bool {
+    let TypeKind::Applied { base, args, outer } = ty.kind(db) else {
+        return true;
+    };
+    outer.is_none_or(|o| unbounded(db, view, o))
+        && args.iter().enumerate().all(|(index, arg)| {
+            arg.is_unbounded_wildcard(db)
+                || matches!(arg, TypeArg::Covariant(bound)
+                    if declared_bound_within(db, view, *base, index, *bound))
+        })
+}
+
+/// Whether the declared bound of `class`'s `index`-th type parameter is a
+/// subtype of `bound`, so `? extends bound` contains every argument the
+/// parameter admits.
+fn declared_bound_within<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+    index: usize,
+    bound: Type<'db>,
+) -> bool {
+    let Ok(index) = u16::try_from(index) else {
+        return false;
+    };
+    let Some(declared) = crate::declared_bounds::declared_bounds_as_written(db, view, class, index)
+    else {
+        return false;
+    };
+    declared
+        .iter()
+        .flat_map(|d| match d.kind(db) {
+            TypeKind::Intersection(parts) => parts.to_vec(),
+            _ => vec![*d],
+        })
+        .any(|d| judgeable(db, d) && subtype(db, view, d, bound))
+}
+
+fn is_interface<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, class: TypeId<'db>) -> bool {
+    matches!(
+        vlie_def::type_decl_in(db, view, class).kind(db),
+        vlie_def::DeclKind::Interface
+            | vlie_def::DeclKind::AnnotationDecl
+            | vlie_def::DeclKind::FunInterface
+    )
+}
+
+/// Whether no class can extend `class`: it is declared final, or it is a
+/// record, or an enum none of whose constants has a body.
+fn is_final<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, class: TypeId<'db>) -> bool {
+    let decl = vlie_def::type_decl_in(db, view, class);
+    decl.modifiers(db).contains(vlie_def::Modifiers::FINAL)
+        || decl.kind(db) == vlie_def::DeclKind::Record
+}
+
+/// Subtyping alone (JLS 4.10), with every type variable in either type one
+/// unknown type of its own, as it is where the cast is written: `List<T>` is
+/// no `List<U>`. A Java type has no nullness (JLS 4.1), and a supertype or a
+/// bound read along the way carries the nullness of its declaration, so both
+/// sides are stripped of it first: `PrivateBuilder` read from a supertype's
+/// arguments is a subtype of the raw `Builder` whatever its declaration says.
+fn subtype<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, sub: Type<'db>, sup: Type<'db>) -> bool {
+    let (sub, sup) = (strip(db, sub), strip(db, sup));
+    if same(db, sub, sup) {
+        return true;
+    }
+    let mut rigid = rustc_hash::FxHashSet::default();
+    type_variable_owners(db, sub, &mut rigid);
+    type_variable_owners(db, sup, &mut rigid);
+    SubtypeChecker::with_distinct_rigid(db, view, rigid)
+        .strict()
+        .is_subtype(sub, sup)
+}
+
+/// The owners of the type variables `ty` names.
+fn type_variable_owners<'db>(
+    db: &'db dyn Db,
+    ty: Type<'db>,
+    out: &mut rustc_hash::FxHashSet<TypeId<'db>>,
+) {
+    match ty.kind(db) {
+        TypeKind::TypeParam { owner, .. } => {
+            out.insert(*owner);
+        }
+        TypeKind::Applied { args, outer, .. } => {
+            for arg in args.iter() {
+                if let TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) =
+                    arg
+                {
+                    type_variable_owners(db, *t, out);
+                }
+            }
+            if let Some(outer) = outer {
+                type_variable_owners(db, *outer, out);
+            }
+        }
+        TypeKind::Array(elem) => type_variable_owners(db, *elem, out),
+        TypeKind::Captured { upper, lower, .. } => {
+            type_variable_owners(db, *upper, out);
+            if let Some(lower) = lower {
+                type_variable_owners(db, *lower, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Whether two types are one, compared by the qualified names of their
+/// classes and without nullness, which no Java type has, so one class
+/// reached through two classpath entries stays one type.
+pub(crate) fn same<'db>(db: &'db dyn Db, a: Type<'db>, b: Type<'db>) -> bool {
+    if a == b {
+        return true;
+    }
+    let same_arg = |x: &TypeArg<'db>, y: &TypeArg<'db>| match (x, y) {
+        (TypeArg::Invariant(x), TypeArg::Invariant(y))
+        | (TypeArg::Covariant(x), TypeArg::Covariant(y))
+        | (TypeArg::Contravariant(x), TypeArg::Contravariant(y)) => same(db, *x, *y),
+        (TypeArg::Star, TypeArg::Star) => true,
+        _ => false,
+    };
+    match (a.kind(db), b.kind(db)) {
+        (
+            TypeKind::Applied {
+                base: ab,
+                args: aa,
+                outer: ao,
+            },
+            TypeKind::Applied {
+                base: bb,
+                args: ba,
+                outer: bo,
+            },
+        ) => {
+            (ab == bb || ab.fqn(db) == bb.fqn(db))
+                && aa.len() == ba.len()
+                && aa.iter().zip(ba.iter()).all(|(x, y)| same_arg(x, y))
+                && match (ao, bo) {
+                    (Some(x), Some(y)) => same(db, *x, *y),
+                    (None, None) => true,
+                    _ => false,
+                }
+        }
+        (TypeKind::Array(x), TypeKind::Array(y)) => same(db, *x, *y),
+        (TypeKind::Primitive(x), TypeKind::Primitive(y)) => x == y,
+        (
+            TypeKind::TypeParam {
+                owner: ao,
+                index: ai,
+            },
+            TypeKind::TypeParam {
+                owner: bo,
+                index: bi,
+            },
+        ) => ao == bo && ai == bi,
+        (TypeKind::Captured { .. }, TypeKind::Captured { .. }) => strip(db, a) == strip(db, b),
+        _ => false,
+    }
+}
+
+/// `ty` with every nullness made `NotNull`, a flexible type read as its
+/// upper bound and an alias as its expansion.
+fn strip<'db>(db: &'db dyn Db, ty: Type<'db>) -> Type<'db> {
+    let strip_arg = |a: &TypeArg<'db>| match a {
+        TypeArg::Invariant(t) => TypeArg::Invariant(strip(db, *t)),
+        TypeArg::Covariant(t) => TypeArg::Covariant(strip(db, *t)),
+        TypeArg::Contravariant(t) => TypeArg::Contravariant(strip(db, *t)),
+        TypeArg::Star => TypeArg::Star,
+    };
+    let kind = match ty.kind(db) {
+        TypeKind::Flexible { upper, .. } => return strip(db, *upper),
+        TypeKind::Alias { expansion, .. } => return strip(db, *expansion),
+        TypeKind::Applied { base, args, outer } => TypeKind::Applied {
+            base: *base,
+            args: args.iter().map(strip_arg).collect(),
+            outer: outer.map(|o| strip(db, o)),
+        },
+        TypeKind::Array(elem) => TypeKind::Array(strip(db, *elem)),
+        TypeKind::Captured {
+            owner,
+            index,
+            upper,
+            lower,
+            site,
+        } => TypeKind::Captured {
+            owner: *owner,
+            index: *index,
+            upper: strip(db, *upper),
+            lower: lower.map(|l| strip(db, l)),
+            site: *site,
+        },
+        other => other.clone(),
+    };
+    Type::new(db, kind, Nullability::NotNull)
+}
+
+/// Whether the relation can judge `ty`: a class, array, type variable or
+/// captured type, the null type or a primitive array element, with no
+/// `Error`, inference variable, function type or intersection in it.
+fn judgeable<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+    let arg_ok = |a: &TypeArg<'db>| match a {
+        TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
+            judgeable(db, *t)
+        }
+        TypeArg::Star => true,
+    };
+    match ty.kind(db) {
+        TypeKind::Applied { base, args, outer } => {
+            !matches!(base.origin(db), vlie_salsa::DeclOrigin::Error)
+                && args.iter().all(arg_ok)
+                && outer.is_none_or(|o| judgeable(db, o))
+        }
+        TypeKind::Array(elem) => {
+            matches!(elem.kind(db), TypeKind::Primitive(_)) || judgeable(db, *elem)
+        }
+        TypeKind::TypeParam { .. } | TypeKind::Never => true,
+        TypeKind::Captured { upper, lower, .. } => {
+            judgeable(db, *upper) && lower.is_none_or(|l| judgeable(db, l))
+        }
+        TypeKind::Flexible { upper, .. } => judgeable(db, *upper),
+        TypeKind::Alias { expansion, .. } => judgeable(db, *expansion),
+        _ => false,
+    }
+}

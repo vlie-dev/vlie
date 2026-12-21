@@ -1,0 +1,3 @@
+[tasks.ci]
+description = "Check the Vlie neovim client"
+run = "mise exec -- python3 ../test_clients.py Clients.test_neovim"

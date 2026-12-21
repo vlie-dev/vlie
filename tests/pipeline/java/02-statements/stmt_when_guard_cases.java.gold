@@ -1,0 +1,531 @@
+## Source
+class C {
+    void m() {
+        class WhenGuardCases {
+    int arrowCase(Object o, boolean g) {
+        return switch (o) {
+            case Integer i when g -> i;
+            case String s when s.length() > 0 -> s.length();
+            default -> 0;
+        };
+    }
+    void colonCase(Object o, boolean g) {
+        switch (o) {
+            case Integer i when g:
+                System.out.println(i);
+                break;
+            default:
+                break;
+        }
+    }
+}
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "C"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "m"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       14  "WhenGuardCases"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        9  "arrowCase"
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+BOOLEAN_KW                   7  "boolean"
+WHITESPACE                   1  " "
+IDENT                        1  "g"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+SWITCH_KW                    6  "switch"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "o"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+CASE_KW                      4  "case"
+WHITESPACE                   1  " "
+IDENT                        7  "Integer"
+WHITESPACE                   1  " "
+IDENT                        1  "i"
+WHITESPACE                   1  " "
+IDENT                        4  "when"
+WHITESPACE                   1  " "
+IDENT                        1  "g"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        1  "i"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+CASE_KW                      4  "case"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+IDENT                        1  "s"
+WHITESPACE                   1  " "
+IDENT                        4  "when"
+WHITESPACE                   1  " "
+IDENT                        1  "s"
+DOT                          1  "."
+IDENT                        6  "length"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+GT                           1  ">"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        1  "s"
+DOT                          1  "."
+IDENT                        6  "length"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+DEFAULT_KW                   7  "default"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        9  "colonCase"
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+BOOLEAN_KW                   7  "boolean"
+WHITESPACE                   1  " "
+IDENT                        1  "g"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+SWITCH_KW                    6  "switch"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "o"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+CASE_KW                      4  "case"
+WHITESPACE                   1  " "
+IDENT                        7  "Integer"
+WHITESPACE                   1  " "
+IDENT                        1  "i"
+WHITESPACE                   1  " "
+IDENT                        4  "when"
+WHITESPACE                   1  " "
+IDENT                        1  "g"
+COLON                        1  ":"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+IDENT                        6  "System"
+DOT                          1  "."
+IDENT                        3  "out"
+DOT                          1  "."
+IDENT                        7  "println"
+L_PAREN                      1  "("
+IDENT                        1  "i"
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+BREAK_KW                     5  "break"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+DEFAULT_KW                   7  "default"
+COLON                        1  ":"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+BREAK_KW                     5  "break"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          CLASS_DECL
+            MODIFIER_LIST
+            NEWLINE "\n"
+            WHITESPACE "        "
+            CLASS_KW "class"
+            NAME
+              WHITESPACE " "
+              IDENT "WhenGuardCases"
+            CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              METHOD_DECL
+                MODIFIER_LIST
+                PRIMITIVE_TYPE
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  INT_KW "int"
+                NAME
+                  WHITESPACE " "
+                  IDENT "arrowCase"
+                PARAM_LIST
+                  L_PAREN "("
+                  PARAM
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "Object"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "o"
+                  COMMA ","
+                  PARAM
+                    PRIMITIVE_TYPE
+                      WHITESPACE " "
+                      BOOLEAN_KW "boolean"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "g"
+                  R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  RETURN_STMT
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    RETURN_KW "return"
+                    SWITCH_EXPR
+                      WHITESPACE " "
+                      SWITCH_KW "switch"
+                      WHITESPACE " "
+                      L_PAREN "("
+                      NAME_EXPR
+                        NAME_REF
+                          IDENT "o"
+                      R_PAREN ")"
+                      SWITCH_BODY
+                        WHITESPACE " "
+                        L_BRACE "{"
+                        SWITCH_RULE
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          CASE_KW "case"
+                          TYPE_PATTERN
+                            CLASS_TYPE
+                              NAME_REF
+                                WHITESPACE " "
+                                IDENT "Integer"
+                            NAME
+                              WHITESPACE " "
+                              IDENT "i"
+                          WHITESPACE " "
+                          IDENT "when"
+                          NAME_EXPR
+                            NAME_REF
+                              WHITESPACE " "
+                              IDENT "g"
+                          WHITESPACE " "
+                          ARROW "->"
+                          NAME_EXPR
+                            NAME_REF
+                              WHITESPACE " "
+                              IDENT "i"
+                          SEMICOLON ";"
+                        SWITCH_RULE
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          CASE_KW "case"
+                          TYPE_PATTERN
+                            CLASS_TYPE
+                              NAME_REF
+                                WHITESPACE " "
+                                IDENT "String"
+                            NAME
+                              WHITESPACE " "
+                              IDENT "s"
+                          WHITESPACE " "
+                          IDENT "when"
+                          BINARY_EXPR
+                            CALL_EXPR
+                              FIELD_ACCESS_EXPR
+                                NAME_EXPR
+                                  NAME_REF
+                                    WHITESPACE " "
+                                    IDENT "s"
+                                DOT "."
+                                NAME_REF
+                                  IDENT "length"
+                              ARG_LIST
+                                L_PAREN "("
+                                R_PAREN ")"
+                            WHITESPACE " "
+                            GT ">"
+                            LITERAL_EXPR
+                              WHITESPACE " "
+                              INT_LITERAL "0"
+                          WHITESPACE " "
+                          ARROW "->"
+                          CALL_EXPR
+                            FIELD_ACCESS_EXPR
+                              NAME_EXPR
+                                NAME_REF
+                                  WHITESPACE " "
+                                  IDENT "s"
+                              DOT "."
+                              NAME_REF
+                                IDENT "length"
+                            ARG_LIST
+                              L_PAREN "("
+                              R_PAREN ")"
+                          SEMICOLON ";"
+                        SWITCH_RULE
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          DEFAULT_KW "default"
+                          WHITESPACE " "
+                          ARROW "->"
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            INT_LITERAL "0"
+                          SEMICOLON ";"
+                        NEWLINE "\n"
+                        WHITESPACE "        "
+                        R_BRACE "}"
+                    SEMICOLON ";"
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  R_BRACE "}"
+              METHOD_DECL
+                MODIFIER_LIST
+                NEWLINE "\n"
+                WHITESPACE "    "
+                VOID_KW "void"
+                NAME
+                  WHITESPACE " "
+                  IDENT "colonCase"
+                PARAM_LIST
+                  L_PAREN "("
+                  PARAM
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "Object"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "o"
+                  COMMA ","
+                  PARAM
+                    PRIMITIVE_TYPE
+                      WHITESPACE " "
+                      BOOLEAN_KW "boolean"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "g"
+                  R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  SWITCH_STMT
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    SWITCH_KW "switch"
+                    WHITESPACE " "
+                    L_PAREN "("
+                    NAME_EXPR
+                      NAME_REF
+                        IDENT "o"
+                    R_PAREN ")"
+                    SWITCH_BODY
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      SWITCH_CASE
+                        NEWLINE "\n"
+                        WHITESPACE "            "
+                        CASE_KW "case"
+                        TYPE_PATTERN
+                          CLASS_TYPE
+                            NAME_REF
+                              WHITESPACE " "
+                              IDENT "Integer"
+                          NAME
+                            WHITESPACE " "
+                            IDENT "i"
+                        WHITESPACE " "
+                        IDENT "when"
+                        NAME_EXPR
+                          NAME_REF
+                            WHITESPACE " "
+                            IDENT "g"
+                        COLON ":"
+                        EXPR_STMT
+                          CALL_EXPR
+                            FIELD_ACCESS_EXPR
+                              FIELD_ACCESS_EXPR
+                                NAME_EXPR
+                                  NAME_REF
+                                    NEWLINE "\n"
+                                    WHITESPACE "                "
+                                    IDENT "System"
+                                DOT "."
+                                NAME_REF
+                                  IDENT "out"
+                              DOT "."
+                              NAME_REF
+                                IDENT "println"
+                            ARG_LIST
+                              L_PAREN "("
+                              NAME_EXPR
+                                NAME_REF
+                                  IDENT "i"
+                              R_PAREN ")"
+                          SEMICOLON ";"
+                        BREAK_STMT
+                          NEWLINE "\n"
+                          WHITESPACE "                "
+                          BREAK_KW "break"
+                          SEMICOLON ";"
+                      SWITCH_CASE
+                        NEWLINE "\n"
+                        WHITESPACE "            "
+                        DEFAULT_KW "default"
+                        COLON ":"
+                        BREAK_STMT
+                          NEWLINE "\n"
+                          WHITESPACE "                "
+                          BREAK_KW "break"
+                          SEMICOLON ";"
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      R_BRACE "}"
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  R_BRACE "}"
+              NEWLINE "\n"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (C.m)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 24..490, kind: CLASS_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 24..490, kind: CLASS_DECL })
+    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 22..496, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(1))
+  local_classes: [
+    [0] "WhenGuardCases" methods: [arrowCase, colonCase]
+  ]
+}
+
+## Scopes (C.m)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: C.m
+  24..490     ""                    Block               Unit
+  22..496     " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

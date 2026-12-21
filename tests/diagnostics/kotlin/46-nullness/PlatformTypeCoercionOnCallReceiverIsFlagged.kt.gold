@@ -1,0 +1,26 @@
+## Source
+// ===== file: PlatformBox.java =====
+package test;
+
+public class Box {
+    public void use() {
+    }
+}
+
+public class Factory {
+    public Box make() {
+        return new Box();
+    }
+}
+
+// ===== file: consumer.kt =====
+package test
+
+fun f(factory: Factory) {
+    factory.make().use()
+ // ^^^^^^^^^^^^^^^^^^^^ K46001
+}
+
+## Diagnostics
+  (count: 1)
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  19:5..19:25   "factory.make().use()"

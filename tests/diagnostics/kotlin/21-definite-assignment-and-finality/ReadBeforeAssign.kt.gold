@@ -1,0 +1,12 @@
+## Source
+fun f(): Int {
+    val x: Int
+    val y = x
+         // ^ K21001
+    x = 1
+    return y
+}
+
+## Diagnostics
+  (count: 1)
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  3:13..3:14    "x"

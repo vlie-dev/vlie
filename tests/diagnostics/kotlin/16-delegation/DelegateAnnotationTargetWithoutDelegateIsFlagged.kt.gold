@@ -1,0 +1,12 @@
+## Source
+annotation class MyAnno
+
+class Holder {
+    @delegate:MyAnno
+ // ^^^^^^^^^^^^^^^^ K16004
+    val value: Int = 1
+}
+
+## Diagnostics
+  (count: 1)
+K16004    KDelegateAnnotationTargetHasNoDelegate  '@delegate:' annotations can only be applied to a delegated property. Property 'value' has no 'by' clause.  4:5..4:21     "@delegate:MyAnno"

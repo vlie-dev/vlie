@@ -1,0 +1,231 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The writes of one store transaction, and the registry of classpath
+//! archives that decides which library entries may exist.
+
+use heed::RwTxn;
+use rkyv::Serialize;
+use rkyv::api::high::HighSerializer;
+use rkyv::rancor::Error;
+use rkyv::ser::allocator::ArenaHandle;
+use rkyv::util::AlignedVec;
+use rustc_hash::FxHashSet;
+
+use crate::{Store, StoreError, Table, frame};
+
+/// The meta key prefix of a classpath location's content: the location's
+/// 16-byte identity, then the content hash it held when last scanned.
+const META_LOCATION: &[u8] = b"archive:";
+/// The meta key prefix listing the locations that hold one content: the
+/// content hash, then the location, with an empty value.
+const META_CONTENT: &[u8] = b"content:";
+/// Content removed after its last path changed. Standalone archive reads
+/// can populate the cache without a classpath scan, so absence alone
+/// cannot distinguish them from late writes for a replaced archive.
+const META_RETIRED: &[u8] = b"retired:";
+
+/// The writes of one transaction.
+pub struct Writer<'s, 't> {
+    pub(crate) store: &'s Store,
+    pub(crate) txn: &'s mut RwTxn<'t>,
+}
+
+fn location_key(location: &[u8; 16]) -> Vec<u8> {
+    [META_LOCATION, location].concat()
+}
+
+fn content_key(content: &[u8; 16], location: &[u8; 16]) -> Vec<u8> {
+    [META_CONTENT, content, location].concat()
+}
+
+fn retired_key(content: &[u8; 16]) -> Vec<u8> {
+    [META_RETIRED, content].concat()
+}
+
+impl Store {
+    /// Whether every one of `archives`, each a classpath location's identity
+    /// and the content hash it holds, is registered as given, so
+    /// [`Writer::update_archives`] would change nothing.
+    pub fn archives_registered(&self, archives: &[([u8; 16], [u8; 16])]) -> bool {
+        if self.is_corrupt() {
+            return false;
+        }
+        self.read(|txn| {
+            for (location, content) in archives {
+                let held = self.meta.get(txn, &location_key(location))?;
+                if held != Some(content.as_slice())
+                    || self
+                        .meta
+                        .get(txn, &content_key(content, location))?
+                        .is_none()
+                {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        })
+        .unwrap_or(false)
+    }
+}
+
+impl Writer<'_, '_> {
+    /// Record the content each classpath location holds now, and discard the
+    /// stubs and class indexes of each replaced content no location still
+    /// holds (REQ-1155).
+    ///
+    /// `archives` pairs a location's identity with its content hash.
+    ///
+    /// # Errors
+    ///
+    /// Returns the LMDB error if any part of the update fails.
+    pub fn update_archives(&mut self, archives: &[([u8; 16], [u8; 16])]) -> Result<(), StoreError> {
+        let meta = self.store.meta;
+        let mut replaced = FxHashSet::<[u8; 16]>::default();
+        for (location, content) in archives {
+            let key = location_key(location);
+            let old: Option<[u8; 16]> = meta.get(self.txn, &key)?.and_then(|h| h.try_into().ok());
+            if let Some(old) = old.filter(|old| old != content) {
+                meta.delete(self.txn, &content_key(&old, location))?;
+                replaced.insert(old);
+            }
+            meta.put(self.txn, &key, content)?;
+            meta.put(self.txn, &content_key(content, location), &[])?;
+            meta.delete(self.txn, &retired_key(content))?;
+        }
+        for content in replaced {
+            if !self.holds_archive(&content)? {
+                self.delete_prefix(Table::Stubs, &content)?;
+                self.delete_prefix(Table::DeclIndex, &content)?;
+                meta.put(self.txn, &retired_key(&content), &[])?;
+            }
+        }
+        Ok(())
+    }
+
+    fn holds_archive(&self, content: &[u8; 16]) -> Result<bool, StoreError> {
+        let prefix = [META_CONTENT, content].concat();
+        let mut holders = self.store.meta.prefix_iter(self.txn, &prefix)?;
+        Ok(holders.next().transpose()?.is_some())
+    }
+
+    /// Check for replacement in the same transaction that publishes a
+    /// class stub or archive index, including queued writes (REQ-1155).
+    ///
+    /// # Errors
+    ///
+    /// Returns the LMDB error if reading the registry fails.
+    pub fn archive_retired(&self, content: &[u8; 16]) -> Result<bool, StoreError> {
+        Ok(self
+            .store
+            .meta
+            .get(self.txn, &retired_key(content))?
+            .is_some())
+    }
+
+    /// Store `value` under `key`, encoded and checksummed.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` when the value can't be encoded or LMDB refuses the put.
+    pub fn put<T: for<'a> Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, Error>>>(
+        &mut self,
+        table: Table,
+        key: &[u8],
+        value: &T,
+    ) -> Result<(), StoreError> {
+        let payload =
+            rkyv::to_bytes::<Error>(value).map_err(|e| StoreError::Encoding(e.to_string()))?;
+        self.put_raw(table, key, &payload)
+    }
+
+    /// Store `payload` under `key`, checksummed.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` when LMDB refuses the put.
+    pub fn put_raw(&mut self, table: Table, key: &[u8], payload: &[u8]) -> Result<(), StoreError> {
+        let framed = frame(payload);
+        let key = self.store.versioned(table, key);
+        self.store.tables[table.index()].put(self.txn, &key, &framed)?;
+        Ok(())
+    }
+
+    /// Remove the value under `key`, if any.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` when LMDB refuses the delete.
+    pub fn delete(&mut self, table: Table, key: &[u8]) -> Result<(), StoreError> {
+        let key = self.store.versioned(table, key);
+        self.store.tables[table.index()].delete(self.txn, &key)?;
+        Ok(())
+    }
+
+    /// Remove every value whose key starts with `prefix`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` when LMDB refuses the deletes.
+    pub fn delete_prefix(&mut self, table: Table, prefix: &[u8]) -> Result<(), StoreError> {
+        let db = self.store.tables[table.index()];
+        let prefix = self.store.versioned(table, prefix);
+        let keys: Vec<Vec<u8>> = db
+            .prefix_iter(self.txn, &prefix)?
+            .map(|entry| entry.map(|(key, _)| key.to_vec()))
+            .collect::<Result<_, _>>()?;
+        for key in keys {
+            db.delete(self.txn, &key)?;
+        }
+        Ok(())
+    }
+
+    /// Remove every value of `table`, in this process's version of it, whose
+    /// key `keep` rejects.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` when LMDB refuses the deletes.
+    pub fn retain(
+        &mut self,
+        table: Table,
+        mut keep: impl FnMut(&[u8]) -> bool,
+    ) -> Result<(), StoreError> {
+        let db = self.store.tables[table.index()];
+        let version = self.store.versioned(table, &[]);
+        let mut doomed = Vec::new();
+        for entry in db.prefix_iter(self.txn, &version)? {
+            let (key, _) = entry?;
+            if !keep(&key[version.len()..]) {
+                doomed.push(key.to_vec());
+            }
+        }
+        for key in doomed {
+            db.delete(self.txn, &key)?;
+        }
+        Ok(())
+    }
+
+    /// Remove every value of `table` in this process's version of it.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` when LMDB refuses the deletes.
+    pub fn clear(&mut self, table: Table) -> Result<(), StoreError> {
+        self.delete_prefix(table, &[])
+    }
+
+    /// Store `payload` under `key` with no checksum, so a test can plant a
+    /// value that fails verification.
+    #[doc(hidden)]
+    pub fn put_unframed_for_test(
+        &mut self,
+        table: Table,
+        key: &[u8],
+        payload: &[u8],
+    ) -> Result<(), StoreError> {
+        let key = self.store.versioned(table, key);
+        self.store.tables[table.index()].put(self.txn, &key, payload)?;
+        Ok(())
+    }
+}

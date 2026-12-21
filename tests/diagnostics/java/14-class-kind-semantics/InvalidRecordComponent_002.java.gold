@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=9496195900f46dc9 compiler.err.illegal.record.component.name@2:25
+record Point(int x, int toString) {}
+                 // ^^^^^^^^^^^^ J14011 public-object-method-name
+
+## Diagnostics
+  (count: 1)
+J14011    InvalidRecordComponent               Illegal record component name 'toString': it collides with an 'Object' method. Rename the component.  2:21..2:33    "int toString"
+          reported  2:25

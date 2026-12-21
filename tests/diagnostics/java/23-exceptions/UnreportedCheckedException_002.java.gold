@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=d8ad5689fa31c737 compiler.err.unreported.exception.need.to.catch.or.throw@3:22
+class Ex extends java.lang.Exception {}
+class A { void f() { throw new Ex(); } }
+                  // ^^^^^^^^^^^^^^^ J23001 throw-of-checked-type
+
+## Diagnostics
+  (count: 1)
+J23001    UnreportedCheckedException           Unreported exception 'Ex' must be caught or declared. Add it to the method's 'throws' clause, or wrap the call in try/catch.  3:22..3:37    "throw new Ex();"

@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=1b694166ef5cd9d4 compiler.err.unexpected.type@3:19 compiler.err.dot.class.expected@3:22
+class Literals {
+    Object type = int;
+//~^ J01089 primitive-type-as-a-value
+//~^^ J08006 primitive-type-as-a-value
+}
+
+## Diagnostics
+  (count: 2)
+J01089    JDotClassExpected                    A type here needs '.class' to form a class literal. Add '.class', or use a value.  3:19..3:22    "int"
+          reported  3:22
+J08006    UnexpectedType                       Unexpected type: 'int' is a type, but a value is required here. Reference a static member, or use '.class'.  3:19..3:22    "int"

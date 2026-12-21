@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=df846cb3329c0cef compiler.err.method.does.not.override.superclass@2:39
+interface I {} class C implements I { @Override void g() {} }
+                                   // ^^^^^^^^^ J13012 empty-interface
+
+## Diagnostics
+  (count: 1)
+J13012    NotAnOverride                        Method 'g' does not override or implement a method from a supertype. Remove '@Override', or fix the signature.  2:39..2:48    "@Override"

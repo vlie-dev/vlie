@@ -1,0 +1,30 @@
+## Source
+//! tests: J11011 explicit-type-arguments-within-bounds
+//! expect: none
+//! verdict: javac 25.0.5 accept h=e751dd6f33603912
+// ===== file: Bounds.java =====
+class Bounds {
+    static <T extends Number> T id(T value) {
+        return value;
+    }
+}
+// ===== file: Use.java =====
+class Use {
+    Integer use() {
+        return Bounds.<Integer>id(1);
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## After edit of Bounds.java
+class Bounds {
+    static <T extends CharSequence> T id(T value) {
+        return value;
+    }
+}
+
+## Diagnostics after edit
+  (count: 1)
+J11011    ExplicitTypeArgumentsOutsideBounds   The explicit type arguments of this call are outside the bounds of the method's type parameters. Use type arguments within the bounds.  13:16..13:37  "Bounds.<Integer>id(1)"

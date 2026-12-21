@@ -1,0 +1,8 @@
+## Source
+class A
+class A
+   // ^ K05002
+
+## Diagnostics
+  (count: 1)
+K05002    KClassifierRedeclaration             Redeclaration: 'A' is already declared as a classifier in this scope. Rename one declaration.  2:7..2:8      "A"

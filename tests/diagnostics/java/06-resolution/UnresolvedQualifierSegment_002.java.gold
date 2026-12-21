@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=76f596dcd83e213a compiler.err.doesnt.exist@2:47
+class C { Object m() { Object x = nowhere.util.Helper.CONST; return x; } }
+                               // ^^^^^^^ J06001 leading-segment-neither-type-nor-package
+
+## Diagnostics
+  (count: 1)
+J06001    UnresolvedQualifierSegment           Cannot resolve the qualifier 'nowhere'. Check the package or type name, add the dependency, or import the type.  2:35..2:54    "nowhere.util.Helper"

@@ -1,0 +1,17 @@
+## Source
+//! tests: J09013 generic-method-through-raw-receiver
+//! xlint: unchecked
+//! verdict: javac 25.0.5 accept h=fa074f5b5720990c compiler.warn.unchecked.call.mbr.of.raw.type@9:16
+import java.util.List;
+
+class Calls {
+    @SuppressWarnings("rawtypes")
+    void run(List raw) {
+        raw.add("x");
+        //~^ J09013 generic-method-through-raw-receiver
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J09013    UncheckedCallOnRawType               This calls a generic method through a raw type, so its arguments aren't checked. Give the receiver its type arguments.  9:16..9:17    "("

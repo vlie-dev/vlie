@@ -1,0 +1,10 @@
+## Source
+//! expect: none
+class Plain
+
+fun caller() {
+    Plain()
+}
+
+## Diagnostics
+  (count: 0)

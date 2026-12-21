@@ -1,0 +1,10 @@
+## Source
+enum class Status(val code: Int, val label: String) {
+    ACTIVE(1, "Active"),
+    INACTIVE(2)
+ // ^^^^^^^^ K14027
+}
+
+## Diagnostics
+  (count: 1)
+K14027    KEnumEntryConstructorArityMismatch   Enum entry 'INACTIVE' passes 1 argument(s), but 'Status''s constructor requires 2.  3:5..3:13     "INACTIVE"

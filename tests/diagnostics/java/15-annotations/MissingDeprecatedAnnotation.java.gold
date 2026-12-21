@@ -1,0 +1,48 @@
+## Source
+//! tests: J15016 deprecated-tag-without-annotation
+//! verdict: javac 25.0.5 accept h=33bdd861d373bb3e compiler.warn.missing.deprecated.annotation@4:1 compiler.warn.missing.deprecated.annotation@11:10 compiler.warn.missing.deprecated.annotation@15:5 compiler.warn.missing.deprecated.annotation@19:9 compiler.warn.missing.deprecated.annotation@19:12 compiler.warn.missing.deprecated.annotation@25:9 compiler.warn.missing.deprecated.annotation@30:5 compiler.warn.missing.deprecated.annotation@34:5
+/** @deprecated use Next */
+class Old {
+//~^ J15016 deprecated-tag-without-annotation
+    /**
+     * Returns nothing.
+     *
+     * @deprecated use run
+     */
+    void go() {}
+    //~^ J15016 deprecated-tag-without-annotation
+
+    /** @deprecated */
+    Old() {}
+    //~^ J15016 deprecated-tag-without-annotation
+
+    /** @deprecated */
+    int a, b;
+    //~^ J15016 deprecated-tag-without-annotation
+    //~^^ J15016 deprecated-tag-without-annotation
+
+    enum Kind {
+        /** @deprecated */
+        LEGACY
+        //~^ J15016 deprecated-tag-without-annotation
+    }
+
+    /** @deprecated */
+    interface Port {}
+    //~^ J15016 deprecated-tag-without-annotation
+
+    /** @deprecated */
+    record Pair(int left) {}
+    //~^ J15016 deprecated-tag-without-annotation
+}
+
+## Diagnostics
+  (count: 8)
+J15016    JMissingDeprecatedAnnotation         This declaration's doc comment has the '@deprecated' tag but the declaration has no '@Deprecated' annotation. Add the annotation.  4:1..4:6      "class"
+J15016    JMissingDeprecatedAnnotation         This declaration's doc comment has the '@deprecated' tag but the declaration has no '@Deprecated' annotation. Add the annotation.  11:10..11:12  "go"
+J15016    JMissingDeprecatedAnnotation         This declaration's doc comment has the '@deprecated' tag but the declaration has no '@Deprecated' annotation. Add the annotation.  15:5..15:8    "Old"
+J15016    JMissingDeprecatedAnnotation         This declaration's doc comment has the '@deprecated' tag but the declaration has no '@Deprecated' annotation. Add the annotation.  19:9..19:10   "a"
+J15016    JMissingDeprecatedAnnotation         This declaration's doc comment has the '@deprecated' tag but the declaration has no '@Deprecated' annotation. Add the annotation.  19:12..19:13  "b"
+J15016    JMissingDeprecatedAnnotation         This declaration's doc comment has the '@deprecated' tag but the declaration has no '@Deprecated' annotation. Add the annotation.  25:9..25:15   "LEGACY"
+J15016    JMissingDeprecatedAnnotation         This declaration's doc comment has the '@deprecated' tag but the declaration has no '@Deprecated' annotation. Add the annotation.  30:5..30:14   "interface"
+J15016    JMissingDeprecatedAnnotation         This declaration's doc comment has the '@deprecated' tag but the declaration has no '@Deprecated' annotation. Add the annotation.  34:5..34:11   "record"

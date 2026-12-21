@@ -1,0 +1,9 @@
+## Source
+class D {
+    constructor(a: Int, b: Int) : this(1, 2)
+                               // ^^^^^^^^^^ K24002
+}
+
+## Diagnostics
+  (count: 1)
+K24002    KCyclicConstructorDelegation         Cyclic constructor delegation: these constructors delegate to each other. Break the cycle so one constructor delegates to the primary.  2:35..2:45    "this(1, 2)"

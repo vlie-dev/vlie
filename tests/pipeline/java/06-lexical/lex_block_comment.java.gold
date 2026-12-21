@@ -1,0 +1,23 @@
+## Source
+/* block comment */
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+BLOCK_COMMENT               19  "/* block comment */"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  BLOCK_COMMENT "/* block comment */"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

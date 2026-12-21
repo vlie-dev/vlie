@@ -1,0 +1,14 @@
+## Source
+//! tests: J00022 backslash-before-line-feed
+//! at: J00022@4:22 J00004@5:4 J01004@5:8
+//! verdict: javac 25.0.5 reject h=d627d59f11267812 compiler.err.unclosed.str.lit@4:22 compiler.err.illegal.esc.char@4:29 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@5:1 compiler.err.unclosed.str.lit@5:4 compiler.err.premature.eof@5:8
+class A { String s = "start\
+end"; }
+//~^ J06007
+
+## Diagnostics
+  (count: 4)
+J00022    JIllegalLineContinuation             Line continuations (\ at end of line) are allowed only in text blocks. Use \n for a newline, or convert this to a text block.  4:22..4:29    ""start\"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'end'. Import it, add the dependency, or correct the name.  5:1..5:4      "end"
+J00004    JUnterminatedString                  This string literal is not closed before the end of the line or file. Add a closing double-quote.  5:4..5:8      ""; }"
+J01004    JExpectedRBrace                      A closing brace '}' is required to close this block. Add '}'.  5:8..5:8      ""

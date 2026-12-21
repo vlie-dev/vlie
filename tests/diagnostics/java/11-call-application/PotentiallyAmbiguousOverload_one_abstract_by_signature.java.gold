@@ -1,0 +1,63 @@
+## Source
+//! tests: J11009 one-abstract-by-signature
+//! xlint: overloads
+//! verdict: javac 25.0.5 accept h=71cf79aaeba034c7 compiler.warn.potentially.ambiguous.overload@36:10 compiler.warn.potentially.ambiguous.overload@40:10 compiler.warn.potentially.ambiguous.overload@44:10 compiler.warn.potentially.ambiguous.overload@48:10 compiler.warn.potentially.ambiguous.overload@52:10
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+interface SameSignature extends Consumer<String> {
+    void accept(String s);
+}
+
+interface RawRedeclared extends Consumer {
+    void accept(Object o);
+}
+
+interface Lists<T> {
+    void take(List<T> l);
+}
+
+interface ErasedOverride extends Lists<String> {
+    void take(List l);
+}
+
+interface DefaultCovers extends Consumer<String> {
+    default void accept(String s) {}
+
+    void other(Integer i);
+}
+
+interface ObjectSignature {
+    boolean equals(String s);
+}
+
+class Signatures {
+    void same(SameSignature s) {}
+    void same(Function<String, Integer> f) {}
+    //~^ J11009 one-abstract-by-signature
+
+    void raw(RawRedeclared s) {}
+    void raw(Function<String, Integer> f) {}
+    //~^ J11009 one-abstract-by-signature
+
+    void erased(ErasedOverride s) {}
+    void erased(Function<String, Integer> f) {}
+    //~^ J11009 one-abstract-by-signature
+
+    void covered(DefaultCovers s) {}
+    void covered(Function<String, Integer> f) {}
+    //~^ J11009 one-abstract-by-signature
+
+    void equalsArg(ObjectSignature s) {}
+    void equalsArg(Consumer<String> c) {}
+    //~^ J11009 one-abstract-by-signature
+}
+
+## Diagnostics
+  (count: 5)
+J11009    PotentiallyAmbiguousOverload         'same(Function<String, Integer>)' in 'Signatures' and 'same(SameSignature)' in 'Signatures' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  36:10..36:14  "same"
+J11009    PotentiallyAmbiguousOverload         'raw(Function<String, Integer>)' in 'Signatures' and 'raw(RawRedeclared)' in 'Signatures' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  40:10..40:13  "raw"
+J11009    PotentiallyAmbiguousOverload         'erased(Function<String, Integer>)' in 'Signatures' and 'erased(ErasedOverride)' in 'Signatures' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  44:10..44:16  "erased"
+J11009    PotentiallyAmbiguousOverload         'covered(Function<String, Integer>)' in 'Signatures' and 'covered(DefaultCovers)' in 'Signatures' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  48:10..48:17  "covered"
+J11009    PotentiallyAmbiguousOverload         'equalsArg(Consumer<String>)' in 'Signatures' and 'equalsArg(ObjectSignature)' in 'Signatures' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  52:10..52:19  "equalsArg"

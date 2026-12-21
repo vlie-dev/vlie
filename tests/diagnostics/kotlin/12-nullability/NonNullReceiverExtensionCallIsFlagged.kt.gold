@@ -1,0 +1,11 @@
+## Source
+fun String.measure(): Int = length
+class Bag
+fun Bag?.measure(): Int = 0
+
+fun nonNullExtension(text: String?) = text.measure()
+                                   // ^ K12004
+
+## Diagnostics
+  (count: 1)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  5:39..5:43    "text"

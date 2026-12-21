@@ -1,0 +1,13 @@
+## Source
+// ===== file: lib.kt =====
+package a.b
+object Obj {
+    fun f() {}
+}
+// ===== file: main.kt =====
+import a.b.Obj.*
+//~^ K03004
+
+## Diagnostics
+  (count: 1)
+K03004    KCannotAllUnderImportFromSingleton   Cannot import on demand from object 'Obj'. Import its members individually.  7:1..7:17     "import a.b.Obj.*"

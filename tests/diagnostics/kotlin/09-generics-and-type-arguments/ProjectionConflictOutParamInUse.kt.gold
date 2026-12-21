@@ -1,0 +1,9 @@
+## Source
+class Producer<out T>(val value: T)
+
+fun f(): Producer<in String>? = null
+               // ^^^^^^^^^ K09007
+
+## Diagnostics
+  (count: 1)
+K09007    KProjectionConflict                  Use-site projection 'in' conflicts with the declaration-site variance 'out' of type parameter 'T'. Remove the projection.  3:19..3:28    "in String"

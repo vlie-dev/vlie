@@ -1,0 +1,31 @@
+[package]
+name = "vlie-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "The persistent LMDB store for Vlie's workspace and library indexes"
+
+[lints]
+workspace = true
+
+[dependencies]
+rkyv.workspace = true
+vlie-common = { path = "../vlie-common" }
+text-size.workspace = true
+heed = { version = "0.23.1", default-features = false }
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
+thiserror = "2"
+tracing = { workspace = true }
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+
+[build-dependencies]
+cc = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

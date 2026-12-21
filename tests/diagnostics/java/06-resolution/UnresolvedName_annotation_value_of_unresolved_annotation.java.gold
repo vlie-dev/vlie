@@ -1,0 +1,28 @@
+## Source
+//! tests: J06004 annotation-value-of-unresolved-annotation
+//! verdict: javac 25.0.5 reject h=4b30d16c45b8e715 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@6:6 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@6:13 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@11:6 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@11:22 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@16:6
+class Values {
+    static final int KNOWN = 1;
+
+    @Target(ElementType.TYPE_USE)
+//   ^ J06007 unresolved-annotation-type
+//          ^ J06004 annotation-value-of-unresolved-annotation
+    @interface A {}
+
+    @Missing(value = UNKNOWN, other = KNOWN)
+//   ^ J06007 unresolved-annotation-type
+//                   ^ J06004 annotation-value-of-unresolved-annotation
+    int field;
+
+    @Missing(Values.KNOWN + KNOWN)
+//   ^ J06007 unresolved-annotation-type
+    int known;
+}
+
+## Diagnostics
+  (count: 5)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Target'. Import it, add the dependency, or correct the name.  6:6..6:12     "Target"
+J06004    UnresolvedName                       Cannot find symbol 'ElementType'. Check the spelling, import the type, or declare the variable.  6:13..6:24    "ElementType"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  11:6..11:13   "Missing"
+J06004    UnresolvedName                       Cannot find symbol 'UNKNOWN'. Check the spelling, import the type, or declare the variable.  11:22..11:29  "UNKNOWN"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  16:6..16:13   "Missing"

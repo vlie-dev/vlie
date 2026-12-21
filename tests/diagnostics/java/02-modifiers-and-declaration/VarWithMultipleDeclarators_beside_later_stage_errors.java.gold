@@ -1,0 +1,28 @@
+## Source
+//! tests: J02001 beside-later-stage-errors
+//! verdict: javac 25.0.5 reject h=77e432d61d89969b compiler.err.restricted.type.not.allowed.compound@5:14 compiler.err.restricted.type.not.allowed.compound@8:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:17 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:20 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@14:9
+class C {
+    void m() {
+        for (var i = 0, j = 1; i < j; i++) {
+            //~^ J02001 beside-later-stage-errors
+        }
+        var a = 1, b = "s";
+        //~^ J02001 beside-later-stage-errors
+        int n = b;
+//~^ J08001
+        String t = a;
+//~^ J08001
+        undefinedName.foo();
+//~^ J06004
+    }
+}
+
+## Diagnostics
+  (count: 5)
+J02001    JVarWithMultipleDeclarators          'var' can declare only one variable. Split this into separate declarations, e.g. 'var x = 1; var y = 2;'.  5:14..5:17    "var"
+          reported  5:30
+J02001    JVarWithMultipleDeclarators          'var' can declare only one variable. Split this into separate declarations, e.g. 'var x = 1; var y = 2;'.  8:9..8:12     "var"
+          reported  8:27
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  10:17..10:18  "b"
+J08001    TypeMismatch                         Incompatible types: 'int' cannot be converted to 'String'. Convert the value, or change the declared type.  12:20..12:21  "a"
+J06004    UnresolvedName                       Cannot find symbol 'undefinedName'. Check the spelling, import the type, or declare the variable.  14:9..14:22   "undefinedName"

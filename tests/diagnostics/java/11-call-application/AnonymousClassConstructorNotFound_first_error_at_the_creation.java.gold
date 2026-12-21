@@ -1,0 +1,73 @@
+## Source
+//! tests: J11015 first-error-at-the-creation
+//! verdict: javac 25.0.5 reject h=9a7b144fe1d50a05 compiler.err.cant.apply.symbols(-,kindname.constructor)@41:9 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.constructor)@43:9 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.constructor)@45:9 compiler.err.cant.apply.symbols(-,kindname.constructor)@47:9 compiler.err.report.access@49:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@51:19 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@53:18 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@55:13
+class Gauge {
+    Gauge(int value) {
+    }
+
+    Gauge(long value) {
+    }
+}
+
+class Meter {
+    Meter(int... values) {
+    }
+}
+
+class Range {
+    Range(int low) {
+    }
+
+    Range(int low, int high) {
+    }
+}
+
+class Lock {
+    private Lock(int id) {
+    }
+}
+
+class Box<T> {
+    Box(Integer size) {
+    }
+}
+
+class Dial {
+    Dial(int value) {
+    }
+}
+
+class Panel {
+    void show() {
+        new Gauge("high") {};
+//~^ J11002
+        new Meter("one") {};
+//~^ J11004
+        new Meter(1, "two") {};
+//~^ J11004
+        new Range() {};
+//~^ J11002
+        new Lock(1) {};
+//~^ J04001
+        new Box<>("big") {};
+//~^ J11003
+        new Dial("low");
+//~^ J11003
+        set("on");
+//~^ J11003
+    }
+
+    void set(int value) {
+    }
+}
+
+## Diagnostics
+  (count: 8)
+J11002    NoApplicableOverload                 No suitable method 'Gauge' found for 'Gauge(String)'. Adjust the argument types, or add a matching overload.  41:9..41:29   "new Gauge("high") {}"
+J11004    VarargsArgumentMismatch              Varargs element 1 of 'Meter' requires 'int' but 'String' was passed. Adjust the argument, or its type.  43:9..43:28   "new Meter("one") {}"
+J11004    VarargsArgumentMismatch              Varargs element 2 of 'Meter' requires 'int' but 'String' was passed. Adjust the argument, or its type.  45:9..45:31   "new Meter(1, "two") {}"
+J11002    NoApplicableOverload                 No suitable method 'Range' found for 'Range()'. Adjust the argument types, or add a matching overload.  47:9..47:23   "new Range() {}"
+J04001    InaccessibleMember                   'Lock()' has private access in 'Lock' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type.  49:9..49:23   "new Lock(1) {}"
+J11003    ArgumentTypeMismatch                 Argument 1 of 'Box' requires 'Integer' but 'String' was passed. Convert the argument, or pick a matching overload.  51:19..51:24  ""big""
+J11003    ArgumentTypeMismatch                 Argument 1 of 'Dial' requires 'int' but 'String' was passed. Convert the argument, or pick a matching overload.  53:18..53:23  ""low""
+J11003    ArgumentTypeMismatch                 Argument 1 of 'set' requires 'int' but 'String' was passed. Convert the argument, or pick a matching overload.  55:13..55:17  ""on""

@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=56666a13997e60af compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@2:28 compiler.err.illegal.start.of.expr@2:42 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@2:44
+class C { int m() { return a ? @Override : b; } }
+                            // ^ J01056 annotation-in-then-branch
+//~^^ J06004
+//~^^^ J06004
+
+## Diagnostics
+  (count: 3)
+J06004    UnresolvedName                       Cannot find symbol 'a'. Check the spelling, import the type, or declare the variable.  2:28..2:29    "a"
+J01056    JUnexpectedInTernaryExpression       This token cannot appear in a ternary expression. Provide valid condition, then-value, and else-value.  2:32..2:41    "@Override"
+          reported  2:42
+J06004    UnresolvedName                       Cannot find symbol 'b'. Check the spelling, import the type, or declare the variable.  2:44..2:45    "b"

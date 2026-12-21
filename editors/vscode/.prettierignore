@@ -1,0 +1,9 @@
+dist/
+out/
+.vscode-test/
+package-lock.json
+project/
+*.md
+syntaxes/
+language-configuration/
+schema/

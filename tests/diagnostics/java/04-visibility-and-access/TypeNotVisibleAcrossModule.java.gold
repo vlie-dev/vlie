@@ -1,0 +1,17 @@
+## Source
+//! verdict: javac 25.0.5 reject h=43b393c5aa42aed6 compiler.err.package.not.visible(compiler.misc.not.def.access.not.exported,-)@10:8
+// ===== file: a/module-info.java =====
+module a { }
+// ===== file: a/pkga/A.java =====
+package pkga; public class A {}
+// ===== file: b/module-info.java =====
+module b { requires a; }
+// ===== file: b/pkgb/B.java =====
+package pkgb;
+import pkga.A;
+//~^ J04002 package-not-exported
+public class B { A a; }
+
+## Diagnostics
+  (count: 1)
+J04002    TypeNotVisibleAcrossModule           Type 'A' is not visible: module 'a' does not export package 'pkga' to module 'b'. Add an 'exports pkga' directive (optionally 'to b') in 'a'.  10:1..10:15   "import pkga.A;"

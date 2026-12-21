@@ -1,0 +1,11 @@
+## Source
+class Box<T> {
+    fun use() {
+        T
+     // ^ K09016
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K09016    KTypeParameterNotAValue              Type parameter 'T' cannot be used here. Use a concrete type, or restructure the declaration.  3:9..3:10     "T"

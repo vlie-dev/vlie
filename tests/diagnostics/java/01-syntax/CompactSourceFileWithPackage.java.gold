@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=4060c83609d240da compiler.err.implicit.class.should.not.have.package.declaration@3:1
+// ===== file: tools/Main.java =====
+package tools;
+//~^ J01095 package-in-a-compact-source-file
+
+void main() {
+    System.out.println("hi");
+}
+
+## Diagnostics
+  (count: 1)
+J01095    JCompactSourceFileWithPackage        A compact source file belongs to the unnamed package and cannot declare a package. Remove the package declaration, or declare a class.  3:1..3:15     "package tools;"

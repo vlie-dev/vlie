@@ -1,0 +1,21 @@
+## Source
+object Singleton
+
+enum class Color { RED }
+
+annotation class Marker
+
+class A : Singleton
+       // ^^^^^^^^^ K13002
+
+class B : Color
+       // ^^^^^ K13002
+
+class C : Marker
+       // ^^^^^^ K13002
+
+## Diagnostics
+  (count: 3)
+K13002    KSupertypeListError                  Invalid supertype 'Singleton': an object cannot be a supertype.  7:11..7:20    "Singleton"
+K13002    KSupertypeListError                  Invalid supertype 'Color': an enum class cannot be a supertype.  10:11..10:16  "Color"
+K13002    KSupertypeListError                  Invalid supertype 'Marker': an annotation class cannot be a supertype.  13:11..13:17  "Marker"

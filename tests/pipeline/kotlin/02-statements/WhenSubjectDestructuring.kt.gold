@@ -1,0 +1,376 @@
+## Source
+data class Foo(val name: String)
+
+fun main() {
+    val foo = Foo("John")
+    when (val (name) = foo) {
+        is Foo -> bar(name)
+        else -> bar("none")
+    }
+}
+
+fun bar(x: Any) {}
+
+## Diagnostics
+  (count: 1)
+K22005    KDestructuringInWhenSubject          Declare one named subject variable, or destructure the value before the 'when'.  5:15..5:21    "(name)"
+
+## Lexer
+IDENT                        4  "data"
+WHITESPACE                   1  " "
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        3  "Foo"
+L_PAREN                      1  "("
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        4  "name"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        4  "main"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        3  "foo"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        3  "Foo"
+L_PAREN                      1  "("
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         4  "John"
+STRING_TEMPLATE_END          1  """
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_WHEN_KW                   4  "when"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        4  "name"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        3  "foo"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+KT_IS_KW                     2  "is"
+WHITESPACE                   1  " "
+IDENT                        3  "Foo"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        3  "bar"
+L_PAREN                      1  "("
+IDENT                        4  "name"
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+KT_ELSE_KW                   4  "else"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        3  "bar"
+L_PAREN                      1  "("
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         4  "none"
+STRING_TEMPLATE_END          1  """
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        3  "bar"
+L_PAREN                      1  "("
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "data"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    KT_PRIMARY_CONSTRUCTOR
+      KT_CLASS_PARAM_LIST
+        L_PAREN "("
+        KT_CLASS_PARAM
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "name"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "String"
+        R_PAREN ")"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "main"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "foo"
+        WHITESPACE " "
+        EQ "="
+        KT_CALL_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Foo"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            KT_VALUE_ARG
+              KT_STRING_TEMPLATE_EXPR
+                STRING_TEMPLATE_START "\""
+                STRING_TEMPLATE_PART "John"
+                STRING_TEMPLATE_END "\""
+            R_PAREN ")"
+      KT_WHEN_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_WHEN_KW "when"
+        KT_WHEN_SUBJECT
+          WHITESPACE " "
+          L_PAREN "("
+          KT_PROPERTY_DECL
+            KT_VAL_KW "val"
+            KT_DESTRUCTURING_DECL
+              WHITESPACE " "
+              L_PAREN "("
+              KT_DESTRUCTURING_COMPONENT
+                KT_NAME
+                  IDENT "name"
+              R_PAREN ")"
+            WHITESPACE " "
+            EQ "="
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "foo"
+          R_PAREN ")"
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_WHEN_ENTRY
+          KT_WHEN_CONDITION
+            NEWLINE "\n"
+            WHITESPACE "        "
+            KT_IS_KW "is"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Foo"
+          WHITESPACE " "
+          ARROW "->"
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "bar"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              KT_VALUE_ARG
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    IDENT "name"
+              R_PAREN ")"
+        KT_WHEN_ENTRY
+          NEWLINE "\n"
+          WHITESPACE "        "
+          KT_ELSE_KW "else"
+          WHITESPACE " "
+          ARROW "->"
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "bar"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              KT_VALUE_ARG
+                KT_STRING_TEMPLATE_EXPR
+                  STRING_TEMPLATE_START "\""
+                  STRING_TEMPLATE_PART "none"
+                  STRING_TEMPLATE_END "\""
+              R_PAREN ")"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "bar"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "x"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Any"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (main)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "foo" @Some(CstPtr { range: 46..72, kind: KT_PROPERTY_DECL })
+    Idx::<Binding<'_>>(1) = "name" @Some(CstPtr { range: 88..92, kind: KT_DESTRUCTURING_COMPONENT })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 46..72, kind: KT_PROPERTY_DECL })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 88..92, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(2) = Pat::TypeTest(Named { qualifier: [], name: Name("Foo"), type_args: [], qualifier_args: [], nullable: NotNull }) @None
+    Idx::<Pat<'_>>(3) = Pat::Wild @None
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(2)), mut: false) @Some(CstPtr { range: 46..72, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(4)), mut: false) @Some(CstPtr { range: 88..92, kind: KT_DESTRUCTURING_COMPONENT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: String("John") }) @None
+    Idx::<Expr<'_>>(1) = Expr::StringConcat([Idx::<Expr<'_>>(0)]) @Some(CstPtr { range: 65..71, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Call(method: "Foo", args: [Idx::<Expr<'_>>(1)], type_args: []) @Some(CstPtr { range: 60..72, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["foo"] }) @Some(CstPtr { range: 95..99, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Call(recv: Idx::<Expr<'_>>(3), method: "component1", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: Bool(true) }) @None
+    Idx::<Expr<'_>>(6) = Expr::Path(Path { segments: ["name"] }) @Some(CstPtr { range: 125..129, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Call(method: "bar", args: [Idx::<Expr<'_>>(6)], type_args: []) @Some(CstPtr { range: 120..130, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Literal(Literal { kind: String("none") }) @None
+    Idx::<Expr<'_>>(9) = Expr::StringConcat([Idx::<Expr<'_>>(8)]) @Some(CstPtr { range: 151..157, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::Call(method: "bar", args: [Idx::<Expr<'_>>(9)], type_args: []) @Some(CstPtr { range: 146..158, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Match(Idx::<Expr<'_>>(5), [MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(7), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(10), falls_through: false }]) @Some(CstPtr { range: 72..164, kind: KT_WHEN_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: Some(Idx::<Expr<'_>>(11)), ) @None
+    Idx::<Expr<'_>>(13) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: Some(Idx::<Expr<'_>>(12)), ) @Some(CstPtr { range: 44..166, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(13))
+}
+
+## Scopes (main)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(2) = When (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+}
+
+## HIR (bar)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 176..182, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 176..182, kind: KT_PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 183..186, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (bar)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## Inference: Foo.<init>
+  (no expressions)
+
+## Inference: main
+  <no range>  <?>                   Literal             String
+  65..71      "\"John\""            StringConcat        String
+  60..72      " Foo(\"John\")"      Call                Foo
+  95..99      " foo"                Path                Foo
+  <no range>  <?>                   Call                String
+  <no range>  <?>                   Literal             Boolean
+  125..129    "name"                Path                String
+  120..130    " bar(name)"          Call                <error>
+  <no range>  <?>                   Literal             String
+  151..157    "\"none\""            StringConcat        String
+  146..158    " bar(\"none\")"      Call                <error>
+  72..164     ""                    Match               <error>
+  <no range>  <?>                   Block               <error>
+  44..166     " {"                  Block               <error>
+
+## Inference: bar
+  183..186    " {}"                 Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

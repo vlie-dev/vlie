@@ -1,0 +1,18 @@
+## Source
+interface Shape
+interface Drawable
+class Widget : Shape, Drawable
+
+class Renderer {
+    fun render(s: Shape) {}
+    fun render(d: Drawable) {}
+
+    fun run(w: Widget) {
+        render(w)
+     // ^^^^^^^^^ K06008
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'render'. Add an explicit type or cast to select one overload.  10:9..10:18   "render(w)"

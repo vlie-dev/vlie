@@ -1,0 +1,11 @@
+## Source
+//! expect: none
+fun a(s: String?): Int {
+    if (s != null) {
+        return s.length
+    }
+    return 0
+}
+
+## Diagnostics
+  (count: 0)

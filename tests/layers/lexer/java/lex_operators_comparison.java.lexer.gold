@@ -1,0 +1,16 @@
+## Source
+== != < > <= >=
+
+## Lexer
+EQ_EQ                        2  "=="
+WHITESPACE                   1  " "
+BANG_EQ                      2  "!="
+WHITESPACE                   1  " "
+LT                           1  "<"
+WHITESPACE                   1  " "
+GT                           1  ">"
+WHITESPACE                   1  " "
+LT_EQ                        2  "<="
+WHITESPACE                   1  " "
+GT_EQ                        2  ">="
+NEWLINE                      1  "\n"

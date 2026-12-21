@@ -1,0 +1,20 @@
+## Source
+//! enable: K29001, K29002, K29003, K29004
+fun make() = 1
+
+fun shadowed() {
+    val make = make()
+//      ^^^^ K29001 call-before-declaration
+}
+
+fun reassigned() {
+    var h = { 1 }
+//          ^^^^^ K29004 function-value-reassigned
+    h = { 2 }
+    h()
+}
+
+## Diagnostics
+  (count: 2)
+K29001    KUnusedVariable                      Variable 'make' is never used. Remove it.           5:9..5:13     "make"
+K29004    KVariableInitializerIsRedundant      The initializer of 'h' is never read: 'h' is assigned again before any read. Remove the initializer.  10:13..10:18  "{ 1 }"

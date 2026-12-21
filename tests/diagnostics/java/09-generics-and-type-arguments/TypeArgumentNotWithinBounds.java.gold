@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=d8699f1712c0af23 compiler.err.not.within.bounds@6:28
+class Bound {}
+class Sub extends Bound {}
+class Unrel {}
+class Box<T extends Bound> {}
+class C { Box<Sub> ok; Box<Unrel> bad; }
+                        // ^^^^^ J09003 class-bound
+
+## Diagnostics
+  (count: 1)
+J09003    TypeArgumentNotWithinBounds          Type argument 'Unrel' is not within the bounds of type variable 'T' (extends 'Bound'). Use a subtype of 'Bound'.  6:28..6:33    "Unrel"

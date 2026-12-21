@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=a43c8f3f8f4c3022 compiler.err.non-static.cant.be.ref(-,kindname.variable)@4:27
+class Outer {
+    static class Nested {
+        Nested(Outer Outer.this) { }
+//~^ J07001 receiver-of-static-nested-class-constructor
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'this' cannot be referenced from a static context. Make it static, or access it through an instance.  4:22..4:32    "Outer.this"

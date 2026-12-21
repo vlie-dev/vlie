@@ -1,0 +1,212 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! File identification and content hashing types.
+//!
+//! These types are shared across all Vlie crates (VFS, def, base-db, cache).
+
+use std::fmt;
+
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+
+/// Opaque file identifier. Cheap to copy, compare, hash.
+/// Stable across sessions (restored from disk snapshot).
+/// Maximum 2^31 - 1 files (u32 with high bit reserved).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct FileId(u32);
+
+impl FileId {
+    pub const INVALID: Self = Self(u32::MAX);
+
+    #[inline]
+    pub const fn new(id: u32) -> Self {
+        Self(id)
+    }
+
+    #[inline]
+    pub fn index(self) -> u32 {
+        self.0
+    }
+
+    #[inline]
+    pub fn is_valid(self) -> bool {
+        self.0 != u32::MAX
+    }
+}
+
+impl fmt::Display for FileId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl Default for FileId {
+    fn default() -> Self {
+        Self::INVALID
+    }
+}
+
+/// 128-bit content hash (xxHash3). Non-cryptographic, ~10 GB/s throughput.
+/// Used for: cache invalidation, change detection, deduplication.
+///
+/// Algorithm: xxHash3 128-bit (xxhash-rust crate, `xxh3_128`).
+/// Input: the UTF-8 content string AFTER encoding conversion.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct ContentHash([u8; 16]);
+
+impl ContentHash {
+    pub const UNKNOWN: Self = Self([0; 16]);
+
+    #[inline]
+    pub fn is_unknown(self) -> bool {
+        self.0 == [0; 16]
+    }
+
+    pub fn of(content: &str) -> Self {
+        Self::of_bytes(content.as_bytes())
+    }
+
+    /// The hash of `bytes`, which [`Self::of`] gives a text's UTF-8 bytes.
+    pub fn of_bytes(bytes: &[u8]) -> Self {
+        let hash = xxhash_rust::xxh3::xxh3_128(bytes);
+        Self(hash.to_le_bytes())
+    }
+
+    /// Stream a file through the same hash as [Self::of_bytes].
+    ///
+    /// # Errors
+    /// Returns the error opening or reading the file.
+    pub fn of_file(path: &std::path::Path) -> std::io::Result<Self> {
+        let mut hasher = xxhash_rust::xxh3::Xxh3::new();
+        let mut file = std::fs::File::open(path)?;
+        std::io::copy(&mut file, &mut hasher)?;
+        Ok(Self(hasher.digest128().to_le_bytes()))
+    }
+
+    /// The content hash of a classpath entry: a file's bytes, as
+    /// [`Self::of_file`] streams them, or for a directory of `.class` files
+    /// each class's relative path and content hash in sorted order.
+    ///
+    /// A directory's own mtime moves only when an entry is added or removed,
+    /// and its listing order differs between file systems, so neither can
+    /// stand in for the classes it holds.
+    ///
+    /// # Errors
+    /// Returns the error opening or reading the file or a class file.
+    pub fn of_classpath_entry(path: &std::path::Path) -> std::io::Result<Self> {
+        if !path.is_dir() {
+            return Self::of_file(path);
+        }
+        let mut entries = Vec::new();
+        let mut stack = vec![(path.to_path_buf(), String::new())];
+        while let Some((dir, prefix)) = stack.pop() {
+            let Ok(read) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in read.flatten() {
+                let Ok(meta) = entry.metadata() else { continue };
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let rel = if prefix.is_empty() {
+                    name
+                } else {
+                    format!("{prefix}/{name}")
+                };
+                if meta.is_dir() {
+                    stack.push((entry.path(), rel));
+                } else if meta.is_file() && rel.ends_with(".class") {
+                    entries.push((rel, Self::of_file(&entry.path())?));
+                }
+            }
+        }
+        entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let mut hasher = xxhash_rust::xxh3::Xxh3::new();
+        for (name, hash) in entries {
+            hasher.update(&(name.len() as u64).to_le_bytes());
+            hasher.update(name.as_bytes());
+            hasher.update(hash.as_bytes());
+        }
+        Ok(Self(hasher.digest128().to_le_bytes()))
+    }
+
+    /// The hash its hexadecimal [`Display`](fmt::Display) form writes, or
+    /// `None` for text that isn't 32 hexadecimal digits.
+    pub fn from_hex(hex: &str) -> Option<Self> {
+        if hex.len() != 32 {
+            return None;
+        }
+        let mut bytes = [0u8; 16];
+        for (i, byte) in bytes.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(hex.get(2 * i..2 * i + 2)?, 16).ok()?;
+        }
+        Some(Self(bytes))
+    }
+
+    #[inline]
+    pub fn as_bytes(&self) -> &[u8; 16] {
+        &self.0
+    }
+}
+
+impl fmt::Display for ContentHash {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for byte in &self.0 {
+            write!(f, "{:02x}", byte)?;
+        }
+        Ok(())
+    }
+}
+
+impl Default for ContentHash {
+    fn default() -> Self {
+        Self::UNKNOWN
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_id_construction() {
+        let id = FileId::new(42);
+        assert_eq!(id.index(), 42);
+        assert!(id.is_valid());
+    }
+
+    #[test]
+    fn file_id_invalid() {
+        let id = FileId::INVALID;
+        assert!(!id.is_valid());
+    }
+
+    #[test]
+    fn content_hash_of() {
+        let hash = ContentHash::of("hello world");
+        assert!(!hash.is_unknown());
+        assert_eq!(hash, ContentHash::of("hello world"));
+        assert_ne!(hash, ContentHash::of("different"));
+    }
+
+    #[test]
+    fn content_hash_unknown() {
+        let hash = ContentHash::UNKNOWN;
+        assert!(hash.is_unknown());
+        assert_eq!(hash, ContentHash::default());
+    }
+
+    #[test]
+    fn content_hash_different_strings() {
+        let h1 = ContentHash::of("a");
+        let h2 = ContentHash::of("b");
+        assert_ne!(h1, h2);
+    }
+
+    #[test]
+    fn content_hash_empty_string() {
+        let hash = ContentHash::of("");
+        assert!(!hash.is_unknown());
+    }
+}

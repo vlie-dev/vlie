@@ -1,0 +1,23 @@
+## Source
+//! tests: J08012 compound-assignment-narrows
+//! xlint: lossy-conversions
+//! verdict: javac 25.0.5 accept h=6af5946e221c8c07 compiler.warn.possible.loss.of.precision@6:14 compiler.warn.possible.loss.of.precision@8:14 compiler.warn.possible.loss.of.precision@10:14 compiler.warn.possible.loss.of.precision@12:14
+class Sums {
+    void run(byte b, int k, float f) {
+        b += 1L;
+        //~^ J08012 compound-assignment-narrows
+        k += 1.5;
+        //~^ J08012 compound-assignment-narrows
+        k -= 2L;
+        //~^ J08012 compound-assignment-narrows
+        f += 1.0;
+        //~^ J08012 compound-assignment-narrows
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J08012    CompoundAssignmentNarrowing          This compound assignment converts 'long' to 'byte', which can lose precision. Cast explicitly, or widen the variable.  6:14..6:16    "1L"
+J08012    CompoundAssignmentNarrowing          This compound assignment converts 'double' to 'int', which can lose precision. Cast explicitly, or widen the variable.  8:14..8:17    "1.5"
+J08012    CompoundAssignmentNarrowing          This compound assignment converts 'long' to 'int', which can lose precision. Cast explicitly, or widen the variable.  10:14..10:16  "2L"
+J08012    CompoundAssignmentNarrowing          This compound assignment converts 'double' to 'float', which can lose precision. Cast explicitly, or widen the variable.  12:14..12:17  "1.0"

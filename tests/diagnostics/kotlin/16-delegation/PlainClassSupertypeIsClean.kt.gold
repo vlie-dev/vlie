@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+open class Base
+
+class Derived : Base()
+
+## Diagnostics
+  (count: 0)

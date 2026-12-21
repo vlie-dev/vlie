@@ -1,0 +1,22 @@
+## Source
+//! tests: J09020 unchecked-instanceof-test
+//! verdict: javac 25.0.5 reject h=c11b5be52533a2e1 compiler.err.instanceof.reifiable.not.safe@8:16 compiler.err.instanceof.reifiable.not.safe@13:16
+import java.util.List;
+import java.util.Map;
+
+class Inspector {
+    boolean test(Object o) {
+        return o instanceof List<String> l;
+//~^ J09020 unchecked-instanceof-test
+    }
+
+    boolean plain(Object o) {
+        return o instanceof Map<String, Integer>;
+//~^ J09020 unchecked-instanceof-test
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J09020    InstanceofReifiableNotSafe           A 'Object' can't be safely tested against 'List<String>', whose type arguments aren't checked at run time. Test against 'List<String>' with wildcards, or narrow the operand first.  8:16..8:43    "o instanceof List<String> l"
+J09020    InstanceofReifiableNotSafe           A 'Object' can't be safely tested against 'Map<String, Integer>', whose type arguments aren't checked at run time. Test against 'Map<String, Integer>' with wildcards, or narrow the operand first.  13:16..13:49  "o instanceof Map<String, Integer>"

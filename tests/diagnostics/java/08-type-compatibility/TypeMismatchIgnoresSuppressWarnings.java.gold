@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=14a44d907d2fc747 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@5:17
+class A {
+    @SuppressWarnings("J08001")
+    void m() {
+        int x = "text";
+//              ^^^^^^ J08001 error-not-suppressible
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  5:17..5:23    ""text""

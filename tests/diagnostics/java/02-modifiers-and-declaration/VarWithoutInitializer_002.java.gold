@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=9f083b5d3a461313 compiler.err.cant.infer.local.var.type(compiler.misc.local.missing.init,-)@2:30
+class Foo { void bar() { var s; } }
+                      // ^^^^^^ J02002 local-without-initializer
+
+## Diagnostics
+  (count: 1)
+J02002    JVarWithoutInitializer               'var' needs an initializer to infer the type from. Add '= <expression>', or replace 'var' with an explicit type.  2:26..2:32    "var s;"

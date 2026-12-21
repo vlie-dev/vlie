@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=721b58df9897803b compiler.err.cyclic.inheritance@2:1
+class A extends A {}
+//~^ J13001 self-extends
+
+## Diagnostics
+  (count: 1)
+J13001    CyclicInheritance                    Cyclic inheritance involving 'A'. Remove one edge so the supertype hierarchy is acyclic.  2:1..2:8      "class A"

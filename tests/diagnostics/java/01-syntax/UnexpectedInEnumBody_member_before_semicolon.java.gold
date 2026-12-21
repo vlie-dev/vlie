@@ -1,0 +1,13 @@
+## Source
+//! tests: J01038 member-before-semicolon
+//! verdict: javac 25.0.5 reject h=eb1a3beaee4ea69e compiler.err.enum.constant.expected@5:5
+enum Shapes {
+    SQUARE,
+    void draw() {}
+//  ^^^^ J01038 member-before-semicolon
+    ;
+}
+
+## Diagnostics
+  (count: 1)
+J01038    JUnexpectedInEnumBody                This token cannot appear directly in an enum body. Remove it or wrap it in a valid enum member.  5:5..5:9      "void"

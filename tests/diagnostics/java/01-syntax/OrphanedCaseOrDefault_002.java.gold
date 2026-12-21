@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8d6c08ae40ec7704 compiler.err.orphaned@2:29
+class Foo { void f(int x) { default: } }
+                         // ^^^^^^^ J01076 default-in-block
+
+## Diagnostics
+  (count: 1)
+J01076    JOrphanedCaseOrDefault               A 'case' or 'default' label appears outside a 'switch' block. Move it inside a 'switch' or remove it.  2:29..2:36    "default"

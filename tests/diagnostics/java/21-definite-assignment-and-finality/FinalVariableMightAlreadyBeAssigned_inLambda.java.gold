@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=2ece1828d64e48f4 compiler.err.var.might.already.be.assigned@5:30
+class Q {
+    void blank() {
+        final int y;
+        Runnable r = () -> { y = 2; };
+//                           ^^^^^ J21002 blank-final-assigned-in-lambda
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J21002    FinalVariableMightAlreadyBeAssigned  Variable 'y' might already have been assigned. A 'final' variable can be assigned only once.  5:30..5:35    "y = 2"

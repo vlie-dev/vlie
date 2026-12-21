@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8e33691888ae1d74 compiler.err.illegal.combination.of.modifiers@2:33
+class Foo { public private void f() {} }
+                // ^^^^^^^ J02009 two-access-modifiers
+
+## Diagnostics
+  (count: 1)
+J02009    JConflictingModifiers                These modifiers conflict (e.g. 'public' with 'private'). Keep only one of them.  2:20..2:27    "private"
+          reported  2:33

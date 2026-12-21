@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7d0b3bd0dfd3fac7 compiler.err.override.meth.doesnt.throw(compiler.misc.cant.override,-)@2:58
+class Base { void m() {} } class Sub extends Base { void m() throws java.io.IOException {} }
+                                                 // ^^^^^^ J13006 jdk-checked-exception
+
+## Diagnostics
+  (count: 1)
+J13006    OverrideThrowsBroaderChecked         Overridden method does not throw 'IOException'. An override may not add checked exceptions — remove it, or catch internally.  2:53..2:59    "void m"

@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b30b97818c636fa5 compiler.err.array.req.but.found@2:40
+class T { void f(String s) { char c = s[0]; } }
+                                   // ^^^^ J08004 reference-indexed
+
+## Diagnostics
+  (count: 1)
+J08004    ArrayRequired                        Array required, but 'String' found. Index an array type, or use an accessor method.  2:39..2:43    "s[0]"

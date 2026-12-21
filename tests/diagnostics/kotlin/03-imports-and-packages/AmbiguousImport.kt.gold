@@ -1,0 +1,14 @@
+## Source
+// ===== file: a.kt =====
+package a
+class C
+// ===== file: b.kt =====
+package a
+class C
+// ===== file: main.kt =====
+import a.C
+//~^ K03007
+
+## Diagnostics
+  (count: 1)
+K03007    KAmbiguousImport                     Ambiguous import: 'a.C' matches more than one declaration under this package and name. Rename one declaration, or remove the duplicate.  8:1..8:11     "import a.C"

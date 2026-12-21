@@ -1,0 +1,77 @@
+---
+id: SPC-1550
+artifact: spec
+status: live
+revised: 2026-12-19
+states: [REQ-5751, REQ-5752, REQ-5753, REQ-5754]
+---
+
+# Kotlin visibility and access diagnostics (theme 04)
+
+## Status
+
+| Field                | Value                                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented**                                                                                                                 |
+| Implemented codes    | **4** (`4 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K04001`–`K04004`                                                    |
+| Reserved codes       | **0**                                                                                                                           |
+| Emitting crates      | `vlie-analysis` (`semantic/kotlin/visibility.rs`), `vlie-infer` (`walk/resolve.rs`, `lib.rs`), `vlie-resolve` (`import_map.rs`) |
+
+All 4 descriptors are declared in `crates/vlie-common/src/diagnostics/kind.rs` with `LevelRule::Fixed(Severity::Error)` and `Counterpart::Kotlinc`. Every code has 3–5 gold fixtures under `tests/diagnostics/kotlin/04-visibility-and-access/`.
+
+## Scope
+
+Theme `04` (`visibility-and-access`) covers Kotlin access-control violations detected after a symbol resolves: declarations exposing a less-visible type (the `EXPOSED_*` family), inaccessible member or top-level references, writes to a property with an inaccessible setter, and references to an inaccessible type. The whole-catalog contract lives in `SPC-1500`.
+
+## Boundary
+
+- Every Kotlin visibility stage (`vlie-analysis` for `K04002` and `K04003`, and `vlie-infer` for `K04002` and `K04004`) follows a resolve-then-flag policy matching Java's `REQ-4306`: invisible members and types remain bound and unpoisoned rather than falling through to unresolved-reference errors, so hover and go-to-definition keep working at rejected sites. This policy holds unless keeping invisible candidates bound causes Kotlin overload resolution to pick an inaccessible overload over a visible candidate that `kotlinc` selects (producing wrong downstream types — compare Java's JLS §15.12.2.1 / `REQ-2326` accessibility filtering in `SPC-1100`), or `kotlinc` drops invisible candidates before resolution so its diagnostics diverge from `K04002`.
+- `K04001`, `K04002`, and `K04003` run as semantic analysis checks in `crates/vlie-analysis/src/semantic/kotlin/visibility.rs`.
+- `K04002` also emits from two additional stages:
+- `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `lib.rs`): `check_member_visible` (shared with Java `J04001`) reports inaccessible members of source top-level owners at resolved field accesses and calls (skipping `protected`), and the bare-name fallback reports private top-level functions and properties from other files.
+- `vlie-resolve` (`crates/vlie-resolve/src/import_map.rs`): `resolve_kotlin_named_import` reports named imports targeting private top-level declarations in another file.
+- `K04004` runs in the `vlie-infer` walk (`crates/vlie-infer/src/walk/resolve.rs`, `lib.rs`) for bare and qualified type references; it is the Kotlin counterpart of Java `J04006`.
+
+## Behaviour
+
+Every code in this theme has `Error` severity and is non-configurable.
+
+### K04001 ExposedVisibility
+
+- **Trigger**: `KotlinExposedVisibilityCheck` (`crates/vlie-analysis/src/semantic/kotlin/visibility.rs`) inspects header type positions of `KT_FUN_DECL`, `KT_PROPERTY_DECL`, `KT_CLASS_DECL`, `KT_OBJECT_DECL`, and `KT_TYPEALIAS_DECL` (including local declarations; checking return, parameter, property, receiver, primary-constructor parameter against the enclosing class's effective visibility, supertype, type-parameter bound, and `typealias` expansion positions, recursing into type arguments), resolves each named head via `cx.resolve_type_ref_at`, and reports when the referenced type is `Internal` or `Private` and strictly less visible than the declaration's effective visibility (the most restrictive of its own and enclosing declarations' visibilities) (`REQ-5751`). `Protected` type exposure is skipped.
+- **Message**: `"'{0}' exposes the {1} type '{2}', which is less visible than '{0}' itself. Widen '{2}', or reduce the visibility of '{0}'."`
+- **Emission**: Semantic analysis (`vlie-analysis`).
+- **Compiler ref**: `kotlinc` `EXPOSED_FUNCTION_RETURN_TYPE`, `EXPOSED_PROPERTY_TYPE`, `EXPOSED_PROPERTY_TYPE_IN_CONSTRUCTOR_ERROR`, `EXPOSED_PARAMETER_TYPE`, `EXPOSED_RECEIVER_TYPE`, `EXPOSED_SUPER_CLASS`, `EXPOSED_SUPER_INTERFACE`, `EXPOSED_TYPEALIAS_EXPANDED_TYPE`, `EXPOSED_TYPE_PARAMETER_BOUND`.
+
+### K04002 InvisibleReference
+
+- **Trigger**: A resolved member or top-level declaration is inaccessible from the use site (`REQ-5752`):
+- **Semantic analysis (`KotlinInvisibleReferenceCheck`)**: On a `KT_DOT_EXPR` whose receiver is a directly-typed parameter, explicitly-typed local, or `this` resolving to a source owner, `find_member` locates a unique source member and `read_decision` rejects `Private` outside the declaring class (or its nested classes) and `Protected`/`PackagePrivate` when no enclosing class is the owner or a subtype and all enclosing classes declare no supertypes. `Public` always passes. `Internal` checks the requesting compilation, every source set it refines and the direct friends of each, including the source sets those friends refine. Uncertain cases skip.
+- **Type inference (`vlie-infer`)**: `check_member_visible` rejects inaccessible members on resolved field accesses and calls (without flagging `protected`), and the bare-name fallback rejects calls or reads of private top-level declarations from another file (naming the declaring file, such as `'One.kt'`).
+- **Import map (`vlie-resolve`)**: `resolve_kotlin_named_import` rejects a named import when every matched source top-level declaration is `private` in another file.
+- When inference and semantic analysis report the same inaccessible member at the same token end, the combined diagnostics retain one `K04002` at the member name. A setter’s visibility is checked separately by `K04003`.
+- **Message**: `"Cannot access '{0}': it is {1} in '{2}'. Widen its visibility, or move the access into scope."`
+- **Emission**: Semantic analysis (`vlie-analysis`), type inference (`vlie-infer`), and import map (`vlie-resolve`).
+- **Compiler ref**: `kotlinc` `INVISIBLE_REFERENCE`.
+
+### K04003 InvisibleSetter
+
+- **Trigger**: `KotlinInvisibleSetterCheck` (`crates/vlie-analysis/src/semantic/kotlin/visibility.rs`) inspects plain `=` assignments (`KT_BINARY_EXPR` or `KT_ASSIGNMENT_STMT`) whose left-hand side is a `KT_DOT_EXPR` in the directly-typed receiver subset resolving to a readable property (`read_decision == ReadDecision::Visible`) whose effective setter visibility (`setter_visibility.unwrap_or(visibility)`) is `Private` and whose use site lies outside the declaring class (including subclasses) (`REQ-5753`). Unreadable properties report `K04002` instead, so the two never double-report. Compound assignments and `internal`/`protected` setters are skipped.
+- **Message**: `"Cannot assign to '{0}': its setter is private in '{1}'. Widen the setter visibility, or assign within '{1}'."`
+- **Emission**: Semantic analysis (`vlie-analysis`).
+- **Compiler ref**: `kotlinc` `INVISIBLE_SETTER`.
+
+### K04004 InaccessibleType
+
+- **Trigger**: A type reference resolves to a declaration whose own `Visibility` is rejected by `vlie_resolve::is_visible` (`REQ-5754`). Two sites call `report_inaccessible_type` (`crates/vlie-infer/src/walk/resolve.rs`): `resolve_name_as_type_id` for a bare single-segment name, and `kotlin_classify_qualifier` for each non-leading segment of a dotted qualifier, reporting at most once per reference.
+- **Message**: `"'{0}' has {1} access and cannot be used here. Widen its visibility, or reference it from within its declaring file."`
+- **Emission**: Type inference (`vlie-infer`, surfaced via `type_diagnostics`).
+- **Compiler ref**: `kotlinc` `INVISIBLE_REFERENCE` (type position).
+
+## Failure paths
+
+- `K04001`: the declaration remains usable and analysis continues across all header positions.
+- `K04002`: the resolved symbol binding is preserved without poisoning, so navigation and hover continue working at rejected sites.
+- `K04003`: property reads remain valid and only the assignment is flagged.
+- `K04004`: the reference keeps its resolved type without poisoning, so hover, navigation, and further member lookups continue.
+- Following `SPC-1500`'s sound-subset policy, every check in this theme prefers under-reporting over false positives on compiling Kotlin code: whenever a receiver type, member lookup, subtype relationship, or cross-module `internal` boundary is undecidable, the check skips the access. Widening coverage to skipped cases requires decidable backing models (classpath member tables, workspace module identity, constant evaluation, and HIR-level inference) that introduce zero false positives against `kotlinc`.

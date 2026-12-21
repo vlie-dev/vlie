@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=a4e3befe3303047b compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:22 compiler.err.not.stmt@2:25 compiler.err.illegal.start.of.type@2:34 compiler.err.not.stmt@2:39
+class C { void m() { Map<String, 456> x; } }
+                              // ^^^ J01060 number-as-later-type-argument
+//~^^ J06007
+
+## Diagnostics
+  (count: 2)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Map'. Import it, add the dependency, or correct the name.  2:22..2:25    "Map"
+J01060    JUnexpectedInTypeArgumentList        This token cannot appear in a type argument list. Provide valid type arguments inside '<' '>'.  2:34..2:37    "456"

@@ -1,0 +1,17 @@
+## Source
+// `plusAssign` takes no `Int`, so `n += 1` is `n = n.plus(1)`, which
+// reassigns the `val`.
+class Num {
+    operator fun plusAssign(s: String) {}
+    operator fun plus(n: Int): Num = this
+}
+
+fun mismatch() {
+    val n = Num()
+    n += 1
+ // ^ K21002
+}
+
+## Diagnostics
+  (count: 1)
+K21002    KValReassignment                     'n' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  10:5..10:11   "n += 1"

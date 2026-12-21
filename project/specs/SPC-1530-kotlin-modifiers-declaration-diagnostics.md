@@ -1,0 +1,129 @@
+---
+id: SPC-1530
+artifact: spec
+status: live
+revised: 2026-12-19
+states:
+  [
+    REQ-5651,
+    REQ-5652,
+    REQ-5653,
+    REQ-5654,
+    REQ-5655,
+    REQ-5656,
+    REQ-5657,
+    REQ-5658,
+    REQ-5659,
+    REQ-5660,
+    REQ-5661,
+    REQ-5662,
+    REQ-5663,
+    REQ-5664,
+    REQ-5665,
+    REQ-5666,
+    REQ-5667,
+    REQ-5668,
+    REQ-5669,
+    REQ-5670,
+    REQ-5671,
+    REQ-5672,
+    REQ-5673,
+    REQ-5674,
+    REQ-5675,
+    REQ-5676,
+    REQ-5677,
+    REQ-5678,
+    REQ-5679,
+    REQ-8450,
+  ]
+---
+
+# Kotlin modifiers and declaration-shape diagnostics (theme 02)
+
+## Status
+
+| Field                         | Value                                                                                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implemented codes (`kind.rs`) | **29** (`29 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K02001`–`K02029`                                                              |
+| Emitting crate                | `vlie-parser` (9 parser codes in `parser/kotlin/`; 20 syntax-analysis codes in `analysis/kotlin/{modifier.rs,property/mod.rs,function.rs}`) |
+
+All 29 descriptors are declared in `crates/vlie-common/src/diagnostics/kind.rs` with `LevelRule::Fixed(Severity::Error)` and `Counterpart::Kotlinc`.
+
+## Scope
+
+Theme `02` (`modifiers-and-declaration`) covers Kotlin declaration-shape and modifier errors: modifier legality, duplication, and conflicts; illegal or missing bodies; property and accessor shape; `const`, `lateinit`, and `abstract` placement; `vararg` arity; and misplaced `val`/`var` keywords. The whole-catalog contract lives in `SPC-1500`.
+
+## Boundary
+
+- The Kotlin parser (`crates/vlie-parser/src/parser/kotlin/`) emits nine codes (`K02001`–`K02008`, `K02024`). `syntax_diagnostics` includes them from the full parse. `parser_diagnostics` includes them for declarations parsed in diet mode.
+- Twenty codes (`K02009`–`K02023`, `K02025`–`K02029`) are emitted by syntax analysis (`crates/vlie-parser/src/analysis/kotlin/{modifier.rs,property/mod.rs,function.rs}`), walking the CST without mutating it. When two pipeline stages can detect the same Kotlin condition, one canonical card—ordinarily the earlier structural or syntax-analysis check—owns it and later stages stay silent so one root cause produces one diagnostic; redundant later-stage twin cards and detectors are omitted. Accordingly, `K02012` (`ValWithSetter`) and `K02025` (whose sole name is `InitializerRequiredForDestructuringDeclaration`) live solely in syntax analysis. Ownership shifts or splits only if a condition proves soundly detectable solely at a later stage in some shapes so the structural card misses real cases, or if cross-stage suppression cannot be kept consistent without a single root cause firing two codes.
+- Position-specific parser codes stay where their parser rule detects them: `K02001` is the function-type analogue of `K02009`; `K02003` and `K02006` are the function-type and `for`-header analogues of `K02011`; `K02004`, `K02007`, and `K02008` are parser-stage twins of `K02028`. To prevent double-reporting against parser-owned `K02004`, `K02007`, and `K02008`, `K02028` (`ValOrVarOnParameter`) stays strictly scoped to `KT_PARAM` inside a `KT_PARAM_LIST` owned by `KT_FUN_DECL` or `KT_SECONDARY_CONSTRUCTOR`.
+- Theme `02` defines no umbrella `AbstractDeclarationShape` code because `K02015`, `K02019`, `K02020`, and `K02022` already cover each distinct abstract-declaration violation and an umbrella would double-report (`REQ-7713`).
+- Theme `02` omits type-dependent property checks (`AccessorReturnType` and `ConstValInitializerError`) rather than approximating them structurally, because text-level approximations are unsound across Kotlin typealiases and imports (`REQ-7907`); those checks belong only where full Kotlin accessor/property type resolution and compile-time constant evaluation exist.
+- Java (`J`) and Kotlin (`K`) catalogs are separate (`SPC-0780`).
+
+## Behaviour
+
+Every code in this theme has `Error` severity and is non-configurable.
+
+### Parser codes
+
+| Code     | Name                           | Trigger                                                                                                                                                                                                                    | Message                                                                                                                                          |
+| -------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `K02001` | `DuplicateSuspendModifier`     | A second `suspend` modifier in a function type (`types/03_function_type.rs`) (`REQ-5651`)                                                                                                                                  | `"The 'suspend' modifier appears more than once in this function type. Remove the duplicate."`                                                   |
+| `K02002` | `FunTypeParamNoDefault`        | `=` after a function-type parameter type (`types/03_function_type.rs`) (`REQ-5652`)                                                                                                                                        | `"Function-type parameters cannot have default values. Remove '= <expr>' — defaults are only allowed in function declarations."`                 |
+| `K02003` | `ModifierNotAllowedInFunType`  | A modifier other than `suspend` on a function-type parameter (`types/03_function_type.rs`) (`REQ-5653`)                                                                                                                    | `"This modifier is not valid in a function-type parameter. Only 'suspend' applies to function types — remove the modifier."`                     |
+| `K02004` | `ValVarNotAllowedInFunType`    | `val` or `var` on a function-type parameter (`types/03_function_type.rs`) (`REQ-5654`)                                                                                                                                     | `"'val' and 'var' are not valid in function-type parameters, which are types only, e.g. '(Int, String) -> Boolean'. Remove the keyword."`        |
+| `K02005` | `CatchParamNoDefault`          | `=` after a `catch` parameter type (`expressions/08_try_expression.rs`) (`REQ-5655`)                                                                                                                                       | `"A catch-clause parameter cannot have a default value. Remove '= <expr>' — catch parameters only declare the exception variable and its type."` |
+| `K02006` | `ModifierNotAllowedInForParam` | A modifier before the loop variable in a `for` header (`statements/01_for_loop.rs`) (`REQ-5656`)                                                                                                                           | `"Modifiers are not allowed on a for-loop variable binding. Remove the modifier."`                                                               |
+| `K02007` | `ValVarNotAllowedInForParam`   | `val` or `var` before the loop variable in a `for` header (`statements/01_for_loop.rs`) (`REQ-5657`)                                                                                                                       | `"In a Kotlin 'for' loop the binding is implicit. Remove 'val'/'var': 'for (x in list)'."`                                                       |
+| `K02008` | `ValVarNotAllowedInCatchParam` | `val` or `var` before a `catch` parameter name (`expressions/08_try_expression.rs`) (`REQ-5658`)                                                                                                                           | `"Catch-clause parameters do not take 'val' or 'var'. Remove the keyword: 'catch (e: Exception)'."`                                              |
+| `K02024` | `ConcreteFunctionWithoutBody`  | In diet and full mode, `parse_fun_decl` finishes a named function that lacks a required body. Abstract, external, and expect functions and functions in an interface, expect, or external context are exempt (`REQ-5674`). | `"Add a function body '{ … }' or '= expr', or mark the function 'abstract' or 'external'."`                                                      |
+
+`K02024` corresponds to `kotlinc`'s `NON_ABSTRACT_FUNCTION_WITH_NO_BODY` for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
+
+### Syntax-analysis codes
+
+#### Modifier checks (`analysis/kotlin/modifier.rs`)
+
+- **`K02009` `DuplicateModifier`** (`REQ-5659`): `ModifierListCheck` on `KT_MODIFIER_LIST` maps each soft-keyword `IDENT` to `KtModifier` in a seen bitset and emits at the second occurrence. Message: `"This modifier appears more than once on this declaration. Remove the duplicate."`; `kotlinc` `REPEATED_MODIFIER`.
+- **`K02010` `ConflictingModifiers`** (`REQ-5660`): `conflicting_modifiers` flags any pair of `public`/`private`/`protected`/`internal`, `abstract` + `final`, or `open` + `final`, reporting the first conflict once per modifier list. Message: `"These modifiers are incompatible on the same declaration. Remove one of them."`; `kotlinc` `INCOMPATIBLE_MODIFIERS`.
+- **`K02011` `ModifierNotApplicable`** (`REQ-5661`): `modifier_not_applicable_to_kind` tests a modifier against the modifier list's parent kind: `const` and `lateinit` require `KT_PROPERTY_DECL`; `vararg` requires `KT_PARAM` or `KT_CLASS_PARAM`; `reified` requires `KT_TYPE_PARAM`; `tailrec`, `operator`, and `infix` require `KT_FUN_DECL`. Message: `"This modifier is not allowed on this declaration kind or in this position. Remove it."`; `kotlinc` `WRONG_MODIFIER_TARGET`.
+
+#### Property and destructuring checks (`analysis/kotlin/property/mod.rs`)
+
+`PropertyDeclCheck` visits each `KT_PROPERTY_DECL` and builds a `PropertySummary` of its tokens and child nodes:
+
+- **`K02012` `ValWithSetter`** (`REQ-5662`): `is_val` with non-empty `setter_ranges`, emitting once per `KT_SETTER`. Message: `"A 'val' property is read-only and cannot have a 'set' accessor. Change 'val' to 'var', or remove the setter."`; `kotlinc` `VAL_WITH_SETTER`.
+- **`K02013` `ConstWithoutInitializer`** (`REQ-5663`): `has_const` without a direct `EQ` child. Message: `"A 'const val' must have an initializer. Add '= <constant expression>'."`; `kotlinc` `CONST_VAL_WITHOUT_INITIALIZER`.
+- **`K02014` `ConstInWrongScope`** (`REQ-5664`): `has_const` while `SyntaxContext::kotlin_const_scope_valid` is `false` (valid at file root and inside plain or companion `KT_OBJECT_DECL`; invalid in classes, object literals, and functions). Message: `"'const val' is only allowed at the top level, in an 'object', or in a 'companion object'. Move the declaration, or use plain 'val'."`; `kotlinc` `CONST_VAL_NOT_TOP_LEVEL_OR_OBJECT`.
+- **`K02015` `AbstractPropertyWithInitializer`** (`REQ-5665`, `REQ-8450`): `has_abstract` with any of `has_initializer`, `has_delegate` (`KT_PROPERTY_DELEGATE`), `has_getter_body`, or `has_setter_body`. It reports zero false positives on the Kotlin compiler's `codegen/box` test data (`REQ-8450`). Message: `"An 'abstract' property cannot have an initializer, a delegate, or accessor bodies. Remove them, or drop 'abstract'."`; `kotlinc` `ABSTRACT_PROPERTY_WITH_INITIALIZER`, `ABSTRACT_PROPERTY_WITH_GETTER`, `ABSTRACT_PROPERTY_WITH_SETTER`.
+- **`K02016` `LateinitOnVal`** (`REQ-5666`): `has_lateinit` and `is_val`. Message: `"'lateinit' can only be applied to a 'var'. Change 'val' to 'var', or remove 'lateinit'."`; `kotlinc` `INAPPLICABLE_LATEINIT_MODIFIER`.
+- **`K02017` `LateinitWithInitializer`** (`REQ-5667`): `has_lateinit` and `has_initializer`. Message: `"A 'lateinit' property defers initialization and cannot have an initializer. Remove the initializer, or drop 'lateinit'."`; `kotlinc` `INAPPLICABLE_LATEINIT_MODIFIER`.
+- **`K02018` `GetterWithExplicitParameters`** (`REQ-5668`): A `KT_GETTER`'s `KT_PARAM_LIST` contains tokens other than parentheses and trivia. Message: `"A property getter never takes parameters — it is called implicitly when the property is read. Remove the parameter list."`; `kotlinc` `SYNTAX`.
+- **`K02019` `AbstractPropertyInNonAbstractClass`** (`REQ-5669`): `has_abstract` while `SyntaxContext::kotlin_abstract_or_interface_scope` is `false` (allowed in interfaces, `abstract`, `enum`, and `sealed` classes). Message: `"An 'abstract' property is only allowed in an 'abstract' class, interface, sealed class, or enum class. Make the enclosing class 'abstract', or give the property a body and initializer."`; `kotlinc` `ABSTRACT_PROPERTY_IN_NON_ABSTRACT_CLASS`.
+- **`K02025` `InitializerRequiredForDestructuringDeclaration`** (`REQ-5675`): `has_destructuring` (`KT_DESTRUCTURING_DECL`) without a direct `EQ` child (`KT_PROPERTY_DELEGATE` does not satisfy the requirement). Message: `"Add an '= expr' initializer; destructuring declarations cannot use 'by' delegation."`; `kotlinc` `INITIALIZER_REQUIRED_FOR_DESTRUCTURING_DECLARATION`.
+- **`K02026` `VariableWithNoTypeNoInitializer`** (`REQ-5676`): A non-destructuring `KT_PROPERTY_DECL` with no direct `COLON` type annotation, no direct `EQ` initializer, no `KT_PROPERTY_DELEGATE`, and no `KT_GETTER`. Message: `"A 'val' or 'var' needs either a declared type or an initializer. Add ': Type' or '= value'."`; `kotlinc` `VARIABLE_WITH_NO_TYPE_NO_INITIALIZER`, `PROPERTY_WITH_NO_TYPE_NO_INITIALIZER`.
+- **`K02027` `PropertyInitializerError`** (`REQ-5677`): A non-`abstract` property (`PropertyDeclCheck` in `property/mod.rs` guards `K02027` with `!summary.has_abstract`) with a direct `EQ` initializer whose nearest enclosing type declaration is an interface (`KT_CLASS_DECL` carrying `KT_INTERFACE_KW`). Explicitly `abstract` properties report `K02015` alone. Message: `"This property cannot have an initializer for its declaration shape (abstract, interface, no backing field, or an explicit 'field'). Remove the initializer, or change the declaration."`; `kotlinc` `PROPERTY_INITIALIZER_IN_INTERFACE`.
+
+#### Function and parameter checks (`analysis/kotlin/function.rs`)
+
+- **`K02020` `AbstractFunctionWithBody`** (`REQ-5670`): `FunDeclCheck` on `KT_FUN_DECL` finds `abstract` together with a `KT_BLOCK` or direct `EQ` expression body. Message: `"An 'abstract' function cannot have an implementation body. Remove the body, or drop 'abstract'."`; `kotlinc` `ABSTRACT_FUNCTION_WITH_BODY`.
+- **`K02021` `ExternalFunctionWithBody`** (`REQ-5671`): `FunDeclCheck` finds `external` together with a body other than `= definedExternally` (`body_is_defined_externally`). Message: `"An 'external' function's implementation is provided by the platform. Remove the body."`; `kotlinc` `EXTERNAL_DECLARATION_CANNOT_HAVE_BODY`.
+- **`K02022` `AbstractFunctionInNonAbstractClass`** (`REQ-5672`): `FunDeclCheck` finds `abstract` while `SyntaxContext::kotlin_abstract_or_interface_scope` is `false`. Message: `"An 'abstract' function is only allowed in an 'abstract' class, interface, sealed class, or enum class. Make the enclosing class 'abstract', or give the function a body."`; `kotlinc` `ABSTRACT_FUNCTION_IN_NON_ABSTRACT_CLASS`.
+- **`K02023` `MultipleVarargParameters`** (`REQ-5673`): On `KT_PARAM_LIST` and `KT_CLASS_PARAM_LIST`, records the first `vararg` parameter and flags each subsequent `vararg` parameter at its own range, across functions and primary/secondary constructors. Message: `"A function can have at most one 'vararg' parameter. Remove the extra 'vararg'."`; `kotlinc` `MULTIPLE_VARARG_PARAMETERS`.
+- **`K02028` `ValOrVarOnParameter`** (`REQ-5678`): `ValOrVarOnParameter` on `KT_PARAM` inside a `KT_PARAM_LIST` owned by `KT_FUN_DECL` or `KT_SECONDARY_CONSTRUCTOR` flags a direct `KT_VAL_KW` or `KT_VAR_KW` token. Message: `"'val'/'var' is not allowed on a function parameter. Remove the modifier (use a primary-constructor parameter to declare a property)."`; `kotlinc` `VAL_OR_VAR_ON_FUN_PARAMETER`, `VAL_OR_VAR_ON_SECONDARY_CONSTRUCTOR_PARAMETER`.
+- **`K02029` `InlineParameterModifierWithoutInline`** (`REQ-5679`): On `KT_PARAM` inside a `KT_PARAM_LIST` whose parent `KT_FUN_DECL` lacks `inline`, flags each `noinline` or `crossinline` modifier token (`KT_CONTEXT_RECEIVER_LIST` entries are excluded). Message: `"'noinline'/'crossinline' is only allowed on a parameter of an 'inline' function. Mark the function 'inline', or remove the modifier."`; `kotlinc` `ILLEGAL_INLINE_PARAMETER_MODIFIER`.
+
+### Conditions
+
+| Code     | Condition                | Trigger                                    |
+| -------- | ------------------------ | ------------------------------------------ |
+| `K02024` | `missing-member-body`    | A concrete member function has no body.    |
+| `K02024` | `missing-top-level-body` | A concrete top-level function has no body. |
+
+## Failure paths
+
+- **Parser codes**: `K02001` consumes the duplicate `suspend`; `K02002` and `K02005` parse and absorb `= expr`; `K02003`, `K02004`, `K02006`, `K02007`, and `K02008` wrap the offending keyword in an `ERROR` node via `error_and_bump_diagnostic` and continue; `K02024` wraps the missing-body site in an `ERROR` node so the declaration still lowers.
+- **Syntax-analysis codes**: every check emits and continues without mutating the CST; `K02009` keeps the first modifier occurrence as canonical; `K02010` reports at most one conflict per modifier list; `K02023` keeps the first `vararg` parameter as canonical.
+- **Downstream lowering**: `K02025` lowers each destructuring component's `Stmt::Let` with `initializer: None`; `K02026` lowers the binding with `TypeKind::Error` and no initializer; `K02027` lowers the property without the offending initializer; `K02028` lowers the parameter as a plain value parameter.

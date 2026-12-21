@@ -1,0 +1,17 @@
+## Source
+//! tests: J50001 unresolved-import
+//! verdict: javac 25.0.5 reject h=4672ebcdf3dae840 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@5:17
+// An import that doesn't resolve reports J03001 alone: removing it as
+// unused would hide the error.
+import java.util.Nope;
+//~^ J03001
+
+class Checks {
+    int count() {
+        return 0;
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J03001    UnresolvedImport                     Cannot resolve import 'java.util.Nope'. Check the name and spelling, add the dependency that provides it, or remove the import.  5:1..5:23     "import java.util.Nope;"

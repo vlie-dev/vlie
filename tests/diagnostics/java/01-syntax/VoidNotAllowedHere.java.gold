@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=56e7fef605e0b288 compiler.err.void.not.allowed.here@2:22
+class Foo { void foo(void x) {} }
+                  // ^^^^ J01072 void-parameter
+
+## Diagnostics
+  (count: 1)
+J01072    JVoidNotAllowedHere                  The type 'void' cannot be used in this position. Use a concrete type instead.  2:22..2:26    "void"

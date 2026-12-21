@@ -1,0 +1,17 @@
+## Source
+private interface Marker
+
+class Tagged : Marker
+            // ^^^^^^ K04001
+
+internal class ModuleOnly
+
+fun expose(m: ModuleOnly): ModuleOnly = m
+           // ^^^^^^^^^^ K04001
+                        // ^^^^^^^^^^ K04001
+
+## Diagnostics
+  (count: 3)
+K04001    KExposedVisibility                   'Tagged' exposes the supertype type 'Marker', which is less visible than 'Tagged' itself. Widen 'Marker', or reduce the visibility of 'Tagged'.  3:16..3:22    "Marker"
+K04001    KExposedVisibility                   'expose' exposes the parameter type 'ModuleOnly', which is less visible than 'expose' itself. Widen 'ModuleOnly', or reduce the visibility of 'expose'.  8:15..8:25    "ModuleOnly"
+K04001    KExposedVisibility                   'expose' exposes the return type 'ModuleOnly', which is less visible than 'expose' itself. Widen 'ModuleOnly', or reduce the visibility of 'expose'.  8:28..8:38    "ModuleOnly"

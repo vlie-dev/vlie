@@ -1,0 +1,288 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Kotlin options and directed source-set visibility for a compilation view.
+
+use std::sync::Arc;
+
+use rustc_hash::FxHashSet;
+use smol_str::SmolStr;
+use vlie_common::{FileId, KotlinFeatures, KotlinVersion, TargetPlatform};
+
+use crate::Db;
+
+/// A compiler plugin identifier or artifact and the options directed to it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct KotlinPluginConfig {
+    /// Plugin id or classpath entry.
+    pub id: SmolStr,
+    /// Ordered option assignments, retaining repetitions.
+    pub options: Vec<SmolStr>,
+}
+
+/// The effective invocation captured by the build for one source set.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct KotlincOptions {
+    /// Kotlin language version.
+    pub language_version: Option<KotlinVersion>,
+    /// Available Kotlin API version.
+    pub api_version: Option<KotlinVersion>,
+    /// Target bytecode version.
+    pub jvm_target: Option<SmolStr>,
+    /// Kotlin module name for JVM mangling.
+    pub module_name: Option<SmolStr>,
+    /// Opted-in marker annotations.
+    pub opt_in: Vec<SmolStr>,
+    /// Interface default method mode.
+    pub jvm_default: Option<SmolStr>,
+    /// Explicit API checking mode.
+    pub explicit_api: Option<SmolStr>,
+    /// Whether progressive behavior is enabled.
+    pub progressive: bool,
+    /// Whether named context parameters are opted in.
+    pub context_parameters: bool,
+    /// Java nullability migration policy.
+    pub jsr305: Vec<SmolStr>,
+    /// Archives or output directories granted internal access by kotlinc.
+    pub friend_paths: Vec<std::path::PathBuf>,
+    /// Effective feature switches.
+    pub language_features: KotlinFeatures,
+    /// Compiler plugins and options.
+    pub plugins: Vec<KotlinPluginConfig>,
+    /// Original argument vector including unknown switches.
+    pub raw_args: Vec<String>,
+}
+
+impl KotlincOptions {
+    /// Parse split and inline arguments without executing compiler plugins.
+    pub fn parse(args: &[String]) -> Self {
+        let language_features = KotlinFeatures::from_compiler_args(args);
+        let mut result = Self {
+            raw_args: args.to_vec(),
+            language_features,
+            context_parameters: language_features.explicitly_enabled("ContextParameters"),
+            ..Self::default()
+        };
+        let mut words = args.iter().map(String::as_str).peekable();
+        while let Some(word) = words.next() {
+            let (flag, inline) = word
+                .split_once('=')
+                .map_or((word, None), |(f, v)| (f, Some(v)));
+            let mut value = || inline.or_else(|| words.next_if(|v| !v.starts_with('-')));
+            match flag {
+                "-language-version" => {
+                    result.language_version = value().and_then(KotlinVersion::of_release);
+                }
+                "-api-version" => result.api_version = value().and_then(KotlinVersion::of_release),
+                "-module-name" => result.module_name = value().map(Into::into),
+                "-jvm-target" => result.jvm_target = value().map(Into::into),
+                "-Xjvm-default" | "-jvm-default" => result.jvm_default = value().map(Into::into),
+                "-Xexplicit-api" => result.explicit_api = Some(inline.unwrap_or("strict").into()),
+                "-progressive" => result.progressive = true,
+                "-Xjsr305" => result.jsr305.extend(value().map(SmolStr::new)),
+                "-Xfriend-paths" => {
+                    if let Some(paths) = value() {
+                        result.friend_paths.extend(
+                            paths
+                                .split(',')
+                                .filter(|p| !p.is_empty())
+                                .map(std::path::PathBuf::from),
+                        );
+                    }
+                }
+                "-opt-in" | "-Xopt-in" => result.opt_in.extend(
+                    value()
+                        .into_iter()
+                        .flat_map(|v| v.split(','))
+                        .map(SmolStr::new),
+                ),
+                "-Xplugin" => {
+                    for path in value().into_iter().flat_map(|v| v.split(',')) {
+                        result.plugin(path);
+                    }
+                }
+                "-P" => {
+                    if let Some((id, option)) = value()
+                        .and_then(|s| s.strip_prefix("plugin:"))
+                        .and_then(|s| s.split_once(':'))
+                    {
+                        result.plugin(id).options.push(option.into());
+                    }
+                }
+                _ => {}
+            }
+        }
+        result
+    }
+
+    /// Include a compiler plugin enabled directly by a build tool.
+    pub fn activate_plugin(&mut self, id: &str) {
+        self.plugin(id);
+    }
+
+    fn plugin(&mut self, id: &str) -> &mut KotlinPluginConfig {
+        let i = self
+            .plugins
+            .iter()
+            .position(|p| p.id == id)
+            .unwrap_or_else(|| {
+                self.plugins.push(KotlinPluginConfig {
+                    id: id.into(),
+                    options: Vec::new(),
+                });
+                self.plugins.len() - 1
+            });
+        &mut self.plugins[i]
+    }
+}
+
+/// Kotlin invocation of the file's own compilation.
+pub fn kotlinc_options_of(db: &dyn Db, file: FileId) -> Option<Arc<KotlincOptions>> {
+    let table = db.file_compilations()?;
+    compilation_options(db, table, file)
+}
+
+#[salsa::tracked(returns(clone))]
+fn compilation_options(
+    db: &dyn Db,
+    table: crate::FileCompilations,
+    file: FileId,
+) -> Option<Arc<KotlincOptions>> {
+    table
+        .compilations(db)
+        .get(table.by_file(db).get(&file)?)?
+        .kotlinc
+        .clone()
+}
+
+/// Unassigned sources follow the conventional JVM defaults.
+pub fn target_platform_of(db: &dyn Db, file: FileId) -> TargetPlatform {
+    db.file_compilations()
+        .and_then(|table| {
+            table
+                .compilations(db)
+                .get(table.by_file(db).get(&file)?)
+                .map(|c| c.target_platform)
+        })
+        .unwrap_or_default()
+}
+
+/// A compilation inherits the direct friends of every source set it refines.
+/// An ordinary dependency or a friend's friend confers no such access.
+pub fn can_read_internal(db: &dyn Db, from: FileId, owner: FileId) -> bool {
+    if let Some(table) = db.file_compilations()
+        && let (Some(from), Some(owner)) =
+            (table.by_file(db).get(&from), table.by_file(db).get(&owner))
+    {
+        return can_read_internal_from(db, from, owner);
+    }
+    db.module_assignments()
+        .is_none_or(|modules| modules.module_of(db, from) == modules.module_of(db, owner))
+}
+
+/// Check internal access when the requester is a classpath view without a file.
+pub fn can_read_internal_from(
+    db: &dyn Db,
+    from: &crate::CompilationId,
+    owner: &crate::CompilationId,
+) -> bool {
+    let Some(table) = db.file_compilations() else {
+        return from == owner;
+    };
+    let graph = table.compilations(db);
+    // A friend grants its refined declarations, but not its own friends.
+    let mut pending = vec![(from, true)];
+    let mut seen = FxHashSet::default();
+    while let Some((id, follow_friends)) = pending.pop() {
+        if id == owner {
+            return true;
+        }
+        if seen.insert((id, follow_friends))
+            && let Some(c) = graph.get(id)
+        {
+            if follow_friends {
+                pending.extend(c.friend_compilations.iter().map(|friend| (friend, false)));
+            }
+            pending.extend(
+                c.kmp_depends_on
+                    .iter()
+                    .map(|parent| (parent, follow_friends)),
+            );
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replacing_an_invocation_invalidates_features_without_a_source_edit() {
+        use salsa::Setter;
+        use std::collections::BTreeMap;
+        let mut fixture = crate::TestDb::new();
+        let (_, file) = fixture.add_kotlin("context(c: String) fun read() = c");
+        fixture.seal_workspace();
+        let id = crate::CompilationId {
+            module: "app".into(),
+            name: "main".into(),
+        };
+        let invocation = |args: &[String]| {
+            BTreeMap::from([(
+                id.clone(),
+                crate::Compilation {
+                    kotlinc: Some(Arc::new(KotlincOptions::parse(args))),
+                    ..Default::default()
+                },
+            )])
+        };
+        let table =
+            crate::FileCompilations::builder(BTreeMap::from([(file, id.clone())]), invocation(&[]))
+                .new(fixture.db());
+        fixture.db_mut().set_file_compilations(table);
+        let enabled = |db: &dyn Db| {
+            crate::resolve_target_versions(db, file)
+                .kotlin_features
+                .explicitly_enabled("ContextParameters")
+        };
+        assert!(!enabled(fixture.db()));
+        table
+            .set_compilations(fixture.db_mut())
+            .to(invocation(&["-Xcontext-parameters".into()]));
+        assert!(enabled(fixture.db()));
+    }
+
+    #[test]
+    fn friend_archives_are_separate_from_ordinary_dependencies() {
+        let options = KotlincOptions::parse(&["-Xfriend-paths=lib.jar,classes".into()]);
+        assert_eq!(
+            options.friend_paths,
+            [std::path::PathBuf::from("lib.jar"), "classes".into()]
+        );
+    }
+
+    #[test]
+    fn compiler_plugins_keep_their_own_arguments() {
+        let options = KotlincOptions::parse(&[
+            "-language-version".into(),
+            "2.2".into(),
+            "-Xcontext-parameters".into(),
+            "-P".into(),
+            "plugin:compose:key=a=b".into(),
+            "-Xjsr305=strict".into(),
+            "-Xjsr305=@org.example.A:ignore".into(),
+            "-Xjsr305=under-migration:warn".into(),
+        ]);
+        assert_eq!(
+            options.jsr305,
+            ["strict", "@org.example.A:ignore", "under-migration:warn"]
+        );
+        assert_eq!(options.language_version, Some(KotlinVersion::V2_2));
+        assert!(options.context_parameters);
+        assert_eq!(options.plugins[0].options, ["key=a=b"]);
+        let java = crate::JavacOptions::parse(&["-Xplugin:ErrorProne -Xep:NullAway:ERROR".into()]);
+        assert_eq!(java.plugins[0].name, "ErrorProne");
+        assert_eq!(java.plugins[0].args, ["-Xep:NullAway:ERROR"]);
+    }
+}

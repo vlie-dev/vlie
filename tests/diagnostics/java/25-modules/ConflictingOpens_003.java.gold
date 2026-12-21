@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7ae893dc31fe489f compiler.err.module.decl.sb.in.module-info.java@2:1 compiler.warn.module.not.found@2:29 compiler.err.conflicting.opens@2:42 compiler.warn.module.not.found@2:50
+module x { opens com.foo to m1; opens com.foo to m2; }
+                             // ^^^^^^^^^^^^^^^^^^^^ J25005 qualified-to-different-targets
+//~^^ J25033 module-declaration-in-another-file
+//~^^^ J25034
+//~^^^^ J25034
+
+## Diagnostics
+  (count: 4)
+J25033    ModuleDeclarationOutsideModuleInfo   A module declaration belongs in a file named 'module-info.java'. Move it there.  2:1..2:7      "module"
+J25034    QualifiedTargetModuleNotFound        Target module 'm1' not found, so this qualified directive grants it nothing. Add the module, or correct its name.  2:29..2:31    "m1"
+J25005    ConflictingOpens                     Package 'com.foo' is opened more than once. Merge the 'opens' directives.  2:33..2:53    "opens com.foo to m2;"
+J25034    QualifiedTargetModuleNotFound        Target module 'm2' not found, so this qualified directive grants it nothing. Add the module, or correct its name.  2:50..2:52    "m2"

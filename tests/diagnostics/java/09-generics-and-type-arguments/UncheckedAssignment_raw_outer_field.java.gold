@@ -1,0 +1,35 @@
+## Source
+//! tests: J09011 field-of-raw-outer
+//! xlint: unchecked
+//! verdict: javac 25.0.5 accept h=e726281754450842 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@15:33 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@23:33 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@25:45
+import java.util.List;
+
+class Out<T> {
+    class Inn {
+        List<T> items;
+    }
+}
+
+@SuppressWarnings("rawtypes")
+class TopSub extends Out {
+    void run(Inn inn) {
+        List<String> items = inn.items;
+        //~^ J09011 field-of-raw-outer
+    }
+}
+
+@SuppressWarnings("rawtypes")
+class Calls {
+    void run(Out.Inn inn, Out out) {
+        List<String> items = inn.items;
+        //~^ J09011 field-of-raw-outer
+        List<String> created = out.new Inn().items;
+        //~^ J09011 field-of-raw-outer
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  15:33..15:34  "."
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  23:33..23:34  "."
+J09011    UncheckedAssignment                  This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments.  25:45..25:46  "."

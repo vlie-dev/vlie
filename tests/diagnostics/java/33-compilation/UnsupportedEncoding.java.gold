@@ -1,0 +1,13 @@
+## Source
+//! tests: J33001 unknown-encoding-name
+//! options: -encoding UNSUPPORTED
+//! compilation: J33001
+//! verdict: javac 25.0.5 reject h=804b3a525b9ab222 compiler.err.unsupported.encoding@0:0
+class UnsupportedEncoding {
+}
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33001 The compiler option '-encoding UNSUPPORTED' names a character set the Java platform doesn't support, so javac reads no source file of this module. Name a supported encoding, such as UTF-8.

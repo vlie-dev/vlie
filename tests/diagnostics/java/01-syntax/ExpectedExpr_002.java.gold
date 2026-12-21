@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=cdde2b920b2258a1 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@2:35 compiler.err.illegal.start.of.expr@2:37
+class Foo { void bar() { return 1 + ; } }
+                                 // ^ J01008 missing-right-operand
+//~^^ J20005
+
+## Diagnostics
+  (count: 2)
+J20005    UnexpectedReturnValue                Unexpected return value — a 'void' method cannot return a value. Use 'return;', or change the return type.  2:26..2:38    "return 1 + ;"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  2:37..2:38    ";"

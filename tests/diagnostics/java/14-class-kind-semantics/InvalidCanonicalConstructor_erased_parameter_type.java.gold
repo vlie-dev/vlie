@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=985eb2e2dcc4c317 compiler.err.invalid.canonical.constructor.in.record(compiler.misc.canonical,-)@6:23
+import java.util.List;
+
+@SuppressWarnings({"unchecked", "rawtypes"})
+record Names(List<String> names) {
+    public Names(List names) {
+//~^ J14012 parameter-type-erases-to-component-type
+        this.names = names;
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J14012    InvalidCanonicalConstructor          Invalid canonical constructor: its parameter types must be exactly the components' types. Fix the constructor, or give it other parameter types to make it non-canonical.  6:18..6:28    "List names"

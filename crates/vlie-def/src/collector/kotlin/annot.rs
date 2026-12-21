@@ -1,0 +1,397 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Kotlin annotation extraction.
+
+use rowan::NodeOrToken;
+use vlie_common::SyntaxKind;
+use vlie_parser::AstNode;
+use vlie_parser::SyntaxNode;
+use vlie_parser::ast::kotlin::{KtAnnotation, KtValueArgList};
+
+use crate::collector::{Annotation, AnnotationArgument, Name, child_node, types};
+
+pub(super) fn is_file_target(annotation: &SyntaxNode) -> bool {
+    let mut found_file = false;
+    for child in annotation.children_with_tokens() {
+        match child {
+            NodeOrToken::Token(t) => match t.kind() {
+                SyntaxKind::IDENT if t.text() == "file" => found_file = true,
+                SyntaxKind::COLON if found_file => return true,
+                SyntaxKind::AT => {}
+                _ => {}
+            },
+            NodeOrToken::Node(_) => {}
+        }
+    }
+    false
+}
+
+/// The use-site target of a `KT_ANNOTATION`: the identifier written before
+/// its colon, such as `get` in `@get:JvmName("title")`.
+fn use_site_target(annotation: &SyntaxNode) -> Option<Name> {
+    let mut target = None;
+    for child in annotation.children_with_tokens() {
+        match child {
+            NodeOrToken::Token(t) => match t.kind() {
+                SyntaxKind::AT => {}
+                SyntaxKind::IDENT if target.is_none() => target = Some(Name::new(t.text())),
+                SyntaxKind::COLON => return target,
+                kind if kind.is_trivia() => {}
+                _ => return None,
+            },
+            NodeOrToken::Node(_) => return None,
+        }
+    }
+    None
+}
+
+pub(in crate::collector) fn kt_annotation_entries(annotation: &SyntaxNode) -> Vec<Annotation> {
+    let use_site = use_site_target(annotation);
+    let mut entries = kt_annotation_entries_untargeted(annotation);
+    for entry in &mut entries {
+        entry.use_site = use_site.clone();
+    }
+    entries
+}
+
+fn kt_annotation_entries_untargeted(annotation: &SyntaxNode) -> Vec<Annotation> {
+    // Preferred shape: explicit KT_ANNOTATION_ENTRY children (one per annotation).
+    if let Some(typed) = KtAnnotation::cast(annotation.clone()) {
+        let entries: Vec<Annotation> = typed
+            .annotation_entries()
+            .filter_map(|n| kt_annotation_entry(n.syntax()))
+            .collect();
+        if !entries.is_empty() {
+            return entries;
+        }
+    }
+
+    // Flat shape: the KT_ANNOTATION node itself carries one annotation's KT_NAME_REF
+    // name segments (qualified joined by DOT) and argument list.
+    if let Some(entry) = kt_annotation_entry(annotation) {
+        return vec![entry];
+    }
+
+    let mut tokens: Vec<Name> = Vec::new();
+    let mut paren_depth = 0u32;
+    let mut after_at = false;
+    let mut saw_colon = false;
+
+    for child in annotation.children_with_tokens() {
+        if let NodeOrToken::Token(t) = child {
+            match t.kind() {
+                SyntaxKind::AT => {
+                    after_at = true;
+                }
+                SyntaxKind::COLON => {
+                    saw_colon = true;
+                }
+                SyntaxKind::L_PAREN => {
+                    paren_depth += 1;
+                }
+                SyntaxKind::R_PAREN => {
+                    paren_depth = paren_depth.saturating_sub(1);
+                }
+                SyntaxKind::IDENT => {
+                    let text = t.text();
+                    if after_at && !saw_colon && text == "file" {
+                        continue;
+                    }
+                    if paren_depth == 0 && saw_colon {
+                        tokens.push(Name::new(text));
+                    }
+                }
+                SyntaxKind::DOT => {}
+                _ => {}
+            }
+        }
+    }
+
+    let Some(name) = tokens.pop() else {
+        return Vec::new();
+    };
+    let qualifier = if tokens.is_empty() {
+        None
+    } else {
+        Some(tokens.into_boxed_slice())
+    };
+
+    vec![Annotation {
+        name,
+        qualifier,
+        arguments: Box::new([]),
+        use_site: None,
+    }]
+}
+
+pub(super) fn kt_annotation_entry(node: &SyntaxNode) -> Option<Annotation> {
+    let (qualifier, name) = if let Some(type_ref) = node
+        .children()
+        .find(|c| c.kind() == SyntaxKind::KT_USER_TYPE)
+    {
+        kt_user_type_name(&type_ref)?
+    } else if node.kind() == SyntaxKind::KT_CALL_EXPR {
+        let callee = node.first_child()?;
+        if !matches!(
+            callee.kind(),
+            SyntaxKind::KT_NAME_EXPR | SyntaxKind::KT_DOT_EXPR
+        ) {
+            return None;
+        }
+        let mut path: Vec<_> = callee
+            .descendants_with_tokens()
+            .filter_map(|element| element.into_token())
+            .filter(|t| t.kind() == SyntaxKind::IDENT)
+            .map(|t| Name::new(t.text()))
+            .collect();
+        let name = path.pop()?;
+        (path, name)
+    } else if node.children().any(|c| c.kind() == SyntaxKind::KT_NAME_REF) {
+        // Qualified annotation name: collect every KT_NAME_REF segment; the last is the
+        // simple name, the rest form the qualifier.
+        let mut segments: Vec<Name> = node
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::KT_NAME_REF)
+            .filter_map(|name_ref| {
+                name_ref
+                    .children_with_tokens()
+                    .filter_map(|c| c.into_token())
+                    .find(|t| t.kind() == SyntaxKind::IDENT)
+                    .map(|t| Name::new(t.text()))
+            })
+            .collect();
+        let name = segments.pop()?;
+        (segments, name)
+    } else {
+        // Type annotations have flat identifier tokens, while declarations
+        // normally wrap each segment in a name-reference node.
+        let mut segments = Vec::new();
+        for token in node.children_with_tokens().filter_map(|c| c.into_token()) {
+            match token.kind() {
+                SyntaxKind::IDENT => segments.push(Name::new(token.text())),
+                SyntaxKind::COLON => segments.clear(),
+                SyntaxKind::L_BRACKET => return None,
+                _ => {}
+            }
+        }
+        let name = segments.pop()?;
+        (segments, name)
+    };
+    let arguments = node
+        .children()
+        .find(|c| c.kind() == SyntaxKind::KT_VALUE_ARG_LIST)
+        .and_then(KtValueArgList::cast)
+        .map(|args| {
+            args.value_args()
+                .map(|arg| kt_argument(arg.syntax()))
+                .collect::<Vec<_>>()
+                .into_boxed_slice()
+        })
+        .unwrap_or_default();
+    let qualifier_box = if qualifier.is_empty() {
+        None
+    } else {
+        Some(qualifier.into_boxed_slice())
+    };
+    Some(Annotation {
+        name,
+        qualifier: qualifier_box,
+        arguments,
+        use_site: None,
+    })
+}
+
+fn kt_argument(arg: &SyntaxNode) -> AnnotationArgument {
+    let name = kt_value_arg_name(arg);
+    let value = if arg.kind() == SyntaxKind::KT_VALUE_ARG {
+        arg.children().last().unwrap_or_else(|| arg.clone())
+    } else {
+        arg.clone()
+    };
+    let boolean = (value.kind() == SyntaxKind::KT_LITERAL_EXPR)
+        .then(|| value.text().to_string().trim().parse::<bool>().ok())
+        .flatten();
+    let mut annotation = (value.kind() == SyntaxKind::KT_CALL_EXPR)
+        .then(|| kt_annotation_entry(&value).map(Box::new))
+        .flatten();
+    let elements = if value.kind() == SyntaxKind::KT_COLLECTION_LITERAL_EXPR {
+        Some(value.children().map(|n| kt_argument(&n)).collect())
+    } else if annotation.as_ref().is_some_and(|a| {
+        matches!(
+            a.name.as_str(),
+            "arrayOf"
+                | "booleanArrayOf"
+                | "byteArrayOf"
+                | "charArrayOf"
+                | "shortArrayOf"
+                | "intArrayOf"
+                | "longArrayOf"
+                | "floatArrayOf"
+                | "doubleArrayOf"
+                | "ubyteArrayOf"
+                | "ushortArrayOf"
+                | "uintArrayOf"
+                | "ulongArrayOf"
+        )
+    }) {
+        annotation.take().map(|a| a.arguments)
+    } else {
+        None
+    };
+    AnnotationArgument {
+        name,
+        boolean,
+        elements,
+        annotation,
+        number: crate::collector::constants::number(&value),
+        class_literal: kt_class_literal_target(arg),
+        enum_constant: kt_enum_constant_target(arg),
+        string_value: kt_string_value(&value),
+    }
+}
+
+fn kt_string_value(value: &SyntaxNode) -> Option<smol_str::SmolStr> {
+    if value.kind() != SyntaxKind::KT_STRING_TEMPLATE_EXPR {
+        return None;
+    }
+    let mut raw = false;
+    let mut text = String::new();
+    for token in value
+        .descendants_with_tokens()
+        .filter_map(|c| c.into_token())
+    {
+        match token.kind() {
+            kind if kind.is_trivia() => {}
+            SyntaxKind::STRING_TEMPLATE_START => raw = token.text() == "\"\"\"",
+            SyntaxKind::STRING_TEMPLATE_PART => text.push_str(token.text()),
+            SyntaxKind::STRING_TEMPLATE_END => {}
+            _ => return None,
+        }
+    }
+    if raw {
+        Some(text.into())
+    } else {
+        crate::collector::constants::unescape(&text, false)
+    }
+}
+
+pub(super) fn kt_value_arg_name(arg: &SyntaxNode) -> Option<Name> {
+    // The argument label is wrapped in KT_NAME_REF, followed by `=`. Find that
+    // wrapper as the first child node and read the IDENT it contains.
+    let mut children = arg.children_with_tokens().filter(|c| !c.kind().is_trivia());
+    let first = children.next()?;
+    let NodeOrToken::Node(label) = first else {
+        return None;
+    };
+    if label.kind() != SyntaxKind::KT_NAME_REF {
+        return None;
+    }
+    // Confirm the `=` follows the label (named-argument syntax, not a bare expr).
+    let has_eq =
+        matches!(children.next(), Some(NodeOrToken::Token(t)) if t.kind() == SyntaxKind::EQ);
+    if !has_eq {
+        return None;
+    }
+    let ident = label
+        .children_with_tokens()
+        .filter_map(|c| c.into_token())
+        .find(|t| t.kind() == SyntaxKind::IDENT)?;
+    Some(Name::new(ident.text()))
+}
+
+/// If the value of annotation argument `arg` is a class-literal expression
+/// (`Foo::class`, `a.b.Foo::class`), the referenced type's written name segments
+/// (qualifier segments first, simple name last). The expression is a
+/// `KT_CALLABLE_REF` carrying a `class` keyword (`KT_CLASS_KW`); the receiver's
+/// `KT_NAME_REF` segments — in source order — are the class path. Returns `None`
+/// for any other argument shape (a named-argument label is a bare `KT_NAME_REF`,
+/// not a callable reference, so it is never mistaken for a class literal).
+pub(super) fn kt_class_literal_target(arg: &SyntaxNode) -> Option<Box<[Name]>> {
+    let callable_ref = std::iter::once(arg.clone())
+        .chain(arg.children())
+        .find(|c| c.kind() == SyntaxKind::KT_CALLABLE_REF)?;
+    let has_class_kw = callable_ref
+        .children_with_tokens()
+        .filter_map(|c| c.into_token())
+        .any(|t| t.kind() == SyntaxKind::KT_CLASS_KW);
+    if !has_class_kw {
+        return None;
+    }
+    let segments: Vec<Name> = callable_ref
+        .descendants()
+        .filter(|d| d.kind() == SyntaxKind::KT_NAME_REF)
+        .filter_map(|name_ref| {
+            name_ref
+                .children_with_tokens()
+                .filter_map(|c| c.into_token())
+                .find(|t| t.kind() == SyntaxKind::IDENT)
+                .map(|t| Name::new(t.text()))
+        })
+        .collect();
+    if segments.is_empty() {
+        return None;
+    }
+    Some(segments.into_boxed_slice())
+}
+
+/// If the value of annotation argument `arg` is a bare or dotted reference
+/// expression that is not a class literal (e.g. `RequiresOptIn.Level.ERROR`,
+/// `Level.ERROR`, `ERROR`), its last identifier segment (`"ERROR"`). `None` for
+/// a class-literal argument (mutually exclusive with
+/// [`kt_class_literal_target`]) or any shape other than a pure dotted-name
+/// reference — a call, a string/number literal, a collection literal, and so
+/// on all disqualify the argument, since only a token stream made solely of
+/// identifiers, dots, and (for a named argument) the label's `=` can be a bare
+/// reference expression. This conservative shape check means the field is
+/// `None` (never a wrong guess) whenever the value isn't unambiguously a
+/// dotted name.
+pub(super) fn kt_enum_constant_target(arg: &SyntaxNode) -> Option<Name> {
+    if kt_class_literal_target(arg).is_some() {
+        return None;
+    }
+    let mut idents: Vec<Name> = Vec::new();
+    for token in arg.descendants_with_tokens().filter_map(|c| c.into_token()) {
+        if token.kind().is_trivia() {
+            continue;
+        }
+        match token.kind() {
+            SyntaxKind::IDENT => idents.push(Name::new(token.text())),
+            SyntaxKind::DOT | SyntaxKind::EQ => {}
+            _ => return None,
+        }
+    }
+    idents.pop()
+}
+
+pub(super) fn kt_user_type_name(node: &SyntaxNode) -> Option<(Vec<Name>, Name)> {
+    let mut segments: Vec<Name> = Vec::new();
+    collect_kt_user_type_segments(node, &mut segments);
+    let name = segments.pop()?;
+    Some((segments, name))
+}
+
+pub(super) fn collect_kt_user_type_segments(node: &SyntaxNode, out: &mut Vec<Name>) {
+    for child in node.children() {
+        match child.kind() {
+            SyntaxKind::KT_USER_TYPE => collect_kt_user_type_segments(&child, out),
+            SyntaxKind::KT_NAME_REF => {
+                if let Some(t) = types::ident_text(&child) {
+                    out.push(Name::new(t));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub(in crate::collector) fn kt_annotations(node: &SyntaxNode) -> Box<[Annotation]> {
+    let Some(ml) = child_node(node, SyntaxKind::KT_MODIFIER_LIST) else {
+        return Box::new([]);
+    };
+    ml.children()
+        .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION)
+        .flat_map(|ann| kt_annotation_entries(&ann))
+        .collect::<Vec<_>>()
+        .into_boxed_slice()
+}

@@ -1,0 +1,87 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! J15016 — MissingDeprecatedAnnotation
+
+use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
+
+use crate::analysis::{ParentMap, SyntaxCheck};
+use crate::ast::java::modifier_annotations;
+use crate::doc_comment::deprecated_by_doc_comment;
+use crate::parser::{AstNode, SyntaxNode};
+
+use super::modifier::declaration_anchor;
+
+/// A declaration whose doc comment carries the `@deprecated` block tag but
+/// which has no `@Deprecated` annotation, the warning javac reports in its
+/// `dep-ann` category (JLS 9.6.4.6).
+pub(super) struct MissingDeprecatedAnnotation;
+
+impl SyntaxCheck for MissingDeprecatedAnnotation {
+    fn codes(&self) -> &'static [DiagnosticKind] {
+        &[DiagnosticKind::JMissingDeprecatedAnnotation]
+    }
+
+    fn name(&self) -> &'static str {
+        "JavaMissingDeprecatedAnnotation"
+    }
+
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Java]
+    }
+
+    fn visit(
+        &self,
+        node: &SyntaxNode,
+        _parent_map: &ParentMap,
+        _file: FileId,
+        _language: Language,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        vlie_common::counters::record_check(DiagnosticKind::JMissingDeprecatedAnnotation);
+        if !deprecated_by_doc_comment(node) || annotated_deprecated(node) {
+            return;
+        }
+        if node.kind() == SyntaxKind::FIELD_DECL {
+            // Each variable a field declaration declares is deprecated on its own.
+            for declarator in node
+                .children()
+                .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
+            {
+                if let Some(name) = declaration_anchor(&declarator) {
+                    out.push(Diagnostic::new(
+                        DiagnosticKind::JMissingDeprecatedAnnotation,
+                        name,
+                    ));
+                }
+            }
+        } else if let Some(at) = declaration_anchor(node) {
+            out.push(Diagnostic::new(
+                DiagnosticKind::JMissingDeprecatedAnnotation,
+                at,
+            ));
+        }
+    }
+}
+
+/// Whether the declaration carries `@Deprecated` or `@java.lang.Deprecated`.
+fn annotated_deprecated(decl: &SyntaxNode) -> bool {
+    // A package or module takes its annotations as direct children.
+    let direct = decl
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::ANNOTATION);
+    modifier_annotations(decl)
+        .map(|a| a.syntax().clone())
+        .chain(direct)
+        .any(|a| {
+            // The name is every token between the `@` and an argument list.
+            let name: String = a
+                .descendants_with_tokens()
+                .filter_map(|e| e.into_token())
+                .filter(|t| !t.kind().is_trivia() && t.kind() != SyntaxKind::AT)
+                .take_while(|t| t.kind() != SyntaxKind::L_PAREN)
+                .map(|t| t.text().to_string())
+                .collect();
+            name == "Deprecated" || name == "java.lang.Deprecated"
+        })
+}

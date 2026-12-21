@@ -1,0 +1,21 @@
+## Source
+//! xlint: try
+//! verdict: javac 25.0.5 reject h=5c744801c426e93a compiler.warn.try.resource.not.referenced@9:21 compiler.err.try.resource.may.not.be.assigned@11:13
+import java.io.IOException;
+import java.io.StringWriter;
+import java.io.Writer;
+
+class Files {
+    void run() throws IOException {
+        try (Writer out = new StringWriter()) {
+//~^ J32004 resource-only-assigned
+            out = null;
+//~^ J21009 resource-assigned-in-body
+        }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J32004    UnusedTryResource                    Resource 'out' is never referenced in its try-with-resources. Use it, or name it '_'.  9:21..9:24    "out"
+J21009    TryResourceAssignment                Resource 'out' of a try-with-resources statement is implicitly final and can't be assigned. Declare another variable for the new value.  11:13..11:16  "out"

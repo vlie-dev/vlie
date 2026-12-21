@@ -1,0 +1,23 @@
+## Source
+//! tests: J23010 intersection-close-throws-exception
+//! xlint: try
+//! verdict: javac 25.0.5 accept h=8210b6320c55e4b7 compiler.warn.try.resource.throws.interrupted.exc@7:15 compiler.warn.try.resource.throws.interrupted.exc@9:6 compiler.warn.try.resource.throws.interrupted.exc@14:16
+// An intersection whose most specific `close()` is `AutoCloseable`'s,
+// which throws `Exception`: a method's and a class's type parameter, as
+// guava's `ClosingFuture` declares them, and an intersection cast.
+class Closing<T extends Object & AutoCloseable> {
+//~^ J23010 intersection-close-throws-exception
+    <C extends Object & AutoCloseable> C eventuallyClose(C closeable) {
+    //~^ J23010 intersection-close-throws-exception
+        return closeable;
+    }
+
+    Object o = (Object & AutoCloseable) null;
+    //~^ J23010 intersection-close-throws-exception
+}
+
+## Diagnostics
+  (count: 3)
+J23010    TryResourceCloseMayBeInterrupted     The 'close()' of resource type 'java.lang.Object&java.lang.AutoCloseable' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close()' that doesn't throw it.  7:15..7:16    "T"
+J23010    TryResourceCloseMayBeInterrupted     The 'close()' of resource type 'java.lang.Object&java.lang.AutoCloseable' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close()' that doesn't throw it.  9:6..9:7      "C"
+J23010    TryResourceCloseMayBeInterrupted     The 'close()' of resource type 'java.lang.Object&java.lang.AutoCloseable' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close()' that doesn't throw it.  14:16..14:17  "("

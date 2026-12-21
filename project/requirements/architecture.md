@@ -1,0 +1,353 @@
+---
+artifact: requirements
+topic: architecture
+revised: 2026-12-20
+---
+
+# Architecture requirements
+
+## REQ-0305
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+A change MUST keep the parser, HIR, semantic, LSP and Starlark boundaries intact.
+
+## REQ-1000
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+A crate in one architecture layer MUST NOT depend on a crate in a layer above it.
+
+## REQ-1001
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-testsuite/tests/counts.rs]
+
+HIR code MUST NOT depend on service-layer APIs.
+
+## REQ-1002
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-testsuite/tests/counts.rs]
+
+Parser code MUST NOT depend on the LSP layer.
+
+## REQ-1003
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Long-lived semantic data, including HIR bodies, `InferenceResult`, and symbol indexes, MUST NOT store a `SyntaxNode`.
+
+## REQ-1004
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/counts.rs]
+
+Phase 0 diagnostics, the lexer, parser, and syntax-analysis errors, MUST NOT depend on `DiagnosticsConfig`, so a user can neither disable nor re-severity them.
+
+## REQ-1005
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/counts.rs]
+
+A change to diagnostic configuration MUST NOT invalidate any analysis query upstream of configuration filtering.
+
+## REQ-1006
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+A syntax-analysis check MUST NOT call a Salsa tracked function; it reads only the already-materialized `SyntaxNode`.
+
+## REQ-1007
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Background indexing of files that are not open MUST NOT trigger a full parse.
+
+## REQ-1008
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Code above the VFS layer MUST NOT read file content from the filesystem directly.
+
+## REQ-1009
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+For the same analysis state, the LSP, MCP, and CLI interfaces MUST report diagnostics and navigation results with the same meaning.
+
+## REQ-1010
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+A protocol layer MUST NOT own a semantic rule; it translates requests and responses only.
+
+## REQ-1011
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/counts.rs, crates/vlie-project/tests/it/trust_gate.rs, crates/vlie-project/tests/it/freshness.rs, crates/vlie-lsp/tests/it/lifecycle.rs, tests/it/trust_cli.rs]
+
+Normal analysis MUST NOT start a JVM. Vlie MAY start a JVM only to synchronize a trusted workspace's build through `vlie sync`, automatic sync before answering when build files have changed, or language server sync.
+
+## REQ-1012
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+The server MUST serve lexical features, formatting, syntax highlighting, and folding, before semantic analysis of the workspace completes.
+
+## REQ-1013
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+Code MUST NOT hold an external lock while calling into a Salsa query.
+
+## REQ-1475
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Vlie MUST ship per platform as two self-contained native sibling binaries—the `vlie` client and the `vlied` multiplexed analysis daemon—with no external runtime dependencies such as a JVM or external interpreter.
+
+Shipping `vlie` and `vlied` as self-contained native sibling executables preserves zero-dependency deployment and fast cold start while allowing the thin `vlie` CLI, LSP, and MCP frontends to share one warm analysis engine hosted by `vlied`.
+
+## REQ-1476
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: evaluation
+
+Vlie SHOULD use under 500 MB of RAM.
+
+## REQ-1477
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: evaluation
+- tests: [crates/vlie-testsuite/tests/counts.rs]
+
+Vlie SHOULD start cold in under one second.
+
+## REQ-1478
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: evaluation
+
+Warm interactive responses SHOULD complete in under 50 ms.
+
+## REQ-1479
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/counts.rs]
+
+CLI output MUST be deterministic for the same inputs.
+
+## REQ-1480
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+Vlie MUST NOT generate bytecode.
+
+## REQ-1481
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+Vlie MUST NOT execute annotation processors during analysis.
+
+## REQ-1482
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/counts.rs]
+
+`vlie check` MUST be able to emit its diagnostics as SARIF for code-scanning systems.
+
+## REQ-1483
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+Vlie MUST NOT replace the build system; Gradle and Maven still resolve builds and Vlie consumes their output.
+
+## REQ-6213
+
+- class: maintainability
+- status: approved
+- revised: 2026-12-20
+- verification: static
+- tests: [crates/vlie-testsuite/tests/it/workspace_lints.rs]
+
+The workspace Cargo manifest and `clippy.toml` MUST enforce workspace-inherited Clippy lints (`allow_attributes`, `allow_attributes_without_reason`, `undocumented_unsafe_blocks`, `dbg_macro`, `todo`, `unwrap_used`, `disallowed_types`, `disallowed_methods`, `print_stdout`, `print_stderr`, `unimplemented`, `large_enum_variant`, `result_large_err`, `redundant_clone`, `cloned_instead_of_copied`, `inefficient_to_string`, `needless_pass_by_value`, `manual_let_else`, `semicolon_if_nothing_returned`, `missing_safety_doc`, `mem_forget`, and `exit`), banning `std::collections::{HashMap, HashSet}` and `std::sync::{Mutex, RwLock}` in favor of `rustc_hash::{FxHashMap, FxHashSet}` and `parking_lot::{Mutex, RwLock}`, and banning the unsafe unchecked slice and string accessors (`get_unchecked`, `get_unchecked_mut`, `from_utf8_unchecked`, `from_utf8_unchecked_mut`), with production code free of `#[allow]` suppressions, direct stdout/stderr printing outside the five command-line binaries' crate roots, helper `std::process::exit` calls, panicking unwraps, unsafe unchecked slices, and lock poisoning risks. A proven invariant MAY use `.expect("invariant: ...")` or `assert!`, so the manifest does not deny `panic` or `expect_used` outright.
+
+## REQ-6214
+
+- class: reliability
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Salsa queries MUST remain free of filesystem side effects, preserve VFS line-ending and `.gitignore` metadata across updates, and salt persistent stub caches by toolchain identity with bounded eviction.
+
+## REQ-6216
+
+- class: maintainability
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Declaration, stub, HIR, and resolution crates MUST maintain strict acyclic crate boundaries with cross-language Kotlin-to-Java projection and supertype resolution owned solely by their designated layers without duplicate import resolution or cyclic optional features.
+
+## REQ-6222
+
+- class: operational
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Vlie MUST ship a thin client executable (`vlie`) and a multiplexed per-user daemon executable (`vlied`) that auto-starts lazily on first CLI, LSP, or MCP request, proxies stdio sessions concurrently across workspaces, shuts down after configurable inactivity, and supports host-to-container path translation and opt-in TLS-authenticated multi-user remote mode.
+
+## REQ-8660
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/resolve.rs]
+
+`vlie sync` MUST resolve dependency coordinates to JAR paths and content hashes from `~/.gradle/caches` and `~/.m2/repository`.
+
+## REQ-8661
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-project/src/resolve.rs, crates/vlie-workspace/src/bootstrap.rs, crates/vlie-bench/src/bench/edit.rs, src/lib.rs, tests/it/smoke.rs]
+
+When a dependency is missing or cannot be resolved, `vlie sync` and every command that reads the synced model, such as `vlie check`, MUST report it where its user reads warnings rather than silently drop it.
+
+## REQ-8662
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+The class file parser MUST tolerate unknown attributes without failing.
+
+## REQ-8663
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+The class file parser MUST extract generic type information from the JVM `Signature` attribute and round-trip real JDK class files.
+
+## REQ-8664
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-stubs/tests/it/jar_integration.rs, crates/vlie-stubs/src/kotlin_metadata.rs, crates/vlie-stubs/src/kotlin_proto.rs]
+
+The stub layer MUST decode the `@kotlin.Metadata` annotation of a Kotlin library class and attach its nullability, suspend markers, extension receivers, and type aliases to the class stub without a second parse pass.
+
+## REQ-8666
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Every JAR listed in `.vlie/project.json` MUST be on the classpath when `vlie check` starts, with its types resolving lazily through `resolve_type_id` to correct superclasses and interfaces.
+
+## REQ-8667
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/it/fixpoint_queries_never_evict.rs]
+
+A bytecode type MUST report its kind, declared members, resolved superclass and interfaces, and visibility from its class stub, for Java and Kotlin classes.
+
+## REQ-8995
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs, crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+
+A lexer token MUST occupy 8 bytes: a 16-bit kind and a 32-bit length.

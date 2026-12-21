@@ -1,0 +1,21 @@
+## Source
+//! verdict: javac 25.0.5 reject h=98b23e972e5813f3 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@9:17 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@11:18
+@interface Mark {
+    int value() default 0;
+}
+
+class Values {
+    static final int KNOWN = 1;
+
+    @Mark(Values.UNKNOWN) int own;
+//               ^ J06006 annotation-value-missing-member
+    @Mark(Integer.NO_SUCH_VALUE) int jdk;
+//                ^ J06006 annotation-value-missing-member
+}
+
+## Diagnostics
+  (count: 2)
+J06006    UnresolvedField                      Cannot resolve field 'UNKNOWN' on type 'Values'. Check the spelling or the receiver's type.  9:18..9:25    "UNKNOWN"
+          reported  9:17
+J06006    UnresolvedField                      Cannot resolve field 'NO_SUCH_VALUE' on type 'Integer'. Check the spelling or the receiver's type.  11:19..11:32  "NO_SUCH_VALUE"
+          reported  11:18

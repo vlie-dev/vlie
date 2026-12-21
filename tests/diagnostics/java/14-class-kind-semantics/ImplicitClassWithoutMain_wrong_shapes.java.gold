@@ -1,0 +1,16 @@
+## Source
+//! verdict: javac 25.0.5 reject h=bdd68a60814aadce compiler.err.implicit.class.does.not.have.main.method@2:1
+private void main() {
+//~^ J14025 main-of-the-wrong-shape
+}
+
+int main(String[] args) {
+    return 0;
+}
+
+void main(int count) {
+}
+
+## Diagnostics
+  (count: 1)
+J14025    ImplicitClassWithoutMain             A compact source file needs a main method, 'void main()' or 'void main(String[] args)', to start from. Declare one.  2:1..2:8      "private"

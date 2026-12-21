@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5062a2339a4a9579 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@2:55
+class A {} class B {} class T { B f(A a) { return (B) a; } }
+                                               // ^^^^^ J08007 unrelated-classes
+
+## Diagnostics
+  (count: 1)
+J08007    InconvertibleCast                    Inconvertible types: 'A' cannot be cast to 'B'. Cast to a related type, or convert the value.  2:51..2:56    "(B) a"

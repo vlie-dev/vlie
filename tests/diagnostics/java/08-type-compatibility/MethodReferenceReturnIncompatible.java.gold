@@ -1,0 +1,24 @@
+## Source
+//! tests: J08027 value-not-converted
+//! tests: J08027 void-method-for-a-value
+//! verdict: javac 25.0.5 reject h=b9350088a228e2b2 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.mref,-)@13:31 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.mref,-)@16:32
+import java.util.function.Supplier;
+
+class Targets {
+    static String name() {
+        return "n";
+    }
+
+    static void act() { }
+
+    Supplier<Integer> count = Targets::name;
+//~^ J08027 value-not-converted
+
+    Supplier<String> nothing = Targets::act;
+//~^ J08027 void-method-for-a-value
+}
+
+## Diagnostics
+  (count: 2)
+J08027    MethodReferenceReturnIncompatible    Bad return type in method reference: 'String' cannot be converted to 'Integer'. Reference a method returning what the target's function type expects.  13:31..13:44  "Targets::name"
+J08027    MethodReferenceReturnIncompatible    Bad return type in method reference: 'void' cannot be converted to 'String'. Reference a method returning what the target's function type expects.  16:32..16:44  "Targets::act"

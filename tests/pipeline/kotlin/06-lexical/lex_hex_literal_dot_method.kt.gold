@@ -1,0 +1,48 @@
+## Source
+0xFF.toLong()
+
+## Diagnostics
+  (count: 5)
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:1..1:5      "0xFF"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:5..1:6      "."
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:6..1:12     "toLong"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:12..1:13    "("
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:13..1:14    ")"
+
+## Lexer
+INT_LITERAL                  4  "0xFF"
+DOT                          1  "."
+IDENT                        6  "toLong"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+
+## CST
+KT_SOURCE_FILE
+  ERROR
+    INT_LITERAL "0xFF"
+  ERROR
+    DOT "."
+  ERROR
+    IDENT "toLong"
+  ERROR
+    L_PAREN "("
+  ERROR
+    R_PAREN ")"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

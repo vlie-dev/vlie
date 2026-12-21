@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3c949702b4c4ec0e compiler.err.type.doesnt.take.params@2:40
+class Simple {} class T { void f(Simple<String> s) {} }
+                              // ^^^^^^^^^^^^^^ J09005 source-non-generic-type
+
+## Diagnostics
+  (count: 1)
+J09005    TypeDoesNotTakeParameters            Type 'Simple' does not take type parameters. Remove the type arguments.  2:34..2:48    "Simple<String>"

@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3cb537e868902c6c compiler.err.attribute.value.must.be.constant@5:12
+@interface Count { int value(); }
+class Holder {
+    static int mutable = 2;
+    @Count(mutable)
+    //~^ J15028 non-final-field
+    void read() {}
+}
+
+## Diagnostics
+  (count: 1)
+J15028    NonConstantAnnotationValue           The value of element 'value' must be a constant expression. Use a literal or a constant variable.  5:12..5:19    "mutable"

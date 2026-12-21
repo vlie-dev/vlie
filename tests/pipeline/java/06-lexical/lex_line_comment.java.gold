@@ -1,0 +1,23 @@
+## Source
+// comment
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+LINE_COMMENT                10  "// comment"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  LINE_COMMENT "// comment"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

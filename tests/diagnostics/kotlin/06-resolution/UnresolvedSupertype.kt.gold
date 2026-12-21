@@ -1,0 +1,11 @@
+## Source
+class Handler : AbstractProcessor(), Loggable {
+             // ^^^^^^^^^^^^^^^^^ K06001
+                                  // ^^^^^^^^ K06001
+    val id: Int = 0
+}
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'AbstractProcessor' in type position. Import the type, add the dependency, or correct the name.  1:17..1:34    "AbstractProcessor"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Loggable' in type position. Import the type, add the dependency, or correct the name.  1:38..1:46    "Loggable"

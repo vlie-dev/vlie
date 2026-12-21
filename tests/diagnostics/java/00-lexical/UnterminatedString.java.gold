@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=497e9da54f821935 compiler.err.unclosed.str.lit@3:16
+class A {
+    String s = "unterminated
+            // ^^^^^^^^^^^^^ J00004 string-ended-by-line-break
+}
+
+## Diagnostics
+  (count: 1)
+J00004    JUnterminatedString                  This string literal is not closed before the end of the line or file. Add a closing double-quote.  3:16..3:29    ""unterminated"

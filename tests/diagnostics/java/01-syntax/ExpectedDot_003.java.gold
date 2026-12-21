@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=a7f5788b1b622058 compiler.err.expected@2:13
+package foo.;
+         // ^ J01015 trailing-dot-in-package
+class Foo { }
+
+## Diagnostics
+  (count: 1)
+J01015    JExpectedDot                         A dot '.' is required here to continue a qualified name or member access. Add '.'.  2:13..2:13    ""

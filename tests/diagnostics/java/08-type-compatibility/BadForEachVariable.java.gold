@@ -1,0 +1,15 @@
+## Source
+//! tests: J08029 name-without-type
+//! verdict: javac 25.0.5 reject h=200d50ed8b25e3ec compiler.err.bad.initializer@7:14
+import java.util.List;
+
+class Loops {
+    void run(List<String> names) {
+        for (name : names) { }
+//~^ J08029 name-without-type
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J08029    BadForEachVariable                   An enhanced 'for' declares its variable with a type, and this one has none. Write its type, or 'var', before the name.  7:14..7:18    "name"

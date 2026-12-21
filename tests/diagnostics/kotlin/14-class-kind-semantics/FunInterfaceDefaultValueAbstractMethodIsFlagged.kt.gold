@@ -1,0 +1,9 @@
+## Source
+fun interface Runner {
+    fun run(times: Int = 1)
+         // ^^^^^ K14017
+}
+
+## Diagnostics
+  (count: 1)
+K14017    KFunInterfaceAbstractMethodWithDefaultValue  The abstract method of a 'fun interface' cannot have parameters with default values. Remove the default value, or drop 'fun'.  2:13..2:18    "times"

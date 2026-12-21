@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=a648467cfe3f6797 compiler.err.intf.annotation.members.cant.have.params@2:33
+@interface A { String value(int p); }
+            // ^^^^^^^^^^^^^^^^^^^^ J15007 formal-parameters
+
+## Diagnostics
+  (count: 1)
+J15007    InvalidAnnotationElementShape        Annotation elements cannot declare formal parameters, type parameters, or 'throws'. Declare 'value()' with no parameters.  2:16..2:36    "String value(int p);"

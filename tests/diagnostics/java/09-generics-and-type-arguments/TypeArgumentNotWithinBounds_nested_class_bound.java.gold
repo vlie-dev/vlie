@@ -1,0 +1,17 @@
+## Source
+//! verdict: javac 25.0.5 reject h=199c40f029f03ec2 compiler.err.not.within.bounds@7:11 compiler.err.not.within.bounds@9:18
+class Outer<E extends Enum<E>> {
+    class Inner<T extends Number> {}
+
+    static class Nested<T extends CharSequence> {}
+
+    Inner<String> inner;
+       // ^^^^^^ J09003 nested-class-bound
+    Outer.Nested<Integer> nested;
+              // ^^^^^^^ J09003 nested-class-bound
+}
+
+## Diagnostics
+  (count: 2)
+J09003    TypeArgumentNotWithinBounds          Type argument 'String' is not within the bounds of type variable 'T' (extends 'Number'). Use a subtype of 'Number'.  7:11..7:17    "String"
+J09003    TypeArgumentNotWithinBounds          Type argument 'Integer' is not within the bounds of type variable 'T' (extends 'CharSequence'). Use a subtype of 'CharSequence'.  9:18..9:25    "Integer"

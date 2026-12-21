@@ -1,0 +1,57 @@
+## Source
+//! release: 25
+//! verdict: javac 25.0.5 accept h=a94fbae06ec4a1b0
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.VarHandle;
+import java.util.ArrayList;
+import java.util.Collections;
+
+class PolymorphicSignatureTypes {
+    void calls(MethodHandle mh, VarHandle vh) throws Throwable {
+        mh.invokeExact(42);
+        Object value = mh.invoke();
+        long offset = (long) (mh.invokeExact(value));
+        String s = (String) vh.getVolatile(value, offset);
+        vh.compareAndSet(value, offset, null, s);
+        vh.set(value, offset, s);
+        mh.invokeExact(Collections.emptyList());
+        vh.set(value, offset, new ArrayList<>());
+    }
+}
+
+## Inference: PolymorphicSignatureTypes.calls
+  298..309    ""                    Path                MethodHandle!
+  322..324    "42"                  Literal             Int
+  298..325    ""                    Call                Unit
+  349..352    " mh"                 Path                MethodHandle!
+  349..361    " mh.invoke()"        Call                Object!
+  393..395    "mh"                  Path                MethodHandle!
+  408..413    "value"               Path                Object!
+  393..414    "mh.invokeExact(value)"  Call                Long
+  384..415    " (long) (mh.invokeExact(value))"  Cast                Long
+  444..447    " vh"                 Path                VarHandle!
+  460..465    "value"               Path                Object!
+  466..473    " offset"             Path                Long
+  444..474    " vh.getVolatile(value, offset)"  Call                String!
+  435..474    " (String) vh.getVolatile(value, offset)"  Cast                String!
+  475..486    ""                    Path                VarHandle!
+  501..506    "value"               Path                Object!
+  507..514    " offset"             Path                Long
+  515..520    " null"               Literal             Nothing!
+  521..523    " s"                  Path                String!
+  475..524    ""                    Call                Boolean
+  525..536    ""                    Path                VarHandle!
+  541..546    "value"               Path                Object!
+  547..554    " offset"             Path                Long
+  555..557    " s"                  Path                String!
+  525..558    ""                    Call                Unit
+  559..570    ""                    Path                MethodHandle!
+  583..594    "Collections"         Path                Collections
+  583..606    "Collections.emptyList()"  Call                List<Object!>!
+  559..607    ""                    Call                Unit
+  608..619    ""                    Path                VarHandle!
+  624..629    "value"               Path                Object!
+  630..637    " offset"             Path                Long
+  638..656    " new ArrayList<>()"  New                 ArrayList<Object!>
+  608..657    ""                    Call                Unit
+  296..664    " {"                  Block               Unit

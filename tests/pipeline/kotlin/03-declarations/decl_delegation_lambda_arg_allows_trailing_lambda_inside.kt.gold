@@ -1,0 +1,124 @@
+## Source
+class B : I by f(p = { obj.apply { x = 1 } })
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'I' in type position. Import the type, add the dependency, or correct the name.  1:11..1:12    "I"
+
+## Lexer
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "B"
+WHITESPACE                   1  " "
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        1  "I"
+WHITESPACE                   1  " "
+IDENT                        2  "by"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+IDENT                        1  "p"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        3  "obj"
+DOT                          1  "."
+IDENT                        5  "apply"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "B"
+    KT_SUPER_TYPE_LIST
+      WHITESPACE " "
+      COLON ":"
+      KT_DELEGATION_SPECIFIER
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "I"
+        WHITESPACE " "
+        IDENT "by"
+        KT_CALL_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "f"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            KT_VALUE_ARG
+              KT_NAME_REF
+                IDENT "p"
+              WHITESPACE " "
+              EQ "="
+              KT_LAMBDA_EXPR
+                WHITESPACE " "
+                L_BRACE "{"
+                KT_BLOCK
+                  KT_CALL_EXPR
+                    KT_DOT_EXPR
+                      KT_NAME_EXPR
+                        KT_NAME_REF
+                          WHITESPACE " "
+                          IDENT "obj"
+                      DOT "."
+                      KT_NAME_REF
+                        IDENT "apply"
+                    KT_LAMBDA_EXPR
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      KT_BLOCK
+                        KT_BINARY_EXPR
+                          KT_NAME_EXPR
+                            KT_NAME_REF
+                              WHITESPACE " "
+                              IDENT "x"
+                          WHITESPACE " "
+                          EQ "="
+                          KT_LITERAL_EXPR
+                            WHITESPACE " "
+                            INT_LITERAL "1"
+                      WHITESPACE " "
+                      R_BRACE "}"
+                WHITESPACE " "
+                R_BRACE "}"
+            R_PAREN ")"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

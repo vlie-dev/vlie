@@ -1,0 +1,13 @@
+## Source
+class Repo {
+    fun get(): String? = null
+}
+
+fun f(r: Repo) {
+    val x: String = r.get()
+                 // ^^^^^^^ K12001
+}
+
+## Diagnostics
+  (count: 1)
+K12001    KNullabilityMismatch                 Null cannot be a value of the non-null type 'String'. Declare the type as nullable ('String?'), or handle null with '?:' or '!!'.  6:21..6:28    "r.get()"

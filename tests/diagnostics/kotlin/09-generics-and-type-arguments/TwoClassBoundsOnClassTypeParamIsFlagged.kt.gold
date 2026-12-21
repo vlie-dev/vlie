@@ -1,0 +1,10 @@
+## Source
+open class A
+open class B
+
+class Box<T : A>(val value: T) where T : B
+       // ^ K09008
+
+## Diagnostics
+  (count: 1)
+K09008    KConflictingUpperBounds              Upper bounds 'A' and 'B' cannot be satisfied simultaneously: a type parameter can have at most one class bound. Use compatible bounds.  4:11..4:12    "T"

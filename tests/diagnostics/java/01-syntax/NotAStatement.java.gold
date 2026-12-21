@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=412cef4bb749262a compiler.err.not.stmt@2:28
+class Foo { void foo() { 1 + 2; } }
+                      // ^^^^^^ J01073 binary-expression
+
+## Diagnostics
+  (count: 1)
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  2:26..2:31    "1 + 2"
+          reported  2:28

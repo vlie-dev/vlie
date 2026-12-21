@@ -1,0 +1,13 @@
+## Source
+class Animal
+class Rock
+
+class Holder {
+    fun <U : Animal> keep(u: U) {}
+    fun f(r: Rock) { keep(r) }
+                  // ^^^^^^^ K10005
+}
+
+## Diagnostics
+  (count: 1)
+K10005    KInferredTypeViolatesBounds          The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound.  6:22..6:29    "keep(r)"

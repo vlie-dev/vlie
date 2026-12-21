@@ -1,0 +1,18 @@
+## Source
+//! verdict: javac 25.0.5 reject h=389160c226c5eb9a compiler.err.type.annotation.inadmissible(compiler.misc.type.annotation.1,-)@10:15
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Target;
+class Holder {
+    @Target(ElementType.TYPE_USE)
+    @interface Use {}
+    interface Outer {
+        interface Inner {}
+    }
+    @Use Outer.Inner field;
+    //~^ J15041 static-member-type
+}
+
+## Diagnostics
+  (count: 1)
+J15041    InadmissibleTypeAnnotation           A type annotation cannot annotate 'Outer' here, because 'Outer' only qualifies 'Inner'. Write the annotation right before 'Inner', as 'Outer.@A Inner'.  10:5..10:9    "@Use"
+          reported  10:15

@@ -1,0 +1,22 @@
+## Source
+//! source: 8
+//! compilation: J33005 J33006 J33007 J33008
+//! tests: J04010 source-below-java-9
+//! verdict: javac 25.0.5 accept h=cb2b05032198bb1f compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.warn.source.no.bootclasspath(compiler.misc.source.no.bootclasspath.with.target,-)@0:0
+// ===== file: Use.java =====
+// Below Java 9 there is no module system, so javac compiles the import of
+// a package java.base doesn't export.
+import jdk.internal.misc.Unsafe;
+
+class Use {
+    Unsafe unsafe;
+}
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33008 Source level 8 without '--release' compiles against this JDK's classes, not those of Java 8, so the code may call an API the older release lacks. Use '--release 8'.
+J33005 Source level 8 is obsolete, and a future javac will refuse it. Compile at a newer level.
+J33006 Target level 8 is obsolete, and a future javac will refuse it. Compile for a newer release.
+J33007 This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.

@@ -1,0 +1,9 @@
+## Source
+fun runIt(noinline block: () -> Unit) {
+       // ^^^^^^^^ K02029
+    block()
+}
+
+## Diagnostics
+  (count: 1)
+K02029    KInlineParameterModifierWithoutInline  'noinline'/'crossinline' is only allowed on a parameter of an 'inline' function. Mark the function 'inline', or remove the modifier.  1:11..1:19    "noinline"

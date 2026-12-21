@@ -1,0 +1,398 @@
+## Source
+class GuardedMultiPatternSwitchCase {
+    int test(Object value) {
+        switch (value) {
+            case String _ when !((String) value).isEmpty():
+            case Integer _, Byte _ when ((Number) value).intValue() > 0:
+                return 1;
+            default:
+                return -1;
+        }
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       29  "GuardedMultiPatternSwitchCase"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        4  "test"
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        5  "value"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+SWITCH_KW                    6  "switch"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        5  "value"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+CASE_KW                      4  "case"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+IDENT                        1  "_"
+WHITESPACE                   1  " "
+IDENT                        4  "when"
+WHITESPACE                   1  " "
+BANG                         1  "!"
+L_PAREN                      1  "("
+L_PAREN                      1  "("
+IDENT                        6  "String"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+IDENT                        5  "value"
+R_PAREN                      1  ")"
+DOT                          1  "."
+IDENT                        7  "isEmpty"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+COLON                        1  ":"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+CASE_KW                      4  "case"
+WHITESPACE                   1  " "
+IDENT                        7  "Integer"
+WHITESPACE                   1  " "
+IDENT                        1  "_"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        4  "Byte"
+WHITESPACE                   1  " "
+IDENT                        1  "_"
+WHITESPACE                   1  " "
+IDENT                        4  "when"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+L_PAREN                      1  "("
+IDENT                        6  "Number"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+IDENT                        5  "value"
+R_PAREN                      1  ")"
+DOT                          1  "."
+IDENT                        8  "intValue"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+GT                           1  ">"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+COLON                        1  ":"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+DEFAULT_KW                   7  "default"
+COLON                        1  ":"
+NEWLINE                      1  "\n"
+WHITESPACE                  16  "                "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+MINUS                        1  "-"
+INT_LITERAL                  1  "1"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "GuardedMultiPatternSwitchCase"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "test"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "value"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          SWITCH_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            SWITCH_KW "switch"
+            WHITESPACE " "
+            L_PAREN "("
+            NAME_EXPR
+              NAME_REF
+                IDENT "value"
+            R_PAREN ")"
+            SWITCH_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              SWITCH_CASE
+                NEWLINE "\n"
+                WHITESPACE "            "
+                CASE_KW "case"
+                TYPE_PATTERN
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "String"
+                  NAME
+                    WHITESPACE " "
+                    IDENT "_"
+                WHITESPACE " "
+                IDENT "when"
+                UNARY_EXPR
+                  WHITESPACE " "
+                  BANG "!"
+                  CALL_EXPR
+                    FIELD_ACCESS_EXPR
+                      PAREN_EXPR
+                        L_PAREN "("
+                        CAST_EXPR
+                          L_PAREN "("
+                          CLASS_TYPE
+                            NAME_REF
+                              IDENT "String"
+                          R_PAREN ")"
+                          NAME_EXPR
+                            NAME_REF
+                              WHITESPACE " "
+                              IDENT "value"
+                        R_PAREN ")"
+                      DOT "."
+                      NAME_REF
+                        IDENT "isEmpty"
+                    ARG_LIST
+                      L_PAREN "("
+                      R_PAREN ")"
+                COLON ":"
+              SWITCH_CASE
+                NEWLINE "\n"
+                WHITESPACE "            "
+                CASE_KW "case"
+                TYPE_PATTERN
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "Integer"
+                  NAME
+                    WHITESPACE " "
+                    IDENT "_"
+                COMMA ","
+                TYPE_PATTERN
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "Byte"
+                  NAME
+                    WHITESPACE " "
+                    IDENT "_"
+                WHITESPACE " "
+                IDENT "when"
+                BINARY_EXPR
+                  CALL_EXPR
+                    FIELD_ACCESS_EXPR
+                      PAREN_EXPR
+                        WHITESPACE " "
+                        L_PAREN "("
+                        CAST_EXPR
+                          L_PAREN "("
+                          CLASS_TYPE
+                            NAME_REF
+                              IDENT "Number"
+                          R_PAREN ")"
+                          NAME_EXPR
+                            NAME_REF
+                              WHITESPACE " "
+                              IDENT "value"
+                        R_PAREN ")"
+                      DOT "."
+                      NAME_REF
+                        IDENT "intValue"
+                    ARG_LIST
+                      L_PAREN "("
+                      R_PAREN ")"
+                  WHITESPACE " "
+                  GT ">"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "0"
+                COLON ":"
+                RETURN_STMT
+                  NEWLINE "\n"
+                  WHITESPACE "                "
+                  RETURN_KW "return"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "1"
+                  SEMICOLON ";"
+              SWITCH_CASE
+                NEWLINE "\n"
+                WHITESPACE "            "
+                DEFAULT_KW "default"
+                COLON ":"
+                RETURN_STMT
+                  NEWLINE "\n"
+                  WHITESPACE "                "
+                  RETURN_KW "return"
+                  UNARY_EXPR
+                    WHITESPACE " "
+                    MINUS "-"
+                    LITERAL_EXPR
+                      INT_LITERAL "1"
+                  SEMICOLON ";"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (GuardedMultiPatternSwitchCase.test)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "value" @Some(CstPtr { range: 51..63, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "_" @Some(CstPtr { range: 108..117, kind: TYPE_PATTERN })
+    Idx::<Binding<'_>>(2) = "_" @Some(CstPtr { range: 168..178, kind: TYPE_PATTERN })
+    Idx::<Binding<'_>>(3) = "_" @Some(CstPtr { range: 179..186, kind: TYPE_PATTERN })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 51..63, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::TypeTest(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }, binding: Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 108..117, kind: TYPE_PATTERN })
+    Idx::<Pat<'_>>(2) = Pat::TypeTest(Named { qualifier: [], name: Name("Integer"), type_args: [], qualifier_args: [], nullable: Unknown }, binding: Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 168..178, kind: TYPE_PATTERN })
+    Idx::<Pat<'_>>(3) = Pat::TypeTest(Named { qualifier: [], name: Name("Byte"), type_args: [], qualifier_args: [], nullable: Unknown }, binding: Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 179..186, kind: TYPE_PATTERN })
+    Idx::<Pat<'_>>(4) = Pat::Or([Idx::<Pat<'_>>(2), Idx::<Pat<'_>>(3)]) @None
+    Idx::<Pat<'_>>(5) = Pat::Wild @None
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(12)) @None
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(16)) @None
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(18)) @Some(CstPtr { range: 66..308, kind: SWITCH_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["value"] }) @Some(CstPtr { range: 83..88, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["value"] }) @Some(CstPtr { range: 133..139, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Cast(Idx::<Expr<'_>>(1), Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }, safe: false) @Some(CstPtr { range: 125..139, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(2), method: "isEmpty", args: [], type_args: []) @Some(CstPtr { range: 124..150, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 122..150, kind: UNARY_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Path(Path { segments: ["value"] }) @Some(CstPtr { range: 201..207, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Cast(Idx::<Expr<'_>>(5), Named { qualifier: [], name: Name("Number"), type_args: [], qualifier_args: [], nullable: Unknown }, safe: false) @Some(CstPtr { range: 193..207, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Call(recv: Idx::<Expr<'_>>(6), method: "intValue", args: [], type_args: []) @Some(CstPtr { range: 191..219, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 221..223, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::BinaryOp(Idx::<Expr<'_>>(7), Gt, Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 191..223, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::Block(stmts: [], tail: None, ) @None
+    Idx::<Expr<'_>>(11) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 247..249, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::Return(value: Idx::<Expr<'_>>(11), target: None) @Some(CstPtr { range: 224..250, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(13) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @None
+    Idx::<Expr<'_>>(14) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 296..297, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(15) = Expr::UnaryOp(Neg, Idx::<Expr<'_>>(14)) @Some(CstPtr { range: 294..297, kind: UNARY_EXPR })
+    Idx::<Expr<'_>>(16) = Expr::Return(value: Idx::<Expr<'_>>(15), target: None) @Some(CstPtr { range: 271..298, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(17) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @None
+    Idx::<Expr<'_>>(18) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: Some(Idx::<Expr<'_>>(4)), body: Idx::<Expr<'_>>(10), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(4), guard: Some(Idx::<Expr<'_>>(9)), body: Idx::<Expr<'_>>(13), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(5), guard: None, body: Idx::<Expr<'_>>(17), falls_through: false }]) @Some(CstPtr { range: 66..308, kind: SWITCH_STMT })
+    Idx::<Expr<'_>>(19) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 64..314, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(19))
+}
+
+## Scopes (GuardedMultiPatternSwitchCase.test)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(3) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(4) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(2), Idx::<Binding<'_>>(3)])
+  Idx::<ScopeData<'_>>(5) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(6) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(7) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(2), Idx::<Binding<'_>>(3)])
+  Idx::<ScopeData<'_>>(8) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(9) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(2), Idx::<Binding<'_>>(3)])
+}
+
+## Inference: GuardedMultiPatternSwitchCase.test
+  83..88      "value"               Path                Object!
+  133..139    " value"              Path                Object!
+  125..139    "(String) value"      Cast                String!
+  124..150    "((String) value).isEmpty()"  Call                Boolean
+  122..150    " !((String) value).isEmpty()"  UnaryOp             Boolean
+  201..207    " value"              Path                Object!
+  193..207    "(Number) value"      Cast                Number!
+  191..219    " ((Number) value).intValue()"  Call                Int
+  221..223    " 0"                  Literal             Int
+  191..223    " ((Number) value).intValue() > 0"  BinaryOp            Boolean
+  <no range>  <?>                   Block               Unit
+  247..249    " 1"                  Literal             Int
+  224..250    ""                    Return              Nothing
+  <no range>  <?>                   Block               Unit
+  296..297    "1"                   Literal             Int
+  294..297    " -1"                 UnaryOp             Int
+  271..298    ""                    Return              Nothing
+  <no range>  <?>                   Block               Unit
+  66..308     ""                    Match               Unit
+  64..314     " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)
+
+## Resolution
+value -> Local
+value -> Local
+value -> Local
+
+## VisibleNames (Value)
+  value (Local)
+  test (Member(#0))
+
+## VisibleNames (Type)
+  GuardedMultiPatternSwitchCase (Type)

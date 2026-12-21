@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=de14af85f477d0b6 compiler.err.unclosed.comment@2:1 compiler.err.premature.eof@4:1
+/** unclosed javadoc
+//~^ J00005 doc-comment-to-eof
+
+## Diagnostics
+  (count: 1)
+J00005    JUnterminatedBlockComment            This block comment is not closed. Add */ to terminate it.  2:1..4:1      "/** unclosed javadoc\n//~^ J00005 doc-comment-to-eof\n"

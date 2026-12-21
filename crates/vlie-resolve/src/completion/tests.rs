@@ -1,0 +1,211 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! JLS 14.22 for each statement kind, against the answers javac 25 gives:
+//! a method whose body can complete normally needs no `return` (javac's
+//! `missing.ret.stmt`), and one whose body can't makes the statement after
+//! it unreachable (`unreachable.stmt`). REQ-2544 reads the answer to scope
+//! pattern variables.
+
+use vlie_hir::{Expr, FunctionLoc, Stmt, function_body};
+use vlie_salsa::TestDb;
+
+use super::*;
+use crate::import_map::file_import_map;
+
+const SOURCE: &str = r#"
+class C {
+    static final boolean T = true;
+    static final boolean F = false;
+    boolean x;
+    int n;
+
+    void exprStmt() { n++; }
+    void ret() { return; }
+    void thr() { throw new RuntimeException(); }
+    void ifThen() { if (x) return; }
+    void ifElseBoth() { if (x) return; else throw new RuntimeException(); }
+    void ifElseOne() { if (x) return; else n++; }
+    void ifFalse() { if (false) return; }
+    void whileTrue() { while (true) { n++; } }
+    void whileConst() { while (T) { n++; } }
+    void whileTrueBreak() { while (true) { if (x) break; } }
+    void whileTrueReturn() { while (true) { return; } }
+    void whileCond() { while (x) { return; } }
+    void forEver() { for (;;) { n++; } }
+    void forCond() { for (int i = 0; i < n; i++) { return; } }
+    void forEach(int[] a) { for (int i : a) { return; } }
+    void doTrue() { do { n++; } while (true); }
+    void doReturn() { do { return; } while (x); }
+    void doContinue() { do { if (x) continue; return; } while (x); }
+    void doBreak() { do { break; } while (true); }
+    void labeledBreak() { L: { if (x) break L; return; } }
+    void labeledLoop() { L: while (true) { while (true) { break L; } } }
+    void innerBreak() { while (true) { while (x) { break; } } }
+    void continueOuter() { L: while (true) { while (true) { continue L; } } }
+    void tryReturn() { try { return; } finally { n++; } }
+    void tryCatch() { try { return; } catch (RuntimeException e) { n++; } }
+    void tryCatchReturn() { try { return; } catch (RuntimeException e) { return; } }
+    void finallyReturn() { try { n++; } finally { return; } }
+    void breakThroughAbruptFinally() { while (true) { try { break; } finally { return; } } }
+    void sync() { synchronized (this) { return; } }
+    void switchNoDefault() { switch (n) { case 1: return; } }
+    void switchDefault() { switch (n) { case 1: return; default: throw new RuntimeException(); } }
+    void switchBreak() { switch (n) { case 1: break; default: return; } }
+    void switchFallsToEnd() { switch (n) { case 1: return; default: n++; } }
+    void switchRules() { switch (n) { case 1 -> { return; } default -> throw new RuntimeException(); } }
+    void switchRuleExpr() { switch (n) { case 1 -> n++; default -> throw new RuntimeException(); } }
+    void switchPattern(Object o) { switch (o) { case String s -> { return; } case Object p -> { return; } } }
+    void emptySwitch() { switch (n) { } }
+    void afterReturn() { return; n++; }
+}
+"#;
+
+fn method_body_completes(name: &str) -> (bool, usize) {
+    let mut db = TestDb::new();
+    let (sf, _) = db.add_java(SOURCE);
+    db.add_java("package java.lang; public class RuntimeException { }");
+    db.seal_workspace();
+    let db = db.db();
+    let class = vlie_def::resolve_type_id(db, "", "C").unwrap();
+    let member_index = vlie_def::type_decl(db, class)
+        .members(db)
+        .iter()
+        .find(|m| m.name.as_str() == name)
+        .unwrap()
+        .member_index;
+    let func = FunctionLoc::of_member(
+        db,
+        sf.file_id(db),
+        vlie_def::ItemLoc::top_level(0),
+        member_index,
+    );
+    let bwsm = function_body(db, func);
+    let fim = file_import_map(db, sf);
+    let reach = body_reachability(db, &fim, func, &bwsm, &FxHashSet::default());
+    (reach.can_complete_normally, reach.unreachable.len())
+}
+
+fn completes(name: &str) -> bool {
+    method_body_completes(name).0
+}
+
+#[test]
+fn expression_statements_and_jumps() {
+    assert!(completes("exprStmt"));
+    assert!(!completes("ret"));
+    assert!(!completes("thr"));
+}
+
+#[test]
+fn if_statements_ignore_their_condition() {
+    assert!(completes("ifThen"));
+    assert!(!completes("ifElseBoth"));
+    assert!(completes("ifElseOne"));
+    assert!(completes("ifFalse"));
+}
+
+#[test]
+fn while_loops_read_a_constant_condition() {
+    assert!(!completes("whileTrue"));
+    assert!(!completes("whileConst"));
+    assert!(completes("whileTrueBreak"));
+    assert!(!completes("whileTrueReturn"));
+    assert!(completes("whileCond"));
+}
+
+#[test]
+fn for_loops() {
+    assert!(!completes("forEver"));
+    assert!(completes("forCond"));
+    assert!(completes("forEach"));
+}
+
+#[test]
+fn do_loops_reach_their_condition_by_the_body_or_a_continue() {
+    assert!(!completes("doTrue"));
+    assert!(!completes("doReturn"));
+    assert!(completes("doContinue"));
+    assert!(completes("doBreak"));
+}
+
+#[test]
+fn breaks_find_their_target() {
+    assert!(completes("labeledBreak"));
+    assert!(completes("labeledLoop"));
+    assert!(!completes("innerBreak"));
+    assert!(!completes("continueOuter"));
+}
+
+#[test]
+fn try_statements_respect_finally() {
+    assert!(!completes("tryReturn"));
+    assert!(completes("tryCatch"));
+    assert!(!completes("tryCatchReturn"));
+    assert!(!completes("finallyReturn"));
+    // The `break` never leaves the loop, because the `finally` returns.
+    assert!(!completes("breakThroughAbruptFinally"));
+}
+
+#[test]
+fn synchronized_statements() {
+    assert!(!completes("sync"));
+}
+
+#[test]
+fn switch_statements() {
+    assert!(completes("switchNoDefault"));
+    assert!(!completes("switchDefault"));
+    assert!(completes("switchBreak"));
+    assert!(completes("switchFallsToEnd"));
+    assert!(!completes("switchRules"));
+    assert!(completes("switchRuleExpr"));
+    assert!(!completes("switchPattern"));
+    assert!(completes("emptySwitch"));
+}
+
+#[test]
+fn a_statement_after_a_return_is_unreachable() {
+    assert_eq!(method_body_completes("afterReturn"), (false, 1));
+    assert_eq!(method_body_completes("ret"), (false, 0));
+}
+
+/// A loop's own `break` is what JLS 6.3.2.3 reads; one targeting an inner
+/// loop isn't.
+#[test]
+fn a_loop_breaks_to_itself_only_by_its_own_break() {
+    let mut db = TestDb::new();
+    let (sf, _) = db.add_java(SOURCE);
+    db.seal_workspace();
+    let db = db.db();
+    let class = vlie_def::resolve_type_id(db, "", "C").unwrap();
+    let loop_of = |name: &str| {
+        let member_index = vlie_def::type_decl(db, class)
+            .members(db)
+            .iter()
+            .find(|m| m.name.as_str() == name)
+            .unwrap()
+            .member_index;
+        let func = FunctionLoc::of_member(
+            db,
+            sf.file_id(db),
+            vlie_def::ItemLoc::top_level(0),
+            member_index,
+        );
+        let bwsm = function_body(db, func);
+        let fim = file_import_map(db, sf);
+        let Some(root) = bwsm.body.body_expr else {
+            panic!("{name} has a body");
+        };
+        let Expr::Block { stmts, .. } = &bwsm.body.exprs[root] else {
+            panic!("{name}'s body is a block");
+        };
+        let Stmt::Expr(first) = &bwsm.body.stmts[stmts[0]] else {
+            panic!("{name} starts with a statement");
+        };
+        completion(db, &fim, func, &bwsm, *first)
+    };
+    assert!(loop_of("whileTrueBreak").breaks_to_itself);
+    assert!(!loop_of("innerBreak").breaks_to_itself);
+    assert!(!loop_of("whileCond").breaks_to_itself);
+}

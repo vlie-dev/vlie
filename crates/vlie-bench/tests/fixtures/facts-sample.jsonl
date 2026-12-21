@@ -1,0 +1,16 @@
+{"k":"file","file":"src/A.java","module":":app","compilation":"main","lines":12,"chars":200}
+{"k":"decl","file":"src/A.java","kind":"class","name":"A","owner":"p","sym":"p.A","name_range":[2,13,2,14],"range":[2,0,11,1],"access":"public","static":false,"top":true}
+{"k":"decl","file":"src/A.java","kind":"method","name":"toString","owner":"p.A","sym":"p.A#toString()","name_range":[9,18,9,26],"range":[9,4,9,40],"access":"public","static":false,"top":false,"type":"java.lang.String","overrides":true,"overridden":[{"sym":"java.lang.Object#toString()","origin":"jdk"}]}
+{"k":"ref","file":"src/A.java","range":[4,8,4,14],"name":"String","sym":"java.lang.String","target_kind":"class","origin":"jdk","class":"java.lang.String","qualified":false,"ctx":"other"}
+{"k":"select","file":"src/A.java","pos":[5,10],"kind":"member","receiver":"java.lang.String","receiver_kind":"local","name":"length","name_range":[5,10,5,16],"members":["charAt","length"]}
+{"k":"scope","file":"src/A.java","pos":[6,8],"locals":["s"],"fields":["count"]}
+{"k":"super","file":"src/A.java","sym":"p.A","name":"A","kind":"class","name_range":[2,13,2,14],"supers":["java.lang.Object"],"body_end":[11,0],"overridable":["toString"]}
+{"k":"call","file":"src/A.java","range":[5,10,5,16],"caller":"p.A#m()","callee":"java.lang.String#length()","callee_kind":"method","name":"length","ctx":"call","paren":[5,17],"args":[],"overloads":1}
+{"k":"import","file":"src/A.java","name":"java.util.List","static":false,"range":[0,17,0,21],"sym":"java.util.List","types":[{"sym":"java.util.List","range":[0,17,0,21]}]}
+{"k":"label","file":"src/A.java","name":"outer","name_range":[6,8,6,13],"uses":[[7,18,7,23]]}
+{"k":"lit","file":"src/A.java","range":[7,12,7,17]}
+{"k":"tag","file":"src/A.java","at":[1,7],"name":"param"}
+{"k":"block","file":"src/A.java","kind":"type","range":[2,15,11,1],"head":[2,0]}
+{"k":"comment","file":"src/A.java","range":[1,0,1,40],"kind":"javadoc","urls":["https://example.org/a"],"inside":[1,9]}
+{"k":"diag","file":"src/A.java","line":8,"col":4,"kind":"error","key":"compiler.err.cant.resolve"}
+{"k":"summary","project":"p","jdk":"25.0.3","files":1,"compilations":1,"decl":1,"errors":1,"unresolved":1,"max_unresolved":5}

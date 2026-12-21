@@ -1,0 +1,9 @@
+## Source
+class C {
+    fun boom(e: RuntimeException) = throw e
+                               // ^^^^^^^^^ K10002
+}
+
+## Diagnostics
+  (count: 1)
+K10002    KImplicitNothingType                 Implicit 'Nothing' type inferred. Declare an explicit type to make the intent clear.  2:35..2:44    "= throw e"

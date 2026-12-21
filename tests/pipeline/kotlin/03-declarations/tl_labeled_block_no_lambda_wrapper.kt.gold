@@ -1,0 +1,104 @@
+## Source
+fun f() { a@ { return } }
+
+## Diagnostics
+  (count: 1)
+K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  1:16..1:22    "return"
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+AT                           1  "@"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_LABELED_EXPR
+        KT_NAME
+          WHITESPACE " "
+          IDENT "a"
+        AT "@"
+        KT_LAMBDA_EXPR
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_BLOCK
+            KT_JUMP_EXPR
+              WHITESPACE " "
+              KT_RETURN_KW "return"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (f)
+Body {
+  params: []
+  labels: [
+    Idx::<Label>(0) = "a"
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Return(target: None) @Some(CstPtr { range: 14..21, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(0)), ) @Some(CstPtr { range: 14..21, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(2) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 12..23, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(2)), ) @Some(CstPtr { range: 7..25, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: f
+  14..21      " return"             Return              Nothing
+  14..21      " return"             Block               Nothing
+  12..23      " { return }"         Lambda              () -> Nothing
+  7..25       " { a@ { return } }"  Block               () -> Nothing
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

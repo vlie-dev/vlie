@@ -1,0 +1,62 @@
+## Source
+fun A?.() : bar?
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'A' in type position. Import the type, add the dependency, or correct the name.  1:5..1:6      "A"
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "A"
+SAFE_DOT                     2  "?."
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "bar"
+QUESTION                     1  "?"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_ANONYMOUS_FUN_EXPR
+    KT_FUN_KW "fun"
+    KT_RECEIVER_TYPE
+      KT_NULLABLE_TYPE
+        KT_USER_TYPE
+          WHITESPACE " "
+          IDENT "A"
+        QUESTION "?"
+    DOT "."
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    COLON ":"
+    KT_NULLABLE_TYPE
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "bar"
+      QUESTION "?"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

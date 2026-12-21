@@ -1,0 +1,9 @@
+## Source
+//! expect: none
+class C {
+    fun h(b: () -> Unit) {}
+    fun f() { h { } }
+}
+
+## Diagnostics
+  (count: 0)

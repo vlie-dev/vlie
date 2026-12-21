@@ -1,0 +1,8 @@
+fun f(c: Boolean): Int {
+    val x: Int
+    if (c) {
+        x = 1
+    }
+    return x
+        // ^ K21001
+}

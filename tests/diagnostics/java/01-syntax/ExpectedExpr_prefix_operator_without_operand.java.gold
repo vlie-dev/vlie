@@ -1,0 +1,17 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f7b17951c94036a9 compiler.err.illegal.start.of.expr@3:16 compiler.err.illegal.start.of.expr@5:14 compiler.err.illegal.start.of.expr@7:21
+class A {
+    int x = (++);
+//             ^ J01008 prefix-operator-without-operand
+    int y = -;
+//           ^ J01008 prefix-operator-without-operand
+    void m() { foo(+, 1); }
+//                  ^ J01008 prefix-operator-without-operand
+    void foo(int a, int b) {}
+}
+
+## Diagnostics
+  (count: 3)
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  3:16..3:17    ")"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  5:14..5:15    ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  7:21..7:22    ","

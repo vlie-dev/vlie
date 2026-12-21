@@ -1,0 +1,24 @@
+## Source
+//! tests: J27017 underscore-identifier-at-release-8
+//! release: 8
+//! compilation: J33005 J33006 J33007
+//! verdict: javac 25.0.5 accept h=54fd24b6ffc22059 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.warn.underscore.as.identifier@6:9 compiler.warn.underscore.as.identifier@10:16
+class Underscores {
+    int _ = 1;
+    //~^ J27017 underscore-identifier-at-release-8
+
+    int twice() {
+        return _ * 2;
+        //~^ J27017 underscore-identifier-at-release-8
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J27017    UnderscoreIdentifierBelowRelease9    '_' is a keyword from Java 9 on and can't be an identifier there. Choose another name.  6:9..6:10     "_"
+J27017    UnderscoreIdentifierBelowRelease9    '_' is a keyword from Java 9 on and can't be an identifier there. Choose another name.  10:16..10:17  "_"
+
+## Compilation diagnostics
+J33005 Source level 8 is obsolete, and a future javac will refuse it. Compile at a newer level.
+J33006 Target level 8 is obsolete, and a future javac will refuse it. Compile for a newer release.
+J33007 This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.

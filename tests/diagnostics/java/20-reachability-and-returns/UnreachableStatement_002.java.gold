@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=2cc95abd50260eeb compiler.err.unreachable.stmt@2:30
+class T { void f() { return; f(); } }
+                          // ^^^ J20001 statement-after-return
+
+## Diagnostics
+  (count: 1)
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  2:30..2:34    "f();"

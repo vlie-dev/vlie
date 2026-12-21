@@ -1,0 +1,40 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7cef800ecdee036c compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@16:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@18:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@20:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@25:33
+import java.util.List;
+
+abstract class Task {
+    abstract void run();
+}
+
+class Owner {
+    void build() {
+        Task task = new Task() {
+            String name;
+            List<String> names, grid[];
+
+            @Override
+            void run() {
+                int a = name;
+//                      ^ J08001 anonymous-class-own-field
+                int b = names;
+//                      ^ J08001 anonymous-class-own-field
+                int c = grid;
+//                      ^ J08001 anonymous-class-own-field
+                Task inner = new Task() {
+                    @Override
+                    void run() {
+                        int d = name;
+//                              ^ J08001 anonymous-class-own-field
+                    }
+                };
+            }
+        };
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  16:25..16:29  "name"
+J08001    TypeMismatch                         Incompatible types: 'List<String>' cannot be converted to 'int'. Convert the value, or change the declared type.  18:25..18:30  "names"
+J08001    TypeMismatch                         Incompatible types: 'List<String>[]' cannot be converted to 'int'. Convert the value, or change the declared type.  20:25..20:29  "grid"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  25:33..25:37  "name"

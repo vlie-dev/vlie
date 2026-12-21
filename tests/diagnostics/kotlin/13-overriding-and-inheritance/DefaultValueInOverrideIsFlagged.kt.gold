@@ -1,0 +1,13 @@
+## Source
+open class A {
+    open fun f(x: Int) {}
+}
+
+class B : A() {
+    override fun f(x: Int = 5) {}
+                // ^^^^^^^^^^ K13011
+}
+
+## Diagnostics
+  (count: 1)
+K13011    KDefaultValueInOverride              An overriding function cannot specify default values for its parameters. Remove the default; the overridden declaration's defaults are inherited.  6:20..6:30    "x: Int = 5"

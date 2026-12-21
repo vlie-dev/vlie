@@ -1,0 +1,25 @@
+## Source
+//! verdict: javac 25.0.5 reject h=c4bf49e2b0047e4a compiler.err.cannot.assign.not.declared.guard@7:32 compiler.err.cannot.assign.not.declared.guard@14:33
+class T {
+    int f;
+    void a(Object o) {
+        boolean b;
+        switch (o) {
+            case Object x when b = true -> {}
+//                             ^ J21008 guard-assigns-outer-local
+            default -> {}
+        }
+    }
+    void c(Object o) {
+        switch (o) {
+            case String s when (f = 2) > 1: break;
+//                              ^ J21008 guard-assigns-field
+            default: break;
+        }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J21008    GuardAssignsOuterVariable            This guard assigns 'b', which it doesn't declare. A guard may assign only its own variables; move the assignment into the case body.  7:32..7:33    "b"
+J21008    GuardAssignsOuterVariable            This guard assigns 'f', which it doesn't declare. A guard may assign only its own variables; move the assignment into the case body.  14:33..14:34  "f"

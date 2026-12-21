@@ -1,0 +1,5 @@
+{
+    "command": ["vlie", "lsp"],
+    "selector": "source.java | source.kotlin",
+    "enabled": true
+}

@@ -1,0 +1,52 @@
+[package]
+name = "vlie-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+# Fuzzing runs locally with `cargo fuzz` (ADR-0407 step 6), so the crate keeps
+# a workspace of its own and the main build never compiles it.
+[workspace]
+members = ["."]
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+vlie-analysis = { path = "../crates/vlie-analysis" }
+vlie-common = { path = "../crates/vlie-common" }
+vlie-parser = { path = "../crates/vlie-parser" }
+vlie-salsa = { path = "../crates/vlie-salsa" }
+vlie-stubs = { path = "../crates/vlie-stubs" }
+
+[[bin]]
+name = "java_parser"
+path = "fuzz_targets/java_parser.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kotlin_parser"
+path = "fuzz_targets/kotlin_parser.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "class_reader"
+path = "fuzz_targets/class_reader.rs"
+test = false
+doc = false
+bench = false
+
+# The whole analysis pipeline, parse to semantic validator, on one file
+# (REQ-9892). Seed it with corpus files so libFuzzer mutates real code:
+# `cargo fuzz run full_pipeline <corpus-dir>`.
+[[bin]]
+name = "full_pipeline"
+path = "fuzz_targets/full_pipeline.rs"
+test = false
+doc = false
+bench = false

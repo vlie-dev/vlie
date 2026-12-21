@@ -1,0 +1,12 @@
+## Source
+//! xlint: serial
+//! verdict: javac 25.0.5 accept h=d134861d6a6fe5ce compiler.warn.constant.SVUID@5:31
+import java.io.Serializable;
+class T implements Serializable {
+    private static final long serialVersionUID = Integer.parseInt("0");
+//                            ^^^^^^^^^^^^^^^^ J31002 non-constant-initializer
+}
+
+## Diagnostics
+  (count: 1)
+J31002    InvalidSerialVersionUid              The 'serialVersionUID' of 'T' must be a 'static final long' constant. Fix its modifiers, type or value.  5:31..5:47    "serialVersionUID"

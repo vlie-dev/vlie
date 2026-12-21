@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3f420f1cd83a1004 compiler.err.override.meth.doesnt.throw(compiler.misc.cant.override,-)@3:31
+class Base { void m() {} }
+class Sub extends Base { void m() throws java.lang.Exception {} }
+                      // ^^^^^^ J13006 throws-added
+
+## Diagnostics
+  (count: 1)
+J13006    OverrideThrowsBroaderChecked         Overridden method does not throw 'Exception'. An override may not add checked exceptions — remove it, or catch internally.  3:26..3:32    "void m"

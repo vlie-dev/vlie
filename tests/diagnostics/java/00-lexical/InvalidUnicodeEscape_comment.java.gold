@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=ff1a8b64bb2d38e6 compiler.err.illegal.unicode.esc@3:24
+class A {
+    // a path like C:\users\name in a comment
+//                     ^ J00007 malformed-escape-in-comment
+}
+
+## Diagnostics
+  (count: 1)
+J00007    JInvalidUnicodeEscape                A Unicode escape \u needs exactly four hex digits (0–9, a–f). Provide four, e.g. \u0041 for 'A'.  3:24..3:25    "s"

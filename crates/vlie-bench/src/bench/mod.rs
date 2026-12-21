@@ -1,0 +1,75 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! `cargo xtask bench`: the local performance measurements (ADR-0406).
+//!
+//! Time and memory aren't deterministic, so they're measured here, on the
+//! five-project probe set, and never in CI; counted work is compared in CI by
+//! `vlie-testsuite`'s counting test instead. `check` and `edit` write each
+//! run's figures to `target/bench/<revision>-<label>.json`, and `compare`
+//! turns a base and a change into the table a pull request carries. `lsp`
+//! times each request class of the language server against its budget,
+//! `keystroke` times one keystroke's incremental reparse in process, and
+//! `format` times formatting one file in process.
+
+mod check;
+mod compare;
+mod edit;
+mod format;
+mod keystroke;
+mod lsp;
+mod parse;
+mod probe;
+mod record;
+mod servers;
+mod workspace;
+
+use anyhow::Result;
+use clap::{Args, Subcommand};
+
+#[derive(Args)]
+pub(crate) struct BenchArgs {
+    #[command(subcommand)]
+    command: BenchCommand,
+}
+
+#[derive(Subcommand)]
+enum BenchCommand {
+    /// Time whole `vlie check` runs on the probe set, with the memory split.
+    Check(check::CheckArgs),
+    /// Time opening a file and editing it in a loaded probe project.
+    Edit(edit::EditArgs),
+    /// Measure parser throughput on the test corpus.
+    Parse(parse::ParseArgs),
+    /// Time formatting a 1,000-line Java and Kotlin file against the 100 ms
+    /// budget, in process (REQ-3902).
+    Format(format::FormatArgs),
+    /// Compare two saved runs and flag regressions under REQ-3918.
+    Compare(compare::CompareArgs),
+    /// Measure memory and latency on a 100,000-file workspace built from
+    /// the corpus (ADR-0435).
+    Workspace(workspace::WorkspaceBenchArgs),
+    /// Measure each LSP request class's latency against its budget, over
+    /// stdio (ADR-0442).
+    Lsp(lsp::LspArgs),
+    /// Time one keystroke's incremental reparse against a whole parse, in
+    /// Java and Kotlin, for both trees (ADR-0431).
+    Keystroke(keystroke::KeystrokeArgs),
+    /// Compare Vlie with other Java language servers on the same projects,
+    /// with every answer checked against javac (ADR-0486).
+    Servers(servers::ServersArgs),
+}
+
+pub(crate) fn run(args: BenchArgs) -> Result<()> {
+    match args.command {
+        BenchCommand::Check(args) => check::run(&args),
+        BenchCommand::Edit(args) => edit::run(args),
+        BenchCommand::Parse(args) => parse::run(args),
+        BenchCommand::Format(args) => format::run(args),
+        BenchCommand::Compare(args) => compare::run(&args),
+        BenchCommand::Workspace(args) => workspace::run(&args),
+        BenchCommand::Lsp(args) => lsp::run(args),
+        BenchCommand::Keystroke(args) => keystroke::run(args),
+        BenchCommand::Servers(args) => servers::run(&args),
+    }
+}

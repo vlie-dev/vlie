@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+fun regular(a: Int, b: Int): Int = a
+
+## Diagnostics
+  (count: 0)

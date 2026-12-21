@@ -1,0 +1,596 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The processor plugin API's data model (ADR-0686, SPC-0330).
+//!
+//! A plugin reads one Java class as [`ClassDecl`] and returns [`Member`]s.
+//! These types are the contract a `.star` file is written against, so they
+//! stay stable within a minor release while the item tree they are made
+//! from changes; `vlie-def` converts between the two.
+
+use smol_str::SmolStr;
+
+/// What kind of type a class declaration is.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ClassKind {
+    Class,
+    Interface,
+    Enum,
+    Record,
+    Annotation,
+}
+
+impl ClassKind {
+    /// The name a plugin reads in `cls.kind`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ClassKind::Class => "class",
+            ClassKind::Interface => "interface",
+            ClassKind::Enum => "enum",
+            ClassKind::Record => "record",
+            ClassKind::Annotation => "annotation",
+        }
+    }
+}
+
+/// A declaration's access level.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Access {
+    Public,
+    Protected,
+    Package,
+    Private,
+}
+
+impl Access {
+    /// The name a plugin reads and writes, such as `"package"`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Access::Public => "public",
+            Access::Protected => "protected",
+            Access::Package => "package",
+            Access::Private => "private",
+        }
+    }
+
+    /// The access a plugin names, or `None` for any other string.
+    pub fn parse(name: &str) -> Option<Access> {
+        match name {
+            "public" => Some(Access::Public),
+            "protected" => Some(Access::Protected),
+            "package" => Some(Access::Package),
+            "private" => Some(Access::Private),
+            _ => None,
+        }
+    }
+}
+
+/// Whether a type admits `null`, as the source's annotations say.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Nullness {
+    Unknown,
+    Nullable,
+    NotNull,
+}
+
+impl Nullness {
+    /// The name a plugin reads in a type's `nullable`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Nullness::Unknown => "unknown",
+            Nullness::Nullable => "nullable",
+            Nullness::NotNull => "not_null",
+        }
+    }
+
+    /// The nullness a plugin names, or `None` for any other string.
+    pub fn parse(name: &str) -> Option<Nullness> {
+        match name {
+            "unknown" => Some(Nullness::Unknown),
+            "nullable" => Some(Nullness::Nullable),
+            "not_null" => Some(Nullness::NotNull),
+            _ => None,
+        }
+    }
+}
+
+/// The bound of a wildcard type argument.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum WildcardBound {
+    Extends,
+    Super,
+}
+
+/// A type as the source writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Type {
+    /// A class or type variable, by the dotted name the source writes,
+    /// `java.util.List` or `T`, with its type arguments.
+    Class {
+        name: SmolStr,
+        args: Vec<Type>,
+        nullable: Nullness,
+    },
+    /// A primitive type or `void`, by its keyword.
+    Primitive(SmolStr),
+    Array(Box<Type>),
+    Wildcard {
+        bound: Option<(WildcardBound, Box<Type>)>,
+    },
+    /// A type parameter's bound `A & B`.
+    Intersection(Vec<Type>),
+    /// A type the API has no form for, such as one the source left
+    /// erroneous; a plugin can only hand it back.
+    Other,
+}
+
+/// The primitive type keywords, `void` included.
+pub const PRIMITIVES: &[&str] = &[
+    "boolean", "byte", "short", "int", "long", "float", "double", "char", "void",
+];
+
+/// An annotation's element value, where the source writes a literal a
+/// plugin can read.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum AnnotationValue {
+    Bool(bool),
+    /// A string literal's text.
+    Str(SmolStr),
+    /// An enum constant's simple name, `PROTECTED` for
+    /// `AccessLevel.PROTECTED`.
+    EnumConstant(SmolStr),
+    /// A class literal `a.b.Foo.class`, as the class type it names.
+    Class(Type),
+    /// An array initializer `{...}`, its elements in order.
+    List(Vec<AnnotationValue>),
+    /// An annotation written as the value, `@Deprecated` in
+    /// `onMethod_ = @Deprecated` (API 1.2).
+    Annotation(Box<AnnotationDecl>),
+    /// Any other expression.
+    Other,
+}
+
+/// An annotation written on a declaration.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct AnnotationDecl {
+    /// The name as written, `Getter` or `lombok.Getter`.
+    pub name: SmolStr,
+    /// The qualified name the written qualifier or the file's imports give
+    /// it, or `None` when neither names it.
+    pub qualified_name: Option<SmolStr>,
+    /// Each element's value by its name, `value` for a positional one.
+    pub values: Vec<(SmolStr, AnnotationValue)>,
+}
+
+/// A type parameter.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TypeParamDecl {
+    pub name: SmolStr,
+    pub bounds: Vec<Type>,
+}
+
+/// A field.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FieldDecl {
+    /// Its index among the class's members, which a fact names it by.
+    pub slot: u32,
+    pub name: SmolStr,
+    pub ty: Type,
+    pub access: Access,
+    pub modifiers: Vec<SmolStr>,
+    pub annotations: Vec<AnnotationDecl>,
+    pub has_initializer: bool,
+}
+
+/// A parameter or record component.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ParamDecl {
+    pub name: SmolStr,
+    pub ty: Type,
+    pub annotations: Vec<AnnotationDecl>,
+}
+
+/// A constructor the class declares.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ConstructorDecl {
+    pub slot: u32,
+    pub params: Vec<ParamDecl>,
+    pub access: Access,
+    pub annotations: Vec<AnnotationDecl>,
+    pub type_params: Vec<TypeParamDecl>,
+    pub throws: Vec<Type>,
+}
+
+/// A method the class declares.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct MethodDecl {
+    pub slot: u32,
+    pub name: SmolStr,
+    pub params: Vec<ParamDecl>,
+    pub returns: Type,
+    pub access: Access,
+    pub modifiers: Vec<SmolStr>,
+    pub annotations: Vec<AnnotationDecl>,
+    pub type_params: Vec<TypeParamDecl>,
+    pub throws: Vec<Type>,
+}
+
+/// A type nested in the class.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct NestedDecl {
+    pub slot: u32,
+    pub name: SmolStr,
+    pub kind: ClassKind,
+}
+
+/// A configuration file on the class's directory path (ADR-0687).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ConfigFile {
+    /// The directory holding it, relative to the project root, `/`
+    /// separated, `""` for the root itself.
+    pub dir: SmolStr,
+    pub text: std::sync::Arc<str>,
+    /// The files its import lines name, each one's own imports before it,
+    /// in the order written (API 1.2).
+    pub imports: Vec<ImportedConfig>,
+}
+
+/// A configuration file an import line names (ADR-0688).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ImportedConfig {
+    /// The path as the bootstrap read it.
+    pub path: SmolStr,
+    pub text: std::sync::Arc<str>,
+}
+
+/// An import of the class's file.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ImportDecl {
+    /// The dotted path, without `.*`.
+    pub path: SmolStr,
+    pub is_static: bool,
+    pub star: bool,
+}
+
+/// One Java class as its file declares it: what a plugin's `members(cls)`
+/// receives.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ClassDecl {
+    pub name: SmolStr,
+    pub kind: ClassKind,
+    pub access: Access,
+    pub modifiers: Vec<SmolStr>,
+    pub annotations: Vec<AnnotationDecl>,
+    pub type_params: Vec<TypeParamDecl>,
+    pub fields: Vec<FieldDecl>,
+    pub record_components: Vec<ParamDecl>,
+    pub constructors: Vec<ConstructorDecl>,
+    pub methods: Vec<MethodDecl>,
+    pub nested: Vec<NestedDecl>,
+    /// The enclosing classes' names, outermost first.
+    pub enclosing: Vec<SmolStr>,
+    /// The file's package, dotted, or empty.
+    pub package: SmolStr,
+    pub imports: Vec<ImportDecl>,
+    /// The written superclass, or `None` when the class writes none.
+    pub superclass: Option<Type>,
+    pub interfaces: Vec<Type>,
+    /// The configuration files the extension's manifest names, on the
+    /// class's directory path, nearest first.
+    pub config: Vec<ConfigFile>,
+}
+
+impl ClassDecl {
+    /// Whether the class, one of its fields, methods or constructors, or one
+    /// of its record
+    /// components carries an annotation whose qualified name is among
+    /// `names`: the classes a plugin is called for.
+    pub fn mentions_any(&self, names: &[SmolStr]) -> bool {
+        let hit = |annotations: &[AnnotationDecl]| {
+            annotations.iter().any(|a| {
+                a.qualified_name
+                    .as_ref()
+                    .is_some_and(|q| names.iter().any(|n| n == q))
+            })
+        };
+        hit(&self.annotations)
+            || self.fields.iter().any(|f| hit(&f.annotations))
+            || self.record_components.iter().any(|c| hit(&c.annotations))
+            || self.methods.iter().any(|m| hit(&m.annotations))
+            || self.constructors.iter().any(|c| hit(&c.annotations))
+    }
+}
+
+/// A parameter of a member a plugin adds.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ParamOut {
+    pub name: SmolStr,
+    pub ty: Type,
+    /// Its annotations, written names (API 1.2).
+    pub annotations: Vec<AnnotationDecl>,
+}
+
+/// A method a plugin adds.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct MethodOut {
+    pub name: SmolStr,
+    pub returns: Type,
+    pub params: Vec<ParamOut>,
+    pub access: Access,
+    pub is_static: bool,
+    /// `final` and `abstract` (API 1.2).
+    pub is_final: bool,
+    pub is_abstract: bool,
+    pub type_params: Vec<TypeParamDecl>,
+    pub annotations: Vec<AnnotationDecl>,
+    /// The field or record component the method comes from, or `None` for
+    /// the class.
+    pub cause: Option<SmolStr>,
+}
+
+/// A constructor a plugin adds.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ConstructorOut {
+    pub params: Vec<ParamOut>,
+    pub access: Access,
+    pub annotations: Vec<AnnotationDecl>,
+    pub cause: Option<SmolStr>,
+    /// The names of the class's fields the constructor assigns, or `None`
+    /// when nothing checks its assignments (API 1.3).
+    pub assigns: Option<Vec<SmolStr>>,
+    /// The qualified name of the annotation on the cause that made the
+    /// constructor, where its definite-assignment errors are reported
+    /// (API 1.3).
+    pub origin: Option<SmolStr>,
+}
+
+/// A field a plugin adds.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FieldOut {
+    pub name: SmolStr,
+    pub ty: Type,
+    pub access: Access,
+    pub is_static: bool,
+    pub is_final: bool,
+    pub annotations: Vec<AnnotationDecl>,
+    pub cause: Option<SmolStr>,
+    /// The value of a `static` `final` field that is a constant variable
+    /// (API 1.4).
+    pub constant: Option<FieldConstant>,
+}
+
+/// The constant value of a field a plugin adds, typed as the field is
+/// declared (API 1.4, ADR-0701).
+///
+/// Equality and hashing compare floating-point values by their bits, so a
+/// value equals itself, `NaN` included.
+#[derive(Clone, Debug)]
+pub enum FieldConstant {
+    Boolean(bool),
+    Byte(i8),
+    Short(i16),
+    Char(u16),
+    Int(i32),
+    Long(i64),
+    Float(f32),
+    Double(f64),
+    String(SmolStr),
+}
+
+impl PartialEq for FieldConstant {
+    fn eq(&self, other: &Self) -> bool {
+        use FieldConstant as C;
+        match (self, other) {
+            (C::Boolean(a), C::Boolean(b)) => a == b,
+            (C::Byte(a), C::Byte(b)) => a == b,
+            (C::Short(a), C::Short(b)) => a == b,
+            (C::Char(a), C::Char(b)) => a == b,
+            (C::Int(a), C::Int(b)) => a == b,
+            (C::Long(a), C::Long(b)) => a == b,
+            (C::Float(a), C::Float(b)) => a.to_bits() == b.to_bits(),
+            (C::Double(a), C::Double(b)) => a.to_bits() == b.to_bits(),
+            (C::String(a), C::String(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for FieldConstant {}
+
+impl std::hash::Hash for FieldConstant {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+        match self {
+            FieldConstant::Boolean(v) => v.hash(state),
+            FieldConstant::Byte(v) => v.hash(state),
+            FieldConstant::Short(v) => v.hash(state),
+            FieldConstant::Char(v) => v.hash(state),
+            FieldConstant::Int(v) => v.hash(state),
+            FieldConstant::Long(v) => v.hash(state),
+            FieldConstant::Float(v) => v.to_bits().hash(state),
+            FieldConstant::Double(v) => v.to_bits().hash(state),
+            FieldConstant::String(v) => v.hash(state),
+        }
+    }
+}
+
+/// The kinds of nested type a plugin may add (API 1.2).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum NestedKind {
+    Class,
+    Interface,
+    Enum,
+}
+
+/// A nested class a plugin adds, or more members for the nested class of
+/// that name the class already declares.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct NestedClassOut {
+    pub name: SmolStr,
+    pub kind: NestedKind,
+    pub members: Vec<Member>,
+    pub access: Access,
+    pub is_static: bool,
+    pub is_final: bool,
+    pub is_abstract: bool,
+    pub type_params: Vec<TypeParamDecl>,
+    /// The class it extends, or `None` for `Object` (API 1.1).
+    pub superclass: Option<Type>,
+    pub interfaces: Vec<Type>,
+    pub annotations: Vec<AnnotationDecl>,
+    pub cause: Option<SmolStr>,
+}
+
+/// A constant of a nested enum a plugin adds (API 1.2).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct EnumConstantOut {
+    pub name: SmolStr,
+    pub cause: Option<SmolStr>,
+}
+
+/// A member a plugin adds.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Member {
+    Method(MethodOut),
+    Constructor(ConstructorOut),
+    Field(FieldOut),
+    NestedClass(NestedClassOut),
+    EnumConstant(EnumConstantOut),
+}
+
+/// A fact a plugin states about the class it was called on, besides its
+/// members (ADR-0687).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Fact {
+    /// Set the access, `static` or `final` of the class (`slot` `None`) or
+    /// of its source field, method, constructor or nested type at `slot`.
+    /// A field's `ty` is replaced, and `annotations` are appended to the
+    /// declaration (API 1.2).
+    Modify {
+        slot: Option<u32>,
+        access: Option<Access>,
+        is_static: Option<bool>,
+        is_final: Option<bool>,
+        ty: Option<Type>,
+        annotations: Vec<AnnotationDecl>,
+    },
+    /// The body of the method or constructor at `slot` may throw `types`,
+    /// or any checked exception when it is empty.
+    SneakyThrows { slot: u32, types: Vec<Type> },
+    /// The public static methods of `types` serve as instance methods of
+    /// their first parameter in the class's bodies, before the receiver's
+    /// own when `suppress_base_methods` (API 1.2).
+    ExtensionMethods {
+        types: Vec<Type>,
+        suppress_base_methods: bool,
+    },
+    /// The class gains the public methods of `types`, or of the field's
+    /// type when it is empty, less those `excludes` declare.
+    Delegate {
+        field: SmolStr,
+        types: Vec<Type>,
+        excludes: Vec<Type>,
+    },
+    /// A diagnostic at the cause's name, the member's at `slot`, or the
+    /// class's, or at that declaration's annotation named `annotation`
+    /// (API 1.2).
+    Report {
+        message: String,
+        cause: Option<SmolStr>,
+        error: bool,
+        slot: Option<u32>,
+        annotation: Option<SmolStr>,
+    },
+    /// A diagnostic at each local of the class's bodies whose written type
+    /// means `name`, and at each annotation meaning `name` on a local
+    /// variable, local class or parameter there (API 1.2).
+    ReportUses {
+        name: SmolStr,
+        message: String,
+        error: bool,
+    },
+}
+
+/// What one call of a plugin's `members(cls)` gives the class.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct PluginOutput {
+    pub members: Vec<Member>,
+    pub facts: Vec<Fact>,
+}
+
+/// Whether a local whose type a plugin names as inferred is final.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum LocalKind {
+    Final,
+    Mutable,
+}
+
+/// Whether `name` is a Java identifier: a letter, `_` or `$`, then letters,
+/// digits, `_` or `$`, and no keyword. A plugin's names cross this check
+/// before they become declarations.
+pub fn is_java_identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first.is_alphabetic() || first == '_' || first == '$')
+        && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
+        && name != "_"
+        && !JAVA_KEYWORDS.contains(&name)
+}
+
+const JAVA_KEYWORDS: &[&str] = &[
+    "abstract",
+    "assert",
+    "boolean",
+    "break",
+    "byte",
+    "case",
+    "catch",
+    "char",
+    "class",
+    "const",
+    "continue",
+    "default",
+    "do",
+    "double",
+    "else",
+    "enum",
+    "extends",
+    "final",
+    "finally",
+    "float",
+    "for",
+    "goto",
+    "if",
+    "implements",
+    "import",
+    "instanceof",
+    "int",
+    "interface",
+    "long",
+    "native",
+    "new",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "return",
+    "short",
+    "static",
+    "strictfp",
+    "super",
+    "switch",
+    "synchronized",
+    "this",
+    "throw",
+    "throws",
+    "transient",
+    "try",
+    "void",
+    "volatile",
+    "while",
+    "true",
+    "false",
+    "null",
+];

@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7e84789719e080aa compiler.err.cant.apply.diamond.1(compiler.misc.diamond.non.generic,-)@2:41
+class A { Object f() { return new String<>(); } }
+                           // ^^^^^^^^^^^^^^ J10001 jdk-non-generic-class
+
+## Diagnostics
+  (count: 1)
+J10001    DiamondInferenceFailure              Cannot infer type arguments for the diamond '<>'. Supply explicit type arguments.  2:31..2:45    "new String<>()"

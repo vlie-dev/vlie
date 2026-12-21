@@ -1,0 +1,17 @@
+## Source
+//! verdict: javac 25.0.5 reject h=0aff8d95f226d145 compiler.err.cant.resolve(-,kindname.variable)@7:7 compiler.err.annotation.value.must.be.name.value@7:12
+@interface Anno {
+    String name() default "anon";
+    String address() default "here";
+}
+
+@Anno(name == "fred", address = "there")
+//    ^ J06004 annotation-value-undeclared-name
+//    ^ J01101 comparison-among-several
+class X { }
+
+## Diagnostics
+  (count: 2)
+J06004    UnresolvedName                       Cannot find symbol 'name'. Check the spelling, import the type, or declare the variable.  7:7..7:11     "name"
+J01101    JAnnotationValueMustBeNameValue      Each element of an annotation with several elements is 'name = value', with a simple name. Name this element.  7:7..7:21     "name == "fred""
+          reported  7:12

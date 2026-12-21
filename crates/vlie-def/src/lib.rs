@@ -1,0 +1,86 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! ItemTree data model and extraction for the Vlie platform.
+//!
+//! Provides [`ItemTree`] — the per-file declaration summary extracted from a
+//! diet-parsed CST — and [`extract_item_tree`] — the collector that walks the
+//! CST and produces it. Serves as the Salsa invalidation barrier between parsing
+//! and name resolution: body edits leave the ItemTree unchanged, preventing
+//! unnecessary downstream re-computation.
+//!
+//! Also provides the `item_tree` Salsa tracked query and the `DefDb` trait
+//! for ergonomic access.
+
+mod ast_ids;
+mod canonical;
+mod collector;
+pub mod counters;
+mod decl_provider;
+mod decl_queries;
+pub mod decl_syntax;
+pub mod expect_actual;
+pub mod extensions;
+mod import_spans;
+mod item_tree;
+pub mod jvm_names;
+pub mod jvm_projection;
+mod kotlin_args;
+mod module_imports;
+mod override_visibility;
+pub mod persist;
+pub mod queries;
+
+pub use ast_ids::{declaration_node, declaration_nodes};
+pub(crate) use canonical::source_refs_shadowed_by_platform;
+pub use canonical::{canonical_in_view, has_platform_shadowed_sources};
+pub use collector::{
+    class_item_from_node, java_anonymous_class_members, java_constructor_item_from_node,
+    java_field_items_from_node, kotlin_object_literal_members, method_item_from_node,
+};
+pub use collector::{extract_import_spans, extract_item_tree};
+pub use collector::{java_type_arg_list, java_type_params, java_type_ref, kotlin_type_ref};
+pub use decl_provider::{
+    DeclKind, DeclProvider, ErrorDecl, ItemLoc, KotlinBuiltinDecl, MemberDecl, MemberDeclKind,
+    MembersNamed, SourceLocation, SourceTypeDecl, SupertypeTypeArg, TypeDecl, TypeDeclKind,
+    TypeParamDecl, class_member, compute_fqn, function_item, is_kotlin_builtin, jvm_mapped_name,
+    kotlin_builtin_names, kotlin_builtin_type_id, kotlin_mapped_name, navigate_class_item,
+    same_mapped_type,
+};
+pub use decl_queries::{
+    ArchiveSet, ClassCopy, ClassView, ClassViewKey, DeclaredMember, FileTypes, NestedLookup,
+    ScopedTypeIndex, SourceTopLevel, SourceView, TypeIndex, ViewDependence, archives_in,
+    auxiliary_class_file, class_copies, class_copy_decl_of, class_copy_from, class_copy_in,
+    class_copy_named, class_file_unreadable, class_item_for_fqn, class_view,
+    classpath_class_corrupt, classpath_class_missing_dependency, classpath_package_member,
+    classpath_package_members, classpath_type_id, classpath_type_id_from, companion_type_id,
+    compilation_sees, copies_differ, declarations_in, declared_member, declared_member_loc,
+    declared_nested_type_id, declared_nested_type_id_in, enclosing_class_type_id,
+    enclosing_instance_class, hierarchy_copies_differ, inherited_nested_types,
+    inherited_nested_types_in, is_friend_archive, is_importable_from, is_importable_from_in,
+    is_internal_proprietary, later_copy_supertypes, locate_class_path, method_type_param_owner,
+    own_view_dependence, package_declares_types, package_exists, resolve_nested_type,
+    resolve_nested_type_in, resolve_type_id, resolve_type_id_from, resolve_type_id_in_view,
+    source_extensions, source_facade, source_facade_name, source_facade_parts,
+    source_method_type_param_owner, source_package_member, type_decl, type_decl_from, type_decl_in,
+    visible_types, workspace_type_index,
+};
+pub use import_spans::{ImportSpan, LazyImportSpans};
+pub use item_tree::{
+    Annotation, AnnotationArgument, CONSTRUCTOR_NAME, ClassItem, ClassKind, ConstructorItem,
+    EnumConstantItem, FieldItem, FileAstId, FileHeader, FunctionItem, ImportItem, InitializerItem,
+    Item, ItemTree, MemberItem, Modifiers, ModuleExports, ModuleItem, ModuleOpens, ModuleProvides,
+    ModuleRequires, Name, PackageName, ParamItem, PrimitiveType, PropertyItem, TypeAliasItem,
+    TypeParam, TypeRef, Variance, Visibility, WildcardBound,
+};
+/// Kotlin call-argument-to-parameter mapping.
+pub use kotlin_args::{TrailingLambda, map_kotlin_call_args};
+pub use module_imports::{archive_module_named, module_import_packages};
+/// How a declaration is deprecated, as its annotation or class file says.
+pub use vlie_stubs::Deprecation;
+/// How many times a Kotlin `callsInPlace` contract invokes a functional parameter.
+pub use vlie_stubs::InvocationKind;
+/// Shape of one Kotlin value parameter decoded from `@kotlin.Metadata`.
+pub use vlie_stubs::KotlinValueParam;
+/// Whether the JDK marks a declaration a preview API.
+pub use vlie_stubs::PreviewApi;

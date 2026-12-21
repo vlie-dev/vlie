@@ -1,0 +1,30 @@
+## Source
+//! verdict: javac 25.0.5 reject h=61aef2045071203f compiler.err.invalid.case.label.combination@5:24 compiler.err.invalid.case.label.combination@12:21 compiler.err.invalid.case.label.combination@19:21
+class T {
+    void a(Integer i) {
+        switch (i) {
+            case null, 1: break;
+//                     ^ J22011 null-with-constant
+            default: break;
+        }
+    }
+    void b(Integer i) {
+        switch (i) {
+            case 2, null: break;
+//                  ^^^^ J22011 constant-with-null
+            default: break;
+        }
+    }
+    void c(Integer i) {
+        switch (i) {
+            case 1, Integer x -> {}
+//                  ^^^^^^^^^ J22011 constant-with-pattern
+        }
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J22011    InvalidCaseLabelCombination          This label can't share a case with the labels before it. A case may combine constants, patterns, or 'null' with 'default', but not mix them.  5:24..5:25    "1"
+J22011    InvalidCaseLabelCombination          This label can't share a case with the labels before it. A case may combine constants, patterns, or 'null' with 'default', but not mix them.  12:21..12:25  "null"
+J22011    InvalidCaseLabelCombination          This label can't share a case with the labels before it. A case may combine constants, patterns, or 'null' with 'default', but not mix them.  19:21..19:30  "Integer x"

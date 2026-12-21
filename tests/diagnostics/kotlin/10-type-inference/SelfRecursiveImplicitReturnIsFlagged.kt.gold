@@ -1,0 +1,7 @@
+## Source
+fun f() = f()
+     // ^^^^^ K10001 self-recursion
+
+## Diagnostics
+  (count: 1)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'f' depends on itself. Declare an explicit return type.  1:9..1:14     "= f()"

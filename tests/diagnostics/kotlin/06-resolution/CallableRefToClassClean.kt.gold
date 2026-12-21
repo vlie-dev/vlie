@@ -1,0 +1,10 @@
+## Source
+//! expect: none
+class Widget
+
+fun f() {
+    val ref = ::Widget
+}
+
+## Diagnostics
+  (count: 0)

@@ -1,0 +1,9 @@
+## Source
+fun f(x: Int) {
+    while (x = 1) {}
+        // ^^^^^ K01065
+}
+
+## Diagnostics
+  (count: 1)
+K01065    KAssignmentInExpressionContext       An assignment cannot be used as an expression. Use '==' for comparison, or assign on its own line.  2:12..2:17    "x = 1"

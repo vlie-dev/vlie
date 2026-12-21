@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=1b9ad1990e945bd5 compiler.err.var.might.not.have.been.initialized@2:35
+class T { int f() { int y; return y; } }
+                               // ^ J21001 never-assigned
+
+## Diagnostics
+  (count: 1)
+J21001    VariableMightNotBeInitialized        Variable 'y' might not have been initialized. Ensure it is assigned on every path before it is read.  2:35..2:36    "y"

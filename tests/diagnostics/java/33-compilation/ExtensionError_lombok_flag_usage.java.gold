@@ -1,0 +1,26 @@
+## Source
+//! tests: J33059 lombok-flag-usage-error
+//! processors: lombok
+//! verdict: javac 25.0.5 reject h=a2f4032ea45bf0cd compiler.err.proc.messager@17:1
+// ===== file: lombok.config =====
+lombok.data.flagUsage = ERROR
+// ===== file: lombok/Generated.java =====
+package lombok;
+public @interface Generated {}
+// ===== file: lombok/Data.java =====
+package lombok;
+public @interface Data { String staticConstructor() default ""; }
+// ===== file: p/Flagged.java =====
+package p;
+
+import lombok.Data;
+
+@Data
+//~^ J33059 lombok-flag-usage-error
+class Flagged {
+    int a;
+}
+
+## Diagnostics
+  (count: 1)
+J33059    ExtensionError                       Use of @Data is flagged according to lombok configuration. (reported by the extension 'lombok')  17:1..17:6    "@Data"

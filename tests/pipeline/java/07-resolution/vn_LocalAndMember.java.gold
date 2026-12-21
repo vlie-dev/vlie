@@ -1,0 +1,327 @@
+## Source
+package test;
+import java.util.List;
+class Foo {
+    int alpha;
+    int beta;
+    void test() {
+        int gamma = 1;
+        int delta = 2;
+        Object x = alpha + beta + gamma + delta;
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J50001    UnusedImport                         Import 'java.util.List' is never used. Remove it.   2:1..2:23     "import java.util.List;"
+
+## Lexer
+PACKAGE_KW                   7  "package"
+WHITESPACE                   1  " "
+IDENT                        4  "test"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+IMPORT_KW                    6  "import"
+WHITESPACE                   1  " "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        4  "List"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        3  "Foo"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        5  "alpha"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        4  "beta"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        4  "test"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        5  "gamma"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        5  "delta"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "2"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        5  "alpha"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+IDENT                        4  "beta"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+IDENT                        5  "gamma"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+IDENT                        5  "delta"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  PACKAGE_DECL
+    PACKAGE_KW "package"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "test"
+    SEMICOLON ";"
+  IMPORT_DECL
+    NEWLINE "\n"
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "util"
+    DOT "."
+    NAME_REF
+      IDENT "List"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "alpha"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "beta"
+        SEMICOLON ";"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "test"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "gamma"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "1"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "delta"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "2"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Object"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "x"
+              WHITESPACE " "
+              EQ "="
+              BINARY_EXPR
+                BINARY_EXPR
+                  BINARY_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "alpha"
+                    WHITESPACE " "
+                    PLUS "+"
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "beta"
+                  WHITESPACE " "
+                  PLUS "+"
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "gamma"
+                WHITESPACE " "
+                PLUS "+"
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "delta"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (Foo.test)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "gamma" @Some(CstPtr { range: 107..117, kind: DECLARATOR })
+    Idx::<Binding<'_>>(1) = "delta" @Some(CstPtr { range: 130..140, kind: DECLARATOR })
+    Idx::<Binding<'_>>(2) = "x" @Some(CstPtr { range: 156..189, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 107..117, kind: DECLARATOR })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 130..140, kind: DECLARATOR })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 156..189, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 107..117, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(1)), mut: true) @Some(CstPtr { range: 130..140, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(8)), mut: true) @Some(CstPtr { range: 156..189, kind: DECLARATOR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 115..117, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 138..140, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["alpha"] }) @Some(CstPtr { range: 160..166, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["beta"] }) @Some(CstPtr { range: 168..173, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::BinaryOp(Idx::<Expr<'_>>(2), Add, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 160..173, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Path(Path { segments: ["gamma"] }) @Some(CstPtr { range: 175..181, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::BinaryOp(Idx::<Expr<'_>>(4), Add, Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 160..181, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Path(Path { segments: ["delta"] }) @Some(CstPtr { range: 183..189, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::BinaryOp(Idx::<Expr<'_>>(6), Add, Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 160..189, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 93..196, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(9))
+}
+
+## Scopes (Foo.test)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(3) = Declaration (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(4) = Declaration (parent: Idx::<ScopeData<'_>>(3), bindings: [Idx::<Binding<'_>>(2)])
+}
+
+## Inference: Foo.test
+  115..117    " 1"                  Literal             Int
+  138..140    " 2"                  Literal             Int
+  160..166    " alpha"              Path                Int
+  168..173    " beta"               Path                Int
+  160..173    " alpha + beta"       BinaryOp            Int
+  175..181    " gamma"              Path                Int
+  160..181    " alpha + beta + gamma"  BinaryOp            Int
+  183..189    " delta"              Path                Int
+  160..189    " alpha + beta + gamma + delta"  BinaryOp            Int
+  93..196     " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: test
+
+explicit:
+  List -> Type(<resolved>)
+
+on_demand:
+  Package(java.lang)
+
+## Resolution
+alpha -> Member(#0)
+beta -> Member(#1)
+gamma -> Local
+delta -> Local
+
+## VisibleNames (Value)
+  alpha (Member(#0))
+  beta (Member(#1))
+  test (Member(#2))
+
+## VisibleNames (Type)
+  Foo (Type)

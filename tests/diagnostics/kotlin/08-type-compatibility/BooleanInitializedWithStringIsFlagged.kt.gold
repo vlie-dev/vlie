@@ -1,0 +1,9 @@
+## Source
+fun f() {
+    val b: Boolean = "not a bool"
+                  // ^^^^^^^^^^^^ K08001
+}
+
+## Diagnostics
+  (count: 1)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Boolean', actual 'String'. Convert the value, or change the declared type.  2:22..2:34    ""not a bool""

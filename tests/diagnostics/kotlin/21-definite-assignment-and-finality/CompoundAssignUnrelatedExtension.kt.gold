@@ -1,0 +1,13 @@
+## Source
+class Box
+class Other
+operator fun Other.plusAssign(x: Int) {}
+fun box(): Box = Box()
+
+fun add() {
+    box() += 1 //~ K21003 unrelated-receiver
+}
+
+## Diagnostics
+  (count: 1)
+K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  7:5..7:10     "box()"

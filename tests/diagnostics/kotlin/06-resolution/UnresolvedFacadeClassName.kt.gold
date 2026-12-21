@@ -1,0 +1,24 @@
+## Source
+// ===== file: p/Box.kt =====
+package p
+
+fun helper(): Int = 1
+// ===== file: q/Use.kt =====
+package q
+
+// A file's facade class is a name only Java sees.
+import p.BoxKt
+//~^ K03001
+import p.BoxKt.helper
+//~^ K03001
+
+// The call through the unresolved name reports the name alone, as kotlinc
+// does: a receiver of unknown type can't show that `helper` is missing.
+fun use(): Int = BoxKt.helper()
+              // ^^^^^ K06004
+
+## Diagnostics
+  (count: 3)
+K03001    KUnresolvedImport                    Unresolved import 'p.BoxKt': the target is not on the classpath or in the project. Check the spelling, add the dependency, or remove the import.  9:1..9:15     "import p.BoxKt"
+K03001    KUnresolvedImport                    Unresolved import 'p.BoxKt.helper': the target is not on the classpath or in the project. Check the spelling, add the dependency, or remove the import.  11:1..11:22   "import p.BoxKt.helper"
+K06004    KUnresolvedReference                 Unresolved reference 'BoxKt'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  16:18..16:23  "BoxKt"

@@ -1,0 +1,24 @@
+## Source
+import java.util.concurrent.ExecutorService;
+import java.util.function.Function;
+
+class CapturedVoidReference {
+    interface Listener<T> { void done(); }
+    <T> void install(Function<Listener<? super T>, Listener<T>> fn) {}
+
+    void run(ExecutorService pool) {
+        this.<String>install(listener -> new Listener<String>() {
+            public void done() { pool.submit(listener::done); }
+        });
+    }
+}
+
+## Inference: CapturedVoidReference.install
+  222..225    " {}"                 Block               Unit
+
+## Inference: CapturedVoidReference.run
+  263..276    ""                    This                CapturedVoidReference
+  304..403    " new Listener<String>() {"  NewAnonymous        <empty>
+  293..403    "listener -> new Listener<String>() {"  Lambda              Function<Listener<in String!>!, Listener<String!>!>!
+  263..404    ""                    Call                Unit
+  261..411    " {"                  Block               Unit

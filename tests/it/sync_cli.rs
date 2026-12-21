@@ -1,0 +1,414 @@
+//! `vlie sync` as a user runs it, and `vlie check` on the model it left:
+//! what each reports and exits with, driven by fake build tools in
+//! temporary projects.
+
+#[cfg(unix)]
+use std::path::Path;
+use std::process::Command;
+#[cfg(unix)]
+use std::process::Output;
+
+/// A model of one module, as the Gradle init script writes it.
+#[cfg(unix)]
+const MODEL: &str = concat!(
+    r#"{"version": 2, "build_system": "gradle", "#,
+    r#""modules": [{"id": ":app", "path": "app", "source_roots": []}]}"#,
+);
+
+/// A Gradle build at a new temporary root whose `gradlew` logs each model
+/// run to `calls.log`, writes [`MODEL`] as its output and exits with
+/// `status`.
+#[cfg(unix)]
+fn gradle_build(status: u8) -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::write(root.join("settings.gradle"), "").unwrap();
+    let wrapper = root.join("gradlew");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
+             echo model >> \"$(dirname \"$0\")/calls.log\"\n\
+             mkdir -p .vlie && printf '%s' '{MODEL}' > .vlie/sync-output.json\n\
+             echo '* What went wrong:' >&2\necho 'a task failed after the model' >&2\n\
+             exit {status}\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    tmp
+}
+
+/// `vlie sync` of the project at `root` with `args`.
+#[cfg(unix)]
+fn sync(root: &Path, args: &[&str]) -> Output {
+    let config = tempfile::TempDir::new().unwrap();
+    Command::new(crate::vlie_bin())
+        .env("XDG_CONFIG_HOME", config.path())
+        .args(["sync", "--trust"])
+        .arg("--project-dir")
+        .arg(root)
+        .args(args)
+        .output()
+        .expect("failed to run vlie binary")
+}
+
+/// The model runs the fake wrapper at `root` ran.
+#[cfg(unix)]
+fn model_runs(root: &Path) -> usize {
+    std::fs::read_to_string(root.join("calls.log"))
+        .unwrap_or_default()
+        .lines()
+        .count()
+}
+
+/// REQ-8698: `--resync` discards the model an interrupted sync left and
+/// runs the build tool again, and a complete model is reported as synced.
+#[cfg(unix)]
+#[test]
+fn a_resync_runs_the_build_tool_again() {
+    let tmp = gradle_build(0);
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(root.join(".vlie/sync-output.json"), MODEL).unwrap();
+
+    let output = sync(root, &["--resync"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(model_runs(root), 1, "{stderr}");
+    assert!(stderr.contains("Success! Synced 1 module(s)"), "{stderr}");
+    assert!(!root.join(".vlie/sync-output.json").exists());
+}
+
+/// REQ-8698, REQ-9907: `--resync` replaces the model an earlier sync wrote
+/// with the build tool's alone, and keeps only the user's working set.
+#[cfg(unix)]
+#[test]
+fn a_resync_keeps_the_working_set_and_nothing_else_of_the_old_model() {
+    let tmp = gradle_build(0);
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        concat!(
+            r#"{"version": 2, "build_system": "gradle", "working_set": [":app"], "#,
+            r#""modules": [{"id": ":stale", "path": "stale", "source_roots": []}]}"#,
+        ),
+    )
+    .unwrap();
+
+    let output = sync(root, &["--resync"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let model: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join(".vlie/project.json")).unwrap())
+            .unwrap();
+    let ids: Vec<&str> = model["modules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["id"].as_str())
+        .collect();
+    assert_eq!(ids, [":app"], "{model}");
+    assert_eq!(model["working_set"], serde_json::json!([":app"]), "{model}");
+}
+
+/// REQ-8698: a `--resync` whose build tool writes no model fails and leaves
+/// no model behind, not the one the earlier sync wrote.
+#[cfg(unix)]
+#[test]
+fn a_failed_resync_leaves_no_stale_model() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::write(root.join("settings.gradle"), "").unwrap();
+    let wrapper = root.join("gradlew");
+    std::fs::write(
+        &wrapper,
+        "#!/bin/sh\necho '* What went wrong:' >&2\necho 'the build is broken' >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(root.join(".vlie/project.json"), MODEL).unwrap();
+
+    let output = sync(root, &["--resync"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(!root.join(".vlie/project.json").exists(), "{stderr}");
+}
+
+/// REQ-8698, REQ-1129: a model salvaged from a build that failed is written
+/// and the sync exits 0, but it isn't reported as synced: the summary names
+/// the build that failed and what it reported.
+#[cfg(unix)]
+#[test]
+fn an_incomplete_model_is_reported_with_its_failures() {
+    let tmp = gradle_build(1);
+    let root = tmp.path();
+
+    let output = sync(root, &[]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(!stderr.contains("Success!"), "{stderr}");
+    assert!(
+        stderr.contains("Synced 1 module(s) to .vlie/project.json with failures:"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("the build in . failed:"), "{stderr}");
+    assert!(stderr.contains("a task failed after the model"), "{stderr}");
+    assert!(root.join(".vlie/project.json").is_file());
+}
+
+/// REQ-8698: `--quiet` drops the success line of a complete sync and keeps
+/// the report of an incomplete one, because its failed builds are errors.
+#[cfg(unix)]
+#[test]
+fn a_quiet_sync_still_reports_an_incomplete_model() {
+    let complete = gradle_build(0);
+    let output = sync(complete.path(), &["--quiet"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(!stderr.contains("Synced"), "{stderr}");
+
+    let incomplete = gradle_build(1);
+    let output = sync(incomplete.path(), &["--quiet"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("Synced 1 module(s) to .vlie/project.json with failures:"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("the build in . failed:"), "{stderr}");
+}
+
+/// REQ-1128, REQ-1141: a build with neither a wrapper nor its tool on
+/// `PATH` writes no model, exits non-zero and says how to get the tool.
+#[test]
+fn a_missing_build_tool_fails_with_how_to_get_one() {
+    let empty = tempfile::TempDir::new().unwrap();
+    for (file, suggestion) in [
+        ("settings.gradle", "`gradle wrapper`"),
+        ("pom.xml", "install Maven"),
+    ] {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join(file), "").unwrap();
+        let output = Command::new(crate::vlie_bin())
+            .args(["sync", "--trust", "--project-dir"])
+            .arg(tmp.path())
+            .env("XDG_CONFIG_HOME", empty.path())
+            .env("PATH", empty.path())
+            .env_remove("JAVA_HOME")
+            .output()
+            .expect("failed to run vlie binary");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{file}: {stderr}");
+        assert!(stderr.contains(suggestion), "{file}: {stderr}");
+        assert!(!tmp.path().join(".vlie/project.json").exists(), "{file}");
+    }
+}
+
+/// REQ-1139: a non-executable Gradle wrapper gets its executable bit set,
+/// warns on stderr through `vlie sync`, and succeeds.
+#[cfg(unix)]
+#[test]
+fn a_non_executable_wrapper_is_made_executable_warned_and_synced() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = gradle_build(0);
+    let root = tmp.path();
+    let wrapper = root.join("gradlew");
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+    let output = sync(root, &[]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains("was not executable"), "{stderr}");
+    assert!(stderr.contains("Success! Synced 1 module(s)"), "{stderr}");
+    let mode = std::fs::metadata(&wrapper).unwrap().permissions().mode();
+    assert_eq!(mode & 0o111, 0o111);
+}
+
+/// REQ-1127: `vlie check` on a project whose model doesn't parse says so
+/// and checks the sources convention detection finds.
+#[test]
+fn a_check_warns_of_a_model_that_doesnt_load() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
+    std::fs::create_dir_all(root.join("src/main/java")).unwrap();
+    std::fs::write(root.join("src/main/java/Good.java"), "class Good {}").unwrap();
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(root.join(".vlie/project.json"), r#"{"version": 2, "mod"#).unwrap();
+
+    let output = Command::new(crate::vlie_bin())
+        .arg("check")
+        .arg(root)
+        .output()
+        .expect("failed to run vlie binary");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains("warning: "), "{stderr}");
+    assert!(stderr.contains("convention detection"), "{stderr}");
+    assert!(stderr.contains("No issues found."), "{stderr}");
+}
+
+#[cfg(unix)]
+mod exit_status {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+    use std::process::Command;
+
+    fn vlie_with_config(xdg_config: &Path) -> Command {
+        let mut cmd = Command::new(crate::vlie_bin());
+        cmd.env("XDG_CONFIG_HOME", xdg_config);
+        cmd.env("VLIE_STORE", "0");
+        cmd
+    }
+
+    /// A `vlie` with no configuration directory to find.
+    fn vlie_without_config() -> Command {
+        let mut cmd = Command::new(crate::vlie_bin());
+        cmd.env_remove("XDG_CONFIG_HOME")
+            .env_remove("HOME")
+            .env_remove("USERPROFILE")
+            .env("VLIE_STORE", "0");
+        cmd
+    }
+
+    fn write_wrapper(path: &Path, body: &str) {
+        fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// REQ-0729: a trusted build whose wrapper fails and writes no model is a
+    /// failed run, which exits 2; exit 1 stays the status of a check that found
+    /// diagnostics. The failure is stated with the build tool's reason and no
+    /// model is written.
+    #[test]
+    fn a_trusted_sync_that_fails_without_a_model_exits_2() {
+        let xdg = tempfile::tempdir().unwrap();
+
+        let gradle_ws = tempfile::tempdir().unwrap();
+        fs::write(
+            gradle_ws.path().join("build.gradle.kts"),
+            "plugins { java }\n",
+        )
+        .unwrap();
+        write_wrapper(
+            &gradle_ws.path().join("gradlew"),
+            "echo run >> runs.log\necho 'BUILD FAILED: broken script' >&2\nexit 1\n",
+        );
+        let out = vlie_with_config(xdg.path())
+            .args([
+                "sync",
+                "--trust",
+                "--project-dir",
+                gradle_ws.path().to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{stderr}");
+        assert!(stderr.contains("Error: Gradle failed"), "{stderr}");
+        assert!(gradle_ws.path().join("runs.log").exists());
+        assert!(!gradle_ws.path().join(".vlie/project.json").exists());
+
+        let maven_ws = tempfile::tempdir().unwrap();
+        fs::write(maven_ws.path().join("pom.xml"), "<project>BROKEN\n").unwrap();
+        write_wrapper(
+            &maven_ws.path().join("mvnw"),
+            "echo '[ERROR] Non-parseable POM pom.xml' >&2\nexit 1\n",
+        );
+        let out = vlie_with_config(xdg.path())
+            .args([
+                "sync",
+                "--trust",
+                "--project-dir",
+                maven_ws.path().to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{stderr}");
+        assert!(
+            stderr.contains("Error: Maven failed: [ERROR] Non-parseable POM pom.xml"),
+            "{stderr}"
+        );
+        assert!(!maven_ws.path().join(".vlie/project.json").exists());
+    }
+
+    /// REQ-0758: `vlie trust` lists the list where the user's configuration
+    /// puts it and names no workspace, so with no configuration directory it
+    /// prints nothing and exits 0. `vlie trust --revoke` changes the list for
+    /// one workspace, so there it exits 2.
+    #[test]
+    fn listing_with_no_config_directory_is_empty_and_revoking_fails() {
+        let ws = tempfile::tempdir().unwrap();
+
+        let listed = vlie_without_config().arg("trust").output().unwrap();
+        assert_eq!(
+            listed.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&listed.stderr)
+        );
+        assert!(listed.stdout.is_empty());
+
+        let revoked = vlie_without_config()
+            .args(["trust", "--revoke", ws.path().to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert_eq!(revoked.status.code(), Some(2));
+        assert!(
+            String::from_utf8_lossy(&revoked.stderr).starts_with("Error: "),
+            "{}",
+            String::from_utf8_lossy(&revoked.stderr)
+        );
+    }
+
+    /// REQ-0758: a list that lies inside a workspace is never read to decide
+    /// that workspace's trust and never changed for it, so revoking there exits
+    /// 2 and leaves the file as it was. Listing decides nothing and names no
+    /// workspace: it prints the configured file, wherever it lies, and exits 0.
+    #[test]
+    fn listing_reads_a_list_inside_a_workspace_that_revoking_refuses() {
+        let ws = tempfile::tempdir().unwrap();
+        let canonical = fs::canonicalize(ws.path()).unwrap();
+        let inside = ws.path().join(".config");
+        fs::create_dir_all(inside.join("vlie")).unwrap();
+        let list = format!(
+            "[[workspaces]]\nroot = \"{}\"\ntrusted_at = \"2026-12-19T00:00:00Z\"\n",
+            canonical.display()
+        );
+        fs::write(inside.join("vlie/trust.toml"), &list).unwrap();
+
+        let listed = vlie_with_config(&inside)
+            .current_dir(ws.path())
+            .arg("trust")
+            .output()
+            .unwrap();
+        assert_eq!(
+            listed.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&listed.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&listed.stdout).trim(),
+            format!("{}\t2026-12-19T00:00:00Z", canonical.display())
+        );
+
+        let revoked = vlie_with_config(&inside)
+            .current_dir(ws.path())
+            .args(["trust", "--revoke"])
+            .output()
+            .unwrap();
+        assert_eq!(revoked.status.code(), Some(2));
+        assert_eq!(
+            fs::read_to_string(inside.join("vlie/trust.toml")).unwrap(),
+            list
+        );
+    }
+}

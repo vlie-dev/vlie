@@ -1,0 +1,7 @@
+## Source
+val x = this
+     // ^^^^ K07001
+
+## Diagnostics
+  (count: 1)
+K07001    KNoThis                              'this' is not defined in this context. Use 'this' inside a class, an object, or a function with a receiver.  1:9..1:13     "this"

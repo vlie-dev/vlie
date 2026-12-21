@@ -1,0 +1,2288 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use vlie_hir::{Expr, ExprId, LiteralKind, UnaryOp};
+use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
+
+use crate::context::{InferenceContext, resolve_type_ref_with_owner};
+
+use super::call::schedule_call;
+use super::drive::{
+    PostStep, Step, push_post, run_worklist, sched_child, sched_child_with_expected,
+    sched_conditional,
+};
+use super::entry::{java_class_type, kotlin_builtin_type, string_type};
+use super::flow::{clear_narrowings_for_target, is_java, lub_infer, strip_nullable_infer};
+use super::func::{infer_method_ref_combine, schedule_lambda};
+use super::resolve::{
+    enclosing_class_type_with_identity_args, enclosing_owner_type_id, enclosing_superclass_type,
+    infer_field_access, infer_index, infer_path,
+};
+
+// ── Expressions ──────────────────────────────────────────────────────────
+
+/// Infer the type of `root` and every expression under it, driving the walk with
+/// the non-recursive worklist. On return, `root`'s type is recorded and returned.
+pub(super) fn infer_expr<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'db>) -> InferTy<'db> {
+    run_worklist(ctx, root);
+    ctx.expr_ty(root)
+}
+
+/// Evaluate one expression node in the non-recursive walk. Leaves are typed and
+/// recorded directly; every other node schedules its children (with any
+/// per-child expected type) and pushes a [`PostStep`] naming its post-child
+/// logic, [`post_expr`], which reads the children's recorded types and records
+/// this node's type. No arm recurses into a child — the driver
+/// ([`run_worklist`]) does the descent.
+pub(super) fn eval_one<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    stack: &mut Vec<Step<'db>>,
+) {
+    vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::EvalOne, || {
+        eval_one_counted(ctx, expr_id, stack);
+    });
+}
+
+/// The body of [`eval_one`], split out so the allocation span wraps exactly one
+/// node's dispatch. Post steps run later, from the driver loop, so their cost
+/// lands outside the span — the count is what evaluating a node costs *before*
+/// its children are typed.
+fn eval_one_counted<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    stack: &mut Vec<Step<'db>>,
+) {
+    // Hold the body alive by refcount rather than deep-cloning the node, so
+    // the match binds by reference into storage that outlives the whole walk
+    // while the arms take `ctx` mutably.
+    let hir = std::sync::Arc::clone(&ctx.bwsm);
+    match &hir.body.exprs[expr_id] {
+        Expr::FieldAccess { receiver, .. } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            // A field access's receiver is a standalone expression (JLS
+            // 15.11.1), so `int a = pair.apply(f)._2;` gives `apply` no
+            // target, where the `int` made its `U` an `Integer`.
+            super::drive::sched_operand(stack, *receiver, super::flow::is_java(ctx));
+        }
+
+        Expr::Index { base, index } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            // Neither the array nor the index is a poly context.
+            let java = super::flow::is_java(ctx);
+            super::drive::sched_operand(stack, *index, java);
+            super::drive::sched_operand(stack, *base, java);
+        }
+
+        Expr::UnaryOp { op, expr: inner } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            let java = super::flow::is_java(ctx);
+            if java && *op == vlie_hir::UnaryOp::Not && super::flow::is_synthetic(ctx, expr_id) {
+                // The synthetic `!cond` of a loop or an `assert` stands for
+                // its condition, which has target type `boolean` as an `if`'s
+                // has (`flow::schedule_if`, JLS 14.10, 14.12-14.14):
+                // `while (inv.getArgument(4))` infers `Boolean` and unboxes.
+                let bool_ty =
+                    InferTy::Resolved(Type::new_primitive(ctx.db, PrimitiveType::Boolean));
+                super::drive::sched_child_with_expected(stack, *inner, Some(bool_ty));
+            } else {
+                super::drive::sched_operand(stack, *inner, java);
+            }
+        }
+
+        Expr::Assign { target, value } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            if super::flow::is_java(ctx) {
+                // The value is in an assignment context (JLS 15.26), so a
+                // generic call or a diamond on the right infers against the
+                // variable's type, as a declaration's initializer does: the
+                // target is typed first, then the value under it.
+                push_post(
+                    stack,
+                    PostStep::AssignValue {
+                        target: *target,
+                        value: *value,
+                    },
+                );
+                sched_child(stack, *target);
+            } else {
+                sched_child(stack, *value);
+            }
+        }
+
+        Expr::CompoundAssign { target, value, .. } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            sched_child(stack, *value);
+            sched_child(stack, *target);
+        }
+
+        Expr::PreIncrement { target }
+        | Expr::PreDecrement { target }
+        | Expr::PostIncrement { target }
+        | Expr::PostDecrement { target } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            sched_child(stack, *target);
+        }
+
+        Expr::Loop { body, .. } => {
+            // The cleared entry also describes a loop that ran zero times.
+            super::flow::clear_assigned_narrowings(ctx, *body);
+            ctx.refinements.save_top();
+            push_post(stack, PostStep::Expr(expr_id));
+            sched_child(stack, *body);
+        }
+
+        Expr::Break { value, .. } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            if let Some(v) = value {
+                sched_child(stack, *v);
+            }
+        }
+
+        Expr::Return { value, .. } => {
+            // J20004/J20005: reconcile the return value's presence with the
+            // enclosing method's declared return kind (pre-child; needs only
+            // whether a value is present). Skipped inside lambdas.
+            if ctx.lambda_depth == 0 {
+                use crate::context::ReturnExpectation;
+                match (&ctx.fn_return, &value) {
+                    (ReturnExpectation::Value(ty), None) => {
+                        let want = ctx.type_printer().display_type(*ty);
+                        ctx.in_progress
+                            .diagnostics
+                            .push(vlie_common::Diagnostic::with_args(
+                                vlie_common::DiagnosticKind::MissingReturnValue,
+                                ctx.expr_diagnostic_range(expr_id),
+                                [smol_str::SmolStr::new(&want)],
+                            ));
+                    }
+                    (ReturnExpectation::Void, Some(_)) => {
+                        ctx.in_progress
+                            .diagnostics
+                            .push(vlie_common::Diagnostic::new(
+                                vlie_common::DiagnosticKind::UnexpectedReturnValue,
+                                ctx.expr_diagnostic_range(expr_id),
+                            ));
+                    }
+                    _ => {}
+                }
+                // K12002: `return null` against a non-null Kotlin declared return
+                // type. Structural (literal-null) check — no typing of `v` needed.
+                if let Some(v) = value {
+                    super::entry::maybe_emit_null_return(ctx, *v);
+                }
+            }
+            push_post(stack, PostStep::Expr(expr_id));
+            if let Some(v) = *value {
+                // A Java block hides the expected type from its statements
+                // (`Expr::Block`), so a `return` value takes its target from
+                // the return-target stack instead: the enclosing method's or
+                // lambda's return type, and nothing else (JLS §14.17).
+                if matches!(ctx.fim().language, vlie_common::Language::Java) {
+                    super::drive::sched_child_with_expected(stack, v, ctx.return_target());
+                } else {
+                    sched_child(stack, v);
+                }
+            }
+        }
+
+        Expr::Yield { value } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            // Like `return`: a Java `yield` sits in an arm block whose
+            // statements see no target, so its value takes the switch
+            // expression's own target from the yield-target stack (JLS §15.28).
+            if matches!(ctx.fim().language, vlie_common::Language::Java) {
+                super::drive::sched_child_with_expected(stack, *value, ctx.yield_target());
+            } else {
+                sched_child(stack, *value);
+            }
+        }
+
+        Expr::Throw(e) => {
+            push_post(stack, PostStep::Expr(expr_id));
+            sched_child(stack, *e);
+        }
+
+        Expr::New { args, outer, .. } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            // A constructor argument's target is the parameter of the
+            // constructor chosen, never the type the creation itself is
+            // expected to have (JLS 15.9.3), so none is inherited.
+            for &arg in args.iter().rev() {
+                super::drive::sched_child_with_expected(stack, arg, None);
+            }
+            if let Some(o) = *outer {
+                super::drive::sched_child_with_expected(stack, o, None);
+            }
+        }
+
+        Expr::NewAnonymous { args, outer, .. } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            for &arg in args.iter().rev() {
+                super::drive::sched_child_with_expected(stack, arg, None);
+            }
+            if let Some(o) = *outer {
+                super::drive::sched_child_with_expected(stack, o, None);
+            }
+        }
+        Expr::ArrayNew {
+            element_type,
+            dimensions,
+            initializer,
+        } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            // Each child gets its own expected type, never the creation's
+            // context: a size expression has none, and the initializer is
+            // typed by the creation's own array type (JLS 15.10.1), whatever
+            // array type the context expects, as when the creation is the
+            // one argument of a varargs `E...` whose `E` is itself an array.
+            if let Some(init) = *initializer {
+                let ty = array_creation_type(ctx, element_type, dimensions.len());
+                sched_child_with_expected(stack, init, Some(InferTy::Resolved(ty)));
+            }
+            for &dim in dimensions.iter().rev() {
+                sched_child_with_expected(stack, dim, None);
+            }
+        }
+
+        Expr::ArrayInit {
+            element_type,
+            elements,
+        } => {
+            // A literal element defaults through the expected component type
+            // too, so it is its target.
+            let expected_elem = expected_array_component(ctx, element_type);
+            push_post(stack, PostStep::Expr(expr_id));
+            for &e in elements.iter().rev() {
+                sched_child_with_expected(stack, e, expected_elem.map(InferTy::Resolved));
+            }
+        }
+
+        Expr::SafeCall { receiver, call } => {
+            // K12003: a `?.` whose receiver is `super`, which can never be null —
+            // a plain `.` is required. Structural (the receiver is the `super`
+            // node), so zero false positives; no nullability or resolution needed.
+            if !super::flow::is_java(ctx) && matches!(hir.body.exprs[*receiver], Expr::Super { .. })
+            {
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::new(
+                        vlie_common::DiagnosticKind::KUnexpectedSafeCall,
+                        ctx.expr_diagnostic_range(*receiver),
+                    ));
+            }
+            push_post(stack, PostStep::Expr(expr_id));
+            sched_conditional(stack, *call);
+            sched_child(stack, *receiver);
+        }
+
+        Expr::Elvis {
+            expr: lhs_e,
+            fallback,
+        } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            sched_conditional(stack, *fallback);
+            sched_child(stack, *lhs_e);
+        }
+
+        Expr::Try {
+            body,
+            catches,
+            finally,
+        } => {
+            // Bind each catch variable's type (pre-child); catch bodies reference
+            // only their own binding, so binding all up front is equivalent to the
+            // recursive per-catch binding.
+            // A multi-catch parameter has the least upper bound of its
+            // alternatives as its type where a value is assigned or read
+            // (JLS 14.20, 15.12.2.6), so `NullPointerException |
+            // IllegalArgumentException e` is a `RuntimeException`.
+            let at = ctx.expr_position(expr_id);
+            for catch in catches.iter() {
+                let mut alternatives = catch.exception_types.iter();
+                let exc_ty = match alternatives.next() {
+                    Some(tr) => {
+                        let first =
+                            InferTy::Resolved(super::resolve::resolve_catch_type_ref(ctx, tr, at));
+                        alternatives.fold(first, |lub, tr| {
+                            let next = InferTy::Resolved(super::resolve::resolve_catch_type_ref(
+                                ctx, tr, at,
+                            ));
+                            super::flow::lub_infer(ctx, lub, next)
+                        })
+                    }
+                    None => ctx.table.fresh_var(),
+                };
+                ctx.binding_types.insert(catch.binding, exc_ty);
+            }
+            ctx.refinements.begin_try();
+            push_post(stack, PostStep::Expr(expr_id));
+            if let Some(f) = finally {
+                push_post(stack, PostStep::TryAfterFinally(*f));
+                sched_child(stack, *f);
+                push_post(stack, PostStep::TryBeforeFinally);
+            } else {
+                push_post(stack, PostStep::TryFinish);
+            }
+            for catch in catches.iter().rev() {
+                push_post(stack, PostStep::TryAfterCatch(catch.body));
+                sched_child(stack, catch.body);
+            }
+            push_post(stack, PostStep::TryAfterBody(*body));
+            sched_child(stack, *body);
+        }
+
+        Expr::Synchronized { lock, body } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            sched_child(stack, *body);
+            sched_child(stack, *lock);
+        }
+
+        Expr::NotNullAssert(inner)
+        | Expr::SuspendPoint(inner)
+        | Expr::Dynamic(inner)
+        | Expr::Spread(inner)
+        | Expr::Annotated { expr: inner, .. }
+        | Expr::Opaque { expr: inner, .. } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            sched_child(stack, *inner);
+        }
+
+        Expr::StringConcat(parts) => {
+            push_post(stack, PostStep::Expr(expr_id));
+            for &p in parts.iter().rev() {
+                sched_child(stack, p);
+            }
+        }
+
+        Expr::Cast {
+            expr: operand,
+            target_type,
+            ..
+        } => {
+            let operand = *operand;
+            push_post(stack, PostStep::Expr(expr_id));
+            // JLS §15.12: a cast is not a poly context for a method invocation,
+            // so a Java operand takes no target from whatever encloses the
+            // cast — `(Map<?, ?>) readValue(json, Object.class)` must not solve
+            // `readValue` against `Map<?, ?>`. A lambda or method-reference
+            // operand is the exception (§15.27.3): the cast is its target, as
+            // javac's `Attr.visitTypeCast` attributes it against the cast
+            // type, never against whatever encloses the cast.
+            let operand_is_function = matches!(
+                hir.body.exprs[operand],
+                Expr::Lambda { .. } | Expr::MethodRef { .. }
+            );
+            if matches!(ctx.fim().language, vlie_common::Language::Java) {
+                if matches!(hir.body.exprs[operand], Expr::Call { .. }) {
+                    let target = super::resolve::resolve_type_ref_in_body_scope(
+                        ctx,
+                        target_type,
+                        ctx.expr_position(expr_id),
+                    );
+                    ctx.polymorphic_cast_targets.insert(operand, target);
+                }
+                let expected = operand_is_function.then(|| {
+                    InferTy::Resolved(super::resolve::resolve_type_ref_in_body_scope(
+                        ctx,
+                        target_type,
+                        ctx.expr_position(expr_id),
+                    ))
+                });
+                sched_child_with_expected(stack, operand, expected);
+            } else {
+                sched_child(stack, operand);
+            }
+        }
+
+        Expr::TypeCheck { expr: operand, .. } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            // An `instanceof` operand is not a poly context.
+            super::drive::sched_operand(stack, *operand, super::flow::is_java(ctx));
+        }
+
+        Expr::BinaryOp { lhs, rhs, op } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            // An operator's operands are not poly contexts (JLS §15.12): in
+            // Java they take no target from whatever encloses the operator.
+            // An operator that narrows its right operand schedules it once
+            // the left is typed.
+            let java = super::flow::is_java(ctx);
+            if !super::flow::narrows_rhs(*op) {
+                super::drive::sched_operand(stack, *rhs, java);
+            }
+            super::drive::sched_operand(stack, *lhs, java);
+        }
+
+        Expr::If { condition, .. } => {
+            super::flow::schedule_if(ctx, stack, expr_id, *condition);
+        }
+
+        Expr::Match { scrutinee, .. } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            // The scrutinee is not a poly context; only the arms carry the switch's
+            // target. Inheriting it made `return switch (mode()) { case SAME_THREAD
+            // -> … }` type `mode()` against the method's return type.
+            super::drive::sched_operand(stack, *scrutinee, super::flow::is_java(ctx));
+        }
+
+        Expr::Block { stmts, tail, .. } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            if let Some(t) = *tail {
+                sched_child(stack, t);
+            }
+            // A Java block's statements take no target from whatever encloses
+            // the block: only an assignment or invocation context gives a call
+            // a target (JLS §15.12), and a statement is neither. Without this, a
+            // method's return type, pushed for the whole body, reached every
+            // statement-position call. The tail, when there is one, is the
+            // block's value and keeps the enclosing frame; `return` and `yield`
+            // take their targets from their own stacks.
+            let isolate =
+                matches!(ctx.fim().language, vlie_common::Language::Java) && !stmts.is_empty();
+            if isolate {
+                stack.push(Step::PopExpected);
+            }
+            for &s in stmts.iter().rev() {
+                super::drive::sched_stmt(stack, s);
+            }
+            if isolate {
+                stack.push(Step::PushExpected(None));
+            }
+        }
+
+        Expr::Call {
+            receiver,
+            args,
+            outer,
+            ..
+        } => {
+            if super::flow::is_java(ctx) {
+                super::java_call::schedule_call(stack, expr_id, *receiver, *outer, args);
+            } else {
+                schedule_call(stack, expr_id, *receiver, *outer);
+            }
+        }
+
+        Expr::MethodRef {
+            receiver,
+            type_ref,
+            method_name,
+            ..
+        } => {
+            ctx.record_functional_target(expr_id);
+            if let Some(r) = *receiver {
+                push_post(stack, PostStep::Expr(expr_id));
+                // A method reference's receiver expression is inferred in a
+                // standalone context, never against the enclosing functional
+                // interface target type (JLS §15.13).
+                if super::flow::is_java(ctx) {
+                    stack.push(Step::PopExpected);
+                    sched_child(stack, r);
+                    stack.push(Step::PushExpected(None));
+                } else {
+                    sched_child(stack, r);
+                }
+            } else {
+                let ty =
+                    infer_method_ref_combine(ctx, expr_id, None, type_ref.as_ref(), method_name);
+                ctx.in_progress.record_expr(expr_id, ty);
+            }
+        }
+
+        Expr::Lambda {
+            params,
+            param_types,
+            return_type,
+            body,
+        } => {
+            ctx.record_functional_target(expr_id);
+            schedule_lambda(
+                ctx,
+                stack,
+                expr_id,
+                params,
+                param_types,
+                return_type.as_ref(),
+                *body,
+            );
+        }
+
+        Expr::Missing
+        | Expr::Foreign(_)
+        | Expr::Literal(_)
+        | Expr::LocalRef(_)
+        | Expr::Path(_)
+        | Expr::This { .. }
+        | Expr::Super { .. }
+        | Expr::ClassLiteral(_)
+        | Expr::Continue { .. } => eval_leaf(ctx, expr_id),
+    }
+}
+
+/// Run the post-child step [`eval_one`] scheduled for `expr_id` once the
+/// children it scheduled are recorded: read their types, check the
+/// expression, and record its type, or schedule the next stage of a staged
+/// expression. Every field it needs it reads from the expression's HIR node,
+/// so the scheduled step carries nothing but the id.
+pub(super) fn post_expr<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    stack: &mut Vec<Step<'db>>,
+) {
+    let hir = std::sync::Arc::clone(&ctx.bwsm);
+    match &hir.body.exprs[expr_id] {
+        Expr::FieldAccess { receiver, name } => {
+            let receiver = *receiver;
+            let recv_ty = ctx.receiver_ty(receiver);
+            super::flow::check_unsafe_call(ctx, expr_id, receiver, &recv_ty, name);
+            // K46001: a property access on a Java platform-type receiver
+            // (`javaObj.field`) dereferences it as a member call does.
+            super::overload::maybe_emit_platform_coercion(ctx, expr_id, &recv_ty);
+            let ty = infer_field_access(ctx, expr_id, receiver, &recv_ty, name);
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+
+        Expr::Index { base, index } => {
+            if super::flow::is_java(ctx) {
+                super::flow::check_java_index(ctx, *index);
+            }
+            let base_ty = ctx.expr_ty(*base);
+            // K12005: `a[i]` desugars to `a.get(i)`, unsafe on a nullable base.
+            super::flow::check_unsafe_operator(ctx, *base, &base_ty);
+            let ty = infer_index(ctx, expr_id, &base_ty);
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+
+        Expr::UnaryOp { expr: inner, op } => {
+            let inner_ty = ctx.expr_ty(*inner);
+            // A loop's synthetic `!cond` is checked as a condition, not as
+            // an operator the source never wrote.
+            if super::flow::is_java(ctx)
+                && !super::flow::is_synthetic(ctx, expr_id)
+                && let Some(ty) = java_unary_type(ctx, expr_id, &inner_ty, *op)
+            {
+                ctx.in_progress.record_expr(expr_id, ty);
+                return;
+            }
+            let ty = match op {
+                UnaryOp::Not => {
+                    InferTy::Resolved(Type::new_primitive(ctx.db, PrimitiveType::Boolean))
+                }
+                UnaryOp::Plus | UnaryOp::Neg | UnaryOp::BitNot => inner_ty,
+            };
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+
+        Expr::Assign { target, value } => {
+            let (target, value) = (*target, *value);
+            // A Java assignment is an expression whose value has its left-hand
+            // variable's type (JLS 15.26), so `var v = x = 1;` declares an
+            // `int`; a Kotlin assignment is a statement with no value.
+            let java = super::flow::is_java(ctx);
+            maybe_emit_assign_platform_coercion(ctx, target, value);
+            // `x = e` converts `e` to the variable's type (JLS 15.26.1).
+            if java {
+                let target_ty = ctx.expr_ty(target);
+                let value_ty = ctx.expr_ty(value);
+                super::flow::check_java_assignment(ctx, value, &value_ty, &target_ty);
+            }
+            clear_narrowings_for_target(ctx, target);
+            let ty = if java {
+                ctx.expr_ty(target)
+            } else {
+                InferTy::Resolved(Type::new_unit(ctx.db))
+            };
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+
+        Expr::CompoundAssign { target, value, op } => {
+            let target = *target;
+            if super::flow::is_java(ctx) {
+                check_java_compound_assignment(ctx, expr_id, target, *value, *op);
+            } else {
+                check_kotlin_compound_assignment(ctx, expr_id, target, *value, *op);
+                super::assign_operator::record_kotlin_compound_assignment(
+                    ctx, expr_id, target, *value, *op,
+                );
+            }
+            clear_narrowings_for_target(ctx, target);
+            // JLS §15.26.2: a compound assignment's value — and thus its
+            // type when used as an expression, not just a statement — is
+            // the (possibly narrowed) result stored back into the
+            // target, not `void`/`Unit`. `long n = this.value += delta;`
+            // is ordinary, valid Java; typing the right-hand side as
+            // Unit read as a type mismatch against `n`'s declared type.
+            let ty = ctx.expr_ty(target);
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+
+        Expr::PreIncrement { target }
+        | Expr::PreDecrement { target }
+        | Expr::PostIncrement { target }
+        | Expr::PostDecrement { target } => {
+            let target = *target;
+            let (symbol, prefix) = match &hir.body.exprs[expr_id] {
+                Expr::PreIncrement { .. } => ("++", true),
+                Expr::PostIncrement { .. } => ("++", false),
+                Expr::PreDecrement { .. } => ("--", true),
+                _ => ("--", false),
+            };
+            let ty = ctx.expr_ty(target);
+            // JLS 15.14.2, 15.15.1: the operand has to be numeric after
+            // unboxing.
+            if super::flow::is_java(ctx)
+                && let Some(
+                    vlie_types::constant::Operand::Primitive(PrimitiveType::Boolean)
+                    | vlie_types::constant::Operand::Boxed(PrimitiveType::Boolean)
+                    | vlie_types::constant::Operand::String
+                    | vlie_types::constant::Operand::Reference,
+                ) = super::flow::java_operand(ctx.db, &ty)
+            {
+                let range = if prefix {
+                    super::flow::operator_range(ctx, expr_id, None, Some(target))
+                } else {
+                    super::flow::operator_range(ctx, expr_id, Some(target), None)
+                };
+                super::flow::report_operator_not_applicable(ctx, range, symbol, &[&ty]);
+            }
+            clear_narrowings_for_target(ctx, target);
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+
+        Expr::Loop { body, label } => {
+            ctx.refinements.restore_saved();
+            let ty = if super::loops::can_exit(ctx, expr_id, *body, *label) {
+                Type::new_unit(ctx.db)
+            } else {
+                Type::new_never(ctx.db, Nullability::NotNull)
+            };
+            ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
+        }
+        Expr::Break { .. } | Expr::Yield { .. } => {
+            ctx.in_progress.record_expr(
+                expr_id,
+                InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull)),
+            );
+        }
+
+        Expr::Return { value, target } => {
+            let inferred_val = value.map(|v| ctx.expr_ty(v));
+            let targets_lambda = super::func::record_local_lambda_return(
+                ctx,
+                expr_id,
+                *target,
+                inferred_val.clone(),
+            );
+            if let (Some(v), Some(inferred)) = (*value, inferred_val) {
+                // K46001: `return platformValue` against a non-null Kotlin
+                // declared return type. Skipped inside lambdas, matching
+                // the K12002 null-return check `eval_one` makes.
+                if ctx.lambda_depth == 0 {
+                    super::entry::maybe_emit_return_platform_coercion(ctx, v, &inferred);
+                }
+                // A Java `return` value is in an assignment context whose
+                // target is the method's declared return type (JLS 14.17).
+                if ctx.lambda_depth == 0
+                    && super::flow::is_java(ctx)
+                    && let crate::context::ReturnExpectation::Value(declared) = ctx.fn_return
+                {
+                    super::flow::check_java_assignment(
+                        ctx,
+                        v,
+                        &inferred,
+                        &InferTy::Resolved(declared),
+                    );
+                }
+                if !targets_lambda {
+                    ctx.table.unify(inferred, ctx.return_ty.clone());
+                }
+            }
+            ctx.in_progress.record_expr(
+                expr_id,
+                InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull)),
+            );
+        }
+
+        Expr::Throw(e) => {
+            let operand_ty = ctx.expr_ty(*e);
+            maybe_emit_throwable_type_mismatch(ctx, *e, &operand_ty);
+            ctx.in_progress.record_expr(
+                expr_id,
+                InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull)),
+            );
+        }
+
+        Expr::New {
+            type_ref,
+            args,
+            outer,
+            diamond,
+            ..
+        } => {
+            let (outer, diamond) = (*outer, *diamond);
+            // JLS §15.9.1: in `outer.new Inner()` the simple name `Inner`
+            // is a member type of the outer expression's own type, so the
+            // type it was inferred to is what resolves the name.
+            let outer_ty = outer.and_then(|o| match ctx.expr_ty(o) {
+                InferTy::Resolved(t) => Some(t),
+                _ => None,
+            });
+            // An enum constant's creation creates its own enum, whatever
+            // its name resolves to (JLS 8.9.1).
+            let enum_constant = is_enum_constant_creation(ctx, expr_id);
+            let ty = if enum_constant {
+                super::resolve::enclosing_class_type(ctx)
+            } else {
+                super::resolve::resolve_new_expr_type(
+                    ctx, expr_id, type_ref, args, outer_ty, diamond,
+                )
+            };
+            // A qualified creation whose name resolved through the outer
+            // type is not unknown; the reporter re-resolves from the file
+            // scope alone and cannot see a member type reached that way.
+            if !enum_constant && (outer.is_none() || matches!(ty.kind(ctx.db), TypeKind::Error)) {
+                super::resolve::report_unresolved_type_ref(ctx, expr_id, type_ref);
+            }
+            if let Some(outer) = outer
+                && !enum_constant
+            {
+                report_qualified_creation_of_non_inner(ctx, expr_id, outer, ty, false);
+            }
+            super::resolve::report_diamond_on_non_generic(ctx, expr_id, ty, diamond);
+            maybe_emit_abstract_instantiation(ctx, expr_id, ty);
+            // An abstract class's creation already reports its one root
+            // cause, so its constructors aren't also checked (ADR-0404).
+            let is_abstract = matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. }
+                    if ctx.type_decl(*base)
+                        .modifiers(ctx.db)
+                        .contains(vlie_def::Modifiers::ABSTRACT));
+            let mut ty = ty;
+            if !is_abstract {
+                let arg_tys: Vec<InferTy<'_>> = args.iter().map(|a| ctx.expr_ty(*a)).collect();
+                // A diamond creation of a generic class invokes a generic
+                // method over the class's type parameters (JLS 15.9.3):
+                // its constructor selection, then its applicability
+                // inference, can fail as the diamond's.
+                let generic_diamond = diamond
+                    .then(|| match ty.kind(ctx.db) {
+                        TypeKind::Applied { base, .. }
+                            if !vlie_hir::class_type_params(ctx.db, ctx.view, *base).is_empty() =>
+                        {
+                            Some(*base)
+                        }
+                        _ => None,
+                    })
+                    .flatten();
+                let reported = ctx.in_progress.diagnostics.len();
+                super::call::diagnose_constructor_call(
+                    ctx,
+                    expr_id,
+                    ty,
+                    args,
+                    &arg_tys,
+                    true,
+                    generic_diamond.is_some(),
+                );
+                if let Some(base) = generic_diamond
+                    && super::flow::is_java(ctx)
+                    && ctx.in_progress.diagnostics.len() == reported
+                    && super::call::diamond_applicability_fails(ctx, expr_id, base, args)
+                {
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_common::Diagnostic::new(
+                            vlie_common::DiagnosticKind::DiamondInferenceFailure,
+                            ctx.expr_diagnostic_range(expr_id),
+                        ));
+                }
+                // A diamond creation is an invocation of a generic method
+                // returning the class (JLS 15.9.3): applicable only by an
+                // unchecked conversion, which its diagnosis judges with
+                // the class's type parameters open from the one selection
+                // it read, it infers the class's arguments from its own
+                // arguments alone and has the erased class as its type
+                // (JLS 18.5.2.1, 15.12.2.6).
+                if generic_diamond.is_some() && super::flow::is_java(ctx) {
+                    let unchecked = ctx
+                        .in_progress
+                        .invocations
+                        .get(&expr_id)
+                        .is_some_and(|i| i.is_unchecked());
+                    let own = if unchecked {
+                        ctx.push_expected(None);
+                        let own = super::resolve::resolve_new_expr_type(
+                            ctx, expr_id, type_ref, args, outer_ty, diamond,
+                        );
+                        ctx.pop_expected();
+                        // A class type parameter the arguments leave
+                        // unbounded resolves to its bound (JLS 18.4).
+                        Some(with_bound_args_if_raw(ctx, own))
+                    } else {
+                        None
+                    };
+                    if let Some(own) = own
+                        && let TypeKind::Applied { base, args, .. } = own.kind(ctx.db)
+                        && let Some(solved) = args
+                            .iter()
+                            .map(|a| match a {
+                                vlie_types::TypeArg::Invariant(t)
+                                | vlie_types::TypeArg::Covariant(t)
+                                | vlie_types::TypeArg::Contravariant(t) => Some(*t),
+                                vlie_types::TypeArg::Star => None,
+                            })
+                            .collect::<Option<Vec<_>>>()
+                        && let Some(invocation) = ctx.in_progress.invocations.get_mut(&expr_id)
+                    {
+                        invocation.method_type_params = Some(*base);
+                        ctx.in_progress
+                            .method_type_args
+                            .insert(expr_id, (*base, solved));
+                    }
+                    if let Some(own) = own {
+                        ty = super::overload::erasure(ctx, own);
+                    }
+                }
+            }
+            let ty = Type::new(ctx.db, ty.kind(ctx.db).clone(), Nullability::NotNull);
+            ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
+        }
+
+        // The constructor type arguments are read at the selection, by
+        // `diagnose_constructor_call`, as a plain creation's are.
+        Expr::NewAnonymous {
+            base_type,
+            args,
+            anonymous_type_id,
+            outer,
+            type_args: _,
+        } => {
+            let (anonymous_type_id, outer) = (*anonymous_type_id, *outer);
+            let anon_index = match anonymous_type_id.origin(ctx.db) {
+                vlie_salsa::DeclOrigin::Anonymous { anon_index, .. } => Some(anon_index),
+                _ => None,
+            };
+            // A qualified creation's class is a member type of the outer
+            // instance's type (JLS 15.9.1), which only this walk knows, so
+            // the body records it as the anonymous class's supertype, for
+            // the class's supertype query and the name resolution of its
+            // members' bodies. The expression takes that class type,
+            // because this creation's own walk reads the supertypes of
+            // the anonymous class before the body records them.
+            let qualified = outer.and_then(|o| match ctx.expr_ty(o) {
+                InferTy::Resolved(outer_ty) => {
+                    let ty = super::resolve::resolve_new_expr_type(
+                        ctx,
+                        expr_id,
+                        base_type,
+                        args,
+                        Some(outer_ty),
+                        false,
+                    );
+                    (!matches!(ty.kind(ctx.db), TypeKind::Error)).then_some(ty)
+                }
+                _ => None,
+            });
+            // The class the creation extends or implements is named as a
+            // plain creation's is, in the scope where it is written, or as a
+            // member type of the outer instance's type (JLS 15.9.1); one
+            // that names nothing is reported, unless the outer instance's
+            // own type is already unknown.
+            let outer_known = outer.is_some_and(|o| {
+                matches!(ctx.expr_ty(o), InferTy::Resolved(t)
+                    if !matches!(t.kind(ctx.db), TypeKind::Error))
+            });
+            if (outer.is_none() || (outer_known && qualified.is_none()))
+                && !is_enum_constant_creation(ctx, expr_id)
+            {
+                super::resolve::report_unresolved_type_ref(ctx, expr_id, base_type);
+            }
+            // Recorded as a written clause resolves its supertype: Java
+            // types carry no nullness (JLS 4.10), and the outer
+            // instance's type here carries the one its expression read.
+            if let (Some(outer), Some(created)) = (outer, qualified) {
+                report_qualified_creation_of_non_inner(ctx, expr_id, outer, created, true);
+            }
+            if let (Some(supertype), Some(anon_index)) = (qualified, anon_index) {
+                ctx.in_progress
+                    .anonymous_supertypes
+                    .insert(anon_index, supertype.with_nullability_stripped(ctx.db));
+            }
+            // The anonymous class's constructor passes the arguments to a
+            // constructor of the class it extends, chosen as a simple
+            // creation of that class would choose it (JLS 15.9.3, 15.9.5.1),
+            // except that a protected one is accessible from any package
+            // (JLS 6.6.2.2).
+            let extended = qualified
+                .filter(|t| {
+                    matches!(t.kind(ctx.db), TypeKind::Applied { base, .. }
+                            if ctx.type_decl(*base).kind(ctx.db)
+                               .is_class_like())
+                })
+                .or_else(|| {
+                    crate::supertypes::anonymous_class_superclass(ctx.db, anonymous_type_id)
+                });
+            let diamond = crate::supertypes::is_diamond_anonymous(ctx.db, anonymous_type_id);
+            let reported = ctx.in_progress.diagnostics.len();
+            if let Some(extended) = extended {
+                let arg_tys: Vec<InferTy<'_>> = args.iter().map(|a| ctx.expr_ty(*a)).collect();
+                super::call::diagnose_constructor_call(
+                    ctx, expr_id, extended, args, &arg_tys, false, diamond,
+                );
+            }
+            // A diamond infers the arguments of the class or the
+            // interface the creation names (JLS 15.9.3), an interface's
+            // as if it had a constructor with no parameters, and the
+            // anonymous class's members read them through its
+            // supertype: `new Publisher<>() {}` returned as a
+            // `Publisher<T>` implements `Publisher<T>`.
+            let created = extended.or_else(|| {
+                diamond
+                    .then(|| {
+                        crate::supertypes::anonymous_class_interface(ctx.db, anonymous_type_id)
+                    })
+                    .flatten()
+            });
+            if diamond
+                && ctx.in_progress.diagnostics.len() == reported
+                && let Some(created) = created
+                && let Some(supertype) = check_anonymous_diamond(ctx, expr_id, created, args)
+                && let Some(anon_index) = anon_index
+            {
+                ctx.in_progress
+                    .anonymous_supertypes
+                    .insert(anon_index, supertype);
+            }
+            let ty = qualified.unwrap_or_else(|| {
+                Type::new(
+                    ctx.db,
+                    TypeKind::Applied {
+                        base: anonymous_type_id,
+                        args: Box::new([]),
+                        outer: None,
+                    },
+                    Nullability::NotNull,
+                )
+            });
+            ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
+        }
+
+        Expr::ArrayNew {
+            element_type,
+            dimensions,
+            ..
+        } => {
+            // A dimension promotes to `int` like an index (JLS 15.10.1).
+            if super::flow::is_java(ctx) {
+                for &dim in dimensions.iter() {
+                    super::flow::check_java_index(ctx, dim);
+                }
+            }
+            let ty = array_creation_type(ctx, element_type, dimensions.len());
+            ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
+        }
+
+        Expr::ArrayInit {
+            element_type,
+            elements,
+        } => {
+            // The frame `eval_one` read the expected component type from is
+            // still on top: every element pushed and popped its own.
+            let expected_elem = expected_array_component(ctx, element_type);
+            let elem_var = ctx.table.fresh_var();
+            for e in elements.iter() {
+                let t = ctx.expr_ty(*e);
+                ctx.table.unify(t, elem_var.clone());
+            }
+            let component_known = element_type.is_some() || expected_elem.is_some();
+            let elem = if let Some(et) = element_type {
+                resolve_type_ref_with_owner(ctx.db, ctx.fim(), et, enclosing_owner_type_id(ctx))
+            } else if let Some(expected) = expected_elem {
+                expected
+            } else {
+                // `{expr, ...}` with no declared element type *and* no
+                // expected context (e.g. a nested initializer's own
+                // elements) — `elem_var` is a fresh unification
+                // variable, not yet a concrete `Type`; resolving it
+                // completely reads back what the elements above unified
+                // it to (`resolve_completely` on an unresolved `Var`
+                // falls back to `Object` only when nothing constrained
+                // it, e.g. an empty `{}`).
+                ctx.table.resolve_completely(elem_var, None, ctx.db)
+            };
+            // Each element converts to the component type as in an
+            // assignment (JLS 10.6).
+            if component_known && super::flow::is_java(ctx) {
+                for e in elements.iter() {
+                    let t = ctx.expr_ty(*e);
+                    super::flow::check_java_assignment(ctx, *e, &t, &InferTy::Resolved(elem));
+                }
+            }
+            ctx.in_progress.record_expr(
+                expr_id,
+                InferTy::Resolved(Type::new(
+                    ctx.db,
+                    TypeKind::Array(elem),
+                    Nullability::NotNull,
+                )),
+            );
+        }
+
+        Expr::SafeCall { call, .. } => {
+            let inner = ctx.expr_ty(*call);
+            let ty = match inner {
+                InferTy::Resolved(t) => {
+                    // A primitive result is not made nullable by `?.`, and
+                    // `Error` has only one canonical form — making either
+                    // nullable would be a different type (and `Error` with
+                    // a nullability is not even representable).
+                    if matches!(t.kind(ctx.db), TypeKind::Primitive(_) | TypeKind::Error) {
+                        InferTy::Resolved(t)
+                    } else if matches!(t.kind(ctx.db), TypeKind::Unit) {
+                        // `TypeKind::Unit` (the inferred block/lambda-return
+                        // marker — see Rule 5b in the subtype checker) has
+                        // no nullable form of its own: `Type::new` requires
+                        // it canonically `NotNull`. `x?.f()` where `f()`
+                        // returns `Unit` really does produce `Unit?`
+                        // (JLS/Kotlin: a safe call's result is nullable
+                        // whenever the receiver might be null), so bridge
+                        // to the real, nullable-capable `Applied{kotlin.Unit}`
+                        // representation instead of tagging the marker kind
+                        // directly — the same bridge Rule 5b already treats
+                        // as equivalent for subtyping.
+                        InferTy::Resolved(
+                            kotlin_builtin_type(ctx.db, "Unit")
+                                .map(|unit| {
+                                    Type::new(
+                                        ctx.db,
+                                        unit.kind(ctx.db).clone(),
+                                        Nullability::Nullable,
+                                    )
+                                })
+                                .unwrap_or(t),
+                        )
+                    } else {
+                        let kind = t.kind(ctx.db);
+                        InferTy::Resolved(Type::new(ctx.db, kind.clone(), Nullability::Nullable))
+                    }
+                }
+                other => other,
+            };
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+
+        Expr::Elvis {
+            expr: lhs_e,
+            fallback,
+        } => {
+            let lhs = ctx.expr_ty(*lhs_e);
+            let rhs = ctx.expr_ty(*fallback);
+            let lhs_nonnull = strip_nullable_infer(lhs, ctx.db);
+            let ty = lub_infer(ctx, lhs_nonnull, rhs);
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+
+        Expr::NotNullAssert(inner) => {
+            let ty = match ctx.expr_ty(*inner) {
+                InferTy::Resolved(t) => {
+                    let kind = t.kind(ctx.db);
+                    InferTy::Resolved(Type::new(ctx.db, kind.clone(), Nullability::NotNull))
+                }
+                other => other,
+            };
+            if let Some(target) = super::resolve_narrow_target(ctx, *inner) {
+                ctx.refinements
+                    .narrow_target(target, crate::refinements::Narrowing::NotNull);
+            }
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+
+        Expr::Try {
+            body,
+            catches,
+            finally,
+        } => {
+            let mut ty = ctx.expr_ty(*body);
+            let finally_diverges = finally.is_some_and(|f| {
+                let fin_ty = ctx.expr_ty(f);
+                if super::flow::is_never(ctx, &fin_ty) {
+                    ty = fin_ty;
+                    true
+                } else {
+                    false
+                }
+            });
+            // A catch that completes normally also reaches the continuation.
+            if !finally_diverges
+                && super::flow::is_never(ctx, &ty)
+                && let Some(exit) = catches
+                    .iter()
+                    .map(|c| ctx.expr_ty(c.body))
+                    .find(|exit| !super::flow::is_never(ctx, exit))
+            {
+                ty = exit;
+            }
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+        Expr::Synchronized { lock, body } => {
+            let (lock, body) = (*lock, *body);
+            // A Java lock must be a reference (JLS 14.19).
+            if super::flow::is_java(ctx) {
+                let primitive = match ctx.expr_ty(lock) {
+                    InferTy::Resolved(t) => match t.kind(ctx.db) {
+                        TypeKind::Primitive(_) => Some(ctx.type_printer().display_type(t)),
+                        _ => None,
+                    },
+                    InferTy::IntLiteral => Some("int".to_string()),
+                    InferTy::LongLiteral => Some("long".to_string()),
+                    InferTy::FloatLiteral => Some("float".to_string()),
+                    InferTy::DoubleLiteral => Some("double".to_string()),
+                    InferTy::Var(_) => None,
+                };
+                if let Some(found) = primitive {
+                    // The lock is the wrong construct, and javac reports
+                    // it at the statement's `synchronized` (ADR-0531).
+                    let range = ctx.expr_diagnostic_range(lock);
+                    let mut diagnostic = vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::ReferenceTypeRequired,
+                        range,
+                        [smol_str::SmolStr::new(found)],
+                    );
+                    if let Some(keyword) = ctx.bwsm.source_map.statement_keywords.get(&expr_id) {
+                        diagnostic = diagnostic.with_reported_at(keyword.start());
+                    }
+                    ctx.in_progress.diagnostics.push(diagnostic);
+                }
+                synchronized_on_value_based(ctx, expr_id, lock);
+            }
+            let ty = ctx.expr_ty(body);
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+
+        Expr::SuspendPoint(inner)
+        | Expr::Dynamic(inner)
+        | Expr::Spread(inner)
+        | Expr::Annotated { expr: inner, .. }
+        | Expr::Opaque { expr: inner, .. } => {
+            let ty = ctx.expr_ty(*inner);
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+
+        Expr::StringConcat(_) => {
+            // A Kotlin string template types as `kotlin.String` so it matches a
+            // Kotlin `String` declaration; Java concatenation is `java.lang.String`.
+            let ty = if matches!(ctx.fim().language, vlie_common::Language::Kotlin) {
+                super::entry::kotlin_builtin_type(ctx.db, "String")
+                    .unwrap_or_else(|| string_type(ctx.db, ctx.view))
+            } else {
+                string_type(ctx.db, ctx.view)
+            };
+            ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
+        }
+
+        Expr::Cast {
+            expr: operand,
+            target_type,
+            safe,
+        } => {
+            let operand_ty = ctx.expr_ty(*operand);
+            let ty = super::resolve::resolve_type_ref_in_body_scope(
+                ctx,
+                target_type,
+                ctx.expr_position(expr_id),
+            );
+            super::resolve::report_unresolved_type_ref(ctx, expr_id, target_type);
+            super::flow::check_inconvertible_cast(ctx, expr_id, &operand_ty, ty);
+            // A Kotlin safe cast `x as? T` yields `T?`: it produces `null`
+            // rather than throwing when the operand is not a `T`.
+            let result = if *safe {
+                Type::new(ctx.db, ty.kind(ctx.db).clone(), Nullability::Nullable)
+            } else {
+                ty
+            };
+            ctx.in_progress
+                .record_expr(expr_id, InferTy::Resolved(result));
+        }
+
+        Expr::TypeCheck {
+            expr: operand,
+            target_type,
+            binding,
+            pattern,
+            ..
+        } => {
+            let (binding, pattern, tested) = (*binding, *pattern, *operand);
+            super::resolve::report_unresolved_type_ref(ctx, expr_id, target_type);
+            let narrow_ty = super::resolve::resolve_type_ref_in_body_scope(
+                ctx,
+                target_type,
+                ctx.expr_position(expr_id),
+            );
+            ctx.in_progress.type_ref_resolutions.insert(
+                vlie_hir::TypeRefSource::TypeCheck { expr: expr_id },
+                narrow_ty,
+            );
+            if let Some(b) = binding {
+                ctx.binding_types.insert(b, InferTy::Resolved(narrow_ty));
+            }
+            // An `instanceof` may test a type that isn't reifiable only
+            // where the operand's type makes the test safe (JLS 15.20.2).
+            // Before Java 16 no such test is allowed at all, which the
+            // version gate reports alone.
+            if super::flow::is_java(ctx) {
+                let versions = vlie_salsa::resolve_target_versions(ctx.db, ctx.func.file(ctx.db));
+                let operand_ty = ctx.expr_ty(tested);
+                if versions.java_preview {
+                    super::flow::check_primitive_inconvertible(
+                        ctx,
+                        ctx.expr_diagnostic_range(expr_id),
+                        &operand_ty,
+                        narrow_ty,
+                    );
+                }
+                if pattern.is_none()
+                    && versions.java >= vlie_common::JavaVersion::V16
+                    && let InferTy::Resolved(from) = operand_ty
+                    && super::lint::is_unchecked_conversion(ctx, from, narrow_ty)
+                {
+                    let printer = ctx.type_printer();
+                    let args = [
+                        smol_str::SmolStr::new(printer.display_type(from)),
+                        smol_str::SmolStr::new(printer.display_type(narrow_ty)),
+                    ];
+                    let range = ctx.expr_diagnostic_range(expr_id);
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_common::Diagnostic::with_args(
+                            vlie_common::DiagnosticKind::InstanceofReifiableNotSafe,
+                            range,
+                            args,
+                        ));
+                }
+            }
+            // A record pattern types its components from the record the
+            // operand is tested against, as a switch arm's pattern does.
+            if let Some(p) = pattern {
+                let matched = ctx.expr_ty(tested);
+                super::flow::infer_pat(ctx, p, matched);
+            }
+            ctx.in_progress.record_expr(
+                expr_id,
+                InferTy::Resolved(Type::new_primitive(ctx.db, PrimitiveType::Boolean)),
+            );
+        }
+
+        Expr::BinaryOp { lhs, rhs, op } => {
+            super::flow::post_binary_op(ctx, stack, expr_id, *lhs, *rhs, *op);
+        }
+
+        Expr::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => super::flow::post_if_condition(
+            ctx,
+            stack,
+            expr_id,
+            *condition,
+            *then_branch,
+            *else_branch,
+        ),
+
+        Expr::Match {
+            scrutinee, arms, ..
+        } => {
+            super::flow::post_match_scrutinee(ctx, stack, expr_id, *scrutinee, arms);
+        }
+
+        Expr::Block { tail, .. } => {
+            let ty = match *tail {
+                Some(t) => ctx.expr_ty(t),
+                None => InferTy::Resolved(Type::new_unit(ctx.db)),
+            };
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+
+        // A Kotlin call's receiver is typed; a Java call schedules
+        // `PostStep::CallAfterArgs` in place of this step.
+        Expr::Call { .. } => super::call::post_call_receiver(ctx, stack, expr_id),
+
+        Expr::MethodRef {
+            receiver: Some(r),
+            type_ref,
+            method_name,
+            ..
+        } => {
+            let r = *r;
+            // K12011: a bound callable reference (`s::length`) on a
+            // nullable receiver.
+            let recv_ty = ctx.expr_ty(r);
+            super::flow::check_unsafe_callable_reference(ctx, r, &recv_ty);
+            let ty =
+                infer_method_ref_combine(ctx, expr_id, Some(r), type_ref.as_ref(), method_name);
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+
+        Expr::Lambda { body, .. } => super::func::post_lambda(ctx, expr_id, *body),
+
+        // A leaf, and a method reference with no receiver expression, is
+        // typed when `eval_one` meets it and schedules no step.
+        Expr::MethodRef { receiver: None, .. }
+        | Expr::Missing
+        | Expr::Foreign(_)
+        | Expr::Literal(_)
+        | Expr::LocalRef(_)
+        | Expr::Path(_)
+        | Expr::This { .. }
+        | Expr::Super { .. }
+        | Expr::ClassLiteral(_)
+        | Expr::Continue { .. } => {}
+    }
+}
+
+/// Resolve a receiver qualifier as a type in the scope of its use.
+fn receiver_qualifier<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    qualifier: &str,
+) -> Type<'db> {
+    let mut segments = qualifier.split('.');
+    let name = vlie_def::Name::new(segments.next_back().unwrap_or(qualifier));
+    let path: Vec<_> = segments.map(vlie_def::Name::new).collect();
+    let type_ref = vlie_def::TypeRef::named(path, name);
+    super::resolve::resolve_type_ref_in_body_scope(ctx, &type_ref, ctx.expr_position(expr_id))
+}
+
+/// A static boundary leaves the receiver type known. An invalid super
+/// qualifier has no such type, so calls on it cannot select a method.
+fn checked_receiver_type<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    qualifier: Option<Type<'db>>,
+    ty: Type<'db>,
+) -> Type<'db> {
+    let expr = &ctx.bwsm.body.exprs[expr_id];
+    let is_super = matches!(expr, Expr::Super { .. });
+    let crossed = match qualifier.map(|q| q.kind(ctx.db)) {
+        None => super::resolve::immediate_body_is_static(ctx),
+        Some(TypeKind::Applied { base, .. }) => {
+            let classes = super::resolve::lexical_enclosing_classes(ctx);
+            // I.super selects a default method on the immediate receiver
+            // (JLS 15.12.1). A class qualifier requires that exact instance.
+            let owner = if is_super && is_interface(ctx, *base) {
+                classes.first().filter(|(class, crossed)| {
+                    !crossed && crate::direct_supertypes(ctx.db, ctx.view, *class).contains(base)
+                })
+            } else {
+                classes.iter().find(|(class, _)| class == base)
+            };
+            let Some((_, crossed)) = owner else {
+                let Expr::Super { qualifier: Some(q) } = expr else {
+                    // NotAnEnclosingClassCheck owns qualified this.
+                    return ty;
+                };
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::NotAnEnclosingClass,
+                        ctx.expr_diagnostic_range(expr_id),
+                        [smol_str::SmolStr::new(q.rsplit('.').next().unwrap_or(q))],
+                    ));
+                return Type::new_error(ctx.db);
+            };
+            *crossed
+        }
+        Some(_) => return ty,
+    };
+    if crossed {
+        let name = if is_super { "super" } else { "this" };
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::NonStaticReferenceFromStaticContext,
+                ctx.expr_diagnostic_range(expr_id),
+                [smol_str::SmolStr::new_static(name)],
+            ));
+    }
+    ty
+}
+
+fn is_interface<'db>(ctx: &InferenceContext<'db>, owner: vlie_salsa::TypeId<'db>) -> bool {
+    match vlie_hir::local_class_item(ctx.db, owner) {
+        Some(item) => matches!(
+            item.kind,
+            vlie_def::ClassKind::Interface | vlie_def::ClassKind::AnnotationDecl
+        ),
+        None => matches!(
+            ctx.type_decl(owner).kind(ctx.db),
+            vlie_def::DeclKind::Interface
+                | vlie_def::DeclKind::FunInterface
+                | vlie_def::DeclKind::AnnotationDecl
+        ),
+    }
+}
+
+/// Type a leaf expression, which has no children to schedule: a literal, a
+/// name, `this`, `super`, a class literal or `continue`.
+fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
+    let hir = std::sync::Arc::clone(&ctx.bwsm);
+    match &hir.body.exprs[expr_id] {
+        Expr::Missing | Expr::Foreign(_) => {
+            let ty = ctx.error_ty();
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+        Expr::Literal(lit) => {
+            let ty = infer_literal(ctx, &lit.kind);
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+        Expr::LocalRef(binding_id) => {
+            let base = ctx
+                .binding_types
+                .get(binding_id)
+                .cloned()
+                .unwrap_or_else(|| ctx.error_ty());
+            let ty = if let InferTy::Resolved(t) = &base {
+                InferTy::Resolved(super::resolve::local_smartcast(
+                    ctx,
+                    expr_id,
+                    *binding_id,
+                    *t,
+                ))
+            } else {
+                base
+            };
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+        Expr::Path(path) => {
+            let ty = vlie_common::alloc_stats::measure_allocs(
+                vlie_common::alloc_stats::Phase::EvalPath,
+                || infer_path(ctx, expr_id, &path.segments),
+            );
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+        Expr::This {
+            qualifier: Some(qualifier),
+        } if super::flow::is_java(ctx) => {
+            // JLS 15.8.4: `Outer.this` is the instance of the lexically
+            // enclosing class `Outer`, whose name is in scope here.
+            let resolved = receiver_qualifier(ctx, expr_id, qualifier);
+            let ty = match resolved.kind(ctx.db) {
+                TypeKind::Applied { base, .. } => super::resolve::identity_class_type(ctx, *base),
+                _ => resolved,
+            };
+            let ty = checked_receiver_type(ctx, expr_id, Some(resolved), ty);
+            ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
+        }
+        Expr::This { qualifier } if !is_java(ctx) => {
+            let ty = super::receivers::kotlin_this(ctx, qualifier.as_deref())
+                .map_or_else(|| ctx.error_ty(), |(_, ty)| InferTy::Resolved(ty));
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+        Expr::This { .. } => {
+            // An explicit `this` must carry the enclosing class's own type
+            // parameters symbolically (`FutureImpl<T>`, not raw `FutureImpl`)
+            // — real Java never treats `this` as a raw-typed receiver inside
+            // a generic class. A *bare* (implicit-`this`) field/method access
+            // already resolves this way (`infer_path`'s `ResolvedName::Member`
+            // branch uses `enclosing_class_type_with_identity_args`); only an
+            // *explicit* `this.field` went through this different, raw path,
+            // so `infer_field_access`'s substitution had no real type argument
+            // to substitute the field's own declared type-parameter
+            // occurrence with, and fell back to `Object` — e.g. vavr's
+            // `FutureImpl<T>.toString()`: `final Option<Try<T>> value =
+            // this.value;` (an explicit `this.` needed only to disambiguate
+            // the field from a same-named local) inferred `this.value` as
+            // `Option<Try<Object>>` instead of `Option<Try<T>>`.
+            let mut ty = enclosing_class_type_with_identity_args(ctx);
+            if is_java(ctx) {
+                ty = checked_receiver_type(ctx, expr_id, None, ty);
+            }
+            ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
+        }
+        Expr::Super { qualifier } => {
+            let mut super_ty = enclosing_superclass_type(ctx, qualifier.as_deref());
+            if is_java(ctx) {
+                let owner = qualifier
+                    .as_deref()
+                    .map(|q| receiver_qualifier(ctx, expr_id, q));
+                super_ty = checked_receiver_type(ctx, expr_id, owner, super_ty);
+            }
+            if qualifier.is_some() {
+                super::resolve::report_redundant_super_interface(ctx, expr_id, super_ty);
+            }
+            ctx.in_progress
+                .record_expr(expr_id, InferTy::Resolved(super_ty));
+        }
+        Expr::ClassLiteral(type_ref) => {
+            // Resolved in the body's scope, not through the import map alone:
+            // `Bean.class` naming a nested type of the enclosing class is the
+            // common shape, and import-only resolution silently produced
+            // `Class<Error>` for it.
+            let inner = super::resolve::resolve_type_ref_in_body_scope(
+                ctx,
+                type_ref,
+                ctx.expr_position(expr_id),
+            );
+            // The literal names a type as a cast does, so a name that resolves
+            // to none, or to two on-demand imports, is reported the same way.
+            super::resolve::report_unresolved_type_ref(ctx, expr_id, type_ref);
+            // The literal's name names its class, `Foo` in `Foo[].class` the
+            // element class.
+            let mut named = inner;
+            while let TypeKind::Array(element) = named.kind(ctx.db) {
+                named = *element;
+            }
+            if let TypeKind::Applied { base, .. } = named.kind(ctx.db) {
+                ctx.in_progress
+                    .type_names
+                    .insert(expr_id, vlie_hir::TypeName::ClassLiteral(*base));
+            }
+            // JLS 15.8.2: a primitive class literal (`boolean.class`) has
+            // type `Class<Boolean>` — a primitive can never itself be a
+            // generic type argument, so `Class`'s own invariant `T` is
+            // always the *boxed* wrapper, never the bare primitive. Without
+            // this, `boolean.class` typed as `Class<boolean>`, structurally
+            // distinct from the real `Class<Boolean>` any other expression
+            // (`someObj.getClass()`, a `Class<Boolean>`-typed field, …)
+            // produces — so comparing the two with `==` (a completely
+            // ordinary, always-legal reference comparison in real Java)
+            // read as comparing two unrelated types, spuriously reported as
+            // `J08005 IncomparableTypes`.
+            // `void.class` is a `Class<Void>` by the same rule.
+            let inner = match inner.kind(ctx.db) {
+                TypeKind::Primitive(p) => {
+                    crate::subtype_checker::primitives::boxed_type(*p, ctx.db, ctx.view)
+                }
+                TypeKind::Unit => super::entry::java_lang_type(ctx.db, ctx.view, "Void"),
+                // `C.class` is a `Class<|C|>`, so an inner class named bare
+                // in its enclosing class's body loses that class's arguments.
+                _ => super::overload::erasure(ctx, inner),
+            };
+            let ty = InferTy::Resolved(java_class_type(ctx.db, ctx.view, inner));
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+        Expr::Continue { .. } => {
+            let ty = InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull));
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+        // A composite expression is scheduled by `eval_one`.
+        Expr::Call { .. }
+        | Expr::FieldAccess { .. }
+        | Expr::Index { .. }
+        | Expr::MethodRef { .. }
+        | Expr::BinaryOp { .. }
+        | Expr::UnaryOp { .. }
+        | Expr::Assign { .. }
+        | Expr::CompoundAssign { .. }
+        | Expr::PreIncrement { .. }
+        | Expr::PreDecrement { .. }
+        | Expr::PostIncrement { .. }
+        | Expr::PostDecrement { .. }
+        | Expr::If { .. }
+        | Expr::Loop { .. }
+        | Expr::Break { .. }
+        | Expr::Return { .. }
+        | Expr::Yield { .. }
+        | Expr::Throw(_)
+        | Expr::Block { .. }
+        | Expr::Match { .. }
+        | Expr::Cast { .. }
+        | Expr::TypeCheck { .. }
+        | Expr::New { .. }
+        | Expr::NewAnonymous { .. }
+        | Expr::ArrayNew { .. }
+        | Expr::ArrayInit { .. }
+        | Expr::Lambda { .. }
+        | Expr::SafeCall { .. }
+        | Expr::Elvis { .. }
+        | Expr::NotNullAssert(_)
+        | Expr::Try { .. }
+        | Expr::Synchronized { .. }
+        | Expr::SuspendPoint(_)
+        | Expr::Dynamic(_)
+        | Expr::Opaque { .. }
+        | Expr::StringConcat(_)
+        | Expr::Spread(_)
+        | Expr::Annotated { .. } => {}
+    }
+}
+
+/// The type of an array creation whose element type is `element_type`, with
+/// one array layer per size expression of its `dimensions`.
+fn array_creation_type<'db>(
+    ctx: &InferenceContext<'db>,
+    element_type: &vlie_def::TypeRef,
+    dimensions: usize,
+) -> Type<'db> {
+    // `new Owner.Nested[]{…}`'s element type must resolve through
+    // the enclosing class the same way every other type-reference
+    // position does (JLS §6.5.5) — `resolve_type_ref_impl` carries
+    // no owner and can never see a nested type declared on the
+    // enclosing class, so two same-named nested classes in
+    // different files (e.g. two unrelated test fixtures each
+    // declaring their own nested `Animal`) minted distinct
+    // `TypeId`s for what printed as the same array type, firing a
+    // spurious J08001 at the array's own declaration site.
+    let owner = enclosing_owner_type_id(ctx);
+    let mut ty = resolve_type_ref_with_owner(ctx.db, ctx.fim(), element_type, owner);
+    // One array layer per size expression (`new String[n][2]` is
+    // rank 2); lowering already folded each unsized `[]` into the
+    // element type, so `new int[]{…}` adds none.
+    for _ in 0..dimensions {
+        ty = Type::new(ctx.db, TypeKind::Array(ty), Nullability::NotNull);
+    }
+    ty
+}
+
+/// The component type the context expects of a bare `{expr, ...}` array
+/// initializer, one with no declared `element_type` of its own.
+///
+/// JLS §10.6: such an initializer checks each element against the array's
+/// *declared* component type from the surrounding context (`final long[] xs
+/// = {-1};` widens the `int` literal `-1` to `long`), exactly like an
+/// assignment — not against whatever the elements' own default types happen
+/// to unify to.
+fn expected_array_component<'db>(
+    ctx: &InferenceContext<'db>,
+    element_type: &Option<vlie_def::TypeRef>,
+) -> Option<Type<'db>> {
+    match (element_type, ctx.current_expected()) {
+        (None, Some(InferTy::Resolved(t))) => match t.kind(ctx.db) {
+            TypeKind::Array(elem) => Some(*elem),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// `ty` with each type parameter of its generic class given the erasure of
+/// its first bound, `Object` for none, when `ty` names the class with no
+/// arguments: what JLS 18.4 resolves a variable to that nothing bounds but
+/// its declaration.
+fn with_bound_args_if_raw<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
+    let TypeKind::Applied { base, args, outer } = ty.kind(ctx.db) else {
+        return ty;
+    };
+    let count = ctx.type_decl(*base).type_params(ctx.db).len();
+    if !args.is_empty() || count == 0 {
+        return ty;
+    }
+    let args: Box<[vlie_types::TypeArg<'db>]> = (0..count as u16)
+        .map(|index| {
+            let param = Type::new(
+                ctx.db,
+                TypeKind::TypeParam {
+                    owner: *base,
+                    index,
+                },
+                Nullability::NotNull,
+            );
+            vlie_types::TypeArg::Invariant(super::overload::erasure(ctx, param))
+        })
+        .collect();
+    Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: *base,
+            args,
+            outer: *outer,
+        },
+        ty.nullability(ctx.db),
+    )
+}
+
+/// A Java diamond anonymous class creation whose constructor selection
+/// passed: its class type arguments are inferred as a plain diamond's are,
+/// from the arguments, and the target (JLS 15.9.3), and become the anonymous
+/// class's supertype, which this returns (ADR-0543). An applicability
+/// contradiction, or an inferred argument a program couldn't write, a
+/// capture or an intersection, is `J10001`, javac's `cant.apply.diamond.1`
+/// with `diamond.invalid.arg` or `diamond.invalid.args`
+/// (`Attr.visitNewClass`, `Check.checkDiamondDenotable`), and leaves the
+/// supertype's arguments unknown.
+fn check_anonymous_diamond<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    extended: Type<'db>,
+    args: &[ExprId<'db>],
+) -> Option<Type<'db>> {
+    if !is_java(ctx) {
+        return None;
+    }
+    let TypeKind::Applied { base, outer, .. } = extended.kind(ctx.db) else {
+        return None;
+    };
+    let (base, outer) = (*base, *outer);
+    if vlie_hir::class_type_params(ctx.db, ctx.view, base).is_empty() {
+        return None;
+    }
+    let inferred = if super::call::diamond_applicability_fails(ctx, expr_id, base, args) {
+        Some((Box::default(), false))
+    } else {
+        super::call::infer_anonymous_diamond(ctx, expr_id, base, args)
+    };
+    match inferred {
+        // A type argument that mentions a type that didn't resolve leaves the
+        // creation without a type of its own.
+        Some((args, true))
+            if !args
+                .iter()
+                .any(|a| a.inner().is_some_and(|t| t.has_error(ctx.db))) =>
+        {
+            Some(Type::new(
+                ctx.db,
+                TypeKind::Applied { base, args, outer },
+                Nullability::NotNull,
+            ))
+        }
+        Some((_, true)) | None => None,
+        Some((_, false)) => {
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::new(
+                    vlie_common::DiagnosticKind::DiamondInferenceFailure,
+                    ctx.expr_diagnostic_range(expr_id),
+                ));
+            None
+        }
+    }
+}
+
+/// The `SynchronizedOnValueBasedClass` warning: a `synchronized` statement
+/// whose lock's static type is a value-based class, marked so by its class
+/// file or its source declaration, whose instances have no identity a
+/// monitor can rely on (JLS 14.19). Reported at the `synchronized` keyword,
+/// as javac's `identity` lint does (`Attr.visitSynchronized`).
+fn synchronized_on_value_based<'db>(
+    ctx: &mut InferenceContext<'db>,
+    statement: ExprId<'db>,
+    lock: ExprId<'db>,
+) {
+    let kind = vlie_common::DiagnosticKind::SynchronizedOnValueBasedClass;
+    let InferTy::Resolved(ty) = ctx.expr_ty(lock) else {
+        return;
+    };
+    let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
+        return;
+    };
+    if !ctx.check_enabled(kind) {
+        return;
+    }
+    vlie_common::counters::record_check(kind);
+    if !crate::identity::is_value_based(ctx.db, ctx.view, *base) {
+        return;
+    }
+    let Some(&keyword) = ctx.bwsm.source_map.statement_keywords.get(&statement) else {
+        return;
+    };
+    let name = ctx.type_printer().display_type(ty);
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            kind,
+            keyword,
+            [smol_str::SmolStr::new(name)],
+        ));
+}
+
+/// J14008: flag a `new X()` whose resolved `X` is an interface, enum, or
+/// abstract class — none has an invocable constructor. The result still types
+/// as `X` for recovery. Java-only; anonymous-subclass creation takes the
+/// separate `Expr::NewAnonymous` path and is unaffected.
+fn maybe_emit_abstract_instantiation<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    ty: Type<'db>,
+) {
+    if !super::flow::is_java(ctx) {
+        return;
+    }
+    let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
+        return;
+    };
+    // An enum constant's own creation is the one creation of an enum javac
+    // allows (`Attr.visitNewClass`), unless javac marked the enum abstract.
+    let decl = ctx.type_decl(*base);
+    let is_abstract_kind = if is_enum_constant_creation(ctx, expr_id) {
+        crate::abstract_members::enum_marked_abstract(ctx.db, ctx.func.file(ctx.db), *base)
+    } else {
+        matches!(
+            decl.kind(ctx.db),
+            vlie_def::DeclKind::Interface
+                | vlie_def::DeclKind::FunInterface
+                | vlie_def::DeclKind::Enum
+                | vlie_def::DeclKind::AnnotationDecl
+        ) || (decl.kind(ctx.db).is_class_like()
+            && decl
+                .modifiers(ctx.db)
+                .contains(vlie_def::Modifiers::ABSTRACT))
+    };
+    if !is_abstract_kind {
+        return;
+    }
+    let name = ctx.type_printer().display_type(ty);
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            vlie_common::DiagnosticKind::AbstractTypeInstantiation,
+            ctx.expr_diagnostic_range(expr_id),
+            [smol_str::SmolStr::new(&name)],
+        ));
+}
+
+/// J07004 and J07008: a qualified creation, `outer.new C()`, whose class `C`
+/// is no inner class and so takes no enclosing instance (JLS 15.9.1). `C` is
+/// the member type of the outer instance's type that `created` resolved to,
+/// which only this walk knows: a type of the same simple name declared
+/// around the creation is a different class. An anonymous class of an
+/// interface reports its qualifier, as javac does.
+fn report_qualified_creation_of_non_inner<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    outer: ExprId<'db>,
+    created: Type<'db>,
+    anonymous: bool,
+) {
+    if !super::flow::is_java(ctx) {
+        return;
+    }
+    let TypeKind::Applied { base, .. } = created.kind(ctx.db) else {
+        return;
+    };
+    let decl = ctx.type_decl(*base);
+    let inner = if vlie_hir::is_local_or_anonymous(ctx.db, *base) {
+        vlie_hir::is_inner_body_class(ctx.db, *base)
+    } else {
+        decl.is_inner_class(ctx.db)
+    };
+    if inner {
+        return;
+    }
+    let name = smol_str::SmolStr::new(base.fqn(ctx.db).class_path.last().map_or("", |n| n));
+    // A name the outer type has no member type of is unresolved, not this.
+    let member = match ctx.expr_ty(outer) {
+        InferTy::Resolved(outer_ty) => match outer_ty.kind(ctx.db) {
+            TypeKind::Applied { base: owner, .. } => {
+                crate::supertypes::nested_type_in(ctx.db, ctx.view, *owner, &name) == Some(*base)
+            }
+            _ => false,
+        },
+        _ => false,
+    };
+    if !member {
+        return;
+    }
+    let diagnostic = if anonymous && is_interface(ctx, *base) {
+        vlie_common::Diagnostic::with_args(
+            vlie_common::DiagnosticKind::AnonymousInterfaceQualifiedNew,
+            ctx.expr_diagnostic_range(outer),
+            [name],
+        )
+    } else {
+        vlie_common::Diagnostic::with_args(
+            vlie_common::DiagnosticKind::QualifiedNewOfStaticClass,
+            ctx.creation_range(expr_id),
+            [name],
+        )
+    };
+    ctx.in_progress.diagnostics.push(diagnostic);
+}
+
+/// Whether `expr_id` is the creation that initializes the enum constant
+/// whose body is under inference (JLS 8.9.3).
+fn is_enum_constant_creation<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> bool {
+    ctx.bwsm.body.body_expr == Some(expr_id) && vlie_hir::is_enum_constant(ctx.db, ctx.func)
+}
+
+/// K46001: a Java platform-type (`Unknown` nullability) value assigned into a
+/// `var` whose declared type is non-null (`javaVar = platformValue`). Mirrors
+/// the `let_binding_type` initializer check for plain reassignment, since a
+/// `var`'s declared type does not get re-checked by the initializer path once
+/// it is a standalone statement rather than a `Stmt::Let`.
+fn maybe_emit_assign_platform_coercion<'db>(
+    ctx: &mut InferenceContext<'db>,
+    target: ExprId<'db>,
+    value: ExprId<'db>,
+) {
+    if is_java(ctx) {
+        return;
+    }
+    let Some(binding) = crate::refinements::resolve_local(target, &ctx.bwsm.body, ctx.scopes())
+    else {
+        return;
+    };
+    let Some(InferTy::Resolved(declared)) = ctx.binding_types.get(&binding).cloned() else {
+        return;
+    };
+    if declared.nullability(ctx.db) != Nullability::NotNull {
+        return;
+    }
+    let InferTy::Resolved(actual) = ctx.expr_ty(value) else {
+        return;
+    };
+    if actual.nullability(ctx.db) != Nullability::Unknown {
+        return;
+    }
+    if !super::flow::platform_coercion_checked(ctx) {
+        return;
+    }
+    let label = ctx.type_printer().display_type(actual);
+    let range = ctx.expr_diagnostic_range(value);
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            vlie_common::DiagnosticKind::KPlatformTypeCoercion,
+            range,
+            [smol_str::SmolStr::new(&label)],
+        ));
+}
+
+// ── Literals ─────────────────────────────────────────────────────────────
+
+fn infer_literal<'db>(ctx: &InferenceContext<'db>, kind: &LiteralKind) -> InferTy<'db> {
+    // Kotlin models `String`, `Char`, and `Boolean` as classes, and a Kotlin
+    // declared type resolves them to `kotlin.*` builtin ids. Type the
+    // corresponding literals to the same builtin so a valid `val s: String = "x"`
+    // does not read as a mismatch. Integer and float literals stay flexible
+    // (`IntLiteral`/`FloatLiteral`) so they adapt to the expected numeric type.
+    if matches!(ctx.fim().language, vlie_common::Language::Kotlin) {
+        match kind {
+            LiteralKind::String(_) => {
+                if let Some(t) = super::entry::kotlin_builtin_type(ctx.db, "String") {
+                    return InferTy::Resolved(t);
+                }
+            }
+            LiteralKind::Char(_) => {
+                if let Some(t) = super::entry::kotlin_builtin_type(ctx.db, "Char") {
+                    return InferTy::Resolved(t);
+                }
+            }
+            LiteralKind::Bool(_) => {
+                if let Some(t) = super::entry::kotlin_builtin_type(ctx.db, "Boolean") {
+                    return InferTy::Resolved(t);
+                }
+            }
+            _ => {}
+        }
+    }
+    match kind {
+        LiteralKind::Unit => InferTy::Resolved(Type::new_unit(ctx.db)),
+        LiteralKind::Bool(_) => {
+            InferTy::Resolved(Type::new_primitive(ctx.db, PrimitiveType::Boolean))
+        }
+        LiteralKind::Int(_) => InferTy::IntLiteral,
+        LiteralKind::Long(_) => InferTy::LongLiteral,
+        LiteralKind::Float(_) => InferTy::FloatLiteral,
+        LiteralKind::Double(_) => InferTy::DoubleLiteral,
+        LiteralKind::Char(_) => InferTy::Resolved(Type::new_primitive(ctx.db, PrimitiveType::Char)),
+        LiteralKind::String(_) => InferTy::Resolved(string_type(ctx.db, ctx.view)),
+        LiteralKind::Null if super::flow::is_java(ctx) => {
+            InferTy::Resolved(Type::java_null_type(ctx.db))
+        }
+        LiteralKind::Null => InferTy::Resolved(Type::null_type(ctx.db)),
+    }
+}
+
+/// The type of a Java unary operation by the operator table (JLS 15.15),
+/// reporting J08008 where no rule applies, or `None` to leave it to the
+/// general rules: an operand that didn't resolve, and a sign on a literal,
+/// whose literal type keeps the constant narrowable.
+fn java_unary_type<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    operand: &InferTy<'db>,
+    op: UnaryOp,
+) -> Option<InferTy<'db>> {
+    use vlie_types::constant::{OperatorResult as R, UnaryOperator as U};
+    let (operator, symbol) = match op {
+        UnaryOp::Plus => (U::Plus, "+"),
+        UnaryOp::Neg => (U::Neg, "-"),
+        UnaryOp::BitNot => (U::BitNot, "~"),
+        UnaryOp::Not => (U::Not, "!"),
+    };
+    let o = super::flow::java_operand(ctx.db, operand)?;
+    match vlie_types::constant::unary_result(operator, o) {
+        R::Primitive(_)
+            if matches!(
+                operand,
+                InferTy::IntLiteral
+                    | InferTy::LongLiteral
+                    | InferTy::FloatLiteral
+                    | InferTy::DoubleLiteral
+            ) =>
+        {
+            None
+        }
+        R::Primitive(p) => Some(InferTy::Resolved(Type::new_primitive(ctx.db, p))),
+        R::NotApplicable => {
+            let inner = match &ctx.bwsm.body.exprs[expr_id] {
+                Expr::UnaryOp { expr, .. } => Some(*expr),
+                _ => None,
+            };
+            let range = super::flow::operator_range(ctx, expr_id, None, inner);
+            super::flow::report_operator_not_applicable(ctx, range, symbol, &[operand]);
+            Some(InferTy::Resolved(Type::new_error(ctx.db)))
+        }
+        R::String | R::ReferenceComparison | R::Incomparable => None,
+    }
+}
+
+/// A Kotlin augmented assignment (`+=`, `-=`, `*=`, `/=`, `%=`) on a
+/// definitely non-lvalue target is valid only when the target's type provides
+/// a matching `*Assign` member or in-scope extension operator (e.g.
+/// `plusAssign`). When the target is a non-lvalue and provably lacks such an
+/// operator, report `K21003` (`KVariableExpected`) at the target expression.
+fn check_kotlin_compound_assignment<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    target: ExprId<'db>,
+    value: ExprId<'db>,
+    op: vlie_hir::BinaryOp,
+) {
+    use vlie_hir::BinaryOp;
+    use vlie_resolve::ConventionName;
+
+    // Parenthesized LHS is already reported by `KWrappedLhsInAssignment` (K01066).
+    if ctx.bwsm.source_map.parenthesized.contains_key(&target) {
+        return;
+    }
+    let conventions: &[ConventionName] = match op {
+        BinaryOp::Add => &[ConventionName::PlusAssign],
+        BinaryOp::Sub => &[ConventionName::MinusAssign],
+        BinaryOp::Mul => &[ConventionName::TimesAssign],
+        BinaryOp::Div => &[ConventionName::DivAssign],
+        BinaryOp::Mod => &[ConventionName::RemAssign, ConventionName::ModAssign],
+        _ => return,
+    };
+    let mut inner = target;
+    while let Expr::Annotated { expr, .. } = &ctx.bwsm.body.exprs[inner] {
+        inner = *expr;
+    }
+    let definitely_not_lvalue = matches!(
+        ctx.bwsm.body.exprs[inner],
+        Expr::Literal(_)
+            | Expr::StringConcat(_)
+            | Expr::This { .. }
+            | Expr::ClassLiteral(_)
+            | Expr::Call { .. }
+            | Expr::MethodRef { .. }
+            | Expr::BinaryOp { .. }
+            | Expr::UnaryOp { .. }
+            | Expr::PreIncrement { .. }
+            | Expr::PreDecrement { .. }
+            | Expr::PostIncrement { .. }
+            | Expr::PostDecrement { .. }
+            | Expr::If { .. }
+            | Expr::Match { .. }
+            | Expr::Try { .. }
+            | Expr::Cast { .. }
+            | Expr::TypeCheck { .. }
+            | Expr::Lambda { .. }
+            | Expr::Elvis { .. }
+            | Expr::NotNullAssert(_)
+            | Expr::ArrayInit { .. }
+    );
+    if !definitely_not_lvalue {
+        return;
+    }
+    if super::call::value_lacks_operators(ctx, expr_id, target, value, conventions) {
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::new(
+                vlie_common::DiagnosticKind::KVariableExpected,
+                ctx.expr_diagnostic_range(target),
+            ));
+    }
+}
+
+/// A Java compound assignment `t op= v` is `t = (T) (t op v)` (JLS
+/// 15.26.2): J08008 when `op` doesn't apply to the operands, and J08001 when
+/// the result is a `String` the target can't hold, as `int i; i += "a";`.
+fn check_java_compound_assignment<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    target: ExprId<'db>,
+    value: ExprId<'db>,
+    op: vlie_hir::BinaryOp,
+) {
+    use vlie_types::constant::{Operand as O, OperatorResult as R};
+    let (target_ty, value_ty) = (ctx.expr_ty(target), ctx.expr_ty(value));
+    let Some(operator) = super::flow::java_binary_operator(op) else {
+        return;
+    };
+    let (Some(t), Some(v)) = (
+        super::flow::java_operand(ctx.db, &target_ty),
+        super::flow::java_operand(ctx.db, &value_ty),
+    ) else {
+        return;
+    };
+    match vlie_types::constant::binary_result(operator, t, v) {
+        R::NotApplicable => {
+            let symbol = format!("{}=", super::flow::binary_symbol(op));
+            let range = super::flow::operator_range(ctx, expr_id, Some(target), Some(value));
+            super::flow::report_operator_not_applicable(
+                ctx,
+                range,
+                &symbol,
+                &[&target_ty, &value_ty],
+            );
+        }
+        R::String if t != O::String => {
+            let InferTy::Resolved(target_type) = target_ty else {
+                return;
+            };
+            let want = ctx.type_printer().display_type(target_type);
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::TypeMismatch,
+                    ctx.expr_diagnostic_range(expr_id),
+                    [
+                        smol_str::SmolStr::new("String"),
+                        smol_str::SmolStr::new(&want),
+                    ],
+                ));
+        }
+        _ => {}
+    }
+}
+
+/// The value of a Kotlin integer literal, `1` or `-1`, for the narrowing-fit
+/// check. Kotlin bodies have no constant evaluator results, so this is their
+/// whole reading; Java reads `vlie_resolve::constant` instead.
+pub(super) fn literal_int_value<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+) -> Option<i64> {
+    match &ctx.bwsm.body.exprs[expr_id] {
+        Expr::Literal(lit) => match lit.kind {
+            LiteralKind::Int(v) => Some(v),
+            _ => None,
+        },
+        Expr::UnaryOp {
+            expr,
+            op: UnaryOp::Neg,
+        } => match &ctx.bwsm.body.exprs[*expr] {
+            Expr::Literal(lit) => match lit.kind {
+                LiteralKind::Int(v) => Some(-v),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether constant integer `value` fits in JLS §5.2's narrowing target
+/// `prim` (`byte`, `short`, or `char` — the three types narrowing applies
+/// to for integer literal assignment conversion).
+pub(super) fn narrow_int_literal_fits(value: i64, prim: PrimitiveType) -> bool {
+    match prim {
+        PrimitiveType::Byte => i8::try_from(value).is_ok(),
+        PrimitiveType::Short => i16::try_from(value).is_ok(),
+        PrimitiveType::Char => u16::try_from(value).is_ok(),
+        _ => true,
+    }
+}
+
+/// Emit [`KThrowableTypeMismatch`] (K23001) when a `throw` operand is
+/// **definitively** not a subtype of `Throwable`.
+///
+/// The classpath-independent builtin decls do not model `Throwable`, so a
+/// positive `is_subtype(operand, Throwable)` cannot be run. Instead this
+/// recognizes the *closed set* of final builtin value types whose supertype
+/// closure provably excludes `Throwable` (they are `final` and rooted at
+/// `Any`/`Number`/`Comparable`/`CharSequence`) — a bare integer/float literal,
+/// or a resolved non-null `kotlin.Int`/`String`/`Boolean`/… A user or classpath
+/// type is skipped: it *could* transitively extend `Throwable`, and the current
+/// engine cannot prove otherwise. This keeps the diagnostic sound — it fires
+/// only on operands that cannot possibly be throwable, so no false positive.
+///
+/// [`KThrowableTypeMismatch`]: vlie_common::DiagnosticKind::KThrowableTypeMismatch
+fn maybe_emit_throwable_type_mismatch<'db>(
+    ctx: &mut InferenceContext<'db>,
+    operand: ExprId<'db>,
+    operand_ty: &InferTy<'db>,
+) {
+    // A Java `throw` operand is assigned to `Throwable` (JLS 14.18), so it
+    // takes the ordinary assignment check and its `prob.found.req`.
+    if super::flow::is_java(ctx) {
+        if let Some(throwable) =
+            vlie_def::resolve_type_id_from(ctx.db, ctx.file, "java.lang", "Throwable")
+        {
+            let target = Type::new(
+                ctx.db,
+                TypeKind::Applied {
+                    base: throwable,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                Nullability::Unknown,
+            );
+            super::flow::check_java_assignment(
+                ctx,
+                operand,
+                operand_ty,
+                &InferTy::Resolved(target),
+            );
+        }
+        return;
+    }
+    let type_name = match operand_ty {
+        // A bare numeric literal (`throw 42`, `throw 3.14`) is a primitive.
+        InferTy::IntLiteral => "Int".to_string(),
+        InferTy::LongLiteral => "Long".to_string(),
+        InferTy::FloatLiteral => "Float".to_string(),
+        InferTy::DoubleLiteral => "Double".to_string(),
+        InferTy::Resolved(t) => {
+            // A nullable operand is the nullability rules' concern, not this card.
+            if t.nullability(ctx.db) != Nullability::NotNull {
+                return;
+            }
+            if !is_definitely_not_throwable(ctx.db, *t) {
+                return;
+            }
+            ctx.type_printer().display_type(*t)
+        }
+        InferTy::Var(_) => return,
+    };
+    let range = ctx.expr_diagnostic_range(operand);
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            vlie_common::DiagnosticKind::KThrowableTypeMismatch,
+            range,
+            [smol_str::SmolStr::new(&type_name)],
+        ));
+}
+
+/// Whether `t` is one of the closed set of final Kotlin builtin value types
+/// whose supertype closure provably excludes `Throwable`. Keyed on the
+/// `kotlin.*` package so a user/classpath class never matches — see
+/// [`maybe_emit_throwable_type_mismatch`].
+fn is_definitely_not_throwable<'db>(db: &'db dyn vlie_salsa::Db, t: Type<'db>) -> bool {
+    match t.kind(db) {
+        // The eight JVM primitives and `Unit` are final value types.
+        TypeKind::Primitive(_) | TypeKind::Unit => true,
+        TypeKind::Applied { base, .. } => {
+            use vlie_salsa::WellKnownType as W;
+            [
+                W::KotlinInt,
+                W::KotlinLong,
+                W::KotlinShort,
+                W::KotlinByte,
+                W::KotlinDouble,
+                W::KotlinFloat,
+                W::KotlinChar,
+                W::KotlinBoolean,
+                W::KotlinString,
+                W::KotlinUnit,
+                W::KotlinNumber,
+                W::KotlinCharSequence,
+            ]
+            .into_iter()
+            .any(|known| base.is(db, known))
+        }
+        _ => false,
+    }
+}

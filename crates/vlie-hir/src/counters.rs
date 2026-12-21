@@ -1,0 +1,12 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Work counters for lowering bodies to HIR, part of the item-tree phase
+//! (ADR-0406).
+
+vlie_common::work_counters! {
+    SCOPE_PROBES (Resolution) => "scope_probes", "Index positions inspected to locate enclosing declarations and receivers.";
+    BODIES_LOWERED (ItemTree) => "bodies_lowered", "Executions of the function-body lowering query.";
+    CLASS_INIT_BODIES_LOWERED (ItemTree) => "class_init_bodies_lowered", "Executions of the class-initializer lowering query.";
+    EXPRS_LOWERED (ItemTree) => "exprs_lowered", "Expressions those lowerings produced.";
+}

@@ -1,0 +1,14 @@
+## Source
+//! tests: J33054 supported-target-below-the-source-level
+//! source: 17
+//! options: -target 11
+//! compilation: J33054
+//! verdict: javac 25.0.5 reject h=9d7612105d7c115f compiler.err.source.target.conflict@0:0
+class TargetBelowSource {
+}
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33054 Target release 11 is too old for source level 17, so javac compiles nothing. Compile for release 17 or newer, or use '--release 11' to compile code that runs on Java 11.

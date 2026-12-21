@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=ebf78b93fb56a8c6 compiler.err.preview.feature.disabled.plural(compiler.misc.feature.primitive.patterns,-)@6:31
+class PrimitiveRecordComponentPreviewOff {
+    record R(int a) {}
+
+    boolean f(Object o) {
+        return o instanceof R(long y);
+//~^ J27011 primitive-record-component-preview-off
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J27011    JPreviewFeatureDisabled              This feature is a preview in this Java release and preview features are not enabled. Enable preview, or target the release that finalized it.  6:31..6:37    "long y"

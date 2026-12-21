@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=1de9321c7393617c compiler.err.unreachable.stmt@2:35
+class T { int f() { return 1; int x = 2; return x; } }
+                               // ^ J20001 statement-after-return
+
+## Diagnostics
+  (count: 1)
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  2:35..2:40    "x = 2"

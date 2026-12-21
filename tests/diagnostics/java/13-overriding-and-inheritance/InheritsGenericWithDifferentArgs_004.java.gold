@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e494971970bb6b07 compiler.err.cant.inherit.diff.arg@4:10
+interface I extends Comparable<String> {}
+interface J extends Comparable<Integer> {}
+abstract class C implements I, J {}
+//~^ J13002 parameterizations-through-two-interfaces
+
+## Diagnostics
+  (count: 1)
+J13002    InheritsGenericWithDifferentArgs     'Comparable' cannot be inherited with different arguments 'Comparable<String>' and 'Comparable<Integer>'. A type may implement a generic interface with only one parameterization.  4:1..4:17     "abstract class C"

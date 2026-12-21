@@ -1,0 +1,17 @@
+## Source
+//! verdict: javac 25.0.5 reject h=aad764789aeba718 compiler.err.multicatch.parameter.may.not.be.assigned@8:13
+class T {
+    void e1() throws NullPointerException { }
+    void m() {
+        try {
+            e1();
+        } catch (final NullPointerException | IllegalArgumentException e) {
+            e = new RuntimeException();
+//          ^ J21006 multi-catch-parameter-assigned
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J21006    AssignmentToFinal                    Cannot assign to final variable 'e'. Remove 'final', or assign only once at initialization.  8:13..8:39    "e = new RuntimeException()"

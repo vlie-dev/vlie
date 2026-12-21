@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e84343d6fde51802 compiler.err.illegal.start.of.expr@2:26 compiler.err.class.method.or.field.expected@2:46
+class Foo { void f() { { public int x = 0; } } }
+                      // ^^^^^^ J02011 access-modifier-on-local
+
+## Diagnostics
+  (count: 1)
+J02011    JModifierOnLocalVariable             Local variables take only 'final' and annotations — visibility modifiers like 'public' are not allowed here. Remove the modifier.  2:26..2:32    "public"

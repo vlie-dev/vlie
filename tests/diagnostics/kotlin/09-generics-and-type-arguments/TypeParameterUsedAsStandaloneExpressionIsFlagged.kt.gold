@@ -1,0 +1,9 @@
+## Source
+fun <T> f() {
+    T
+ // ^ K09016
+}
+
+## Diagnostics
+  (count: 1)
+K09016    KTypeParameterNotAValue              Type parameter 'T' cannot be used here. Use a concrete type, or restructure the declaration.  2:5..2:6      "T"

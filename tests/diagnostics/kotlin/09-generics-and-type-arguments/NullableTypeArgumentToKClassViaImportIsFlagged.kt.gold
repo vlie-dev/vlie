@@ -1,0 +1,9 @@
+## Source
+import kotlin.reflect.KClass
+
+fun f(k: KClass<Int?>) {}
+             // ^^^^ K09013
+
+## Diagnostics
+  (count: 1)
+K09013    KNullableTypeParameterInKClassSignature  Type argument 'Int' to 'KClass' cannot be nullable. Use the non-nullable type.  3:17..3:21    "Int?"

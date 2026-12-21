@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=720e5ac643c96f91 compiler.err.package.empty.or.not.found@4:16
+// ===== file: lib/module-info.java =====
+module lib {
+    exports com.lib;
+    //~^ J25035 module-directory-without-sources
+}
+
+## Diagnostics
+  (count: 1)
+J25035    EmptyOrMissingExportedPackage        Package 'com.lib' is exported but this module holds no compilation unit of it. Correct the package name, or remove the 'exports'.  4:13..4:20    "com.lib"

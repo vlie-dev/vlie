@@ -1,0 +1,11 @@
+## Source
+fun useDeferredMulti() {
+    val g = { a, b -> a }
+           // ^ K10006
+              // ^ K10006
+}
+
+## Diagnostics
+  (count: 2)
+K10006    KCannotInferParameterType            Cannot infer a type for parameter 'a'. Declare it explicitly.  2:15..2:16    "a"
+K10006    KCannotInferParameterType            Cannot infer a type for parameter 'b'. Declare it explicitly.  2:18..2:19    "b"

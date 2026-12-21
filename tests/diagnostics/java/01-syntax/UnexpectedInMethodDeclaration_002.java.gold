@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=2be237d91df9f9ca compiler.err.expected2@2:23
+class Foo { void bar() 123 { } }
+                    // ^^^ J01048 number-before-body
+
+## Diagnostics
+  (count: 1)
+J01048    JUnexpectedInMethodDeclaration       This token cannot appear in a method declaration. Fix the return type, name, or parameter list.  2:24..2:27    "123"
+          reported  2:23

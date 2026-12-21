@@ -1,0 +1,221 @@
+---
+id: SPC-0740
+artifact: spec
+status: live
+revised: 2026-12-20
+states:
+  [
+    REQ-5870,
+    REQ-7912,
+    REQ-7913,
+    REQ-7931,
+    REQ-7932,
+    REQ-3516,
+    REQ-3517,
+    REQ-3526,
+    REQ-3107,
+    REQ-3108,
+    REQ-3109,
+    REQ-3110,
+    REQ-3111,
+    REQ-3112,
+    REQ-3113,
+    REQ-3114,
+    REQ-3115,
+    REQ-3116,
+    REQ-3117,
+    REQ-3118,
+    REQ-3119,
+    REQ-3120,
+    REQ-3121,
+    REQ-3124,
+    REQ-3125,
+    REQ-3126,
+    REQ-7380,
+    REQ-7383,
+    REQ-7910,
+    REQ-8623,
+    REQ-8884,
+    REQ-8885,
+    REQ-9770,
+    REQ-9771,
+    REQ-9772,
+    REQ-9773,
+    REQ-9779,
+    REQ-6040,
+    REQ-6042,
+  ]
+---
+
+# Classpath indexing and the stub cache
+
+## Status
+
+| Aspect                    | Value                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state      | **Implemented**                                                                                                                                                                                                                                                                                                                                                                         |
+| Owning crates and modules | `crates/vlie-stubs/src/{queries.rs, disk_cache.rs, jar.rs, jdk.rs, jdk_modules.rs, jimage.rs, prefetch.rs, class_parser.rs, automatic_module.rs}`, `crates/vlie-store/src/lib.rs`, `crates/vlie-salsa/src/{interned.rs, inputs.rs}`, `crates/vlie-def/src/decl_queries.rs`, `crates/vlie-workspace/src/bootstrap.rs`, `crates/vlie-project/src/resolve.rs`, `src/lib.rs`, `src/main.rs` |
+
+## Scope
+
+This specification defines how Vlie discovers, fingerprints, indexes, caches on disk, and prefetches classpath entries (JAR archives, class directories, JDK `lib/modules` jimages, JDK `lib/ct.sym`, and JDK 8 `rt.jar`), how Salsa queries expose those indexes and lazy class stubs, and how per-compilation class views isolate overlapping library copies.
+
+The in-memory `ClassStub` schema and bytecode/Kotlin metadata decoding rules are specified in `SPC-0730`. Declaration-level queries and `DeclProvider` live in `SPC-0720`.
+
+## Boundary
+
+This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+
+## Behaviour
+
+```mermaid
+flowchart LR
+ CP["ClasspathInput (JarEntry list)"] --> CJI["classpath_jar_indexes"]
+ CP --> CCI["classpath_class_index"]
+ CJI --> JCI["jar_class_index(jar)"]
+ JCI --> MEMO["Process-global OnceLock memo (single-flight)"]
+ MEMO --> LMDB_IDX["vlie-store Table::DeclIndex (rkyv)"]
+ MEMO --> BUILD["JAR / ct.sym / jimage / dir indexer"]
+ PRE["prefetch_archives (min(4, jobs) threads)"] --> MEMO
+ CCI --> MMEMO["Merged index LRU memo (cap 8)"]
+ MMEMO --> MCI["MergedClassIndex (first copy + later_copies + packages)"]
+ MCI --> VIEW["vlie-def ClassView / ClassViewKey"]
+ VIEW --> STUB["lookup_class_stub(jar, class_path)"]
+ STUB --> LMDB_STUB["vlie-store Table::Stubs (rkyv, v54)"]
+ STUB --> PARSE["parse_class_from_bytes"]
+```
+
+### Salsa queries and archive identity
+
+Classpath entries are represented in `vlie-salsa` by `JarEntry` (path, 16-byte content hash, optional target Java release) and interned as `JarId<'db>` keyed on `(path, hash, release)`.
+
+Vlie parses stubs on demand from each project's own dependencies rather than shipping prebuilt third-party stub bundles, because dependency versions and compiler targets vary too widely across projects and most dependencies go untouched in a given session. Demand-driven decoding trades predictable startup cost for mid-analysis latency and potential pool thundering herd, which `prefetch_archives` and the per-archive single-flight `OnceLock` memo mitigate.
+
+`crates/vlie-stubs/src/{queries.rs, jdk_modules.rs}` exposes seven `#[salsa::tracked(returns(clone))]` queries (plus the ergonomic `StubDb` trait, the readers `jdk_module_descriptors_for_file` and `jdk_module_descriptors_for_release`, and the per-compilation JDK archive selectors `jdk_module_archive_for_file`, `jdk_module_archive_for_release`, and `jdk_module_archive_for_platform`, which return the selected archive's `JarId`):
+
+| Query                                | Signature                                                                        | Responsibility                                                                                                                                                                                                |
+| ------------------------------------ | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lookup_class_stub`                  | `(db, jar: JarId<'db>, class_path: InternedPath<'db>) -> Option<Arc<ClassStub>>` | Lazily loads a single `ClassStub` on first need (`REQ-3124`, `REQ-3125`) and queues cache misses for `Table::Stubs`; resolves `<kotlin-builtins>:` sentinel paths directly from `jar_class_index`             |
+| `jar_class_index`                    | `(db, jar: JarId<'db>) -> Arc<JarClassIndex>`                                    | Returns the FQN-to-entry index for one JAR, `ct.sym`, jimage, or class directory at `jar.release(db)`, persisting misses to `Table::DeclIndex`                                                                |
+| `classpath_jar_indexes`              | `(db, classpath: ClasspathInput) -> Arc<Vec<Arc<JarClassIndex>>>`                | Collects `jar_class_index` for every entry in a `ClasspathInput`                                                                                                                                              |
+| `classpath_class_index`              | `(db, classpath: ClasspathInput) -> Arc<MergedClassIndex>`                       | Builds the merged classpath lookup map across all archives in classpath order                                                                                                                                 |
+| `jar_module`                         | `(db, jar: JarId<'db>) -> Option<Arc<JarModule>>`                                | Reads a JAR's JPMS module descriptor or automatic-module name, backed by a process-global fingerprint memo                                                                                                    |
+| `jar_services`                       | `(db, jar: JarId<'db>) -> Arc<FxHashMap<SmolStr, Vec<SmolStr>>>`                 | Reads `META-INF/services/*` provider lists, memoized per archive fingerprint (directories are read fresh)                                                                                                     |
+| `jdk_module_descriptors_for_archive` | `(db, archive: JarId<'db>) -> Arc<[ModuleDescriptor]>`                           | Returns decoded JDK module descriptors for one `lib/modules` image or `lib/ct.sym` at `archive.release(db)`, backed by a single-flight process memo and persistent LMDB `Table::DeclIndex` cache (`REQ-9779`) |
+
+### Two index layers and single-flight memos
+
+Classpath indexing splits durable per-archive state from derived per-classpath lookup maps:
+
+| Layer                | Type               | Key                                                                             | Scope                                                  | Persistence                                         |
+| -------------------- | ------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------- |
+| Per-archive index    | `JarClassIndex`    | 16-byte content digest and optional release                                     | Shared across all projects on the machine (`REQ-7383`) | Persisted in `vlie-store` `Table::DeclIndex` (rkyv) |
+| Merged classpath map | `MergedClassIndex` | `ClasspathInput` (and process LRU of archive fingerprint vectors, capacity `8`) | One workspace classpath                                | In-memory only                                      |
+
+- **Per-archive contents:** a `JarClassIndex` maps each class FQN to its entry, holds the metadata stubs of classes with no class file (the archive's `.kotlin_builtins` classes and package facades, the synthesized `kotlin.FunctionN` and `kotlin.coroutines.SuspendFunctionN` interfaces of an archive that has built-ins, or a `.klib`'s classes and package facades) under the `<kotlin-builtins>:` sentinel path, and the archive's merged `META-INF/*.kotlin_module` package parts (`JarClassIndex::kotlin_module`). An archive whose path ends in `.klib` is indexed from its metadata fragments alone (`SPC-0730`).
+- **Two-layer rationale:** Scanning per-archive `JarClassIndex` maps in classpath order costs O(archives) per unresolved name (for example, 91 archives in `hikaricp`), while persisting a single merged artifact per classpath destroys cross-project reuse because each project has a distinct classpath order. Keeping per-archive indexes durable and shared while deriving `MergedClassIndex` in memory provides both O(1) lookup with complete negative caching and cross-project reuse.
+
+Per-archive indexing (`cached_jar_class_index`) uses a two-layer cache:
+
+1. **Process-global single-flight memo (`REQ-3115`, `REQ-3116`).** A process-wide map holds one slot per content hash and release. The `parking_lot` mutex is acquired only to fetch or insert the `Arc<OnceLock<_>>` slot and is dropped before any I/O or indexing runs. Concurrent misses on the same archive block on the slot's `OnceLock` and share the resulting `Arc<JarClassIndex>` (verified by `concurrent_index_misses_build_once`).
+
+- **Single-flight rationale and precondition:** Building outside a plain mutex causes N-way duplicate ~30k-class jimage builds (multiplying CPU, transient memory, and concurrent disk writes), while holding a map-wide mutex during builds serializes unrelated archives behind a slow jimage build. Single-flight per-archive indexing is a hard precondition for both the parallel analysis driver (`SPC-0130`) and background prefetching (`vlie_stubs::prefetch_archives`).
+- **Panic, lifecycle, and reversal conditions:** A panic inside `OnceLock::get_or_init` does not poison the map mutex and leaves the slot uninitialized so the next caller retries the build. Each archive key maps to an `Arc<OnceLock<BuiltIndex>>`. Concurrent callers share the first result. If the archive changes during indexing, the builder removes that slot so another path with the original content can populate it. Remove the hand-built slot map if archive indexing moves into a Salsa-managed mechanism providing cross-database single-flight guarantees, or if archive indexes are always pre-built on disk fast enough that concurrent misses never trigger a build.
+
+1. **Shared on-disk index (`Table::DeclIndex`).** On a process-memo miss, the first thread checks `disk_cache::read_archive_index(hash, release)` before indexing from disk and queuing persistence on the library cache writer.
+
+Archive indexes share the hash and release key used by prefetch and demand reads. Module and service metadata use a separate in-process fingerprint of path and filesystem metadata.
+
+`MergedClassIndex` (`crates/vlie-stubs/src/queries.rs`) provides:
+
+- `location(fqn) -> Option<&ClassLocation>`: the pool's first copy in classpath order, implementing JVM shadowing and negative caching (`REQ-3118`).
+- `copies(fqn)`: iterator over the first copy followed by `later_copies` in classpath order.
+- `has_package(package)`: O(1) lookup over `packages`, which stores every package holding a class along with all ancestor prefixes.
+- `classes_in_package(package)`: the sorted simple (binary) names of the classes declared directly in `package`, read from `by_package`, which records each class's first copy under its package as the index is merged, so the cost is that package's class count. It serves Kotlin top-level facade discovery and the package types `ScopedTypeIndex::types_in_package` lists for name completion across package, star, and module imports.
+
+`ClassLocation` stores `{ jar_index: u32, class_path: SmolStr }` with no `'db` handles (`REQ-3119`). `classpath_class_index` additionally caches up to `MERGED_INDEX_MEMO = 8` merged maps per process keyed by the ordered vector of archive fingerprints so repeated database creation (such as gold tests) avoids re-merging tens of thousands of JDK entries.
+
+### Per-compilation class views and multi-copy resolution
+
+Every classpath type has a single interned `TypeId` keyed by binary name (`DeclOrigin::Bytecode`), independent of which archive holds it (`REQ-7912`). Subtyping and assignability compare `TypeId`s directly, so giving each archive copy its own `TypeId` splits one class into incompatible types across compilations (spurious `'T' cannot be converted to 'T'`). Matching javac's model (per-compilation symbol table, cross-compilation references by binary name), identity is the binary name and contents vary by `ClassViewKey`:
+
+- **Multi-copy listing:** `vlie_def::class_copies(db, tid)` lists every `ClassLocation` for `tid` in pool order.
+- **Archive ranking order (`crates/vlie-def/src/decl_queries.rs`):** `vlie_def::class_views(db, compilations, classpath)` maps each compilation to an `Arc<ClassView>`. Equal views share one allocation. A dense `Box<[u32]>` holds one rank per pool archive. `HIDDEN` excludes an archive and `UNRANKED` searches it after ranked archives in pool order. Each `ClassView` ranks archives in strict order:
+
+1. The compilation's own `--patch-module` archive files (`vlie_salsa::Compilation::patches`, never source directories, `0..own_patches.len`), hiding every other compilation's patches (`REQ-7932`).
+2. The compilation's own platform archive (`vlie_salsa::Compilation::platform: Option<PlatformArchive>`, keyed by `(path, release)` because one `ct.sym` file serves every release), hiding all other compilations' platforms (`REQ-7931`).
+3. The compilation's `--module-path` archives (`REQ-7930`).
+4. The compilation's ordered `classpath` archives (`REQ-9995`) and unanalyzed compiler outputs (`REQ-9993`, `REQ-7913`).
+
+- **Explicit classpath isolation and fallback:** When a compilation records a classpath (`archives: Some(_)`), every pool archive not in `own`, `own_patches`, or the compilation's own `platform` is hidden (`REQ-5870`). When a compilation records no classpath (`archives: None`, such as an ad-hoc bare directory), unhidden pool archives remain readable in pool order (other compilations' patches and platforms stay hidden, without subtracting sibling compilations' archives). If a build system's javac classpath cannot be recorded completely by sync, leniency applies only to that build kind; otherwise missing archives indicate a sync defect rather than a class-view rule.
+- **Explicit `ClassViewKey` and per-compilation backdating:** `ClassViewKey` pairs a `SourceView` with a `LibraryView` for the pool, an interned archive selection or an interned compilation. Queries and helpers take this `Copy` key explicitly. An ambient view causes memoized queries to capture whichever caller ran first and breaks Salsa dependency tracking, while `FileId` multiplies memo entries across thousands of files. `compilation_class_view(db, compilations, classpath, key)` sits over `class_views(db, compilations, classpath)` so editing one module's classpath backdates every other compilation's view and avoids re-running unchanged compilations' analyses.
+- **Copy memoization and service selection:** `type_decl_in(db, view, tid)` resolves the declaration for the copy selected by `ClassViewKey` and memoizes per `(jar_index, class_path)` copy so compilations seeing the same copy share one declaration. File-scoped service/LSP requests (hover, go-to-definition, completion, navigation) read declarations and open `vlie-lib:` archive sources through the requesting file's view (`class_copy_from`/`type_decl_from`), while file-less requests (workspace symbols, type/call hierarchy) read `ClassViewKey::POOL` (`type_decl(db, tid)`).
+- **Hierarchy equality**. The tracked `hierarchy_copies_differ` query compares bytecode kind, static and inner class status, readability, nullability defaults, type parameters and complete superclass and interface references, including generic arguments on enclosing classes. Differences confined to members do not split a supertype memo. A reference shadowed by workspace source in any copy requires the caller's own compilation.
+- **Supertype memo sharing (REQ-9897).** The cycle-safe `view_matters` query joins `ViewDependence` across all ancestors, including parents named only by later copies. `None` pools the walk across compilations. `Compilation` preserves the reader's own compilation when workspace visibility matters. `Copies(scope)` keys the walk on the interned `ArchiveSelection(scope, ordered_visible)` with no compilation. All three paths preserve the Kotlin source view.
+- **Archive selection.** `archive_selection` restricts the reader's search order to the visible archives in `scope`. The scope includes every archive holding a hierarchy copy that can affect the walk. `selection_class_view` ranks the visible subsequence, hides the other archives in scope and leaves every archive outside it unranked and readable in pool order. This lets compilations share walks through nested bytecode supertypes even when only one lists the declaring library. A change to the order or visibility of relevant copies selects a different key. Ordinary compilation reads still use the full class view (REQ-5870).
+- **Reversal conditions:** Reconsider the explicit `ClassViewKey` design only if workspaces routinely load mostly disjoint copies per compilation (making per-compilation databases cheaper in memory than per-copy declarations) or if Salsa introduces ambient context-keyed queries.
+
+### Release selection and JDK detection
+
+Release-aware indexing combines `ct.sym`, multi-release JARs, and per-compilation views (`REQ-9773`, `REQ-7931`, `REQ-3110`, `REQ-3111`):
+
+- **Multi-release JARs.** `JarReader` recognizes `Multi-Release: true` in the main manifest section, case-insensitively. For each class it selects the highest `META-INF/versions/M/` entry with `9 <= M <= release`, falling back to the base entry. A direct reader with no release cap selects the highest eligible version. `ClassLocation.class_path` records the selected path (`REQ-3110`, `REQ-3111`). Plain archives ignore all versioned entries.
+- **Compilation selection.** Bootstrap indexes a multi-release dependency or patch once for each distinct `--release` or compiling JDK feature version requested by its readers. `-source` alone leaves the compiler's JAR view intact. `class_views` looks up `(path, FileCompilations::jar_releases[id])` and falls back to `(path, None)` for shared plain archives and class directories. Each recorded classpath hides the other versions, including classes present only in a higher release. Plain dependencies retain a single index and share declaration memos.
+- **JDK `ct.sym` and `lib/modules`.** `jdk_release_view(jdk_image, release)` checks for `lib/ct.sym` beside the runtime image and returns it when `ct.sym` contains classes for `release` (`javac --release N` behavior, excluding private and package-private members). If the host JDK's `ct.sym` lacks the requested release, the compilation falls back to the workspace's default platform view (`lib/modules` or JDK 8 `rt.jar`). A `ct.sym` release view is never passed as `--system` (only an alternate toolchain runtime image is). `bootstrap::scan_classpath` registers each compilation's `ct.sym` release entry (`PlatformArchive` keyed by `(path, release)`) and each toolchain JDK runtime image in the classpath pool so `ClassView` isolates each compilation's platform.
+- **Release filtering.** `classpath_type_id_from` excludes, for a file whose target versions request `--release N` from a platform that serves a newer API, the JDK classes `jdk_has_class_at` finds absent at `N`. A compilation's view reads its platform archive, which bootstrap sets to `ct.sym` at `N` for a `--release N` compilation, so the classes, members and supertypes of every JDK class it reads come from that release (`REQ-7931`). A source level alone does not restrict platform APIs.
+- **JDK module descriptors.** `vlie_stubs::jdk_module_descriptors_for_file` selects each file's JDK module descriptors from its compilation's `PlatformArchive` first, then `--release` `ct.sym` (at Java 9+; empty below Java 9), then the workspace default JDK entry. The selection reads pool entries only: a `--release` view is a `ct.sym` the pool holds (the bootstrap adds one at each release a compilation names), preferring the entry at that release beside the compilation's runtime image, else any pool `ct.sym` whose descriptors at the release are non-empty, else the runtime image or workspace default; no query probes the file system for a `ct.sym` the pool doesn't hold. The selected archive's `JarId` therefore carries the hash of that archive's own `ClasspathInput` pool entry, so replacing a runtime image or a `ct.sym` in place, each recorded with a new hash, re-reads its descriptors. `jdk_module_descriptors_for_release` shares the archive query with the file reader and uses the workspace platform for callers without a file. The selection feeds `vlie-def`'s `jdk_module_import_packages` and `is_internal_proprietary` queries as well as `vlie-analysis`'s per-compilation module graph (`SPC-0630`).
+- **Classpath-first supertype resolution.** Bytecode supertypes resolve against the classpath before falling back to workspace source so a compiled library does not collide with newer sources in the same tree.
+- **Zero-config JDK detection (`REQ-8623`).** `vlie_stubs::jdk::detect_jdk` checks `$JAVA_HOME`, then macOS `/usr/libexec/java_home`, then standard Unix install paths (`/Library/Java/JavaVirtualMachines` on macOS and `/usr/lib/jvm` on Linux, sorted to prefer newer versions), without invoking `java -version`.
+
+### Archive reading and class directories
+
+- **ZIP archive repair.** `vlie_stubs::jar::open_archive` opens JARs using `zip::ZipArchive`. If `zip` rejects an archive due to stale CRC checksums in Info-ZIP Unicode Path (`0x7075`) or Unicode Comment (`0x6375`) extra fields (which `java.util.zip` ignores), Vlie copies the archive into memory, retags those extra-field header IDs to an unassigned tag, and re-opens it.
+- **Class directories (`REQ-3107`, `REQ-3108`, `REQ-3109`).** Any classpath entry that is a directory on disk is supported alongside JARs. `JarEntry` intentionally omits an `Archive`/`Directory` discriminant to match the JVM's own classpath rule and the `is_jimage_path` idiom without changing `JarEntry` serialization or its producers, keeping the LMDB stub cache, single-flight memo, and `lookup_class_stub` unchanged because they key on the entry hash. `build_directory_index` walks the directory without following symlinks and maps `a/b/C.class` to `a.b.C`; `read_class_bytes` reads `jar_path.join(class_path)` directly. `archive_fingerprint` inspects `std::fs::metadata(archive)` once and branches on `meta.is_dir`, while other helpers dispatch on `Path::is_dir`.
+- **Class directory JPMS rule (`crates/vlie-stubs/src/automatic_module.rs`):** A class directory is a JPMS module only when it contains a root `module-info.class` (exploded module, with no automatic module name).
+- **Fingerprint freshness:** Fingerprints come from a cold `stat` of each JAR and each class directory's files rather than from file watching.
+- The directory digest includes each class file’s contents, so a same-size replacement changes the index key even if modification times match.
+
+### Persistent LMDB cache
+
+Stub and archive index misses enqueue writes on the same background thread (SPC-0170). The writer checks for retired hashes inside each transaction.
+
+The on-disk cache uses `vlie-store` (LMDB via `heed`) located at `default_cache_dir(None)`: `$XDG_CACHE_HOME/vlie/stubs` when `XDG_CACHE_HOME` is set, else `~/.cache/vlie/stubs` (under `<cache_dir>/format-<STORE_FORMAT_VERSION>`):
+
+| Table              | Key                                                                | Value encoding               | Current version                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                    | rkyv-encoded `ClassStub`     | `CACHE_FORMAT_VERSION = 59` (`disk_cache.rs`)                                                                                             |
+| `Table::DeclIndex` | `b"archive:"` + 8-byte big-endian `archive_fingerprint` (16 bytes) | rkyv-encoded `JarClassIndex` | `DECL_INDEX_FORMAT_VERSION = 57` (`disk_cache.rs`); `INDEX_SCHEMA_VERSION = 26` and `CACHE_FORMAT_VERSION` hashed into key (`queries.rs`) |
+
+- **Atomic writes and concurrency (`REQ-3112`, `REQ-3516`, `REQ-7380`).** Each stub or index write commits in a single LMDB write transaction, serializing concurrent threads and `vlie` processes without corrupt partial entries and satisfying temp-file uniqueness (`REQ-3516`) structurally through LMDB transactions.
+- **Current cache key implementation.** `vlie_project::compute_jar_hash` hashes a JAR's bytes (or a class directory's sorted `(rel_path, len, mtime_secs)`) into `[u8; 16]`, and `load_class_stub_cached_inner` passes `path_str` (the entry path inside the archive, such as `java/lang/String.class` or `META-INF/versions/17/Foo.class`) as the second half of the stub key.
+- **Maintenance helpers.** `disk_cache::invalidate_stale_cache` and `disk_cache::clear_cache` are defined in `crates/vlie-stubs/src/disk_cache.rs` for pruning or clearing the cache.
+- A classpath scan updates the archive registry so writes for retired archive content are ignored.
+
+### Class-file facts and corruption checks
+
+`parse_class_from_bytes` (`crates/vlie-stubs/src/class_parser.rs`) decodes the bytecode facts required for Java and Kotlin semantic checking (detailed in `SPC-0730`):
+
+- Reads generic `Signature` attributes, including enclosing-class type arguments on parameterized inner classes (`REQ-9770`).
+- Filters out synthetic, bridge, and `<clinit>` members and reads nested-class visibility, `static`, `is_inner`, and `is_anonymous` flags from `InnerClasses` (`REQ-9771`).
+- Keeps `MethodParameters` names for non-synthetic, non-mandated parameters, `Exceptions`, `Record` components, `PermittedSubclasses`, `ConstantValue`, `Deprecated` / `@Deprecated(forRemoval)`, `AnnotationDefault` presence, `@Target`, `@Retention`, `@SafeVarargs`, `@Documented`, `@jdk.internal.javac.Restricted`, `@jdk.internal.RequiresIdentity`, `@jdk.internal.ValueBased`, `ct.sym` profile annotations, and class-file major/minor versions (`REQ-9772`), without reading `Code`, `LocalVariableTable`, `NestHost`, or `NestMembers`. Kotlin `@Metadata` enrichment runs afterward.
+- **Version-agnostic stub caching and use-time rejection (`REQ-6040, REQ-6042`).** `parse_class_from_bytes` records `read_notes.major` and `read_notes.minor` without making a version verdict so `Table::Stubs` stores a single stub per class file regardless of which compiling JDK reads it. At use time, `ReadNotes::version_rejected` compares against `TargetVersions::java_compiler` (`N`): versions `< (45, 3)`, `> N + 45`, or `(N + 45, 0xFFFF)` are rejected, `(N + 45, minor != 0xFFFF)` is accepted with `J33048`, and `major == 0` (`ct.sym` synthetic stubs, whose host headers `load_class_stub_cached_inner` zeroes) skips version rejection. Parseable class files also carry semantic read notes (`bad_constant_value`, `method_in_old_interface`, `invalid_utf8`) in `ClassStub::read_notes` / `unreadable`.
+- **Corrupt class-file detection (`REQ-7910`).** `vlie_def::classpath_class_corrupt` reuses the Salsa-memoized, disk-cached `lookup_class_stub` rather than running a fresh read-and-parse probe per import (which doubles corpus analysis time). Unparseable or truncated class files return `None` from `lookup_class_stub` (reported as corrupt while sibling classes in the archive continue resolving). Because corruption detection inherits the stub disk cache, a stale cached stub entry can mask a class that became corrupt until the cache is invalidated or cleared.
+
+### Prefetching
+
+`vlie_stubs::prefetch_archives` (`crates/vlie-stubs/src/prefetch.rs`) warms per-archive indexes in classpath order without holding a Salsa database handle:
+
+- `bootstrap_classpath` orders the JDK image and Kotlin stdlib ahead of project dependencies.
+- Workers run on a dedicated I/O pool (`vlie-prefetch-{i}`) of `min(4, analysis_jobs).min(archives.len).max(1)` threads (`REQ-3121`), claiming indices from a shared `AtomicUsize` cursor and calling `warm_archive_index`. Using a dedicated I/O pool instead of the Rayon CPU pool avoids wasting CPU slots on disk I/O and prevents deadlock when a worker blocks on a channel or lock.
+- Because `warm_archive_index` populates the same single-flight `OnceLock` memo as `jar_class_index`, analysis threads never duplicate work: unreached archives build on demand, and in-flight archives are awaited (`REQ-3120`).
+- **Role and current wiring:** Stub decode accounts for 0–1% of large-project analysis time, so prefetch serves thundering-herd avoidance under concurrency and clean warm-up/phase attribution rather than raw speedup. `vlie check` (`src/lib.rs`) starts prefetching during workspace load and joins it before running analysis; `crates/vlie-lsp/src/server.rs` does not invoke `prefetch_archives` (using demand-driven indexing after `apply_classpath`). Dropping `Prefetch` detaches worker threads without cancellation.
+
+### Bounded LRU and asynchronous stub persistence
+
+`lookup_class_stub` is declared `#[salsa::tracked(lru = 2048, returns(clone))]`, and `vlie_stubs::set_memo_capacity` resizes the cap through `MemoBudget::capacity(2048, 64)` to `max(2048, 64 * workers) * scale` (`SPC-0120`); evicted stubs reload from the persistent LMDB cache. Stub and JDK module descriptor disk writes are queued to the background `vlie-stub-cache` writer thread (`crates/vlie-stubs/src/cache_writer.rs`, `SPC-0170`) rather than executing synchronously inside the tracked query (`REQ-3114`).
+
+## Failure paths
+
+- **Unwound index build (`REQ-3117`).** If a panic or a Salsa cancellation unwinds out of an archive index build, the `cached_jar_class_index` memo stays usable, because its `parking_lot` lock never poisons and is not held across the build, and the archive's slot stays empty, so the next caller builds the index again and every later caller shares that build.
+- **Archive replacement.** A scan supplies each entry’s identity. On a miss, the index builder hashes the archive again after reading it. A mismatch prevents publication under the scan’s digest. A new scan picks up the replacement.
+- **Tests.** Hermetic `java-fixtures.jar` and `kotlin-fixtures.jar` tests run unconditionally in `crates/vlie-stubs/tests/it/jar_integration.rs` and unit tests in `crates/vlie-stubs/src/queries.rs` and `crates/vlie-def/src/decl_queries.rs`. Gradle-cache tests (`kotlin-stdlib`, `kotlinx-coroutines-core-jvm`, `kotlinx-serialization-core-jvm`) and JDK jimage tests soft-skip when their external artifacts are absent.

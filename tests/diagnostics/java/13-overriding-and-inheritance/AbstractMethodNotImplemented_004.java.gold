@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=ec0220871270f467 compiler.err.does.not.override.abstract@2:1
+class P implements Runnable {}
+//~^ J13008 class-file-interface-method
+
+## Diagnostics
+  (count: 1)
+J13008    AbstractMethodNotImplemented         'P' is not abstract and does not override abstract method 'run' in 'Runnable'. Implement 'run', or declare 'P' abstract.  2:1..2:8      "class P"

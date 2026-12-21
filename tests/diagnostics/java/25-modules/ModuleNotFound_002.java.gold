@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=727ff7901cd005d1 compiler.err.module.decl.sb.in.module-info.java@2:1 compiler.err.module.not.found@2:48
+module m { requires java.base; requires totally.absent; }
+                            // ^^^^^^^^^^^^^^^^^^^^^^^^ J25001 requires-unknown-module
+//~^^ J25033 module-declaration-in-another-file
+
+## Diagnostics
+  (count: 2)
+J25033    ModuleDeclarationOutsideModuleInfo   A module declaration belongs in a file named 'module-info.java'. Move it there.  2:1..2:7      "module"
+J25001    ModuleNotFound                       Module 'totally.absent' not found. Add it to the module path, or correct the module name.  2:32..2:56    "requires totally.absent;"

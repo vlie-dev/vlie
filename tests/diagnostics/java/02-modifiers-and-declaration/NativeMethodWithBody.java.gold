@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5133a3d587b2f8cc compiler.err.native.meth.cant.have.body@2:25
+class Foo { native void foo() { } }
+         // ^^^^^^^^^^^^^^^^^^^^^ J02007 native-method-with-body
+
+## Diagnostics
+  (count: 1)
+J02007    JNativeMethodWithBody                A native method cannot have a body — its implementation comes from JNI. Remove the body, or drop 'native'.  2:13..2:34    "native void foo() { }"

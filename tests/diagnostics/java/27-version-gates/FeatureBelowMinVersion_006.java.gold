@@ -1,0 +1,18 @@
+## Source
+//! release: 21
+//! verdict: javac 25.0.5 reject h=c6a7a28ab5a51f1e compiler.err.feature.not.supported.in.source(compiler.misc.feature.flexible.constructors,-)@10:14
+class Base {
+    Base(int n) {}
+}
+
+class Prologue extends Base {
+    Prologue(int n) {
+        int m = n + 1;
+        super(m);
+//      ^^^^^ J27014 statement-before-super-below-release-25
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J27014    JFeatureBelowMinVersion              A statement before super() or this() requires Java 25 or newer. Raise the release, or rewrite the code without it.  10:9..10:17   "super(m)"

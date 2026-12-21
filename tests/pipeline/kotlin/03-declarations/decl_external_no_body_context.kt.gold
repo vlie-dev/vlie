@@ -1,0 +1,248 @@
+## Source
+external class ExternalClass {
+    fun member(value: Int): String
+
+    class Nested {
+        fun nested(value: String): Int
+    }
+}
+
+external object ExternalObject {
+    fun value(): Int
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IDENT                        8  "external"
+WHITESPACE                   1  " "
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                       13  "ExternalClass"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        6  "member"
+L_PAREN                      1  "("
+IDENT                        5  "value"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        6  "Nested"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        6  "nested"
+L_PAREN                      1  "("
+IDENT                        5  "value"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+IDENT                        8  "external"
+WHITESPACE                   1  " "
+KT_OBJECT_KW                 6  "object"
+WHITESPACE                   1  " "
+IDENT                       14  "ExternalObject"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        5  "value"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "external"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "ExternalClass"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "member"
+        KT_PARAM_LIST
+          L_PAREN "("
+          KT_PARAM
+            KT_NAME
+              IDENT "value"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Int"
+          R_PAREN ")"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+      KT_CLASS_DECL
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_CLASS_KW "class"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "Nested"
+        KT_CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_FUN_DECL
+            NEWLINE "\n"
+            WHITESPACE "        "
+            KT_FUN_KW "fun"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "nested"
+            KT_PARAM_LIST
+              L_PAREN "("
+              KT_PARAM
+                KT_NAME
+                  IDENT "value"
+                COLON ":"
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "String"
+              R_PAREN ")"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Int"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_OBJECT_DECL
+    KT_MODIFIER_LIST
+      NEWLINE "\n"
+      NEWLINE "\n"
+      IDENT "external"
+    WHITESPACE " "
+    KT_OBJECT_KW "object"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "ExternalObject"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "value"
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (ExternalClass.member)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "value" @Some(CstPtr { range: 46..56, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 46..56, kind: KT_PARAM })
+  ]
+  body_expr: None
+}
+
+## Scopes (ExternalClass.member)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## HIR (ExternalObject.value)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (ExternalObject.value)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## Inference: ExternalClass.member
+  (no expressions)
+
+## Inference: ExternalObject.value
+  (no expressions)
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

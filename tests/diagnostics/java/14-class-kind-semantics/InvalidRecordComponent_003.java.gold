@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=0cdc55038cc58f8d compiler.err.illegal.record.component.name@2:19
+record Box(Object clone, int n) {}
+        // ^^^^^^^^^^^^ J14011 protected-object-method-name
+
+## Diagnostics
+  (count: 1)
+J14011    InvalidRecordComponent               Illegal record component name 'clone': it collides with an 'Object' method. Rename the component.  2:12..2:24    "Object clone"
+          reported  2:19

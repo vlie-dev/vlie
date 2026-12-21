@@ -1,0 +1,7 @@
+## Source
+object Registry<K, V>
+            // ^^^^^^ K14014
+
+## Diagnostics
+  (count: 1)
+K14014    KTypeParametersInObject              An 'object' cannot declare type parameters. Convert it to a 'class', or remove them.  1:16..1:22    "<K, V>"

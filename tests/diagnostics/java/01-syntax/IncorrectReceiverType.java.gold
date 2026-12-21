@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=728877d4958a7bcc compiler.err.incorrect.receiver.type@3:20
+class Receivers {
+    void wrongType(String this) {}
+//~^ J01097 receiver-of-another-type
+}
+
+## Diagnostics
+  (count: 1)
+J01097    JIncorrectReceiverType               A receiver parameter's type must be the class that declares the method, 'Receivers'. Change its type to 'Receivers'.  3:20..3:26    "String"

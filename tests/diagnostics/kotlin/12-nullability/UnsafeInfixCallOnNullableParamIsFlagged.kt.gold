@@ -1,0 +1,9 @@
+## Source
+infix fun Int.to2(n: Int): Int = n
+
+fun f(x: Int?) = x to2 1
+              // ^ K12008
+
+## Diagnostics
+  (count: 1)
+K12008    KUnsafeInfixCall                     Infix call on a nullable receiver of type 'Int?'. Use a safe call or a null check.  3:18..3:19    "x"

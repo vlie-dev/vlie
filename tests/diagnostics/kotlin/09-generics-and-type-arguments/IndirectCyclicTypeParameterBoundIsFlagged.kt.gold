@@ -1,0 +1,11 @@
+## Source
+fun <T, U, V> f() where T : U, U : V, V : T = Unit
+  // ^ K09009
+     // ^ K09009
+        // ^ K09009
+
+## Diagnostics
+  (count: 3)
+K09009    KCyclicUpperBound                    Type parameter 'T' has a cyclic upper bound through 'U'. Break the cyclic bound chain.  1:6..1:7      "T"
+K09009    KCyclicUpperBound                    Type parameter 'U' has a cyclic upper bound through 'V'. Break the cyclic bound chain.  1:9..1:10     "U"
+K09009    KCyclicUpperBound                    Type parameter 'V' has a cyclic upper bound through 'T'. Break the cyclic bound chain.  1:12..1:13    "V"

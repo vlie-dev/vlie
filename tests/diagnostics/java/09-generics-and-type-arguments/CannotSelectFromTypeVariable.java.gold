@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e760df001a25e992 compiler.err.type.var.cant.be.deref@2:26
+class C<T> { Object x = T.class; }
+                     // ^ J09001 class-literal
+
+## Diagnostics
+  (count: 1)
+J09001    CannotSelectFromTypeVariable         Cannot select from the type variable 'T'. Type variables are erased at runtime — pass a 'Class<T>' instead.  2:25..2:32    "T.class"

@@ -1,0 +1,19 @@
+## Source
+
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+
+## CST
+SOURCE_FILE
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

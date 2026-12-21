@@ -1,0 +1,9 @@
+## Source
+enum class E<T> {
+         // ^^^ K14008
+    A
+}
+
+## Diagnostics
+  (count: 1)
+K14008    KTypeParametersInEnum                An 'enum class' cannot declare type parameters. Remove them.  1:13..1:16    "<T>"

@@ -1,0 +1,10 @@
+## Source
+//! tests: J01027 open-before-class
+//! verdict: javac 25.0.5 reject h=939e1e67e1336d4c compiler.err.expected.module@3:6
+open class Shapes {}
+//~^ J01027 open-before-class
+
+## Diagnostics
+  (count: 1)
+J01027    JUnexpectedInDeclaration             This token cannot appear here in a declaration. Remove it or fix the surrounding declaration syntax.  3:1..3:5      "open"
+          reported  3:6

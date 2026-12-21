@@ -1,0 +1,8 @@
+## Source
+val <out T> List<T>.firstOrTodo: T
+  // ^^^ K09004
+    get() = TODO()
+
+## Diagnostics
+  (count: 1)
+K09004    KVarianceOnTypeParameterNotAllowed   Variance modifier 'in'/'out' is not allowed on the type parameter of a function or property. Declaration-site variance can only be used on classes and interfaces.  1:6..1:9      "out"

@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5edf7441ceebaf4a compiler.err.incorrect.receiver.name@4:29
+class Outer {
+    class Inner {
+        void run(Inner Outer.this) { }
+//~^ J07012 qualifier-names-another-class
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J07012    IncorrectReceiverName                A method's receiver parameter is 'this' or 'Inner.this', named for the class that declares the method. Rename it.  4:24..4:34    "Outer.this"

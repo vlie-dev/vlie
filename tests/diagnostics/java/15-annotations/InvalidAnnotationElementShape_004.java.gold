@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8be0d38626791bd9 compiler.err.intf.annotation.members.cant.have.type.params@2:17
+@interface A { <T> String v(); }
+            // ^^^^^^^^^^^^^^^ J15007 type-parameters
+
+## Diagnostics
+  (count: 1)
+J15007    InvalidAnnotationElementShape        Annotation elements cannot declare formal parameters, type parameters, or 'throws'. Declare 'v()' with no parameters.  2:16..2:31    "<T> String v();"

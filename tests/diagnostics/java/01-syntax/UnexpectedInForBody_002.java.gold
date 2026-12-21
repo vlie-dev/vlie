@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=c4292732a7ab855d compiler.err.illegal.start.of.type@2:80
+class Foo { void bar() { for (int i = 0; i < 10; i++) @SuppressWarnings("all") } }
+                                                   // ^ J01052 annotation-as-body
+
+## Diagnostics
+  (count: 1)
+J01052    JUnexpectedInForBody                 This token cannot appear as the body of a for loop. Provide a valid statement.  2:55..2:79    "@SuppressWarnings("all")"
+          reported  2:80

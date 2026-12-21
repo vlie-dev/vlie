@@ -1,0 +1,48 @@
+## Source
+//! tests: J13008 anonymous-class-creation
+//! tests: J13008 anonymous-class-in-anonymous-method
+//! verdict: javac 25.0.5 reject h=bc20410bbe9802ab compiler.err.does.not.override.abstract@19:31 compiler.err.does.not.override.abstract@23:48 compiler.err.does.not.override.abstract@27:56 compiler.err.does.not.override.abstract@35:49
+// javac checks an anonymous class like any class that isn't abstract, and
+// reports it at its body's `{`.
+import java.util.AbstractList;
+import java.util.List;
+
+class Shapes {
+    interface Shape {
+        double area();
+    }
+
+    abstract static class Base<T> {
+        abstract void take(T t);
+        abstract int size();
+    }
+
+    Shape shape = new Shape() {};
+//                            ^ J13008 anonymous-class-creation
+
+    void build() {
+        Base<String> base = new Base<String>() {
+//                                             ^ J13008 anonymous-class-creation
+            void take(String s) { }
+        };
+        List<String> list = new AbstractList<String>() {
+//                                                     ^ J13008 anonymous-class-creation
+            public String get(int i) {
+                return "";
+            }
+        };
+        Runnable outer = new Runnable() {
+            public void run() {
+                Runnable inner = new Runnable() {};
+//                                              ^ J13008 anonymous-class-in-anonymous-method
+            }
+        };
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J13008    AbstractMethodNotImplemented         '<anonymous Shape>' is not abstract and does not override abstract method 'area' in 'Shape'. Implement 'area', or declare '<anonymous Shape>' abstract.  19:31..19:32  "{"
+J13008    AbstractMethodNotImplemented         '<anonymous Base>' is not abstract and does not override abstract method 'size' in 'Base'. Implement 'size', or declare '<anonymous Base>' abstract.  23:48..23:49  "{"
+J13008    AbstractMethodNotImplemented         '<anonymous AbstractList>' is not abstract and does not override abstract method 'size' in 'AbstractCollection'. Implement 'size', or declare '<anonymous AbstractList>' abstract.  27:56..27:57  "{"
+J13008    AbstractMethodNotImplemented         '<anonymous Runnable>' is not abstract and does not override abstract method 'run' in 'Runnable'. Implement 'run', or declare '<anonymous Runnable>' abstract.  35:49..35:50  "{"

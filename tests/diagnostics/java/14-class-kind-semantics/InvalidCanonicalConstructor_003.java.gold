@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=aac4d7c563f9dceb compiler.err.invalid.canonical.constructor.in.record(compiler.misc.canonical,-)@2:24
+record Box(Object v) { Box(Object v) throws Error { this.v = v; } }
+//~^ J14012 throws-error
+
+## Diagnostics
+  (count: 1)
+J14012    InvalidCanonicalConstructor          Invalid canonical constructor: it declares 'throws'. Fix the constructor, or give it other parameter types to make it non-canonical.  2:24..2:27    "Box"

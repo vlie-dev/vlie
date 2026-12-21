@@ -1,0 +1,13 @@
+## Source
+open class Base {
+    fun sealed() {}
+}
+
+class Derived : Base() {
+    override fun sealed() {}
+              // ^^^^^^ K13004
+}
+
+## Diagnostics
+  (count: 1)
+K13004    KOverridingFinalMember               'sealed' in 'Base' is final and cannot be overridden. Mark the super member 'open', or remove 'override'.  6:18..6:24    "sealed"

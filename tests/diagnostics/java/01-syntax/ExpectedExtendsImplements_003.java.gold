@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=17e0fb7dc67268b3 compiler.err.illegal.start.of.type@2:23
+interface Bar extends { }
+                   // ^ J01011 empty-interface-extends
+
+## Diagnostics
+  (count: 1)
+J01011    JExpectedExtendsImplements           The keyword 'extends' or 'implements' is required here after the class/interface name. Add the appropriate keyword and a type.  2:23..2:24    "{"
+          reported  2:22

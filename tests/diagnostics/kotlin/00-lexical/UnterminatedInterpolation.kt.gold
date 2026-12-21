@@ -1,0 +1,8 @@
+## Source
+//! at: K00028@2:19 K01037@2:19
+val s = "hi ${name
+
+## Diagnostics
+  (count: 2)
+K00028    KUnterminatedInterpolation           unterminated string interpolation                   2:19..3:1     "\n"
+K01037    KUnexpectedInStringTemplate          This token is not valid inside a string interpolation '${ }'. Provide a valid expression.  2:19..3:1     "\n"

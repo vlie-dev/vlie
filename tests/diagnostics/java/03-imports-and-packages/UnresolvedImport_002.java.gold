@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=455917372b8f640a compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@6:9
+// ===== file: p/A.java =====
+package p;
+public class A {}
+// ===== file: C.java =====
+import p.Nope;
+//~^ J03001 missing-type-in-source-package
+class C {}
+
+## Diagnostics
+  (count: 1)
+J03001    UnresolvedImport                     Cannot resolve import 'p.Nope'. Check the name and spelling, add the dependency that provides it, or remove the import.  6:1..6:15     "import p.Nope;"

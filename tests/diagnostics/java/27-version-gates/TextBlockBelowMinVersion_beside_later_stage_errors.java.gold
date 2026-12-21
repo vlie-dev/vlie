@@ -1,0 +1,16 @@
+## Source
+//! release: 14
+//! verdict: javac 25.0.5 reject h=4fcb7358908d0d5c compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.text.blocks,-)@4:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@8:13
+class T {
+    String s = """
+        a
+        """;
+//~^^^ J27001 beside-later-stage-errors
+    int x = "s";
+//~^ J08001
+}
+
+## Diagnostics
+  (count: 2)
+J27001    JTextBlockBelowMinVersion            text blocks require Java 15 or newer                4:16..6:12    """"\n        a\n        """"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  8:13..8:16    ""s""

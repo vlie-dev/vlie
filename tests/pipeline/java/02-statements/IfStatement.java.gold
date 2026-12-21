@@ -1,0 +1,500 @@
+## Source
+class IfStatement {
+    int simple(int x) { if (x > 0) return 1; return 0; }
+    int with_else(int x) { if (x > 0) return 1; else return 0; }
+    int chain(int x) { if (x > 0) return 1; else if (x < 0) return -1; else return 0; }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       11  "IfStatement"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        6  "simple"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IF_KW                        2  "if"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+GT                           1  ">"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        9  "with_else"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IF_KW                        2  "if"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+GT                           1  ">"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+ELSE_KW                      4  "else"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        5  "chain"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IF_KW                        2  "if"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+GT                           1  ">"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+ELSE_KW                      4  "else"
+WHITESPACE                   1  " "
+IF_KW                        2  "if"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+LT                           1  "<"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+MINUS                        1  "-"
+INT_LITERAL                  1  "1"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+ELSE_KW                      4  "else"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "IfStatement"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "simple"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          IF_STMT
+            WHITESPACE " "
+            IF_KW "if"
+            WHITESPACE " "
+            L_PAREN "("
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  IDENT "x"
+              WHITESPACE " "
+              GT ">"
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "0"
+            R_PAREN ")"
+            RETURN_STMT
+              WHITESPACE " "
+              RETURN_KW "return"
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "1"
+              SEMICOLON ";"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "0"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "with_else"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          IF_STMT
+            WHITESPACE " "
+            IF_KW "if"
+            WHITESPACE " "
+            L_PAREN "("
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  IDENT "x"
+              WHITESPACE " "
+              GT ">"
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "0"
+            R_PAREN ")"
+            RETURN_STMT
+              WHITESPACE " "
+              RETURN_KW "return"
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "1"
+              SEMICOLON ";"
+            WHITESPACE " "
+            ELSE_KW "else"
+            RETURN_STMT
+              WHITESPACE " "
+              RETURN_KW "return"
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "0"
+              SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "chain"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          IF_STMT
+            WHITESPACE " "
+            IF_KW "if"
+            WHITESPACE " "
+            L_PAREN "("
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  IDENT "x"
+              WHITESPACE " "
+              GT ">"
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "0"
+            R_PAREN ")"
+            RETURN_STMT
+              WHITESPACE " "
+              RETURN_KW "return"
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "1"
+              SEMICOLON ";"
+            WHITESPACE " "
+            ELSE_KW "else"
+            IF_STMT
+              WHITESPACE " "
+              IF_KW "if"
+              WHITESPACE " "
+              L_PAREN "("
+              BINARY_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    IDENT "x"
+                WHITESPACE " "
+                LT "<"
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "0"
+              R_PAREN ")"
+              RETURN_STMT
+                WHITESPACE " "
+                RETURN_KW "return"
+                UNARY_EXPR
+                  WHITESPACE " "
+                  MINUS "-"
+                  LITERAL_EXPR
+                    INT_LITERAL "1"
+                SEMICOLON ";"
+              WHITESPACE " "
+              ELSE_KW "else"
+              RETURN_STMT
+                WHITESPACE " "
+                RETURN_KW "return"
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "0"
+                SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (IfStatement.simple)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 35..40, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 35..40, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 43..64, kind: IF_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 64..74, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 48..49, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 51..53, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Gt, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 48..53, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 61..63, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Return(value: Idx::<Expr<'_>>(3), target: None) @Some(CstPtr { range: 54..64, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(5) = Expr::If(Idx::<Expr<'_>>(2), Idx::<Expr<'_>>(4), None) @Some(CstPtr { range: 43..64, kind: IF_STMT })
+    Idx::<Expr<'_>>(6) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 71..73, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Return(value: Idx::<Expr<'_>>(6), target: None) @Some(CstPtr { range: 64..74, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 41..76, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(8))
+}
+
+## Scopes (IfStatement.simple)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (IfStatement.with_else)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 95..100, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 95..100, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 103..139, kind: IF_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 108..109, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 111..113, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Gt, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 108..113, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 121..123, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Return(value: Idx::<Expr<'_>>(3), target: None) @Some(CstPtr { range: 114..124, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 136..138, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Return(value: Idx::<Expr<'_>>(5), target: None) @Some(CstPtr { range: 129..139, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(7) = Expr::If(Idx::<Expr<'_>>(2), Idx::<Expr<'_>>(4), Some(Idx::<Expr<'_>>(6))) @Some(CstPtr { range: 103..139, kind: IF_STMT })
+    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 101..141, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(8))
+}
+
+## Scopes (IfStatement.with_else)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (IfStatement.chain)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 156..161, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 156..161, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(14)) @Some(CstPtr { range: 164..227, kind: IF_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 169..170, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 172..174, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Gt, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 169..174, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 182..184, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Return(value: Idx::<Expr<'_>>(3), target: None) @Some(CstPtr { range: 175..185, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(5) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 195..196, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 198..200, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::BinaryOp(Idx::<Expr<'_>>(5), Lt, Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 195..200, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 210..211, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::UnaryOp(Neg, Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 208..211, kind: UNARY_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::Return(value: Idx::<Expr<'_>>(9), target: None) @Some(CstPtr { range: 201..212, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(11) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 224..226, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::Return(value: Idx::<Expr<'_>>(11), target: None) @Some(CstPtr { range: 217..227, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(13) = Expr::If(Idx::<Expr<'_>>(7), Idx::<Expr<'_>>(10), Some(Idx::<Expr<'_>>(12))) @Some(CstPtr { range: 190..227, kind: IF_STMT })
+    Idx::<Expr<'_>>(14) = Expr::If(Idx::<Expr<'_>>(2), Idx::<Expr<'_>>(4), Some(Idx::<Expr<'_>>(13))) @Some(CstPtr { range: 164..227, kind: IF_STMT })
+    Idx::<Expr<'_>>(15) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 162..229, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(15))
+}
+
+## Scopes (IfStatement.chain)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: IfStatement.simple
+  48..49      "x"                   Path                Int
+  51..53      " 0"                  Literal             Int
+  48..53      "x > 0"               BinaryOp            Boolean
+  61..63      " 1"                  Literal             Int
+  54..64      " return 1;"          Return              Nothing
+  43..64      " if (x > 0) return 1;"  If                  Unit
+  71..73      " 0"                  Literal             Int
+  64..74      " return 0;"          Return              Nothing
+  41..76      " { if (x > 0) return 1; return 0; }"  Block               Unit
+
+## Inference: IfStatement.with_else
+  108..109    "x"                   Path                Int
+  111..113    " 0"                  Literal             Int
+  108..113    "x > 0"               BinaryOp            Boolean
+  121..123    " 1"                  Literal             Int
+  114..124    " return 1;"          Return              Nothing
+  136..138    " 0"                  Literal             Int
+  129..139    " return 0;"          Return              Nothing
+  103..139    " if (x > 0) return 1; else return 0;"  If                  Nothing
+  101..141    " { if (x > 0) return 1; else return 0; }"  Block               Unit
+
+## Inference: IfStatement.chain
+  169..170    "x"                   Path                Int
+  172..174    " 0"                  Literal             Int
+  169..174    "x > 0"               BinaryOp            Boolean
+  182..184    " 1"                  Literal             Int
+  175..185    " return 1;"          Return              Nothing
+  195..196    "x"                   Path                Int
+  198..200    " 0"                  Literal             Int
+  195..200    "x < 0"               BinaryOp            Boolean
+  210..211    "1"                   Literal             Int
+  208..211    " -1"                 UnaryOp             Int
+  201..212    " return -1;"         Return              Nothing
+  224..226    " 0"                  Literal             Int
+  217..227    " return 0;"          Return              Nothing
+  190..227    " if (x < 0) return -1; else return 0;"  If                  Nothing
+  164..227    " if (x > 0) return 1; else if (x < 0) return -1; else return 0;"  If                  Nothing
+  162..229    " { if (x > 0) return 1; else if (x < 0) return -1; else return 0; }"  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

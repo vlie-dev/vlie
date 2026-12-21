@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f8b541328fcd20b2 compiler.err.incomparable.types@2:53
+class T { boolean f(String s, Integer i) { return s == i; } }
+                                               // ^^^^^^ J08005 jdk-classes
+
+## Diagnostics
+  (count: 1)
+J08005    IncomparableTypes                    Incomparable types: 'String' and 'Integer' can never be equal with '=='. Use '.equals(...)', or compare compatible types.  2:51..2:57    "s == i"

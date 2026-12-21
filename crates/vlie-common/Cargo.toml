@@ -1,0 +1,32 @@
+[package]
+name = "vlie-common"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Shared SyntaxKind taxonomy and common types for the Vlie platform"
+
+[lints]
+workspace = true
+
+[dependencies]
+rowan = "0.17"
+smol_str = { workspace = true }
+thiserror = "2"
+tracing = { workspace = true }
+xxhash-rust = { workspace = true }
+serde = { version = "1", optional = true, features = ["derive"] }
+
+[features]
+## Count and attribute allocations. Off by default: the counters cost about
+## 2.7% on paths entered tens of millions of times per run.
+alloc-stats = []
+default = ["serde"]
+serde = ["dep:serde"]
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

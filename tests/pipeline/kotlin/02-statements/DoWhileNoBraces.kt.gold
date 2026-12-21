@@ -1,0 +1,191 @@
+## Source
+fun box(): Int {
+    var x = 0
+    do while (x++ < 5);
+    return x
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        3  "box"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAR_KW                    3  "var"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_DO_KW                     2  "do"
+WHITESPACE                   1  " "
+KT_WHILE_KW                  5  "while"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+PLUS_PLUS                    2  "++"
+WHITESPACE                   1  " "
+LT                           1  "<"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "5"
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "box"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAR_KW "var"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "x"
+        WHITESPACE " "
+        EQ "="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "0"
+      KT_DO_WHILE_STMT
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_DO_KW "do"
+        WHITESPACE " "
+        KT_WHILE_KW "while"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_BINARY_EXPR
+          KT_POSTFIX_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                IDENT "x"
+            PLUS_PLUS "++"
+          WHITESPACE " "
+          LT "<"
+          KT_LITERAL_EXPR
+            WHITESPACE " "
+            INT_LITERAL "5"
+        R_PAREN ")"
+      SEMICOLON ";"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "x"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (box)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 16..30, kind: KT_PROPERTY_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 16..30, kind: KT_PROPERTY_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 16..30, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(1)) @None
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(8)) @None
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(10)) @Some(CstPtr { range: 30..53, kind: KT_DO_WHILE_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 28..30, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [], tail: None, ) @None
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 45..46, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::PostIncrement(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 45..48, kind: KT_POSTFIX_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: Int(5) }) @Some(CstPtr { range: 50..52, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::BinaryOp(Idx::<Expr<'_>>(3), Lt, Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 45..52, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(7) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(5)) @None
+    Idx::<Expr<'_>>(8) = Expr::If(Idx::<Expr<'_>>(7), Idx::<Expr<'_>>(6), None) @None
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @None
+    Idx::<Expr<'_>>(10) = Expr::Loop(body: Idx::<Expr<'_>>(9), ) @Some(CstPtr { range: 30..53, kind: KT_DO_WHILE_STMT })
+    Idx::<Expr<'_>>(11) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 65..67, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::Return(value: Idx::<Expr<'_>>(11), target: None) @Some(CstPtr { range: 54..67, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(13) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(3)], tail: Some(Idx::<Expr<'_>>(12)), ) @Some(CstPtr { range: 14..69, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(13))
+}
+
+## Scopes (box)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## Inference: box
+  28..30      " 0"                  Literal             Int
+  <no range>  <?>                   Block               Unit
+  45..46      "x"                   Path                Int
+  45..48      "x++"                 PostIncrement       Int
+  50..52      " 5"                  Literal             Int
+  45..52      "x++ < 5"             BinaryOp            Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  30..53      ""                    Loop                Unit
+  65..67      " x"                  Path                Int
+  54..67      ""                    Return              Nothing
+  14..69      " {"                  Block               Nothing
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

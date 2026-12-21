@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=ddf602a884a9eed8 compiler.err.override.incompatible.ret(compiler.misc.cant.override,-)@2:97
+class Animal {} class Dog {} class A { Animal make() { return null; } } class B extends A { Dog make() { return null; } }
+                                                                                             // ^^^^ J13004 unrelated-return-type
+
+## Diagnostics
+  (count: 1)
+J13004    OverrideIncompatibleReturn           Return type is not compatible with the overridden method. Use a subtype of the overridden return type.  2:97..2:101   "make"
+          related  2:47..2:51  "overridden method"

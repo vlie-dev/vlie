@@ -1,0 +1,13 @@
+## Source
+fun sign(x: Int): Int {
+    if (x > 0) {
+        return 1
+    } else {
+        val y = x
+    }
+}
+//~^ K20001
+
+## Diagnostics
+  (count: 1)
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'sign' return a 'Int'. Add a 'return' on the fall-through path.  7:1..7:2      "}"

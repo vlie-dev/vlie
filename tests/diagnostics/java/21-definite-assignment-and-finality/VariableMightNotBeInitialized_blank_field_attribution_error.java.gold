@@ -1,0 +1,20 @@
+## Source
+//! tests: J21001 blank-field-in-class-with-attribution-error
+//! verdict: javac 25.0.5 reject h=f20720aaf2e8d327 compiler.err.enum.label.must.be.enum.constant@7:18 compiler.err.var.might.not.have.been.initialized@12:20
+class T {
+    enum E { A }
+    void m(E e) {
+        switch (e) {
+            case EA -> {}
+//               ^^ J22015 field-label-in-enum-switch
+            default -> {}
+        }
+    }
+    static final E EA;
+//~^ J21001
+}
+
+## Diagnostics
+  (count: 2)
+J22015    EnumCaseLabelNotConstant             A case label of a switch over an enum must name one of its constants. Use the constant's name.  7:18..7:20    "EA"
+J21001    VariableMightNotBeInitialized        Variable 'EA' might not have been initialized. Ensure it is assigned on every path before it is read.  12:20..12:22  "EA"

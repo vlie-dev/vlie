@@ -1,0 +1,13 @@
+## Source
+//! release: 15
+//! tests: J27001 at-release-15
+//! expect: none
+//! verdict: javac 25.0.5 accept h=6b0067b452de76e9
+class T {
+    String s = """
+        hi
+        """;
+}
+
+## Diagnostics
+  (count: 0)

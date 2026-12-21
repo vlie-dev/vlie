@@ -1,0 +1,1027 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Semantic analysis — the analysis over the **resolved and typed** model.
+//!
+//! Where the syntax analysis ([`vlie_parser`]'s `SyntaxCheck`) runs structural
+//! rules on the raw tree, the semantic analysis runs rules that need name
+//! resolution and/or type information: declaration shape once resolved, override
+//! legality, redeclaration, visibility-once-resolved, ambiguity, class-kind
+//! semantics, this/super context, and so on. It is the emission backend for the
+//! `semantic analysis` cards in the diagnostic reference.
+//!
+//! Checks are added per-diagnostic as each is implemented and finalized, exactly
+//! as the syntax analysis's check registry grew. See
+//! `project/research/RES-0600-diagnostic-infra-readiness.md`.
+
+use std::cell::OnceCell;
+use std::sync::Arc;
+
+use rowan::{TextRange, TextSize};
+use rustc_hash::FxHashMap;
+use smol_str::SmolStr;
+use vlie_common::counters::AnalysisPhase;
+use vlie_common::{Diagnostic, DiagnosticKind, Language, SyntaxKind};
+use vlie_def::TypeRef;
+use vlie_hir::FunctionLoc;
+use vlie_parser::SyntaxNode;
+use vlie_resolve::FileImportMap;
+use vlie_salsa::{Db, SourceFile, TypeId};
+
+mod common;
+pub(crate) mod java;
+mod kotlin;
+
+/// Context handed to every [`SemanticCheck`], exposing the resolved/typed model
+/// for the file under analysis.
+///
+/// Checks run **inside** the [`semantic_diagnostics`] Salsa query, so — unlike
+/// CST checks — they may freely call tracked queries (resolution, inference) via
+/// the accessors here; results are cached and incremental.
+pub struct SemanticContext<'db> {
+    db: &'db dyn Db,
+    file: SourceFile,
+    language: Language,
+    /// The class view of the file's compilation (ADR-0620).
+    view: vlie_def::ClassViewKey<'db>,
+    /// The type names each block and anonymous class body of the file
+    /// declares, read once on the first type reference resolved in a body.
+    body_types: OnceCell<BodyTypeScopes>,
+}
+
+/// The local classes each block declares and the member types each
+/// anonymous class body declares, by the scope node's range and kind, each
+/// with where its declaration starts.
+#[derive(Default)]
+struct BodyTypeScopes {
+    declared: FxHashMap<(TextRange, SyntaxKind), Vec<(SmolStr, TextSize)>>,
+}
+
+impl BodyTypeScopes {
+    fn of(root: &SyntaxNode) -> Self {
+        let mut scopes = Self::default();
+        for decl in root.descendants().filter(|n| is_java_type_decl(n.kind())) {
+            let Some(scope) = decl.parent().filter(|p| {
+                p.kind() == SyntaxKind::BLOCK
+                    || (p.kind() == SyntaxKind::CLASS_BODY
+                        && p.parent().is_some_and(|c| c.kind() == SyntaxKind::NEW_EXPR))
+            }) else {
+                continue;
+            };
+            if let Some(name) = decl_simple_name(&decl) {
+                scopes
+                    .declared
+                    .entry((scope.text_range(), scope.kind()))
+                    .or_default()
+                    .push((name, decl.text_range().start()));
+            }
+        }
+        scopes
+    }
+
+    /// Whether `scope` declares a type named `name` that starts no later
+    /// than `before`.
+    fn declares(&self, scope: &SyntaxNode, name: &str, before: TextSize) -> bool {
+        self.declared
+            .get(&(scope.text_range(), scope.kind()))
+            .is_some_and(|types| types.iter().any(|(n, at)| n == name && *at <= before))
+    }
+}
+
+/// Whether `kind` is a Java class, interface, enum or record declaration.
+pub(crate) fn is_java_type_decl(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::CLASS_DECL
+            | SyntaxKind::INTERFACE_DECL
+            | SyntaxKind::ENUM_DECL
+            | SyntaxKind::RECORD_DECL
+    )
+}
+
+impl<'db> SemanticContext<'db> {
+    /// The Salsa database.
+    pub fn db(&self) -> &'db dyn Db {
+        self.db
+    }
+
+    /// The file under analysis.
+    pub fn file(&self) -> SourceFile {
+        self.file
+    }
+
+    /// Whether the check that reports `kind` runs on the file, as
+    /// `vlie_salsa::check_enabled` decides it from the configuration and
+    /// the file's compilation (ADR-0670).
+    pub fn check_enabled(&self, kind: vlie_common::DiagnosticKind) -> bool {
+        vlie_salsa::check_enabled(self.db, self.file.file_id(self.db), kind)
+    }
+
+    /// The file's language.
+    pub fn language(&self) -> Language {
+        self.language
+    }
+
+    /// The declaration of `tid` as the file's compilation reads it: a
+    /// library class from the copy its classpath gives first (ADR-0571).
+    pub fn type_decl(&self, tid: TypeId<'_>) -> std::sync::Arc<vlie_def::TypeDecl> {
+        vlie_def::type_decl_in(self.db, self.view, tid)
+    }
+
+    /// The class view of the file's compilation, which every read of a
+    /// library class's shape takes (ADR-0620).
+    pub fn view(&self) -> vlie_def::ClassViewKey<'db> {
+        self.view
+    }
+
+    /// The function-like declarations of the file (see
+    /// [`vlie_hir::file_functions`]).
+    pub fn functions(&self) -> Vec<FunctionLoc<'db>> {
+        vlie_hir::file_functions(self.db, self.file)
+    }
+
+    /// The file's concrete syntax tree root (from `full_cst`), for checks that
+    /// need precise CST ranges the diet item tree does not carry.
+    pub fn cst_root(&self) -> SyntaxNode {
+        vlie_parser::queries::full_cst(self.db, self.file).cst()
+    }
+
+    /// The file's import map, for resolving type references to their
+    /// declarations.
+    pub fn import_map(&self) -> Arc<FileImportMap<'db>> {
+        vlie_resolve::file_import_map(self.db, self.file)
+    }
+
+    /// Resolve a type name **as written at `node`'s position**, honouring the
+    /// lexical scope of the enclosing type declarations (JLS §6.5.5.1): a
+    /// simple name denotes the innermost enclosing class's member type of that
+    /// name, and only when no enclosing class declares or inherits one does it
+    /// fall back to the compilation unit's imports and package.
+    ///
+    /// [`import_map`](Self::import_map) alone carries the *file* scope, so
+    /// resolving through it makes a member type invisible: byte-buddy's
+    /// `TypeWriter` declares a nested `interface Record`, and
+    /// `class ForImplicitField implements Record` resolved to `java.lang.Record`
+    /// — a class — reporting a phantom J14009. Any check that resolves a name
+    /// the author wrote inside a class body must go through this, not the raw
+    /// import map.
+    ///
+    /// A simple name that denotes a type variable at `node` (`type_name_at`)
+    /// names no class, so it resolves to none: `interface Boo<Input> {
+    /// Input boo(); }` names no class `Input`. A qualified name whose first
+    /// name denotes one names the static member type of the variable's
+    /// bounds (JLS 4.9, 6.5.5.2).
+    pub fn resolve_type_ref_at(
+        &self,
+        node: &SyntaxNode,
+        type_ref: &TypeRef,
+    ) -> Option<TypeId<'db>> {
+        if let TypeRef::Named {
+            qualifier, name, ..
+        } = type_ref
+        {
+            let head = qualifier.first().map_or(name.as_str(), |s| s.as_str());
+            if let TypeNameAt::TypeVar(var) = type_name_at(self.db, &self.import_map(), node, head)
+            {
+                let (_, rest) = qualifier.split_first()?;
+                return vlie_resolve::type_var_member_type(
+                    self.db,
+                    &self.import_map(),
+                    &var.class_path,
+                    &var.method_params,
+                    &var.bounds,
+                    rest,
+                    name,
+                );
+            }
+            // Walk lexical body scopes (enclosing blocks for local classes and
+            // enclosing anonymous-class bodies for inherited/declared member
+            // types) before falling back to item-tree class scope and file
+            // imports (JLS 6.3, 6.5.5.1).
+            let scopes = self
+                .body_types
+                .get_or_init(|| BodyTypeScopes::of(&self.cst_root()));
+            let mut child = node.clone();
+            for anc in node.ancestors().skip(1) {
+                if anc.kind() == SyntaxKind::BLOCK {
+                    // A local class declared before the reference, or the
+                    // statement holding it, shadows any outer or imported
+                    // type of the same name and has no item-tree `TypeId`.
+                    if scopes.declares(&anc, head, child.text_range().start()) {
+                        return None;
+                    }
+                } else if anc.kind() == SyntaxKind::NEW_EXPR
+                    && child.kind() == SyntaxKind::CLASS_BODY
+                {
+                    if scopes.declares(&child, head, child.text_range().end()) {
+                        return None;
+                    }
+                    if let Some(super_tid) = self.anonymous_super(&anc)
+                        && let Some(head_tid) =
+                            vlie_def::resolve_nested_type_in(self.db, self.view, super_tid, head)
+                                .type_id()
+                    {
+                        if qualifier.is_empty() {
+                            return Some(head_tid);
+                        }
+                        return qualifier[1..].iter().chain(std::iter::once(name)).try_fold(
+                            head_tid,
+                            |owner, seg| {
+                                vlie_def::resolve_nested_type_in(
+                                    self.db,
+                                    self.view,
+                                    owner,
+                                    seg.as_str(),
+                                )
+                                .type_id()
+                            },
+                        );
+                    }
+                }
+                child = anc;
+            }
+        }
+        vlie_resolve::resolve_type_ref_to_id_in_class_scope(
+            self.db,
+            &self.import_map(),
+            type_ref,
+            &enclosing_class_path(self.db, self.file.file_id(self.db), node),
+        )
+    }
+
+    /// The superclass or interface the anonymous class creation `creation`
+    /// names, resolved where it is written.
+    fn anonymous_super(&self, creation: &SyntaxNode) -> Option<TypeId<'db>> {
+        let written = creation
+            .children()
+            .find(|c| c.kind() == SyntaxKind::CLASS_TYPE)?;
+        self.resolve_type_ref_at(creation, &vlie_def::java_type_ref(&written))
+    }
+
+    /// Whether the simple type name `name` written at `node` names two
+    /// different member types its innermost enclosing class inherits.
+    pub fn member_type_is_ambiguous(&self, node: &SyntaxNode, name: &str) -> bool {
+        vlie_resolve::enclosing_member_type_is_ambiguous(
+            self.db,
+            &self.import_map(),
+            &enclosing_class_path(self.db, self.file.file_id(self.db), node),
+            name,
+        )
+    }
+}
+
+/// Whether a declaration enclosing `node`, a class, interface, record,
+/// method or constructor, declares a type parameter `name` whose scope holds
+/// `node`: the declaration's type parameters, signature and body, and never
+/// its own modifiers, which come before its type parameters (JLS 6.3).
+pub(crate) fn type_parameter_in_scope(node: &SyntaxNode, name: &str) -> bool {
+    let mut from: Option<SyntaxNode> = None;
+    for decl in node.ancestors() {
+        let in_modifiers = from
+            .as_ref()
+            .is_some_and(|f| f.kind() == SyntaxKind::MODIFIER_LIST);
+        if !in_modifiers
+            && decl
+                .children()
+                .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
+                .flat_map(|list| list.children())
+                .filter(|p| p.kind() == SyntaxKind::TYPE_PARAM)
+                .filter_map(|p| p.children().find(|c| c.kind() == SyntaxKind::NAME))
+                .any(|n| {
+                    n.children_with_tokens()
+                        .filter_map(|e| e.into_token())
+                        .any(|t| t.kind() == SyntaxKind::IDENT && t.text() == name)
+                })
+        {
+            return true;
+        }
+        from = Some(decl);
+    }
+    false
+}
+
+/// What a simple type name denotes in the scopes of the declarations
+/// enclosing the place it is written (JLS 6.4.1).
+pub(crate) enum TypeNameAt {
+    /// A type variable.
+    TypeVar(TypeVarAt),
+    /// A local class a block declares before the name, which has no
+    /// item-tree `TypeId`.
+    LocalType,
+    /// A member type an enclosing class declares or inherits, or no type
+    /// an enclosing declaration has, so the class scope and the compilation
+    /// unit resolve the name.
+    Other,
+}
+
+/// The declaration of a type variable a simple type name denotes.
+pub(crate) struct TypeVarAt {
+    /// Its bounds, as written.
+    pub(crate) bounds: Box<[TypeRef]>,
+    /// The class path of the declaration that declares it, which its bounds
+    /// resolve against.
+    pub(crate) class_path: Vec<SmolStr>,
+    /// The type parameters of the method or constructor that declares it,
+    /// itself included; empty for a class's type variable.
+    pub(crate) method_params: Box<[vlie_def::TypeParam]>,
+}
+
+/// What the simple type name `name` written at `node` denotes, reading the
+/// declarations enclosing `node` innermost first, as javac's
+/// `Resolve.findType` does: a local class a block declares before `node`,
+/// a method's or a constructor's type parameter, and in each class, named,
+/// local or anonymous, a member type it declares, then its type parameter,
+/// then a member type it inherits. The first that has the name shadows
+/// every outer one. A class's members are not in scope in its header, its
+/// type parameters and `extends` and `implements` clauses, and neither its
+/// members nor its type parameters are in scope in its modifiers.
+///
+/// The class-scope resolution reads the same order along a class path
+/// (`vlie_resolve::resolve_type_ref_to_id_in_class_scope`); this walk adds
+/// the method and constructor type parameters, local and anonymous classes,
+/// which no class path reaches. A name no type parameter in scope declares
+/// is `Other` without the walk, which only a type variable can change.
+pub(crate) fn type_name_at<'db>(
+    db: &'db dyn Db,
+    import_map: &FileImportMap<'db>,
+    node: &SyntaxNode,
+    name: &str,
+) -> TypeNameAt {
+    if !type_parameter_in_scope(node, name) {
+        return TypeNameAt::Other;
+    }
+    let view = vlie_def::ClassViewKey::of_file(db, import_map.file);
+    // A member type `ty`, a supertype written in the source, offers.
+    let offers_member = |ty: &SyntaxNode| {
+        vlie_resolve::resolve_type_ref_to_id_in_class_scope(
+            db,
+            import_map,
+            &vlie_def::java_type_ref(ty),
+            &enclosing_class_path(db, import_map.file, ty),
+        )
+        .and_then(|super_tid| vlie_def::resolve_nested_type_in(db, view, super_tid, name).type_id())
+        .is_some()
+    };
+    let mut child = node.clone();
+    for anc in node.ancestors().skip(1) {
+        let from = std::mem::replace(&mut child, anc.clone());
+        match anc.kind() {
+            SyntaxKind::BLOCK => {
+                let declared = anc.children().any(|stmt| {
+                    is_java_type_decl(stmt.kind())
+                        && stmt.text_range().start() <= from.text_range().start()
+                        && decl_simple_name(&stmt).is_some_and(|n| n == name)
+                });
+                if declared {
+                    return TypeNameAt::LocalType;
+                }
+            }
+            SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL
+                if from.kind() != SyntaxKind::MODIFIER_LIST =>
+            {
+                let params = anc
+                    .children()
+                    .find(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
+                    .map(|list| vlie_def::java_type_params(&list))
+                    .unwrap_or_default();
+                if let Some(param) = params.iter().find(|tp| tp.name.as_str() == name) {
+                    return TypeNameAt::TypeVar(TypeVarAt {
+                        bounds: param.bounds.clone(),
+                        class_path: enclosing_class_path(db, import_map.file, &anc),
+                        method_params: params,
+                    });
+                }
+            }
+            // An anonymous class: its body declares or inherits members.
+            SyntaxKind::CLASS_BODY
+                if anc
+                    .parent()
+                    .is_some_and(|p| p.kind() == SyntaxKind::NEW_EXPR) =>
+            {
+                let inherited = || {
+                    anc.parent()
+                        .and_then(|creation| {
+                            creation
+                                .children()
+                                .find(|c| c.kind() == SyntaxKind::CLASS_TYPE)
+                        })
+                        .is_some_and(|ty| offers_member(&ty))
+                };
+                if declares_member_type(&anc, name) || inherited() {
+                    return TypeNameAt::Other;
+                }
+            }
+            kind if is_java_type_decl(kind) || kind == SyntaxKind::ANNOTATION_DECL => {
+                if from.kind() == SyntaxKind::MODIFIER_LIST {
+                    continue;
+                }
+                let in_header = matches!(
+                    from.kind(),
+                    SyntaxKind::TYPE_PARAM_LIST
+                        | SyntaxKind::SUPER_CLASS
+                        | SyntaxKind::EXTENDS_LIST
+                        | SyntaxKind::IMPLEMENTS_LIST
+                );
+                let body = anc
+                    .children()
+                    .find(|c| matches!(c.kind(), SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY));
+                if !in_header && body.is_some_and(|body| declares_member_type(&body, name)) {
+                    return TypeNameAt::Other;
+                }
+                let param = anc
+                    .children()
+                    .find(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
+                    .and_then(|list| {
+                        vlie_def::java_type_params(&list)
+                            .into_vec()
+                            .into_iter()
+                            .find(|tp| tp.name.as_str() == name)
+                    });
+                if let Some(param) = param {
+                    return TypeNameAt::TypeVar(TypeVarAt {
+                        bounds: param.bounds,
+                        class_path: enclosing_class_path(db, import_map.file, &anc),
+                        method_params: Box::default(),
+                    });
+                }
+                if in_header {
+                    continue;
+                }
+                // A local class has no item-tree entry, so its supertypes
+                // are read as it writes them.
+                let is_local = anc.parent().is_some_and(|p| p.kind() == SyntaxKind::BLOCK);
+                let inherited = if is_local {
+                    anc.children()
+                        .filter(|c| {
+                            matches!(
+                                c.kind(),
+                                SyntaxKind::SUPER_CLASS
+                                    | SyntaxKind::EXTENDS_LIST
+                                    | SyntaxKind::IMPLEMENTS_LIST
+                            )
+                        })
+                        .flat_map(|clause| clause.children())
+                        .filter(|c| c.kind() == SyntaxKind::CLASS_TYPE)
+                        .any(|ty| offers_member(&ty))
+                } else {
+                    vlie_resolve::class_inherits_member_type(
+                        db,
+                        import_map,
+                        &enclosing_class_path(db, import_map.file, &anc),
+                        name,
+                    )
+                };
+                if inherited {
+                    return TypeNameAt::Other;
+                }
+            }
+            _ => {}
+        }
+    }
+    TypeNameAt::Other
+}
+
+/// Whether the class body `body` declares a member type `name`.
+fn declares_member_type(body: &SyntaxNode, name: &str) -> bool {
+    body.children().any(|member| {
+        (is_java_type_decl(member.kind()) || member.kind() == SyntaxKind::ANNOTATION_DECL)
+            && decl_simple_name(&member).is_some_and(|n| n == name)
+    })
+}
+
+/// The names of `node`'s enclosing type declarations, outermost-first — the
+/// class path a simple type name written at `node` is resolved against.
+///
+/// `node` itself is included when it is a type declaration. A Java class's
+/// `extends` and `implements` clauses are not in its body, so the members it
+/// declares or inherits are not in scope there and the class is left out of
+/// the path of a name written in one (JLS 6.3, 8.1.4); a member type it
+/// inherits would otherwise be looked up through the very supertypes the
+/// clause declares. Its type parameter section is outside its body too, so a
+/// bound naming a member type the class declares names nothing (JLS 6.3).
+/// Its `permits` clause does see its member types.
+pub(crate) fn enclosing_class_path(
+    db: &dyn Db,
+    file: vlie_salsa::FileId,
+    node: &SyntaxNode,
+) -> Vec<SmolStr> {
+    let mut path: Vec<SmolStr> = node
+        .ancestors()
+        .zip(std::iter::once(None).chain(node.ancestors().map(Some)))
+        .filter(|(a, from)| {
+            let in_header = from.as_ref().is_some_and(|f| {
+                matches!(
+                    f.kind(),
+                    SyntaxKind::SUPER_CLASS
+                        | SyntaxKind::EXTENDS_LIST
+                        | SyntaxKind::IMPLEMENTS_LIST
+                ) || (f.kind() == SyntaxKind::TYPE_PARAM_LIST && is_java_type_decl(a.kind()))
+            });
+            !in_header
+                && matches!(
+                    a.kind(),
+                    SyntaxKind::CLASS_DECL
+                        | SyntaxKind::INTERFACE_DECL
+                        | SyntaxKind::ENUM_DECL
+                        | SyntaxKind::RECORD_DECL
+                        | SyntaxKind::ANNOTATION_DECL
+                        | SyntaxKind::KT_CLASS_DECL
+                        | SyntaxKind::KT_OBJECT_DECL
+                )
+        })
+        .map(|(a, _)| a)
+        .filter_map(|a| {
+            // The compact unit's outer class has no NAME token. Its item tree
+            // owns the file-derived name used by all nested declarations (JLS 7.3).
+            if a.kind() == SyntaxKind::CLASS_DECL
+                && !a
+                    .children_with_tokens()
+                    .any(|t| t.kind() == SyntaxKind::CLASS_KW)
+            {
+                let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
+                if let [vlie_def::Item::Class(class)] = tree.items.as_ref()
+                    && class.modifiers.contains(vlie_def::Modifiers::IMPLICIT)
+                {
+                    return class.name.as_ref().map(|n| SmolStr::new(n.as_str()));
+                }
+            }
+            a.children()
+                .find(|c| matches!(c.kind(), SyntaxKind::NAME | SyntaxKind::KT_NAME))
+                .and_then(|n| {
+                    n.children_with_tokens()
+                        .filter_map(|e| e.into_token())
+                        .filter(|t| t.kind() == SyntaxKind::IDENT)
+                        .last()
+                        .map(|t| SmolStr::new(t.text()))
+                })
+        })
+        .collect();
+    path.reverse(); // `ancestors()` is innermost-first; a class path is outermost-first
+    path
+}
+
+/// The simple name of a type declaration CST node (`CLASS_DECL`, etc.).
+fn decl_simple_name(decl: &SyntaxNode) -> Option<SmolStr> {
+    decl.children()
+        .find(|c| c.kind() == SyntaxKind::NAME)
+        .and_then(|n| {
+            n.children_with_tokens()
+                .filter_map(|e| e.into_token())
+                .filter(|t| t.kind() == SyntaxKind::IDENT)
+                .last()
+                .map(|t| SmolStr::new(t.text()))
+        })
+}
+
+/// The erasure of the type a Java declaration with a type child, such as a
+/// parameter, a record component or a method, declares, resolved where it is
+/// written: a class type as its binary name, a primitive as its keyword and
+/// a type variable in scope as `<name>`, with `[]` per dimension and for a
+/// varargs `...`. `None` when a class name doesn't resolve.
+///
+/// Two declarations have the same erased type exactly when their erasures
+/// are equal, however their types are written: `lib.Thing` and an imported
+/// `Thing` are one type, which a comparison of the written text misses, as
+/// a record's canonical constructor is told from its other constructors by
+/// its erased parameter types (JLS 8.10.4).
+pub(crate) fn declared_erasure<'db>(
+    db: &'db dyn Db,
+    import_map: &FileImportMap<'db>,
+    declaration: &SyntaxNode,
+) -> Option<String> {
+    let ty = declaration.children().find(|c| {
+        matches!(
+            c.kind(),
+            SyntaxKind::PRIMITIVE_TYPE | SyntaxKind::CLASS_TYPE | SyntaxKind::ARRAY_TYPE
+        )
+    })?;
+    let mut erasure = type_erasure(db, import_map, &ty)?;
+    if declaration
+        .children_with_tokens()
+        .any(|t| t.kind() == SyntaxKind::ELLIPSIS)
+    {
+        erasure.push_str("[]");
+    }
+    Some(erasure)
+}
+
+fn type_erasure<'db>(
+    db: &'db dyn Db,
+    import_map: &FileImportMap<'db>,
+    ty: &SyntaxNode,
+) -> Option<String> {
+    match ty.kind() {
+        SyntaxKind::PRIMITIVE_TYPE => ty
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .find(|t| !t.kind().is_trivia())
+            .map(|t| t.text().to_string()),
+        SyntaxKind::ARRAY_TYPE => {
+            let element = ty.children().find(|c| {
+                matches!(
+                    c.kind(),
+                    SyntaxKind::PRIMITIVE_TYPE | SyntaxKind::CLASS_TYPE | SyntaxKind::ARRAY_TYPE
+                )
+            })?;
+            Some(format!("{}[]", type_erasure(db, import_map, &element)?))
+        }
+        SyntaxKind::CLASS_TYPE => {
+            let mut names = Vec::new();
+            class_type_names(ty, &mut names);
+            if let [only] = names.as_slice()
+                && matches!(
+                    type_name_at(db, import_map, ty, only),
+                    TypeNameAt::TypeVar(_)
+                )
+            {
+                return Some(format!("<{only}>"));
+            }
+            let (name, qualifier) = names.split_last()?;
+            let type_ref = TypeRef::named(
+                qualifier
+                    .iter()
+                    .map(|q| vlie_def::Name::new(q.clone()))
+                    .collect::<Vec<_>>(),
+                vlie_def::Name::new(name.clone()),
+            );
+            let fqn = vlie_resolve::resolve_type_ref_to_id_in_class_scope(
+                db,
+                import_map,
+                &type_ref,
+                &enclosing_class_path(db, import_map.file, ty),
+            )?
+            .fqn(db);
+            Some(format!("{}.{}", fqn.package, fqn.class_path.join("$")))
+        }
+        _ => None,
+    }
+}
+
+/// The identifiers a class type is written with, its qualifier's first,
+/// leaving out its type arguments and annotations.
+fn class_type_names(ty: &SyntaxNode, names: &mut Vec<SmolStr>) {
+    for child in ty.children_with_tokens() {
+        match child {
+            rowan::NodeOrToken::Node(n) if n.kind() == SyntaxKind::CLASS_TYPE => {
+                class_type_names(&n, names);
+            }
+            rowan::NodeOrToken::Node(n) if n.kind() == SyntaxKind::NAME_REF => {
+                names.extend(
+                    n.children_with_tokens()
+                        .filter_map(|e| e.into_token())
+                        .filter(|t| t.kind() == SyntaxKind::IDENT)
+                        .map(|t| SmolStr::new(t.text())),
+                );
+            }
+            rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
+                names.push(SmolStr::new(t.text()));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Registration handle for a semantic rule.
+///
+/// A `SemanticCheck` is a stateless, `'static` factory kept in the per-language
+/// registry. For each file traversal it mints a fresh [`SemanticVisitor`] that
+/// carries whatever per-file state the rule needs (counters, seen-sets, …). This
+/// separation is what lets hundreds of rules share **one** pre-order walk: the
+/// driver ([`semantic_diagnostics`]) instantiates every applicable visitor once,
+/// indexes them by the node kinds they care about, and dispatches each node to
+/// exactly the interested visitors.
+///
+/// Implementations must be `Send + Sync` — the registry is shared across Salsa
+/// snapshots. The visitor itself has no such bound; it lives for one traversal.
+pub trait SemanticCheck: Send + Sync {
+    /// Stable name for this check (used in test output and logs).
+    fn name(&self) -> &'static str;
+
+    /// The diagnostics this check reports, never none. They also decide
+    /// whether it runs on a file: the driver makes no visitor for a check
+    /// whose every code is configurable and turned off there, so it costs
+    /// nothing (REQ-3915), and a check that also reports a code
+    /// configuration can't turn off always runs.
+    ///
+    /// The driver raises each code's execution counter once per node it hands
+    /// the visitor (REQ-3916). A configurable code is the exception: the
+    /// visitor raises its counter itself, after configuration lets it run, so
+    /// a check that is off counts zero (REQ-3915).
+    fn codes(&self) -> &'static [DiagnosticKind];
+
+    /// Create a fresh visitor for one file traversal.
+    ///
+    /// Called once per analyzed file. Stateless rules return a zero-sized
+    /// visitor (no allocation); group-reasoning rules return one seeded with
+    /// empty accumulators.
+    fn visitor(&self) -> Box<dyn SemanticVisitor>;
+}
+
+/// A per-traversal instance of a semantic rule.
+///
+/// The driver performs a single pre-order walk of the CST and calls [`visit`]
+/// on this visitor for every node whose kind is in [`interested_kinds`], then
+/// calls [`finish`] once at the end. Node-at-a-time rules do all their work in
+/// [`visit`]; rules that must reason over a *set* of nodes (redeclaration,
+/// duplicate members, unused imports, …) accumulate in `self` during [`visit`]
+/// and emit from [`finish`].
+///
+/// [`visit`]: SemanticVisitor::visit
+/// [`interested_kinds`]: SemanticVisitor::interested_kinds
+/// [`finish`]: SemanticVisitor::finish
+pub trait SemanticVisitor {
+    /// Node kinds this visitor inspects.
+    ///
+    /// An empty slice means "every node" (the universal hot path) — avoid it
+    /// unless the rule genuinely inspects many unrelated kinds.
+    fn interested_kinds(&self) -> &'static [SyntaxKind];
+
+    /// Visit one node from the shared pre-order traversal, appending any
+    /// diagnostics to `out`.
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>);
+
+    /// Flush any diagnostics that depend on the full set of visited nodes.
+    ///
+    /// Called once after the walk completes. The default does nothing — only
+    /// group-reasoning rules override it.
+    fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        let _ = (cx, out);
+    }
+}
+
+/// Whether a semantic or HIR check that reports `codes` runs on `file`: the
+/// driver makes no visitor for a check whose every code is configurable and
+/// turned off there, so it costs nothing (REQ-3915), and a check that also
+/// reports a code configuration can't turn off always runs, as
+/// `vlie_salsa::check_enabled` passes such a code.
+///
+/// A check reports at least one code; one with none could never be turned
+/// off, so the registries' tests reject it.
+pub(crate) fn gate_open(db: &dyn Db, file: vlie_common::FileId, codes: &[DiagnosticKind]) -> bool {
+    debug_assert!(!codes.is_empty(), "a check reports at least one code");
+    codes
+        .iter()
+        .any(|&kind| vlie_salsa::check_enabled(db, file, kind))
+}
+
+/// The built-in semantic checks for `language`: each language keeps its own
+/// rules and registry, so no check runs on, or tests for, another language.
+pub fn builtin_semantic_checks(language: Language) -> &'static [Box<dyn SemanticCheck>] {
+    match language {
+        Language::Java => java::checks(),
+        Language::Kotlin | Language::KotlinScript => kotlin::checks(),
+        _ => &[],
+    }
+}
+
+/// Kind-indexed dispatch plan for one traversal.
+///
+/// `by_kind[k]` holds the indices of visitors interested in `SyntaxKind` `k`;
+/// `universal` holds visitors interested in every node. Indices point into the
+/// driver's `visitors` vec so a node dispatch never conflicts with the mutable
+/// borrow of the visitor it invokes.
+struct Dispatch {
+    universal: Vec<usize>,
+    by_kind: Vec<Vec<usize>>,
+}
+
+impl Dispatch {
+    fn build(visitors: &[Box<dyn SemanticVisitor>]) -> Self {
+        let max_kind = visitors
+            .iter()
+            .flat_map(|v| v.interested_kinds())
+            .map(|kind| *kind as usize)
+            .max();
+        let mut dispatch = Dispatch {
+            universal: Vec::new(),
+            by_kind: max_kind
+                .map(|max| vec![Vec::new(); max + 1])
+                .unwrap_or_default(),
+        };
+        for (i, v) in visitors.iter().enumerate() {
+            let kinds = v.interested_kinds();
+            if kinds.is_empty() {
+                dispatch.universal.push(i);
+            } else {
+                for kind in kinds {
+                    dispatch.by_kind[*kind as usize].push(i);
+                }
+            }
+        }
+        dispatch
+    }
+}
+
+/// Semantic-analysis diagnostics for a file (the `semantic analysis` emission
+/// backend).
+///
+/// Instantiates every applicable [`builtin_semantic_checks`] visitor, then runs
+/// them all over **one** shared pre-order walk of the CST — each node is handed
+/// only to the visitors that registered its kind — before flushing every
+/// visitor's [`finish`](SemanticVisitor::finish). Returns an empty slice while
+/// the registry is empty.
+#[salsa::tracked(lru = 128, returns(clone))]
+pub fn semantic_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
+    let language = file.language(db);
+    let checks: Vec<&dyn SemanticCheck> = builtin_semantic_checks(language)
+        .iter()
+        .map(Box::as_ref)
+        .filter(|check| gate_open(db, file.file_id(db), check.codes()))
+        .collect();
+    if checks.is_empty() {
+        return Arc::from([]);
+    }
+
+    let mut visitors: Vec<Box<dyn SemanticVisitor>> =
+        checks.iter().map(|check| check.visitor()).collect();
+
+    let _span = vlie_common::phase_spans::enter(AnalysisPhase::SemanticChecks);
+    crate::counters::SEMANTIC_FILES.incr();
+    let cx = SemanticContext {
+        db,
+        file,
+        language,
+        view: vlie_def::ClassViewKey::of_file(db, file.file_id(db)),
+        body_types: OnceCell::new(),
+    };
+    let dispatch = Dispatch::build(&visitors);
+
+    let mut out = Vec::new();
+    // Counted locally and added once, so the walk raises no shared counter
+    // per node.
+    let mut visits = vec![0u64; visitors.len()];
+    for node in cx.cst_root().descendants() {
+        for &i in &dispatch.universal {
+            visits[i] += 1;
+            let before = out.len();
+            visitors[i].visit(&node, &cx, &mut out);
+            debug_assert_declared(checks[i], &out, before);
+        }
+        if let Some(indices) = dispatch.by_kind.get(node.kind() as usize) {
+            for &i in indices {
+                visits[i] += 1;
+                let before = out.len();
+                visitors[i].visit(&node, &cx, &mut out);
+                debug_assert_declared(checks[i], &out, before);
+            }
+        }
+    }
+    for (check, visitor) in checks.iter().zip(visitors.iter_mut()) {
+        let before = out.len();
+        visitor.finish(&cx, &mut out);
+        debug_assert_declared(*check, &out, before);
+    }
+    crate::counters::SEMANTIC_VISITS.add(visits.iter().sum());
+    for (check, &count) in checks.iter().zip(&visits) {
+        vlie_common::counters::record_stage(check.codes(), count);
+    }
+
+    Arc::from(out)
+}
+
+/// [`vlie_common::debug_assert_declared_codes`] for the diagnostics `check`
+/// added to `out` in one visit, those from `before` on.
+fn debug_assert_declared(check: &dyn SemanticCheck, out: &[Diagnostic], before: usize) {
+    vlie_common::debug_assert_declared_codes(
+        check.name(),
+        check.codes(),
+        out.get(before..).unwrap_or_default(),
+    );
+}
+
+/// Set this module's memo capacity. The generated setter is private to the
+/// module that declares the query, so each one needs its own door.
+pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
+    semantic_diagnostics::set_lru_capacity(db, cap);
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_salsa::TestDb;
+
+    use super::*;
+
+    /// Every built-in semantic check reports a code, so configuration can
+    /// turn it off (REQ-3915).
+    #[test]
+    fn every_semantic_check_reports_a_code() {
+        for language in [Language::Java, Language::Kotlin] {
+            for check in builtin_semantic_checks(language) {
+                assert!(
+                    !check.codes().is_empty(),
+                    "{} reports no code",
+                    check.name()
+                );
+            }
+        }
+    }
+
+    /// Whether each local variable's declared type in `source` resolves
+    /// to a class, in order.
+    fn local_types_resolve(source: &str) -> Vec<bool> {
+        let (mut db, file) = TestDb::single_java(source);
+        db.seal_workspace();
+        let db = db.db();
+        let cx = SemanticContext {
+            db,
+            file,
+            language: Language::Java,
+            view: vlie_def::ClassViewKey::of_file(db, file.file_id(db)),
+            body_types: OnceCell::new(),
+        };
+        cx.cst_root()
+            .descendants()
+            .filter(|n| n.kind() == SyntaxKind::LOCAL_VAR_DECL)
+            .filter_map(|decl| decl.children().find(|c| c.kind() == SyntaxKind::CLASS_TYPE))
+            .map(|ty| {
+                cx.resolve_type_ref_at(&ty, &vlie_def::java_type_ref(&ty))
+                    .is_some()
+            })
+            .collect()
+    }
+
+    /// A local class shadows a type of its name from its declaration to
+    /// the end of its block, and a member type an anonymous class body
+    /// declares shadows it in that body (JLS 6.3).
+    #[test]
+    fn local_and_anonymous_body_types_shadow_from_their_declaration() {
+        let resolved = local_types_resolve(
+            "class Thing {}\n\
+             class A {\n\
+                 void f() {\n\
+                     Thing before;\n\
+                     class Thing {}\n\
+                     Thing after;\n\
+                 }\n\
+                 void g() {\n\
+                     Thing outer;\n\
+                     new Object() { class Thing {} void h() { Thing inner; } };\n\
+                 }\n\
+             }\n",
+        );
+        assert_eq!(resolved, [true, false, true, false]);
+    }
+
+    /// The class each field's, parameter's and local variable's declared
+    /// type in `source` resolves to, as its dotted class path, in order.
+    fn declared_types(source: &str) -> Vec<Option<String>> {
+        let (mut db, file) = TestDb::single_java(source);
+        db.seal_workspace();
+        let db = db.db();
+        let cx = SemanticContext {
+            db,
+            file,
+            language: Language::Java,
+            view: vlie_def::ClassViewKey::of_file(db, file.file_id(db)),
+            body_types: OnceCell::new(),
+        };
+        cx.cst_root()
+            .descendants()
+            .filter(|n| {
+                matches!(
+                    n.kind(),
+                    SyntaxKind::FIELD_DECL | SyntaxKind::PARAM | SyntaxKind::LOCAL_VAR_DECL
+                )
+            })
+            .filter_map(|decl| decl.children().find(|c| c.kind() == SyntaxKind::CLASS_TYPE))
+            .map(|ty| {
+                cx.resolve_type_ref_at(&ty, &vlie_def::java_type_ref(&ty))
+                    .map(|id| id.fqn(db).class_path.join("."))
+            })
+            .collect()
+    }
+
+    /// A member type a class declares shadows the class's type variable of
+    /// its name, which shadows a member type the class inherits, as javac
+    /// reads `class C<T> { static class T {} }` and `class C<T> extends S`.
+    #[test]
+    fn a_declared_member_type_shadows_a_type_variable_that_shadows_an_inherited_one() {
+        let declared = declared_types("class C<T> { static class T {} void f(T x) {} }\n");
+        assert_eq!(declared, [Some("C.T".to_string())]);
+        let inherited = declared_types(
+            "class Base {}\nclass S { static class T {} }\n\
+             class C<T extends Base> extends S { void f(T x) {} }\n",
+        );
+        assert_eq!(inherited, [None]);
+    }
+
+    /// A method's type variable is reached from inside an anonymous or a
+    /// local class that has no type of its name, so `T.Z` selects from its
+    /// bound there.
+    #[test]
+    fn a_method_type_variable_selects_from_inside_local_and_anonymous_classes() {
+        let resolved = declared_types(
+            "class Base { static class Z {} }\n\
+             class C {\n\
+                 <T extends Base> void m() {\n\
+                     new Base() { T.Z z; };\n\
+                     class L { T.Z w; }\n\
+                 }\n\
+             }\n",
+        );
+        assert_eq!(
+            resolved,
+            [Some("Base.Z".to_string()), Some("Base.Z".to_string())]
+        );
+    }
+}

@@ -1,0 +1,335 @@
+## Source
+fun useDeclaredVariables() {
+    val (a, b)
+    a
+    b
+}
+
+fun delegatedDestructuring() {
+    val (c, d) by lazy { listOf(1, 2) }
+}
+
+val (B & Any).realReceiver: Int
+    get() = 0
+
+## Diagnostics
+  (count: 2)
+K02025    KInitializerRequiredForDestructuringDeclaration  Add an '= expr' initializer; destructuring declarations cannot use 'by' delegation.  2:5..2:15     "val (a, b)"
+K02025    KInitializerRequiredForDestructuringDeclaration  Add an '= expr' initializer; destructuring declarations cannot use 'by' delegation.  8:5..8:40     "val (c, d) by lazy { listOf(1, 2) }"
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                       20  "useDeclaredVariables"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "a"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        1  "a"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        1  "b"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                       22  "delegatedDestructuring"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "c"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "d"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+IDENT                        2  "by"
+WHITESPACE                   1  " "
+IDENT                        4  "lazy"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        6  "listOf"
+L_PAREN                      1  "("
+INT_LITERAL                  1  "1"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "2"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "B"
+WHITESPACE                   1  " "
+AMP                          1  "&"
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+R_PAREN                      1  ")"
+DOT                          1  "."
+IDENT                       12  "realReceiver"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        3  "get"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "useDeclaredVariables"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_DESTRUCTURING_DECL
+          WHITESPACE " "
+          L_PAREN "("
+          KT_DESTRUCTURING_COMPONENT
+            KT_NAME
+              IDENT "a"
+          COMMA ","
+          KT_DESTRUCTURING_COMPONENT
+            KT_NAME
+              WHITESPACE " "
+              IDENT "b"
+          R_PAREN ")"
+      KT_NAME_EXPR
+        KT_NAME_REF
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "a"
+      KT_NAME_EXPR
+        KT_NAME_REF
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "b"
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "delegatedDestructuring"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_DESTRUCTURING_DECL
+          WHITESPACE " "
+          L_PAREN "("
+          KT_DESTRUCTURING_COMPONENT
+            KT_NAME
+              IDENT "c"
+          COMMA ","
+          KT_DESTRUCTURING_COMPONENT
+            KT_NAME
+              WHITESPACE " "
+              IDENT "d"
+          R_PAREN ")"
+        KT_PROPERTY_DELEGATE
+          WHITESPACE " "
+          IDENT "by"
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "lazy"
+            KT_LAMBDA_EXPR
+              WHITESPACE " "
+              L_BRACE "{"
+              KT_BLOCK
+                KT_CALL_EXPR
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      WHITESPACE " "
+                      IDENT "listOf"
+                  KT_VALUE_ARG_LIST
+                    L_PAREN "("
+                    KT_VALUE_ARG
+                      KT_LITERAL_EXPR
+                        INT_LITERAL "1"
+                    COMMA ","
+                    KT_VALUE_ARG
+                      KT_LITERAL_EXPR
+                        WHITESPACE " "
+                        INT_LITERAL "2"
+                    R_PAREN ")"
+              WHITESPACE " "
+              R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_PAREN_TYPE
+      WHITESPACE " "
+      L_PAREN "("
+      KT_DEFINITELY_NON_NULL_TYPE
+        KT_USER_TYPE
+          KT_NAME_REF
+            IDENT "B"
+        WHITESPACE " "
+        AMP "&"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Any"
+      R_PAREN ")"
+    DOT "."
+    KT_NAME
+      IDENT "realReceiver"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    KT_GETTER
+      NEWLINE "\n"
+      WHITESPACE "    "
+      IDENT "get"
+      KT_PARAM_LIST
+        L_PAREN "("
+        R_PAREN ")"
+      WHITESPACE " "
+      EQ "="
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "0"
+  NEWLINE "\n"
+
+## HIR (useDeclaredVariables)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "a" @Some(CstPtr { range: 38..39, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Binding<'_>>(1) = "b" @Some(CstPtr { range: 40..42, kind: KT_DESTRUCTURING_COMPONENT })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 38..39, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 40..42, kind: KT_DESTRUCTURING_COMPONENT })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: None, mut: false) @Some(CstPtr { range: 38..39, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: None, mut: false) @Some(CstPtr { range: 40..42, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 43..49, kind: KT_NAME_EXPR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 43..49, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 49..55, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: Some(Idx::<Expr<'_>>(1)), ) @Some(CstPtr { range: 26..57, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(2))
+}
+
+## Scopes (useDeclaredVariables)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+}
+
+## HIR (delegatedDestructuring)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "c" @Some(CstPtr { range: 99..100, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Binding<'_>>(1) = "d" @Some(CstPtr { range: 101..103, kind: KT_DESTRUCTURING_COMPONENT })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 99..100, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 101..103, kind: KT_DESTRUCTURING_COMPONENT })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: None, mut: false) @Some(CstPtr { range: 99..100, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: None, mut: false) @Some(CstPtr { range: 101..103, kind: KT_DESTRUCTURING_COMPONENT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 87..131, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (delegatedDestructuring)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+}
+
+## Inference: useDeclaredVariables
+  43..49      ""                    Path                <error>
+  49..55      ""                    Path                <error>
+  26..57      " {"                  Block               <error>
+
+## Inference: delegatedDestructuring
+  87..131     " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

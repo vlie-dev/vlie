@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=df866312a32a0db8 compiler.err.default.label.not.allowed@5:21
+class Labels {
+    int f(int x) {
+        return switch (x) {
+            case 1, default -> 0;
+//~^ J01081 default-among-constant-labels
+        };
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J01081    JDefaultLabelNotAllowed              'default' cannot appear in a list of case labels. Give it its own label, or write 'case null, default'.  5:21..5:28    "default"

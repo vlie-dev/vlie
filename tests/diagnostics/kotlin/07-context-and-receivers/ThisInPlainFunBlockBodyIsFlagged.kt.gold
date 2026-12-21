@@ -1,0 +1,9 @@
+## Source
+fun g() {
+    val y = this
+         // ^^^^ K07001
+}
+
+## Diagnostics
+  (count: 1)
+K07001    KNoThis                              'this' is not defined in this context. Use 'this' inside a class, an object, or a function with a receiver.  2:13..2:17    "this"

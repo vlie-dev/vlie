@@ -1,0 +1,1344 @@
+---
+artifact: requirements
+topic: semantic-analysis
+revised: 2026-12-20
+---
+
+# Semantic Analysis requirements
+
+## REQ-0400
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-salsa/src/db.rs]
+
+Every Salsa query MUST record every input it reads as a dependency, so that a changed input invalidates each result derived from it.
+
+## REQ-0401
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+
+A Salsa tracked struct or query return value MUST NOT hold a `rowan` node, a `rowan` token or a typed-AST wrapper.
+
+## REQ-0402
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Parser error recovery MUST keep useful diagnostics and produce stable green-tree output.
+
+## REQ-1075
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-analysis/tests/jobs_invariance.rs, crates/vlie-testsuite/tests/layers.rs]
+
+The analysis driver MUST return unit reports in the caller's order under every `Schedule`.
+
+## REQ-1076
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-analysis/src/driver.rs, crates/vlie-lsp/tests/it/session/diagnostics.rs, crates/vlie-lsp/src/delivery/push.rs]
+
+`vlie check`, the LSP server, the MCP server and the workspace daemon MUST share the multi-file diagnostic driver in `vlie-analysis`. MCP and daemon checks MUST use the shared check or session path for scheduling and cancellation.
+
+## REQ-1077
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-analysis/src/driver.rs, crates/vlie-lsp/tests/it/session/diagnostics.rs]
+
+The analysis driver MUST let its caller choose the order in which units are computed, so a batch run can minimize makespan and an editor can finish the open file first.
+
+## REQ-1078
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-analysis/tests/jobs_invariance.rs, crates/vlie-testsuite/tests/layers.rs]
+
+The analysis driver MUST produce identical reports for every `Jobs` setting, serial or parallel.
+
+## REQ-1200
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A semantic phase MUST NOT panic or abort analysis on any input, including partially broken code.
+
+## REQ-1202
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A semantic failure in one construct MUST NOT stop analysis of sibling expressions, other arguments, other members, or other functions.
+
+## REQ-1203
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When overload resolution finds no applicable candidate, the analyzer MUST keep the closest candidate so its types still feed hover, completion, inlay hints, and agent context.
+
+## REQ-1204
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+When a name refers to a symbol that the use site may not access or use in that way, the analyzer MUST resolve the name to the intended symbol and report the misuse, not report the symbol as missing.
+
+## REQ-1205
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+On an erroneous sub-expression, flow analysis MUST assume the most permissive fact: a variable may be both assigned and unassigned, an unknown callee may throw anything, and an unresolved switch selector is exhaustive.
+
+## REQ-1206
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Supertype, `permits`, `requires`, and constructor-delegation walks MUST detect revisits and cap depth, reporting a cycle once and breaking it.
+
+## REQ-1207
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+Name resolution and type inference MUST stay independently cached queries, reusable by hover, completion, and go-to-definition.
+
+## REQ-1208
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+A purely structural rule MUST be emitted by the syntax analysis, even when a compiler reports the same condition from a later phase.
+
+## REQ-1209
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+When a file fails to parse, `all_diagnostics` MUST NOT report control-flow-dependent diagnostics for the unparsed file.
+
+## REQ-1220
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-hir/tests/it/main.rs, crates/vlie-testsuite/tests/layers.rs]
+
+A reserved diagnostic card MUST NOT be emitted until its emitter reports no false positives on valid code.
+
+## REQ-1221
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+Where a reserved card has a sound structural or receiver-less use-site subset, that subset SHOULD ship while the rest stays reserved under the gap that blocks it.
+
+## REQ-1222
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-hir/tests/it/main.rs, crates/vlie-testsuite/tests/layers.rs]
+
+The analyzer MUST NOT emit `K06NNN MissingStdlibClass`, which stays permanently reserved because a valid configuration always provides the Kotlin stdlib.
+
+## REQ-2900
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+An analysis MUST NOT mutate a model it reads.
+
+## REQ-2901
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Every model builder query MUST be named after the model it produces, with a variant written as a qualifier on that noun, never after the act of building.
+
+## REQ-2902
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Every analysis pass driver MUST traverse its IR without native call recursion, so recursion depth never tracks nesting depth.
+
+## REQ-2903
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-infer/src/refinements.rs]
+
+The internal traversal of the `inference`, `file_import_map` and `cfg` model builders MUST use an explicit worklist rather than native call recursion.
+
+## REQ-2904
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+Each analysis pass MUST be one Salsa query that runs its whole check registry in one traversal, with no check as a separate query.
+
+## REQ-2905
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+A diagnostic that a model builder computes anyway to build its model MUST be emitted by that builder as a model by-product, not by an analysis.
+
+## REQ-2906
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+User and Starlark analyses MUST run as HIR analysis checks over the finished model, never inside a model builder.
+
+## REQ-2907
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+A code name for an analysis framework concept MUST match the name the analysis framework page gives it; where the two differ, the code is renamed.
+
+## REQ-2908
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+Code and documentation MUST NOT use "validator" or "analytics pass" as a concept name; both concepts are an analysis.
+
+## REQ-2909
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+The HIR walk MUST visit a node's children in source order, completing each child's enter and exit before the next sibling's enter.
+
+## REQ-2910
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+The HIR walk MUST fire a node's `exit` callback only after every child of that node has been visited.
+
+## REQ-2911
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Every diagnostic reference card MUST record the diagnostic's analysis tier on its `Emission:` line.
+
+## REQ-2912
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+A semantic analysis check MUST NOT read an expression's inferred type.
+
+## REQ-2913
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+A syntax analysis check MUST read only the CST.
+
+## REQ-7370
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-xtask/src/check_jobs.rs, crates/vlie-analysis/tests/jobs_invariance.rs, crates/vlie-analysis/src/driver/longest_first.rs]
+
+`vlie check` MUST produce byte-identical output for every `jobs` value on the same input.
+
+## REQ-7372
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+The analysis driver MUST support cancellation of an in-flight batch from its first version.
+
+## REQ-7373
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: evaluation
+- tests: [crates/vlie-bench/src/bench/check.rs]
+
+Parallel analysis MUST NOT raise the peak memory of `vlie check` without the increase being measured and reported.
+
+## REQ-7390
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+
+A change that makes `VlieDatabase` lose `Send` or `Clone` MUST fail to compile in `vlie-salsa`.
+
+## REQ-7391
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-analysis/tests/jobs_invariance.rs, crates/vlie-testsuite/tests/layers.rs]
+
+A parallel analysis API MUST NOT require its database type to be `Sync`.
+
+## REQ-7392
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-analysis/tests/jobs_invariance.rs, crates/vlie-testsuite/tests/layers.rs]
+
+When any unit in a batch is cancelled, the analysis driver MUST abandon the whole batch and return a cancellation error to its caller.
+
+## REQ-7396
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-analysis/tests/jobs_invariance.rs, crates/vlie-testsuite/tests/layers.rs]
+
+Parallel analysis MUST NOT run on rayon's global thread pool.
+
+## REQ-7397
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-analysis/tests/jobs_invariance.rs, crates/vlie-testsuite/tests/layers.rs]
+
+A file that analyzes without stack overflow on the serial path MUST NOT overflow the stack when analyzed on a pool worker thread.
+
+## REQ-7400
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: evaluation
+
+When memory rather than CPU count binds, `vlie check` SHOULD derive a job count that keeps its peak memory within the configured memory limit instead of being killed out of memory.
+
+## REQ-7401
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-analysis/tests/jobs_invariance.rs, tests/diagnostics/java/10-type-inference/MutuallyRecursiveVarInitializers.java, tests/diagnostics/java/10-type-inference/CrossFileMutuallyRecursiveVarInitializers.java, tests/diagnostics/java/10-type-inference/IndirectRecursiveVarInitializers.java, tests/diagnostics/java/10-type-inference/CrossFileIndirectRecursiveVarInitializers.java, tests/diagnostics/kotlin/10-type-inference/MutuallyRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CrossFileMutuallyRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/IndirectRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CrossFileIndirectRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/TargetedGenericOverloadProbeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/GenericSelfRecursiveImplicitReturnIsFlagged.kt]
+
+Before parallel analysis becomes the default, a gold fixture set of mutually recursive Java and Kotlin bodies (direct and indirect, within one file and across files) MUST produce byte-identical diagnostics at `jobs` 1 and at `jobs` N.
+
+## REQ-7402
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+CI MUST run at least one corpus project at `--jobs 1`, `--jobs 2`, and `--jobs N` and fail when any two of the three outputs differ.
+
+## REQ-7404
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+
+When a type's `extends` or `implements` clause is edited, `parameterized_supertypes` for that type MUST return the edited supertypes on the next query., high)
+
+## REQ-7420
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/disabled_checks.rs]
+
+When the effective configuration disables every diagnostic kind an analysis produces, that analysis MUST NOT run.
+
+## REQ-7421
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Generated source files under a build output directory, such as `target/generated-sources/`, MUST be indexed for completion, navigation, and resolution.
+
+## REQ-7422
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+The analyzer MUST report compilation errors in generated source files regardless of configuration.
+
+## REQ-7423
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Configurable diagnostics (lints and warnings) on generated source files MUST be controlled by a setting that is off by default.
+
+## REQ-7424
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-20
+- verification: evaluation
+- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-hir/src/scope_index.rs, crates/vlie-resolve/src/resolve/tests.rs, crates/vlie-resolve/tests/scope_lookup.rs]
+
+The total cost of name lookups inside one function body MUST NOT grow quadratically with the size of that body.
+
+## REQ-7426
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-bench/src/bench/check.rs]
+
+A distributed Vlie binary MUST NOT be built with `target-cpu=native`.
+
+## REQ-7427
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Profile-guided optimization and BOLT SHOULD run in the release pipeline and not in developer builds.
+
+## REQ-8354
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When semantic analysis is not yet available, completion MUST still offer syntax-only candidates, and offer semantic candidates once analysis is available.
+
+## REQ-8355
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-service/src/completion.rs]
+
+When a completion item for a type that is not imported is committed, completion MUST insert the import.
+
+## REQ-8356
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-20
+- verification: evaluation
+- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/tests/scale.rs]
+
+A `workspace/symbol` query SHOULD answer in under 10 ms on a 50,000-file project.
+
+## REQ-8357
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-service/src/text_search.rs, crates/vlie-service/src/workspace_symbols.rs]
+
+When a file changes, the symbol index MUST update only the entries of the changed file.
+
+## REQ-8359
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+A refactoring MUST produce its edit as CST nodes built from HIR analysis and spliced into the tree, with the formatter normalizing the result.
+
+## REQ-8361
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+A `DefId` MUST keep a stable identity across incremental edits.
+
+## REQ-8362
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Java and Kotlin lowering MUST produce one shared HIR body model, with no per-language HIR.
+
+## REQ-8364
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+The file import map MUST resolve star imports.
+
+## REQ-8366
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-hir/tests/it/main.rs]
+
+HIR lowering MUST record the lexical scopes introduced by lambdas, `for` loops, `catch` clauses, try resources, `when` branches, and blocks.
+
+## REQ-8368
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+The type system MUST normalize `org.jetbrains.annotations`, JSR-305, Lombok, and Spring nullability annotations to the same nullability values.
+
+## REQ-8370
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+Name resolution MUST apply public, protected, package-private, internal, and private visibility at every step of the resolution order.
+
+## REQ-8371
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+Name resolution MUST resolve Java references to Kotlin declarations and Kotlin references to Java declarations.
+
+## REQ-8373
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+Kotlin name resolution MUST resolve `this` and unqualified member access through a priority tower of nested dispatch and extension receivers, including those introduced by `with`, `apply`, `run`, `also`, and `let`.
+
+## REQ-8376
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+
+When two types share no nearer common supertype, the least-upper-bound computation MUST return `Object`.
+
+## REQ-8380
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+
+Overload resolution MUST try strict applicability, then loose applicability with boxing, then variable-arity applicability, and break ties by choosing the most specific candidate.
+
+## REQ-8381
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+Type inference MUST resolve a method reference against its SAM target type.
+
+## REQ-8382
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+Type inference MUST infer lambda parameter types from the SAM or functional-type target, and from partial constraint-based local analysis when no target type exists.
+
+## REQ-8383
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt, crates/vlie-infer/src/refinements.rs]
+
+Smart-cast narrowing MUST survive branching and merge correctly at join points without changing the variable's declared type.
+
+## REQ-8384
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+Type inference MUST apply the implicit boxing and widening coercions wherever the language specification requires them.
+
+## REQ-8385
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: evaluation
+
+Semantic tokens for a 1,000-line file SHOULD be computed in under 20 ms.
+
+## REQ-8387
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/semantic.rs]
+
+The semantic token provider MUST answer `textDocument/semanticTokens/full/delta` with a delta against the token result last sent for the document.
+
+## REQ-8388
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs, crates/vlie-salsa/src/vfs_bridge.rs]
+
+The durability assigned to a Salsa input MUST NOT increase across revisions.
+
+## REQ-8389
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+
+Salsa invalidation MUST propagate through interned wrapper types so no query returns a stale result.
+
+## REQ-8392
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: evaluation
+
+The corpus checker MUST report zero unexpected `Expr::Missing` across the full Java and Kotlin corpus.
+
+## REQ-8393
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+When a name is unresolved, name resolution MUST report a typed diagnostic at the span of the name.
+
+## REQ-8394
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+When one member of a receiver fails to resolve, as `bar` in `foo.bar`, name resolution MUST still attempt the other members of the same receiver, such as `foo.baz`.
+
+## REQ-8395
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+When import resolution fails, local names in the file MUST still resolve.
+
+## REQ-8398
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: evaluation
+
+An analysis layer MUST NOT panic on user code, including any Java or Kotlin corpus file or stress test.
+
+## REQ-8399
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+An operation, cast, or call whose operand or argument has the error type MUST yield the error type.
+
+## REQ-8400
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a nullable value such as `String?` is assigned to a non-null type, the analyzer MUST report the violation once and treat the value as the non-null type for the rest of the analysis.
+
+## REQ-8403
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+
+When no overload is applicable, type inference MUST fall back to a candidate, continue inference with that candidate's return type, and report a precise arity, applicability, type-mismatch, or varargs diagnostic.
+
+## REQ-8407
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: evaluation
+
+Each analysis layer SHOULD report recovery quality metrics such as cascade ratio, completeness, and error classification.
+
+## REQ-8408
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A `--strict` mode of `vlie check` MUST fail on structural errors, such as HIR arena inconsistencies, so CI catches them.
+
+## REQ-8409
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When parsing fails for a region, the diagnostics pipeline MUST NOT run type checking on it.
+
+## REQ-8410
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a name is unresolved, the diagnostic SHOULD suggest the closest existing name by fuzzy match.
+
+## REQ-8411
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+When an unresolved name exists in the project or a library but is not imported, the analyzer SHOULD suggest the import.
+
+## REQ-8450
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: evaluation
+- tests: [tests/diagnostics/kotlin/16-delegation/AbstractDelegatedPropertyIsFlagged.kt]
+
+K02015 KAbstractPropertyWithInitializer MUST NOT fire on any file of the Kotlin compiler's `codegen/box` test data, which contains no intentional compiler errors.
+
+## REQ-8452
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+
+When every lambda boundary a non-local Kotlin `break` or `continue` crosses is inline-transparent, including nested anonymous-function arguments, flow analysis MUST NOT report it.
+
+## REQ-8453
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+
+An invalid non-local `break` and an invalid non-local `continue` MUST report distinct diagnostic codes.
+
+## REQ-8454
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When the completion prefix grows by typing in an unedited scope, completion SHOULD filter its last full candidate list rather than query visible names again, discarding the cached list on any edit to the file.
+
+## REQ-8458
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastPostLoopNullCheck.kt]
+
+A narrowing established before a loop MUST survive the loop when the loop body never assigns the narrowed variable, and a post-loop null check narrows regardless of unrelated assignments in the loop.
+
+## REQ-8463
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A Java type annotated `@NonNull` MUST resolve to not-null and one annotated `@Nullable` to nullable, while a Kotlin type without `?` resolves to not-null.
+
+## REQ-8465
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+
+When a source class `Dog` extends `Animal`, the subtype checker MUST report `Dog` as a subtype of `Animal`.
+
+## REQ-8466
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+Kotlin builder inference MUST infer the type parameters of a builder such as `buildList { add("x") }` or `buildMap { put(k, v) }` from the calls in the lambda body.
+
+## REQ-8467
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+Kotlin builder inference MUST solve a builder's type parameter from the expected type, as in `val xs: List<String> = buildWith { }`, even when the lambda body has no constraining calls, and fall back to the error type when neither context nor body constrains it.
+
+## REQ-8468
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+The Java class literal `Foo.class` and the Kotlin expression `Foo::class.java` MUST have type `Class<Foo>`.
+
+## REQ-8470
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+A Kotlin index assignment `base[i] = v` MUST dispatch to the receiver's `set` operator and type-check `v` against its value parameter type.
+
+## REQ-8473
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+
+The assignability check MUST accept a `List<String>` where a `List<? extends CharSequence>` is expected.
+
+## REQ-8476
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+When a constant `int` expression is assigned to a `byte`, `short`, or `char` variable, the analyzer MUST accept it if the value fits the variable's type and report a type mismatch if it does not, per JLS section 5.2.
+
+## REQ-8478
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+
+When a raw type is assigned to a parameterized type, the analyzer MUST still warn.
+
+## REQ-8480
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+In `if (x instanceof String s)`, the binding `s` MUST have type `String` and be in scope only in the then-branch.
+
+## REQ-8481
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+For a Java `var` or Kotlin `val` or `var` declaration without a written type, the server MUST return an inlay hint with the inferred type, such as `: String` for `var x = "hello"`.
+
+## REQ-8482
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+For a lambda parameter without a written type, the server MUST return an inlay hint with the inferred parameter type.
+
+## REQ-8483
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-service/tests/sweep.rs]
+
+Inlay hint display MUST be togglable through the standard LSP capability.
+
+## REQ-8484
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+Inside the lambda of `obj.let { }` or `obj.also { }`, `it` MUST have the type of `obj`, and inside `list.map { }` the element type of `list`, at every level of nested scope-function chains.
+
+## REQ-8486
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+
+A `suspend` lambda MUST remain assignable to a `suspend` functional type parameter after type-parameter substitution, which preserves the `suspend` flag on function types.
+
+## REQ-8487
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+
+The assignability check MUST NOT silently accept a non-`suspend` lambda where a `suspend` functional type is required.
+
+## REQ-8488
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+
+For a Java record such as `record Point(int x, int y)`, constructor lookup MUST find a canonical constructor whose parameters are the record components, so `new Point(1, 2)` resolves without a type mismatch.
+
+## REQ-8489
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+
+For each component of a Java record, method lookup MUST find an accessor with the component's name, no parameters, and the component's type, so `point.x()` resolves to `int`.
+
+## REQ-8490
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When hovering a JDK or library symbol whose sources JAR (or the JDK `src.zip`) is available, hover MUST show the Javadoc or KDoc extracted from that source.
+
+## REQ-8491
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Members generated by compiler plugins and annotation processors, starting with Lombok, MUST be visible to name resolution, type inference, completion, and navigation.
+
+## REQ-8492
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+A compiler-plugin extension MUST NOT mutate the CST; it augments the HIR or item tree with synthetic members marked by origin.
+
+## REQ-8495
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+
+The Kotlin analyzer MUST report unresolved references at callees, bare names, dotted qualifier segments, and member accesses, without flagging constructor properties, `it`, context parameters, top-level properties, enum entries, companion members, or matching extensions.
+
+## REQ-8496
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+
+The Kotlin analyzer MUST report wrong-kind references: an enum entry used as a type, a classifier used as a value, a nested class reached through an instance, a class used as a value without a companion object, a package name in expression position, and a callable reference to an annotation constructor.
+
+## REQ-8498
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+
+The Kotlin analyzer MUST report overload resolution ambiguity and an extension called on the wrong receiver type.
+
+## REQ-8499
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When the constraint solver cannot fix a type variable of a Kotlin generic call, the analyzer MUST report an inference error whose code distinguishes the cause (no constraining information, conflicting constraints, or an inference-derived upper bound), without flagging generic calls that do infer.
+
+## REQ-8512
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+
+A bare, receiver-less Kotlin constructor call such as `Plain()` inside a function body MUST resolve as a constructor call, same-file or cross-file, rather than be reported as an unresolved reference.
+
+## REQ-8517
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a member body of an anonymous object reassigns a local `var` of the enclosing function, smart-cast analysis SHOULD treat the variable as unstable.
+
+## REQ-8518
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Member-type resolution MUST resolve unqualified and `this`-qualified reads of members inherited from a classpath (bytecode-origin) ancestor.
+
+## REQ-8519
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-hir/tests/it/main.rs]
+
+A top-level Kotlin function declared after a class with `val` or `var` primary-constructor parameters MUST lower to a fully populated body and receive every diagnostic it would receive if the class were removed or reordered.
+
+## REQ-8525
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+A bare identifier in a `when` branch that names a singleton `object` subtype of the subject's sealed type SHOULD resolve against that sealed type, as a bare enum constant resolves against the subject's enum type.
+
+## REQ-8526
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a diagnostic pass cannot resolve a construct soundly, as on parts of the Kotlin standard library source, it MUST fail closed by emitting no diagnostic rather than panic.
+
+## REQ-8527
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-hir/tests/it/main.rs]
+
+A name in a class-level property delegate lambda, such as a constructor parameter inside `by lazy { x + 1 }`, MUST resolve against the scopes of the body that lowered the lambda.
+
+## REQ-8528
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Every name bound by a Kotlin `[x, y] ->` bracket destructuring lambda MUST resolve to its component type, never to a platform-type fallback or the error type.
+
+## REQ-8530
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: evaluation
+
+Analysis cost SHOULD NOT grow super-linearly in method-body size, so a large generated parser file does not dominate a project's analysis time.
+
+## REQ-8538
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+
+A change that adds or widens a memo MUST come with a test that mutates a Salsa input, re-queries, and compares the result with a fresh database.
+
+## REQ-8539
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-20
+- verification: evaluation
+
+The analysis pool SHOULD NOT make any benchmark project slower than a serial run.
+
+Evaluate all five check probes in `SPC-0830` at the default worker count and at `--jobs 1`. Compare analysis-phase wall time with the same build profile, cache conditions, and instrumentation settings. Report the minimum and run-to-run spread for each probe.
+
+## REQ-8540
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Two `vlie check` runs on an unchanged tree at the same worker count MUST report identical diagnostics.
+
+## REQ-8541
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+
+Analysis code MUST NOT iterate a `std::collections::HashMap` or `HashSet` seeded with `RandomState` where the order reaches output; it uses `FxHashMap` and `FxHashSet`.
+
+## REQ-8544
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- imposed: the owner's instruction of 2026-12-07 to fix every failure of the correctness pass
+- tests: [crates/vlie-testsuite/tests/layers.rs]
+
+When a lambda is an argument of a diamond class instance creation, each of its parameters MUST receive the type inferred from the created class instance.
+
+Per JLS 15.9.3, diamond type-argument inference incorporates the lambda argument; leaving a lambda parameter untyped breaks hover, completion, and every member call on that parameter.
+
+## REQ-8546
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- imposed: the owner's instruction of 2026-12-07 to fix every failure of the correctness pass
+
+A range semantic tokens request MUST return every line of a multi-line token that overlaps the requested range, including tokens that start before the range or end after it.
+
+Editors commonly request semantic tokens for only the visible viewport, so omitting tokens that cross a range boundary leaves multi-line comments or literals unhighlighted.
+
+## REQ-9888
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-analysis/src/driver/unit.rs, crates/vlie-analysis/src/driver/longest_first.rs, crates/vlie-lsp/src/delivery.rs, src/main.rs]
+
+When the analysis of one unit panics, the driver MUST report an internal-error diagnostic for the unit that panicked and keep every other unit's results.
+
+For Kotlin files and Kotlin scripts the driver reports K90001 KInternalError. For Java files it reports J90001 JInternalError.
+
+## REQ-9889
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-analysis/src/hir.rs, crates/vlie-common/src/depth.rs, crates/vlie-service/src/completion/unlowered/chain.rs, crates/vlie-analysis/src/module_graph/sites.rs]
+
+Analysis MUST NOT overflow the stack on any input, on a thread with the default stack size of the platform's Rust runtime.
+
+A stack overflow kills the process, so no error handler can contain it, and today workers need a 256 MiB stack to avoid one.
+
+## REQ-9906
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-workspace/src/bootstrap/layout.rs, crates/vlie-workspace/src/changes.rs, crates/vlie-lsp/tests/it/lifecycle/watched_files.rs, crates/vlie-workspace/tests/kotlin_compilations.rs]
+
+A source file that belongs to more than one compilation, such as a Kotlin multiplatform common source set compiled for several targets, MUST be analyzed against the dependencies of each compilation it belongs to.
+
+One file compiled twice can be correct for one target and wrong for another. A diagnostic or a definition taken from one compilation alone is then wrong for the other.
+
+## REQ-9954
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-corpus/tests/cli.rs, tests/it/smoke.rs, src/main.rs]
+
+Every thread that runs analysis, in `vlie check` and in the LSP server alike, MUST be created with a stack size set in MiB by the process's `VLIE_STACK_SIZE` environment variable, defaulting to 256 MiB when the variable is unset.
+
+`VLIE_STACK_SIZE` MUST be read once at process startup and MUST NOT be overridden by any editor setting or LSP `initializationOptions` key, because analysis threads are created before `initialize` arrives; editor plugins configure it through the process environment when launching `vlie lsp`. Any value that is not a whole number, is below 64 MiB, or exceeds 4096 MiB MUST be ignored with a warning on stderr and fall back to the 256 MiB default: a stack smaller than 64 MiB can overflow on deeply nested files before the analyzer's recursion budget triggers, while a stack larger than 4096 MiB can cause thread creation to fail at startup on the host operating system.

@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=c5d020ef49e20eca compiler.err.does.not.override.abstract@2:1 compiler.err.illegal.combination.of.modifiers@2:33
+class Foo { abstract final void f(); }
+                  // ^^^^^ J02009 abstract-final-method
+//~^^ J13008
+
+## Diagnostics
+  (count: 2)
+J13008    AbstractMethodNotImplemented         'Foo' is not abstract and does not override abstract method 'f' in 'Foo'. Implement 'f', or declare 'Foo' abstract.  2:1..2:10     "class Foo"
+J02009    JConflictingModifiers                These modifiers conflict (e.g. 'public' with 'private'). Keep only one of them.  2:22..2:27    "final"
+          reported  2:33

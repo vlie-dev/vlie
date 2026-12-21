@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "file": "src/main/java/spoon/pattern/InlinedStatementConfigurator.java",
+      "line": 92,
+      "code": "J11003"
+    },
+    {
+      "file": "src/main/java/spoon/reflect/visitor/ElementPrinterHelper.java",
+      "line": 215,
+      "code": "J10002"
+    },
+    {
+      "file": "src/test/java/spoon/test/filters/FilterTest.java",
+      "line": 1087,
+      "code": "J10002"
+    }
+  ],
+  "excluded_paths": []
+}

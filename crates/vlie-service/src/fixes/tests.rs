@@ -1,0 +1,631 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use rowan::TextSize;
+use vlie_salsa::TestDb;
+
+use super::*;
+
+#[test]
+fn conflicting_names_qualify_only_the_use_in_java_and_kotlin() {
+    let mut db = TestDb::new();
+    db.add_java("package b; public class Helper {}");
+    let java = "import a.Helper;\nclass A { Helper h; }";
+    let kotlin = "import a.Other as Helper\nclass A(val h: Helper)";
+    let local = "class Helper {}\nclass A { Helper h; }";
+    let cases = [
+        (db.add_java(java).0, DiagnosticKind::UnresolvedTypeRef, java),
+        (
+            db.add_kotlin(kotlin).0,
+            DiagnosticKind::KUnresolvedTypeRef,
+            kotlin,
+        ),
+        (
+            db.add_java(local).0,
+            DiagnosticKind::UnresolvedTypeRef,
+            local,
+        ),
+    ];
+    db.seal_workspace();
+    for (file, kind, text) in cases {
+        let diagnostic = unresolved_in(kind, text, "Helper");
+        let actions = code_actions(db.db(), file, &[diagnostic]);
+        assert_eq!(actions.len(), 1, "{text}");
+        assert_eq!(actions[0].title, "Qualify as 'b.Helper'", "{text}");
+        assert!(actions[0].preferred);
+        let tx = compute_fix(db.db(), file, &actions[0].data).unwrap();
+        let at = text.rfind("Helper").unwrap();
+        let mut expected = text.to_owned();
+        expected.insert_str(at, "b.");
+        assert_eq!(
+            crate::transaction::apply(text, &tx.file_edits[0].edits),
+            expected
+        );
+    }
+}
+
+#[test]
+fn fix_all_combines_imports_and_a_qualification() {
+    let mut db = TestDb::new();
+    db.add_java("package b; public class Helper {}");
+    db.add_java("package b; public class Single {}");
+    let text = "import a.Helper;\nimport a.Unused;\nclass A { Helper h; Single s; }";
+    let file = db.add_java(text).0;
+    db.seal_workspace();
+    let shown = [
+        unused(text, "import a.Unused;"),
+        unresolved_in(DiagnosticKind::UnresolvedTypeRef, text, "Helper"),
+        unresolved_in(DiagnosticKind::UnresolvedTypeRef, text, "Single"),
+    ];
+    assert_eq!(
+        source_action(&db, file, &shown, ActionKind::FixAll).unwrap(),
+        "import a.Helper;\nimport b.Single;\nclass A { b.Helper h; Single s; }"
+    );
+}
+
+#[test]
+fn fix_all_keeps_the_first_overlapping_qualification_and_rejects_stale_ranges() {
+    let text = "class A { Helper h; }";
+    let (db, file) = TestDb::single_java(text);
+    let qualify = |name: &str| FixData::QualifyName {
+        fqn: name.into(),
+        start: 10,
+        end: 16,
+    };
+    let batch = FixData::FixAll {
+        fixes: vec![qualify("b.Helper"), qualify("c.Helper")],
+    };
+    let tx = compute_fix(db.db(), file, &batch).unwrap();
+    assert_eq!(
+        crate::transaction::apply(text, &tx.file_edits[0].edits),
+        "class A { b.Helper h; }"
+    );
+    assert_eq!(
+        compute_fix(db.db(), file, &qualify("b.Other")),
+        Err(TransactionError::StaleContent(file.file_id(db.db())))
+    );
+}
+
+fn unresolved(name: &str, at: u32) -> Diagnostic {
+    Diagnostic::with_args(
+        DiagnosticKind::UnresolvedTypeRef,
+        TextRange::at(TextSize::from(at), TextSize::of(name)),
+        [SmolStr::new(name)],
+    )
+}
+
+fn unresolved_in(kind: DiagnosticKind, text: &str, name: &str) -> Diagnostic {
+    let at = text.rfind(name).unwrap();
+    Diagnostic::with_args(
+        kind,
+        TextRange::at(TextSize::from(at as u32), TextSize::of(name)),
+        [SmolStr::new(name)],
+    )
+}
+
+fn unused(text: &str, statement: &str) -> Diagnostic {
+    let start = text.find(statement).unwrap();
+    Diagnostic::with_args(
+        DiagnosticKind::UnusedImport,
+        TextRange::at(TextSize::from(start as u32), TextSize::of(statement)),
+        [SmolStr::new(statement)],
+    )
+}
+
+/// The quick fixes `diagnostics` offer.
+fn code_actions(db: &dyn Db, file: SourceFile, diagnostics: &[Diagnostic]) -> Vec<CodeAction> {
+    super::code_actions(db, file, None, diagnostics, &[], &|kind| {
+        kind == ActionKind::QuickFix
+    })
+}
+
+/// The source action of `kind` over `shown`, applied to `text`.
+fn source_action(
+    db: &TestDb,
+    file: SourceFile,
+    shown: &[Diagnostic],
+    kind: ActionKind,
+) -> Option<String> {
+    let actions = super::code_actions(db.db(), file, None, &[], shown, &|k| k == kind);
+    let action = actions.first()?;
+    assert_eq!(action.kind, kind);
+    let fix = compute_fix(db.db(), file, &action.data).unwrap();
+    Some(crate::transaction::apply(
+        file.content(db.db()),
+        &fix.file_edits[0].edits,
+    ))
+}
+
+/// REQ-9933: a lone candidate is preferred and one of two isn't.
+#[test]
+fn only_a_sole_fix_is_preferred() {
+    let mut db = TestDb::new();
+    db.add_java("package p.one;\npublic class Helper {}");
+    db.add_java("package p.two;\npublic class Helper {}");
+    db.add_java("package p.one;\npublic class Single {}");
+    let user = "package q;\nclass User { Helper h; Single s; }";
+    let (file, _) = db.add_java(user);
+    db.seal_workspace();
+    let diagnostics = [
+        unresolved_in(DiagnosticKind::UnresolvedTypeRef, user, "Helper"),
+        unresolved_in(DiagnosticKind::UnresolvedTypeRef, user, "Single"),
+    ];
+    let actions = code_actions(db.db(), file, &diagnostics);
+    let preferred: Vec<(&str, bool)> = actions
+        .iter()
+        .map(|a| (a.title.as_str(), a.preferred))
+        .collect();
+    assert_eq!(
+        preferred,
+        [
+            ("Import 'p.one.Helper'", false),
+            ("Import 'p.two.Helper'", false),
+            ("Import 'p.one.Single'", true),
+        ]
+    );
+}
+
+/// REQ-9931: organize imports removes the unused, orders the rest, and
+/// isn't offered for an organized block, in Java and Kotlin.
+#[test]
+fn organize_imports_is_a_source_action_in_java_and_kotlin() {
+    let text = "package q;\nimport java.util.Map;\nimport java.util.List;\nimport java.io.File;\nclass A { Map<String, String> m; List<String> l; }\n";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_java(text);
+    db.seal_workspace();
+    let shown = [unused(text, "import java.io.File;")];
+    let after = source_action(&db, file, &shown, ActionKind::OrganizeImports).unwrap();
+    assert_eq!(
+        after,
+        "package q;\nimport java.util.List;\nimport java.util.Map;\nclass A { Map<String, String> m; List<String> l; }\n"
+    );
+    let mut db = TestDb::new();
+    let (file, _) = db.add_java(&after);
+    db.seal_workspace();
+    assert_eq!(
+        source_action(&db, file, &[], ActionKind::OrganizeImports),
+        None
+    );
+
+    let text = "package k\nimport b.B\nimport a.A\nimport b.B\nclass K\n";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_kotlin(text);
+    db.seal_workspace();
+    let after = source_action(&db, file, &[], ActionKind::OrganizeImports).unwrap();
+    assert_eq!(after, "package k\nimport a.A\nimport b.B\nclass K\n");
+}
+
+/// REQ-9932: fix-all removes the unused import and adds only the
+/// one-candidate import, in one edit, in Java and Kotlin.
+#[test]
+fn fix_all_applies_only_the_fixes_that_need_no_choice() {
+    let mut db = TestDb::new();
+    db.add_java("package p.one;\npublic class Helper {}");
+    db.add_java("package p.two;\npublic class Helper {}");
+    db.add_java("package p.one;\npublic class Single {}");
+    let text = "package q;\nimport java.io.File;\nclass User { Helper h; Single s; }";
+    let (file, _) = db.add_java(text);
+    let kt = "package k\nimport java.io.File\nclass K(val h: Helper, val s: Single)";
+    let (kotlin, _) = db.add_kotlin(kt);
+    db.seal_workspace();
+    let shown = [
+        unused(text, "import java.io.File;"),
+        unresolved_in(DiagnosticKind::UnresolvedTypeRef, text, "Helper"),
+        unresolved_in(DiagnosticKind::UnresolvedTypeRef, text, "Single"),
+    ];
+    let after = source_action(&db, file, &shown, ActionKind::FixAll).unwrap();
+    assert_eq!(
+        after,
+        "package q;\nimport p.one.Single;\nclass User { Helper h; Single s; }"
+    );
+    let shown = [
+        unresolved_in(DiagnosticKind::KUnresolvedTypeRef, kt, "Helper"),
+        unresolved_in(DiagnosticKind::KUnresolvedTypeRef, kt, "Single"),
+    ];
+    let after = source_action(&db, kotlin, &shown, ActionKind::FixAll).unwrap();
+    assert_eq!(
+        after,
+        "package k\nimport java.io.File\nimport p.one.Single\nclass K(val h: Helper, val s: Single)"
+    );
+    assert_eq!(
+        source_action(&db, kotlin, &shown[..1], ActionKind::FixAll),
+        None
+    );
+}
+
+/// JLS 6.6.1: a library class the file can't name is no candidate, a
+/// package-private JDK class for any file and a type only
+/// `.kotlin_builtins` declares for a Java one. Skipped on a machine
+/// without a JDK and the Kotlin standard library.
+#[test]
+fn only_a_class_the_file_can_name_is_an_import_candidate() {
+    let (Some(image), Some(stdlib)) = (
+        vlie_stubs::detect_jdk().path().map(|p| p.to_path_buf()),
+        vlie_stubs::detect_kotlin_stdlib(),
+    ) else {
+        return;
+    };
+    let mut db = TestDb::new();
+    let (java, _) = db.add_file_at("src/p/A.java", "package p;\nclass A {}", Language::Java);
+    let (kotlin, _) = db.add_file_at("src/p/K.kt", "package p\nclass K", Language::Kotlin);
+    let jars: std::sync::Arc<[vlie_salsa::JarEntry]> = std::sync::Arc::from(vec![
+        vlie_salsa::JarEntry::new(image, [3u8; 16]),
+        vlie_salsa::JarEntry::new(stdlib, [4u8; 16]),
+    ]);
+    let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
+    db.db_mut().set_classpath(classpath);
+    db.seal_workspace();
+    assert_eq!(
+        import_candidates(db.db(), java, "ArrayPrefixHelpers"),
+        Vec::<SmolStr>::new()
+    );
+    let lists = import_candidates(db.db(), java, "List");
+    assert!(lists.iter().any(|f| f == "java.util.List"), "{lists:?}");
+    assert!(
+        !lists.iter().any(|f| f == "kotlin.collections.List"),
+        "{lists:?}"
+    );
+    let lists = import_candidates(db.db(), kotlin, "List");
+    assert!(
+        lists.iter().any(|f| f == "kotlin.collections.List"),
+        "{lists:?}"
+    );
+}
+
+/// REQ-8770: an unresolved qualifier is an unresolved name too, so
+/// `Helper.one()` offers `Helper`'s import, and a dotted qualifier, a
+/// package path, offers none.
+#[test]
+fn an_unresolved_qualifier_offers_its_imports() {
+    let mut db = TestDb::new();
+    db.add_java("package p;\npublic class Helper { public static void one() {} }");
+    let user = "package q;\nclass User { void f() { Helper.one(); } }";
+    let (file, _) = db.add_java(user);
+    db.seal_workspace();
+    let shown = [unresolved_in(
+        DiagnosticKind::UnresolvedQualifierSegment,
+        user,
+        "Helper",
+    )];
+    let titles: Vec<String> = code_actions(db.db(), file, &shown)
+        .into_iter()
+        .map(|a| a.title)
+        .collect();
+    assert_eq!(titles, ["Import 'p.Helper'"]);
+    let dotted = [Diagnostic::with_args(
+        DiagnosticKind::UnresolvedQualifierSegment,
+        shown[0].range,
+        [SmolStr::new("p.Helper")],
+    )];
+    assert!(code_actions(db.db(), file, &dotted).is_empty());
+}
+
+/// REQ-8770, REQ-1465: an unresolved type name offers one import per
+/// candidate, and resolving one inserts its import.
+#[test]
+fn an_unresolved_type_offers_its_imports() {
+    let mut db = TestDb::new();
+    db.add_java("package p.one;\npublic class Helper {}");
+    db.add_java("package p.two;\npublic class Helper {}");
+    let user = "package q;\nimport java.io.File;\nclass User { Helper h; }";
+    let (file, _) = db.add_java(user);
+    db.seal_workspace();
+    let actions = code_actions(db.db(), file, &[unresolved("Helper", 40)]);
+    let titles: Vec<&str> = actions.iter().map(|a| a.title.as_str()).collect();
+    assert_eq!(titles, ["Import 'p.one.Helper'", "Import 'p.two.Helper'"]);
+    assert!(actions.iter().all(|a| a.diagnostic == Some(0)));
+    let fix = compute_fix(db.db(), file, &actions[0].data).unwrap();
+    assert_eq!(
+        fix.file_edits[0].edits[0].new_text,
+        "\nimport p.one.Helper;"
+    );
+}
+
+/// RES-1078 F9: an accessible member type is an import candidate under
+/// its qualified name, beside a top-level type of the same simple name,
+/// and a private one isn't (REQ-9334).
+#[test]
+fn a_member_type_is_an_import_candidate() {
+    let mut db = TestDb::new();
+    db.add_java(
+        "package a;\npublic class JsonFormat {\n  public enum Feature { X }\n  \
+         private static class Hidden {}\n}",
+    );
+    db.add_java("package g;\npublic class Feature {}");
+    let (file, _) = db.add_java("package q;\nclass User { Feature f; Hidden h; }");
+    db.seal_workspace();
+    assert_eq!(
+        import_candidates(db.db(), file, "Feature"),
+        ["a.JsonFormat.Feature", "g.Feature"]
+    );
+    assert_eq!(
+        import_candidates(db.db(), file, "Hidden"),
+        Vec::<SmolStr>::new()
+    );
+}
+
+/// REQ-9334 on the classpath: `Entry` offers `java.util.Map.Entry`.
+/// Skipped on a machine without a JDK.
+#[test]
+fn a_library_member_type_is_an_import_candidate() {
+    let Some(image) = vlie_stubs::detect_jdk().path().map(|p| p.to_path_buf()) else {
+        return;
+    };
+    let mut db = TestDb::new();
+    let (file, _) = db.add_file_at("src/p/A.java", "package p;\nclass A {}", Language::Java);
+    let jars: std::sync::Arc<[vlie_salsa::JarEntry]> =
+        std::sync::Arc::from(vec![vlie_salsa::JarEntry::new(image, [3u8; 16])]);
+    let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
+    db.db_mut().set_classpath(classpath);
+    db.seal_workspace();
+    let entries = import_candidates(db.db(), file, "Entry");
+    assert!(
+        entries.iter().any(|f| f == "java.util.Map.Entry"),
+        "{entries:?}"
+    );
+}
+
+/// A minimal public class file named `internal`, such as `a/B`, that
+/// extends `java/lang/Object` and declares nothing (JVMS 4.1).
+fn public_class_bytes(internal: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&0xCAFE_BABEu32.to_be_bytes());
+    bytes.extend_from_slice(&[0, 0, 0, 52]);
+    bytes.extend_from_slice(&5u16.to_be_bytes());
+    for (index, name) in [(1u16, internal), (3, "java/lang/Object")] {
+        bytes.push(1);
+        bytes.extend_from_slice(&(name.len() as u16).to_be_bytes());
+        bytes.extend_from_slice(name.as_bytes());
+        bytes.push(7);
+        bytes.extend_from_slice(&index.to_be_bytes());
+    }
+    // ACC_PUBLIC | ACC_SUPER, this class #2, superclass #4, and no
+    // interfaces, fields, methods or attributes.
+    for word in [0x0021u16, 2, 4, 0, 0, 0, 0] {
+        bytes.extend_from_slice(&word.to_be_bytes());
+    }
+    bytes
+}
+
+/// RES-1078 F9: the import fix offers only types the file's own
+/// compilation reads, so neither a library class on the test classpath
+/// nor a test source class is a candidate in main code, and both are in
+/// test code (REQ-9336).
+#[test]
+fn import_candidates_follow_the_files_compilation() {
+    use std::collections::BTreeMap;
+    use std::io::Write;
+
+    use vlie_salsa::{Compilation, CompilationId};
+
+    let dir = tempfile::tempdir().unwrap();
+    let jar = dir.path().join("hamcrest.jar");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
+    zip.start_file(
+        "org/hamcrest/internal/ArrayIterator.class",
+        zip::write::SimpleFileOptions::default(),
+    )
+    .unwrap();
+    zip.write_all(&public_class_bytes("org/hamcrest/internal/ArrayIterator"))
+        .unwrap();
+    zip.finish().unwrap();
+
+    let mut db = TestDb::new();
+    let jars: std::sync::Arc<[vlie_salsa::JarEntry]> =
+        std::sync::Arc::from(vec![vlie_salsa::JarEntry::new(
+            jar.clone(),
+            *vlie_common::ContentHash::of_file(&jar).unwrap().as_bytes(),
+        )]);
+    let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
+    db.db_mut().set_classpath(classpath);
+    let (main, main_id) = db.add_java("package m;\nclass Main {}");
+    let (_, fixture_id) = db.add_java("package t;\npublic class Fixture {}");
+    let (test, test_id) = db.add_java("package u;\nclass MainTest {}");
+    db.seal_workspace();
+    let id = |name: &str| CompilationId {
+        module: ":m".into(),
+        name: name.into(),
+    };
+    let compilation = |archives: Vec<std::path::PathBuf>, depends_on| Compilation {
+        archives: Some(std::sync::Arc::from(archives)),
+        depends_on,
+        platform: None,
+        patches: Default::default(),
+        ..Default::default()
+    };
+    let by_file = BTreeMap::from([
+        (main_id, id("main")),
+        (fixture_id, id("test")),
+        (test_id, id("test")),
+    ]);
+    let compilations = BTreeMap::from([
+        (id("main"), compilation(Vec::new(), Vec::new())),
+        (id("test"), compilation(vec![jar], vec![id("main")])),
+    ]);
+    let input = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
+    db.db_mut().set_file_compilations(input);
+
+    for name in ["ArrayIterator", "Fixture"] {
+        assert_eq!(
+            import_candidates(db.db(), main, name),
+            Vec::<SmolStr>::new(),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        import_candidates(db.db(), test, "ArrayIterator"),
+        ["org.hamcrest.internal.ArrayIterator"]
+    );
+    assert_eq!(import_candidates(db.db(), test, "Fixture"), ["t.Fixture"]);
+}
+
+/// A provider that panics while offering.
+struct Panicking;
+
+impl FixProvider for Panicking {
+    fn codes(&self) -> &'static [DiagnosticKind] {
+        &[DiagnosticKind::UnresolvedTypeRef]
+    }
+
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Java]
+    }
+
+    fn offer(&self, _: &dyn Db, _: SourceFile, _: &Diagnostic) -> Vec<(String, FixData)> {
+        panic!("a broken provider")
+    }
+
+    fn compute(
+        &self,
+        _: &dyn Db,
+        _: SourceFile,
+        _: &FixData,
+    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
+        None
+    }
+}
+
+/// A refactoring that offers one action for any range.
+struct Refactoring;
+
+impl FixProvider for Refactoring {
+    fn kind(&self) -> ActionKind {
+        ActionKind::Extract
+    }
+
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Java, Language::Kotlin]
+    }
+
+    fn offer_range(&self, _: &dyn Db, _: SourceFile, _: TextRange) -> Vec<(String, FixData)> {
+        vec![(
+            "Extract".to_owned(),
+            FixData::OrganizeImports { remove: Vec::new() },
+        )]
+    }
+
+    fn compute(
+        &self,
+        _: &dyn Db,
+        _: SourceFile,
+        _: &FixData,
+    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
+        None
+    }
+}
+
+/// A refactoring offers for the requested range, after the fixes and
+/// source actions, and for no request without a range, in Java and
+/// Kotlin.
+#[test]
+fn a_refactoring_offers_for_the_requested_range() {
+    let mut db = TestDb::new();
+    let java = db.add_java("class A {}").0;
+    let kotlin = db.add_kotlin("class A").0;
+    db.seal_workspace();
+    let registry: &[&dyn FixProvider] = &[&Refactoring, &OrganizeImports];
+    for file in [java, kotlin] {
+        let at = Some(TextRange::empty(TextSize::from(0)));
+        let offered = |range| {
+            actions_of(registry, db.db(), file, range, &[], &[], &|_| true)
+                .into_iter()
+                .map(|a| (a.title, a.kind))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(offered(at), [("Extract".to_owned(), ActionKind::Extract)]);
+        assert!(offered(None).is_empty());
+        assert!(ActionKind::Extract.is_refactoring());
+        assert!(!ActionKind::FixAll.is_refactoring());
+    }
+}
+
+/// The registered kinds are the registry's, once each, so a provider of
+/// a new kind registers it.
+#[test]
+fn the_offered_kinds_are_the_registrys() {
+    assert_eq!(
+        offered_kinds(),
+        [
+            ActionKind::QuickFix,
+            ActionKind::OrganizeImports,
+            ActionKind::FixAll,
+            ActionKind::Rewrite,
+        ]
+    );
+    assert_eq!(
+        FixData::FixAll { fixes: Vec::new() }.kind(),
+        ActionKind::FixAll
+    );
+}
+
+/// REQ-1460: a provider that panics is skipped, and the others still
+/// offer their actions.
+#[test]
+fn a_panicking_provider_is_skipped() {
+    let mut db = TestDb::new();
+    db.add_java("package p;\npublic class Helper {}");
+    let user = "package q;\nclass User { Helper h; }";
+    let (file, _) = db.add_java(user);
+    db.seal_workspace();
+    let at = user.find("Helper").unwrap() as u32;
+    let registry: &[&dyn FixProvider] = &[&Panicking, &AddImport];
+    let actions = actions_of(
+        registry,
+        db.db(),
+        file,
+        None,
+        &[unresolved("Helper", at)],
+        &[],
+        &|_| true,
+    );
+    let titles: Vec<&str> = actions.iter().map(|a| a.title.as_str()).collect();
+    assert_eq!(titles, ["Import 'p.Helper'"]);
+}
+
+/// REQ-9930: a provider offers only in the languages it serves, so the
+/// Java-only remove-import offers nothing for a Kotlin file.
+#[test]
+fn a_provider_offers_only_in_its_languages() {
+    let text = "package p\nimport java.util.List\nclass A";
+    let (db, file) = TestDb::single_kotlin(text);
+    let unused = Diagnostic::with_args(
+        DiagnosticKind::UnusedImport,
+        TextRange::at(TextSize::from(10), TextSize::of("import java.util.List")),
+        [SmolStr::new("java.util.List")],
+    );
+    assert!(code_actions(db.db(), file, &[unused]).is_empty());
+}
+
+/// REQ-8771: removing an unused import deletes its line and leaves no
+/// blank line in the import block.
+#[test]
+fn an_unused_import_is_removed_with_its_line() {
+    let text =
+        "import java.util.List;\nimport java.util.Map;\nclass A { Map<String, String> m; }\n";
+    let start = text.find("import java.util.List").unwrap();
+    let end = start + "import java.util.List;".len();
+    let mut db = TestDb::new();
+    let (file, _) = db.add_java(text);
+    db.seal_workspace();
+    let diagnostic = Diagnostic::with_args(
+        DiagnosticKind::UnusedImport,
+        TextRange::new(TextSize::from(start as u32), TextSize::from(end as u32)),
+        [SmolStr::new("java.util.List")],
+    );
+    let actions = code_actions(db.db(), file, &[diagnostic]);
+    assert_eq!(actions[0].title, "Remove unused import 'java.util.List'");
+    let fix = compute_fix(db.db(), file, &actions[0].data).unwrap();
+    let after = crate::transaction::apply(text, &fix.file_edits[0].edits);
+    assert_eq!(
+        after,
+        "import java.util.Map;\nclass A { Map<String, String> m; }\n"
+    );
+}
+
+#[test]
+fn a_lower_case_name_offers_no_import() {
+    let mut db = TestDb::new();
+    let (file, _) = db.add_java("class A { int f() { return value; } }");
+    db.seal_workspace();
+    assert!(code_actions(db.db(), file, &[unresolved("value", 27)]).is_empty());
+}

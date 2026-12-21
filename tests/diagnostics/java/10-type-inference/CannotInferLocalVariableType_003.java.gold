@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=4068c87f1fa11a03 compiler.err.cant.infer.local.var.type(compiler.misc.local.array.missing.target,-)@2:26
+class T { void f() { var z = {}; } }
+                  // ^^^^^ J10004 array-initializer
+
+## Diagnostics
+  (count: 1)
+J10004    CannotInferLocalVariableType         Cannot infer the type of this local variable from its initializer. Give it an explicit type.  2:22..2:32    "var z = {}"

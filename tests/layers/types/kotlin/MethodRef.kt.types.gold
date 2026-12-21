@@ -1,0 +1,20 @@
+## Source
+fun isEven(x: Int): Boolean = x % 2 == 0
+
+fun filter(xs: List<Int>): List<Int> {
+    return xs.filter(::isEven)
+}
+
+## Inference: isEven
+  29..31      " x"                  Path                Int
+  33..35      " 2"                  Literal             Int
+  29..35      " x % 2"              BinaryOp            Int
+  38..40      " 0"                  Literal             Int
+  29..40      " x % 2 == 0"         BinaryOp            Boolean
+
+## Inference: filter
+  91..94      " xs"                 Path                List<Int>
+  102..110    "::isEven"            MethodRef           Object
+  91..111     " xs.filter(::isEven)"  Call                List<Int>
+  80..111     ""                    Return              Nothing
+  78..113     " {"                  Block               Nothing

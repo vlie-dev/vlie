@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=71238af18b1f19cc compiler.err.illegal.char.for.encoding@3:18
+class IllegalCharForEncoding {
+    String s = "a�b";
+//               ^ J00033 invalid-byte-in-string
+}
+
+## Diagnostics
+  (count: 1)
+J00033    IllegalCharForEncoding               The bytes FF don't encode a character in UTF-8, so the file reads U+FFFD here. Save the file as UTF-8, or compile it with the encoding it is written in.  3:18..3:19    "�"

@@ -1,0 +1,7 @@
+## Source
+import foo.bar.Baz
+//~^ K03001
+
+## Diagnostics
+  (count: 1)
+K03001    KUnresolvedImport                    Unresolved import 'foo.bar.Baz': the target is not on the classpath or in the project. Check the spelling, add the dependency, or remove the import.  1:1..1:19     "import foo.bar.Baz"

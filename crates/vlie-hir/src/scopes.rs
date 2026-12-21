@@ -1,0 +1,270 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Scope data structures for function-level name resolution.
+//!
+//! Defined here in `vlie-hir` (where they are built by the lowering pass) and
+//! re-exported by `vlie-resolve` so that resolution consumers have a single
+//! dependency. This placement avoids a circular crate dependency:
+//! `vlie-hir` ← `vlie-resolve`, not the other way around.
+
+use la_arena::Arena;
+use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
+use smol_str::SmolStr;
+use vlie_salsa::TypeId;
+
+use crate::scope_index::ScopeIndex;
+use crate::{Binding, BindingId, ExprId, StmtId};
+
+/// Index into the `BodyScopes::scopes` arena.
+pub type ScopeIdx<'db> = la_arena::Idx<ScopeData<'db>>;
+
+#[derive(Clone, PartialEq, Eq)]
+/// Scope tree for a single function body.
+///
+/// Built during HIR lowering; returned inside `BodyWithSourceMap`.
+/// Maps every `ExprId` and `StmtId` to the innermost scope that encloses it.
+///
+/// Scope indices are relative to this arena. Callers must supply indices from
+/// this body. The same numeric index can name a different scope in another body.
+///
+/// The tree is indexed by binding name when it is built, by
+/// [`BodyScopes::new`] or [`BodyScopes::without_bindings_of`], so
+/// [`BodyScopes::bindings_named`] answers in time independent of the tree's
+/// depth. The tree is read-only once built: a changed tree is a new one
+/// built through those constructors, which index it again.
+pub struct BodyScopes<'db> {
+    /// Arena holding all scope nodes.
+    pub scopes: Arena<ScopeData<'db>>,
+    /// Maps each expression to the scope in which it appears.
+    pub expr_scopes: FxHashMap<ExprId<'db>, ScopeIdx<'db>>,
+    /// Maps each statement to the scope in which it appears.
+    pub stmt_scopes: FxHashMap<StmtId<'db>, ScopeIdx<'db>>,
+    /// The root (function) scope — always `ScopeKind::Function`.
+    pub root: ScopeIdx<'db>,
+    /// `scopes` indexed by binding name.
+    index: ScopeIndex<'db>,
+}
+
+impl<'db> BodyScopes<'db> {
+    /// The scopes that are `scope` or enclose it and declare a binding
+    /// named `name`, nearest first, each with the binding of that name it
+    /// declares last, which shadows an earlier one in the same scope. This
+    /// is the walk from `scope` to the root that keeps the scopes declaring
+    /// `name`, answered from the name's declarations alone. An out-of-bounds
+    /// index yields nothing.
+    pub fn bindings_named(
+        &self,
+        scope: ScopeIdx<'db>,
+        name: &str,
+    ) -> impl Iterator<Item = (ScopeIdx<'db>, BindingId<'db>)> + '_ {
+        self.index.bindings_named(scope, name)
+    }
+
+    /// The scopes that are `scope` or enclose it and hold implicit
+    /// receivers, nearest first.
+    pub fn receiver_scopes(
+        &self,
+        scope: ScopeIdx<'db>,
+    ) -> impl Iterator<Item = ScopeIdx<'db>> + '_ {
+        self.index.receiver_scopes(scope)
+    }
+
+    /// The scope at this arena index, or `None` if it is out of bounds.
+    pub fn get(&self, scope: ScopeIdx<'db>) -> Option<&ScopeData<'db>> {
+        let in_arena = (u32::from(scope.into_raw()) as usize) < self.scopes.len();
+        in_arena.then(|| &self.scopes[scope])
+    }
+
+    /// Whether `outer` is `scope` or one of the scopes enclosing it.
+    pub fn encloses(&self, outer: ScopeIdx<'db>, scope: ScopeIdx<'db>) -> bool {
+        self.index.encloses(outer, scope)
+    }
+
+    /// This tree with the bindings of each scope of `emptied` removed, as
+    /// name resolution reads a tree some of whose scopes are out of force.
+    /// `bindings` is the arena the tree's bindings index.
+    pub fn without_bindings_of(
+        &self,
+        emptied: &[ScopeIdx<'db>],
+        bindings: &Arena<Binding<'db>>,
+    ) -> Self {
+        let mut scopes = self.scopes.clone();
+        for &scope in emptied {
+            if self.get(scope).is_some() {
+                scopes[scope].bindings.clear();
+            }
+        }
+        Self::new(
+            scopes,
+            self.expr_scopes.clone(),
+            self.stmt_scopes.clone(),
+            self.root,
+            bindings,
+        )
+    }
+
+    /// Whether `binding` is a resource a Java try-with-resources statement
+    /// declares in its header (JLS 14.20.3).
+    pub fn is_try_resource(&self, binding: BindingId<'db>) -> bool {
+        self.scopes
+            .iter()
+            .any(|(_, s)| s.kind == ScopeKind::TryResource && s.bindings.contains(&binding))
+    }
+
+    /// The scope tree of `scopes`, rooted at `root`, whose bindings
+    /// `bindings` holds, indexed by binding name.
+    pub fn new(
+        scopes: Arena<ScopeData<'db>>,
+        expr_scopes: FxHashMap<ExprId<'db>, ScopeIdx<'db>>,
+        stmt_scopes: FxHashMap<StmtId<'db>, ScopeIdx<'db>>,
+        root: ScopeIdx<'db>,
+        bindings: &Arena<Binding<'db>>,
+    ) -> Self {
+        let index = ScopeIndex::new(&scopes, bindings);
+        Self {
+            scopes,
+            expr_scopes,
+            stmt_scopes,
+            root,
+            index,
+        }
+    }
+
+    /// An empty scope tree — used for bodies that could not be lowered.
+    pub fn empty() -> Self {
+        let mut scopes: Arena<ScopeData<'db>> = Arena::new();
+        let root = scopes.alloc(ScopeData {
+            parent: None,
+            kind: ScopeKind::Function,
+            bindings: SmallVec::new(),
+            implicit_receivers: SmallVec::new(),
+            introduced_by: None,
+        });
+        Self::new(
+            scopes,
+            FxHashMap::default(),
+            FxHashMap::default(),
+            root,
+            &Arena::new(),
+        )
+    }
+}
+
+/// One scope node in the scope tree.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ScopeData<'db> {
+    /// Enclosing scope, or `None` for the root `Function` scope.
+    pub parent: Option<ScopeIdx<'db>>,
+    /// What kind of syntactic construct created this scope.
+    pub kind: ScopeKind,
+    /// Bindings introduced directly in this scope.
+    pub bindings: SmallVec<[BindingId<'db>; 4]>,
+    /// Kotlin implicit receivers active at this scope boundary.
+    pub implicit_receivers: SmallVec<[ImplicitReceiver<'db>; 2]>,
+    /// For a Java `Pattern` scope opened after a statement, the JLS 6.3.2
+    /// rule that decides whether the statement introduces the scope's
+    /// bindings into the rest of its block. `None` for a scope that is
+    /// always in force.
+    pub introduced_by: Option<PatternIntroduction<'db>>,
+}
+
+/// When a Java statement introduces pattern variables into the statements
+/// after it (JLS 6.3.2). The rule reads whether statements can complete
+/// normally (JLS 14.22), which takes constant expressions and so name
+/// resolution, so lowering records the rule and `vlie-resolve` decides it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatternIntroduction<'db> {
+    /// The rule of the statement itself.
+    pub rule: IntroductionRule<'db>,
+    /// The labeled statements wrapping it, innermost first: a labeled
+    /// statement introduces what its statement does only when no reachable
+    /// `break` targets it (JLS 6.3.2.7).
+    pub labeled: SmallVec<[ExprId<'db>; 1]>,
+}
+
+/// The statement-specific half of a [`PatternIntroduction`].
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum IntroductionRule<'db> {
+    /// An `if` (JLS 6.3.2.2): in force when `abrupt` can't complete normally
+    /// and `normal`, the other branch if there is one, can.
+    If {
+        /// The branch that must not complete normally.
+        abrupt: ExprId<'db>,
+        /// The branch that must complete normally, absent for an `if`
+        /// without `else`.
+        normal: Option<ExprId<'db>>,
+    },
+    /// A `while`, `do` or basic `for` loop (JLS 6.3.2.3 to 6.3.2.5): in
+    /// force when no reachable `break` targets the loop.
+    Loop(ExprId<'db>),
+}
+
+/// The syntactic construct that opened a scope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ScopeKind {
+    /// Top-level function or constructor scope (parameters live here).
+    Function,
+    /// `{ }` block: Java block statement, Kotlin block body, anonymous init block.
+    Block,
+    /// The rest of a Java block or switch block after a local variable
+    /// declaration, where the local is in scope (JLS 6.3). It is no block of
+    /// its own: a pattern variable declared in it beside a case label's or a
+    /// condition's of its name is javac's `match.binding.exists`, not
+    /// `already.defined`.
+    Declaration,
+    /// Java/Kotlin `for`-loop iteration variable scope.
+    For,
+    /// Kotlin lambda literal — may introduce an implicit `it` binding.
+    Lambda,
+    /// Kotlin `when` expression — the subject binding (if any) lives here.
+    When,
+    /// `catch` clause — the caught-exception binding lives here.
+    Catch,
+    /// Java `try`-with-resources — resource bindings live here.
+    TryResource,
+    /// Java pattern variable scope (JLS 6.3.1, 6.3.2): the bindings an
+    /// operand, a branch, a loop body or the rest of a block sees. A
+    /// pattern's own bindings are declared in one too, so no enclosing
+    /// scope holds them until a rule puts them there.
+    Pattern,
+}
+
+/// A Kotlin implicit `this` receiver registered on a scope boundary.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImplicitReceiver<'db> {
+    /// The type of the receiver.
+    pub type_id: TypeId<'db>,
+    /// The `this@Label` label, if the receiver is labeled.
+    pub label: Option<SmolStr>,
+    /// Whether this is a dispatch receiver or extension receiver.
+    pub kind: ImplicitReceiverKind,
+}
+
+/// Discriminates dispatch vs. extension implicit receivers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ImplicitReceiverKind {
+    /// `this` inside a class body or dispatch lambda.
+    Dispatch,
+    /// `this` for extension functions or extension lambdas.
+    Extension,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_body_scopes_has_function_root() {
+        let scopes: BodyScopes<'_> = BodyScopes::empty();
+        assert_eq!(scopes.scopes[scopes.root].kind, ScopeKind::Function);
+        assert!(scopes.scopes[scopes.root].parent.is_none());
+    }
+
+    #[test]
+    fn scope_kind_eq() {
+        assert_eq!(ScopeKind::Block, ScopeKind::Block);
+        assert_ne!(ScopeKind::Block, ScopeKind::Lambda);
+    }
+}

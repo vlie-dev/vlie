@@ -1,0 +1,11 @@
+## Source
+fun c(cond: Boolean) {
+    loop@ while (cond) {
+        val g = { return@loop }
+                     // ^^^^^ K19006
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K19006    KNotAFunctionLabel                   This label names a loop, not a function, so it cannot be a 'return' target. Use a plain 'return', or label a function literal instead.  3:25..3:30    "@loop"

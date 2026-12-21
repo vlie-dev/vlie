@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+val counter: Int = 0
+
+fun read(): Int = counter
+
+## Diagnostics
+  (count: 0)

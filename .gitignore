@@ -1,0 +1,37 @@
+# Build
+/target/
+**/*.rs.bk
+
+# IDE
+.idea/
+.vscode/
+*.iml
+.vs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+
+# Claude Code local settings (contains secrets)
+.claude/settings.local.json
+.claude/worktrees/
+
+# Fuzz corpus (large, generated)
+fuzz/corpus/
+fuzz/artifacts/
+
+# Upstream test cache (downloaded at test time, not committed)
+tests/.cache/
+
+# Reference tokenizer build artifacts
+tools/*/out/
+
+# Benchmark baselines (local only)
+target/criterion/
+proptest-regressions/
+
+# meow.review annotation store
+/.cache/meow-review/annotations.json

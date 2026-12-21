@@ -1,0 +1,15 @@
+## Source
+class Base
+class Other
+
+class Holder {
+    fun <U : Base> make(u: U): U = u
+    fun f(o: Other) {
+        val x: Any = make(o)
+                  // ^^^^^^^ K10005
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K10005    KInferredTypeViolatesBounds          The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound.  7:22..7:29    "make(o)"

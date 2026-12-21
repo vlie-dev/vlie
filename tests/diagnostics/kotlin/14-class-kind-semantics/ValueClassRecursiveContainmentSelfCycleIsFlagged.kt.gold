@@ -1,0 +1,8 @@
+## Source
+@JvmInline
+value class A(val a: A)
+         // ^ K14025
+
+## Diagnostics
+  (count: 1)
+K14025    KValueClassRecursiveContainment      A 'value' class cannot contain itself as its constructor-parameter type, directly or through another 'value' class. Break the cycle.  2:13..2:14    "A"

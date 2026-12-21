@@ -1,0 +1,136 @@
+## Source
+class C {
+@Override
+@SuppressWarnings("unchecked")
+public String toString() { return ""; }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "C"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+AT                           1  "@"
+IDENT                        8  "Override"
+NEWLINE                      1  "\n"
+AT                           1  "@"
+IDENT                       16  "SuppressWarnings"
+L_PAREN                      1  "("
+STRING_LITERAL              11  ""unchecked""
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+PUBLIC_KW                    6  "public"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+IDENT                        8  "toString"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+STRING_LITERAL               2  """"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+          ANNOTATION
+            NEWLINE "\n"
+            AT "@"
+            NAME_REF
+              IDENT "Override"
+          ANNOTATION
+            NEWLINE "\n"
+            AT "@"
+            NAME_REF
+              IDENT "SuppressWarnings"
+            L_PAREN "("
+            ANNOTATION_ELEM
+              LITERAL_EXPR
+                STRING_LITERAL "\"unchecked\""
+            R_PAREN ")"
+          NEWLINE "\n"
+          PUBLIC_KW "public"
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+        NAME
+          WHITESPACE " "
+          IDENT "toString"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            LITERAL_EXPR
+              WHITESPACE " "
+              STRING_LITERAL "\"\""
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (C.toString)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 77..88, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: String("") }) @Some(CstPtr { range: 84..87, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 77..88, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 75..90, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(2))
+}
+
+## Scopes (C.toString)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: C.toString
+  84..87      " \"\""               Literal             String
+  77..88      " return \"\";"       Return              Nothing
+  75..90      " { return \"\"; }"   Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

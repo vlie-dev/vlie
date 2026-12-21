@@ -1,0 +1,11 @@
+## Source
+fun f() {
+    class Local {
+        annotation class Nested
+                      // ^^^^^^ K14019
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K14019    KLocalAnnotationClass                An annotation class cannot be local. Declare 'Nested' at the top level or as a member of a class.  3:26..3:32    "Nested"

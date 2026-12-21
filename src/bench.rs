@@ -1,0 +1,441 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! `vlie bench workspace`: memory and latency on one large workspace,
+//! measured in-process (ADR-0435).
+//!
+//! Each run is a fresh child process, because peak resident memory is a
+//! high-water mark for the process and a second run in the same process would
+//! read the first one's peak. The parent re-executes the binary once per run,
+//! reads the child's one JSON line, and reports the minimum of the runs with
+//! the spread beside it.
+//!
+//! A timing run reports the four workspace numbers. A retained-memory run
+//! computes each never-evicted file query for a sample of files, one file at a
+//! time on one thread, and differences the allocator's live-byte counter
+//! around each, so the delta is what that query's memo keeps for the file. It
+//! needs the binary built with `--features alloc-stats`; without it the
+//! counter is absent and the report says so.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use rowan::{TextRange, TextSize};
+use serde::{Deserialize, Serialize};
+use vlie_common::{FileId, SyntaxKind};
+use vlie_parser::{SyntaxNode, TextEdit};
+use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_vfs::Vfs;
+
+/// The four workspace numbers of one timing run.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct WorkspaceRun {
+    /// Source files indexed.
+    pub files: usize,
+    /// Time from an empty database until the workspace type index is built.
+    /// A persisted type entry leaves its file's item tree unloaded.
+    pub fully_parsed: Duration,
+    /// Peak resident memory once the workspace is indexed, in bytes.
+    pub peak_rss_after_indexing: Option<u64>,
+    /// Resident memory once the workspace is indexed, with every file closed,
+    /// in bytes.
+    pub rss_after_indexing: Option<u64>,
+    /// Peak resident memory once the cold run's content indexes are written
+    /// to the store too, in bytes: the high-water mark of a first start.
+    pub peak_rss_after_persisting: Option<u64>,
+    /// Resident memory once the content indexes are written, in bytes; it
+    /// counts the store's mapped pages the run touched.
+    pub rss_after_persisting: Option<u64>,
+    /// Private memory after persistence, excluding reclaimable mapped pages.
+    pub private_after_persisting: Option<u64>,
+    /// Time to re-analyze one file after an edit inside one method body, or
+    /// `None` when no file has a method body to edit.
+    pub edit_reanalysis: Option<Duration>,
+}
+
+/// Bytes one never-evicted query retains per file, over a sample.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct QueryRetained {
+    /// The query's name.
+    pub query: String,
+    /// Files sampled.
+    pub files: usize,
+    /// Mean bytes retained per file.
+    pub mean_bytes: f64,
+    /// Bytes retained per KiB of source text.
+    pub bytes_per_source_kib: f64,
+}
+
+/// What a child reports on its one line of output.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+enum ChildReport {
+    Timings(WorkspaceRun),
+    Retained { queries: Option<Vec<QueryRetained>> },
+}
+
+/// Run `runs` timing children and one retained-memory child on
+/// `project_dir`, and print the report to stderr.
+///
+/// # Errors
+///
+/// Returns `Err` when the binary can't re-execute itself or a child fails.
+pub fn run_workspace(project_dir: &Path, runs: usize, sample: usize) -> std::io::Result<()> {
+    let exe = std::env::current_exe()?;
+    let mut timings = Vec::with_capacity(runs);
+    for run in 0..runs.max(1) {
+        eprintln!("run {}/{}...", run + 1, runs.max(1));
+        match spawn_child(&exe, project_dir, "timings", sample)? {
+            ChildReport::Timings(measured) => timings.push(measured),
+            ChildReport::Retained { .. } => return Err(unexpected_child()),
+        }
+    }
+    let retained = match spawn_child(&exe, project_dir, "retained", sample)? {
+        ChildReport::Retained { queries } => queries,
+        ChildReport::Timings(_) => return Err(unexpected_child()),
+    };
+    eprint!("{}", render_report(&timings, retained.as_deref()));
+    Ok(())
+}
+
+/// Run one child measurement in this process and print its report line to
+/// stdout. `mode` is `timings` or `retained`.
+///
+/// # Errors
+///
+/// Returns `Err` for an unknown mode or a report that can't be written.
+pub fn run_child(project_dir: &Path, mode: &str, sample: usize) -> std::io::Result<()> {
+    let report = match mode {
+        "timings" => ChildReport::Timings(measure_timings(project_dir)),
+        "retained" => ChildReport::Retained {
+            queries: measure_retained(project_dir, sample),
+        },
+        other => {
+            return Err(std::io::Error::other(format!(
+                "unknown bench mode '{other}'"
+            )));
+        }
+    };
+    let line = serde_json::to_string(&report).map_err(std::io::Error::other)?;
+    println!("{line}");
+    Ok(())
+}
+
+fn spawn_child(
+    exe: &Path,
+    project_dir: &Path,
+    mode: &str,
+    sample: usize,
+) -> std::io::Result<ChildReport> {
+    let output = std::process::Command::new(exe)
+        .args(["bench", "workspace"])
+        .arg(project_dir)
+        .args(["--child", mode, "--sample", &sample.to_string()])
+        .stderr(std::process::Stdio::inherit())
+        .output()?;
+    if !output.status.success() {
+        return Err(std::io::Error::other(format!(
+            "bench child '{mode}' failed: {}",
+            output.status
+        )));
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let line = stdout.lines().last().unwrap_or_default();
+    serde_json::from_str(line).map_err(std::io::Error::other)
+}
+
+fn unexpected_child() -> std::io::Error {
+    std::io::Error::other("bench child reported the wrong mode")
+}
+
+/// One timing run: index to `FullyParsed`, read memory, then edit one body.
+fn measure_timings(project_dir: &Path) -> WorkspaceRun {
+    let mut db = VlieDatabase::new();
+    let mut vfs = Vfs::new();
+
+    let started = Instant::now();
+    let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, project_dir);
+    let files = sources(&db, &report.files_indexed);
+    // The store makes every run after the first a hot start (ADR-0434): an
+    // unchanged file's item tree comes from it, and its text isn't parsed.
+    let store = vlie::open_store(project_dir);
+    if let Some(store) = &store {
+        vlie_def::persist::load(&mut db, store, &files, &vlie_service::workspace_indexes());
+    }
+    vlie_def::workspace_type_index(&db);
+    let fully_parsed = started.elapsed();
+
+    db.gc_sweep();
+    vlie_common::memory::purge();
+    let peak_rss_after_indexing = vlie_common::memory::peak_rss();
+    let rss_after_indexing = vlie_common::memory::current_rss();
+    if let Some(store) = &store {
+        // Full syntax trees for the search indexes are transient. Evict
+        // them between batches so the benchmark can finish a cold write.
+        for batch in files.chunks(2048) {
+            if let Err(error) =
+                vlie_def::persist::persist(&db, store, batch, &vlie_service::content_indexes())
+            {
+                tracing::warn!(%error, "benchmark index write failed");
+                break;
+            }
+            db.gc_sweep();
+        }
+    }
+    vlie_common::memory::purge();
+    let peak_rss_after_persisting = vlie_common::memory::peak_rss();
+    let rss_after_persisting = vlie_common::memory::current_rss();
+    let private_after_persisting = vlie_common::memory::private_rss();
+
+    for warning in vlie_workspace::bootstrap_classpath(&mut db, project_dir) {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), "warning: {warning}");
+    }
+    let edit_reanalysis = measure_edit(&mut db, &files);
+
+    WorkspaceRun {
+        files: files.len(),
+        fully_parsed,
+        peak_rss_after_indexing,
+        rss_after_indexing,
+        peak_rss_after_persisting,
+        rss_after_persisting,
+        private_after_persisting,
+        edit_reanalysis,
+    }
+}
+
+/// Analyze the first file with a method body, insert a space inside that
+/// body as an editor would, and time the second analysis.
+fn measure_edit(db: &mut VlieDatabase, files: &[SourceFile]) -> Option<Duration> {
+    let (file, offset) = files
+        .iter()
+        .find_map(|&file| body_offset(db, file).map(|offset| (file, offset)))?;
+    let analyze = |db: &VlieDatabase| {
+        let _ = vlie_analysis::diagnostics_for(
+            db,
+            &[file],
+            &vlie_analysis::Schedule::Given,
+            vlie_analysis::Jobs::Serial,
+        );
+    };
+    analyze(db);
+    let edit = TextEdit {
+        range: TextRange::empty(offset),
+        new_text: Arc::from(" "),
+    };
+    vlie_parser::queries::edit_open_document(db, file, &edit);
+    let started = Instant::now();
+    analyze(db);
+    Some(started.elapsed())
+}
+
+/// An offset just inside the opening brace of the file's first method,
+/// constructor or function body that holds more than its braces.
+fn body_offset(db: &VlieDatabase, file: SourceFile) -> Option<TextSize> {
+    let parse = vlie_parser::queries::full_cst(db, file);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    root.descendants().find_map(|node| {
+        let parent = node.parent()?;
+        let is_body = matches!(
+            (node.kind(), parent.kind()),
+            (
+                SyntaxKind::BLOCK,
+                SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL
+            ) | (
+                SyntaxKind::KT_BLOCK,
+                SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+            )
+        );
+        (is_body && u32::from(node.text_range().len()) > 2)
+            .then(|| node.text_range().start() + TextSize::from(1))
+    })
+}
+
+/// Bytes retained per file by each never-evicted file query, or `None` when
+/// the binary has no allocation counter.
+fn measure_retained(project_dir: &Path, sample: usize) -> Option<Vec<QueryRetained>> {
+    vlie_common::alloc_stats::live_bytes()?;
+    let mut db = VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, project_dir);
+    let files = sources(&db, &report.files_indexed);
+    let step = (files.len() / sample.max(1)).max(1);
+    let sampled: Vec<SourceFile> = files.iter().copied().step_by(step).take(sample).collect();
+
+    // Listed in dependency order, so each query's delta excludes what the
+    // queries before it already retained for the same file.
+    let queries: [(&str, ComputeQuery); 3] = [
+        ("diet_cst", |db, file| {
+            vlie_parser::queries::diet_cst(db, file);
+        }),
+        ("expanded_cst", |db, file| {
+            vlie_parser::queries::expanded_cst(db, file);
+        }),
+        ("item_tree", |db, file| {
+            vlie_def::queries::item_tree(db, file);
+        }),
+    ];
+    let mut retained = [0i64; 3];
+    let mut source_bytes = 0usize;
+    for &file in &sampled {
+        source_bytes += file.content(&db).len();
+        for (slot, (_, compute)) in retained.iter_mut().zip(&queries) {
+            let before = vlie_common::alloc_stats::live_bytes()?;
+            compute(&db, file);
+            let after = vlie_common::alloc_stats::live_bytes()?;
+            *slot += after - before;
+        }
+    }
+
+    let files = sampled.len().max(1);
+    let source_kib = (source_bytes as f64 / 1024.0).max(f64::MIN_POSITIVE);
+    Some(
+        queries
+            .iter()
+            .zip(retained)
+            .map(|((name, _), bytes)| QueryRetained {
+                query: (*name).to_owned(),
+                files: sampled.len(),
+                mean_bytes: bytes as f64 / files as f64,
+                bytes_per_source_kib: bytes as f64 / source_kib,
+            })
+            .collect(),
+    )
+}
+
+/// Computes one query for one file, discarding the result.
+type ComputeQuery = fn(&VlieDatabase, SourceFile);
+
+fn sources(db: &VlieDatabase, ids: &[FileId]) -> Vec<SourceFile> {
+    ids.iter().filter_map(|&id| db.lookup_file(id)).collect()
+}
+
+/// The minimum and spread of each workspace number, then the retained bytes.
+fn render_report(runs: &[WorkspaceRun], retained: Option<&[QueryRetained]>) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let files = runs.first().map_or(0, |r| r.files);
+    let _ = writeln!(
+        out,
+        "Workspace of {files} file(s), {} run(s); minimum (spread):",
+        runs.len()
+    );
+    let seconds = |pick: fn(&WorkspaceRun) -> Option<Duration>| {
+        min_spread(runs.iter().filter_map(pick).map(|d| d.as_secs_f64()))
+            .map(|(min, spread)| format!("{min:.3}s ({spread:.3}s)"))
+            .unwrap_or_else(|| "n/a".to_owned())
+    };
+    let mebibytes = |pick: fn(&WorkspaceRun) -> Option<u64>| {
+        min_spread(runs.iter().filter_map(pick).map(|b| b as f64 / 1_048_576.0))
+            .map(|(min, spread)| format!("{min:.1} MiB ({spread:.1} MiB)"))
+            .unwrap_or_else(|| "n/a".to_owned())
+    };
+    // The first run fills the store, so it is the cold start; the minimum
+    // over the rest is the hot start ADR-0434 compares it with.
+    let _ = writeln!(
+        out,
+        "  time to FullyParsed, cold  {}",
+        runs.first()
+            .map(|r| format!("{:.3}s", r.fully_parsed.as_secs_f64()))
+            .unwrap_or_else(|| "n/a".to_owned())
+    );
+    let hot = &runs[runs.len().min(1)..];
+    let _ = writeln!(
+        out,
+        "  time to FullyParsed, hot   {}",
+        min_spread(hot.iter().map(|r| r.fully_parsed.as_secs_f64()))
+            .map(|(min, spread)| format!("{min:.3}s ({spread:.3}s)"))
+            .unwrap_or_else(|| "n/a".to_owned())
+    );
+    let _ = writeln!(
+        out,
+        "  peak RSS after indexing    {}",
+        mebibytes(|r| r.peak_rss_after_indexing)
+    );
+    let _ = writeln!(
+        out,
+        "  RSS, every file closed     {}",
+        mebibytes(|r| r.rss_after_indexing)
+    );
+    let _ = writeln!(
+        out,
+        "  peak RSS after persisting  {}",
+        mebibytes(|r| r.peak_rss_after_persisting)
+    );
+    let _ = writeln!(
+        out,
+        "  RSS after persisting       {}",
+        mebibytes(|r| r.rss_after_persisting)
+    );
+    let _ = writeln!(
+        out,
+        "  private after persisting   {}",
+        mebibytes(|r| r.private_after_persisting)
+    );
+    let _ = writeln!(
+        out,
+        "  re-analysis after an edit  {}",
+        seconds(|r| r.edit_reanalysis)
+    );
+    match retained {
+        Some(queries) => {
+            let _ = writeln!(out, "Retained per file by never-evicted queries:");
+            for q in queries {
+                let _ = writeln!(
+                    out,
+                    "  {:<14} {:>10.0} B/file  {:>8.0} B per KiB of source  over {} file(s)",
+                    q.query, q.mean_bytes, q.bytes_per_source_kib, q.files
+                );
+            }
+        }
+        None => {
+            let _ = writeln!(
+                out,
+                "Retained bytes: unavailable; build with `--features alloc-stats`."
+            );
+        }
+    }
+    out
+}
+
+/// The minimum of `values` and the spread above it, or `None` for no values.
+fn min_spread(values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
+    let (min, max) = values.fold(None, |acc: Option<(f64, f64)>, v| match acc {
+        None => Some((v, v)),
+        Some((lo, hi)) => Some((lo.min(v), hi.max(v))),
+    })?;
+    Some((min, max - min))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn min_spread_reports_the_minimum_and_the_range_above_it() {
+        assert_eq!(min_spread([3.0, 1.0, 2.0].into_iter()), Some((1.0, 2.0)));
+        assert_eq!(min_spread(std::iter::empty()), None);
+    }
+
+    #[test]
+    fn the_report_says_when_retained_bytes_are_unavailable() {
+        let run = WorkspaceRun {
+            files: 3,
+            fully_parsed: Duration::from_millis(10),
+            peak_rss_after_indexing: Some(1_048_576),
+            rss_after_indexing: None,
+            peak_rss_after_persisting: Some(2_097_152),
+            rss_after_persisting: None,
+            private_after_persisting: None,
+            edit_reanalysis: None,
+        };
+        let report = render_report(&[run], None);
+        assert!(report.contains("time to FullyParsed, cold  0.010s"));
+        assert!(report.contains("time to FullyParsed, hot   n/a"));
+        assert!(report.contains("RSS, every file closed     n/a"));
+        assert!(report.contains("peak RSS after persisting  2.0 MiB"));
+        assert!(report.contains("--features alloc-stats"));
+    }
+}

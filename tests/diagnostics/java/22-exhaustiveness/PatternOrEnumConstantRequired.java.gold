@@ -1,0 +1,17 @@
+## Source
+//! verdict: javac 25.0.5 reject h=98e06dc1f4b565fe compiler.err.pattern.or.enum.req@7:18
+class T {
+    enum E { A }
+    static final E EA = E.A;
+    void m(Object o) {
+        switch (o) {
+            case EA -> {}
+//               ^^ J22012 variable-label-in-pattern-switch
+            default -> {}
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J22012    PatternOrEnumConstantRequired        This case label is no constant, enum constant or pattern. Use a constant, an enum constant, or a type pattern.  7:18..7:20    "EA"

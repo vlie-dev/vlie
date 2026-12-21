@@ -1,0 +1,167 @@
+## Source
+fun merge(a: IntArray, b: IntArray): IntArray {
+    return intArrayOf(*a, *b)
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        5  "merge"
+L_PAREN                      1  "("
+IDENT                        1  "a"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        8  "IntArray"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        8  "IntArray"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        8  "IntArray"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+IDENT                       10  "intArrayOf"
+L_PAREN                      1  "("
+STAR                         1  "*"
+IDENT                        1  "a"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+STAR                         1  "*"
+IDENT                        1  "b"
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "merge"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "a"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "IntArray"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "b"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "IntArray"
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "IntArray"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_CALL_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "intArrayOf"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            KT_VALUE_ARG
+              KT_SPREAD_EXPR
+                STAR "*"
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    IDENT "a"
+            COMMA ","
+            KT_VALUE_ARG
+              KT_SPREAD_EXPR
+                WHITESPACE " "
+                STAR "*"
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    IDENT "b"
+            R_PAREN ")"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (merge)
+Body {
+  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "a" @Some(CstPtr { range: 10..21, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "b" @Some(CstPtr { range: 22..34, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 10..21, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 22..34, kind: KT_PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 71..72, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Spread(Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 70..72, kind: KT_SPREAD_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 75..76, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Spread(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 73..76, kind: KT_SPREAD_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Call(method: "intArrayOf", args: [Idx::<Expr<'_>>(1), Idx::<Expr<'_>>(3)], type_args: []) @Some(CstPtr { range: 58..77, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Return(value: Idx::<Expr<'_>>(4), target: None) @Some(CstPtr { range: 47..77, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(5)), ) @Some(CstPtr { range: 45..79, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(6))
+}
+
+## Scopes (merge)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+}
+
+## Inference: merge
+  71..72      "a"                   Path                IntArray
+  70..72      "*a"                  Spread              IntArray
+  75..76      "b"                   Path                IntArray
+  73..76      " *b"                 Spread              IntArray
+  58..77      " intArrayOf(*a, *b)"  Call                IntArray
+  47..77      ""                    Return              Nothing
+  45..79      " {"                  Block               Nothing
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

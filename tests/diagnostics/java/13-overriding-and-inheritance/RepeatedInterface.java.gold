@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f4b42837595b2bbc compiler.err.repeated.interface@2:38
+interface R {} class C implements R, R {}
+                                  // ^ J13003 class-implements-twice
+
+## Diagnostics
+  (count: 1)
+J13003    RepeatedInterface                    Interface 'R' is listed more than once. Remove the duplicate.  2:38..2:39    "R"

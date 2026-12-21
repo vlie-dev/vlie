@@ -1,0 +1,7 @@
+## Source
+//! expect: none
+@JvmInline
+value class Id(val v: Int)
+
+## Diagnostics
+  (count: 0)

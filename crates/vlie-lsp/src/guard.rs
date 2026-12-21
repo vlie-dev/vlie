@@ -1,0 +1,679 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The snapshot guard (REQ-8796, SPC-0260).
+//!
+//! A database write waits until every snapshot of the revision drops. A
+//! run on an analysis thread drops its snapshot once Salsa's cancellation
+//! reaches it, but a run still queued for a thread holds its snapshot until
+//! a thread takes it, so a saturated pool would hold the write up. Every
+//! snapshot handed to an analysis thread therefore waits in a [`Claim`]
+//! the thread takes it from when the run starts. Before a main-loop write
+//! that finds more than [`MAX_OUTSTANDING_SNAPSHOTS`] live, the guard drops
+//! every snapshot no thread has claimed yet, and the write cancels the
+//! runs that did.
+//!
+//! The guard never changes what a run answers. A run whose snapshot it
+//! dropped ends cancelled, as the write would have cancelled it, and goes
+//! on by its request's or job's cancellation rules: it asks the main loop
+//! for a snapshot of the revision the write made, which the main loop
+//! hands out only after the write, once every snapshot of the old revision
+//! has dropped.
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
+
+use parking_lot::Mutex;
+use vlie_salsa::VlieDatabase;
+
+use crate::server::ServerState;
+use crate::window;
+
+/// Live snapshots a main-loop write tolerates before the guard drops the
+/// unclaimed ones (REQ-8796).
+pub(crate) const MAX_OUTSTANDING_SNAPSHOTS: usize = 16;
+
+/// The window in which repeated breaches warn the user (REQ-8796).
+const BREACH_WINDOW: Duration = Duration::from_secs(60);
+
+/// Breaches within [`BREACH_WINDOW`] that warn the user (REQ-8796).
+const WARN_BREACH_THRESHOLD: usize = 3;
+
+/// A weak reference to a [`Claim`]'s snapshot slot so a superseding
+/// cancellation can drop an unclaimed snapshot before an analysis thread takes
+/// it (`REQ-1355`).
+pub(crate) type ClaimSlot = Weak<Mutex<Option<VlieDatabase>>>;
+
+/// A snapshot handed to an analysis thread, which the thread claims when
+/// the run starts, unless the guard or a superseding request dropped it first.
+pub(crate) struct Claim(Arc<Mutex<Option<VlieDatabase>>>);
+
+impl Claim {
+    /// The snapshot, or `None` when the guard or a superseding request dropped
+    /// it before the run started.
+    pub(crate) fn take(self) -> Option<VlieDatabase> {
+        // The mutex holds only `Option<VlieDatabase>`, and every caller
+        // performs a single `Option::take` with no intermediate state, so no
+        // partial update can escape even if another thread poisoned the lock.
+        self.0.lock().take()
+    }
+
+    /// A weak handle to this claim's snapshot slot.
+    pub(crate) fn slot(&self) -> ClaimSlot {
+        Arc::downgrade(&self.0)
+    }
+
+    /// Drop the snapshot held in `slot` if no analysis thread has claimed it
+    /// yet.
+    pub(crate) fn release(slot: &ClaimSlot) {
+        if let Some(slot) = slot.upgrade() {
+            // The mutex holds only `Option<VlieDatabase>` and only ever runs
+            // a single `Option::take`, so recovering a poisoned lock cannot
+            // expose a partial update.
+            drop(slot.lock().take());
+        }
+    }
+}
+
+/// What [`SnapshotGuard::breach`] did for a write that found more than
+/// [`MAX_OUTSTANDING_SNAPSHOTS`] live snapshots.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Breach {
+    /// Snapshots dropped before any analysis thread claimed them.
+    pub(crate) released: usize,
+    /// Breaches within [`BREACH_WINDOW`], this one included.
+    pub(crate) breaches_in_window: usize,
+    /// Whether this breach warns the user through `window/showMessage`.
+    pub(crate) warn_user: bool,
+}
+
+/// The snapshots handed to analysis threads and the recent breaches
+/// (REQ-8796).
+#[derive(Default)]
+pub(crate) struct SnapshotGuard {
+    /// Each handed-off snapshot's slot. The run owns the slot, so one the
+    /// runtime drops unrun drops its snapshot too.
+    unclaimed: Vec<Weak<Mutex<Option<VlieDatabase>>>>,
+    breaches: VecDeque<Instant>,
+    last_warned: Option<Instant>,
+}
+
+impl SnapshotGuard {
+    /// Hold `snapshot` for the run an analysis thread starts, so a breach
+    /// can drop it while the run waits for a thread.
+    pub(crate) fn hand_off(&mut self, snapshot: VlieDatabase) -> Claim {
+        self.unclaimed.retain(|slot| slot.strong_count() > 0);
+        let slot = Arc::new(Mutex::new(Some(snapshot)));
+        self.unclaimed.push(Arc::downgrade(&slot));
+        Claim(slot)
+    }
+
+    /// Drop every snapshot no analysis thread has claimed, and record the
+    /// breach at `now`.
+    pub(crate) fn breach(&mut self, now: Instant) -> Breach {
+        let released: Vec<VlieDatabase> = self
+            .unclaimed
+            .drain(..)
+            .filter_map(|slot| slot.upgrade())
+            .filter_map(|slot| {
+                // The mutex holds only `Option<VlieDatabase>` and only ever
+                // runs a single `Option::take`, so recovering a poisoned lock
+                // cannot expose a partial update.
+                slot.lock().take()
+            })
+            .collect();
+        while self
+            .breaches
+            .front()
+            .is_some_and(|&earlier| now.saturating_duration_since(earlier) > BREACH_WINDOW)
+        {
+            self.breaches.pop_front();
+        }
+        self.breaches.push_back(now);
+        let breaches_in_window = self.breaches.len();
+        let warn_user = breaches_in_window >= WARN_BREACH_THRESHOLD
+            && self
+                .last_warned
+                .is_none_or(|prev| now.saturating_duration_since(prev) >= BREACH_WINDOW);
+        if warn_user {
+            self.last_warned = Some(now);
+        }
+        Breach {
+            released: released.len(),
+            breaches_in_window,
+            warn_user,
+        }
+    }
+}
+
+impl ServerState {
+    /// Guard the main-loop write about to happen against runaway snapshots
+    /// (REQ-8796). Call it only before a write that changes an input, as a
+    /// write is what waits on the snapshots. It also counts the write in
+    /// `db_mutations`, which tells a deferred request a write landed.
+    pub(crate) fn before_db_mutation(&mut self) {
+        self.db_mutations += 1;
+        self.before_db_mutation_at(Instant::now());
+    }
+
+    /// [`Self::before_db_mutation`] at `now`, with the breach it recorded,
+    /// if any.
+    fn before_db_mutation_at(&mut self, now: Instant) -> Option<Breach> {
+        let outstanding = self.db.outstanding_snapshots();
+        if outstanding <= MAX_OUTSTANDING_SNAPSHOTS {
+            return None;
+        }
+        let breach = self.snapshots.breach(now);
+        window::log_warning(
+            &self.client,
+            format!(
+                "{outstanding} database snapshots were live at an update (limit \
+                 {MAX_OUTSTANDING_SNAPSHOTS}): released {} queued for analysis and \
+                 cancelled the rest",
+                breach.released,
+            ),
+        );
+        if breach.warn_user {
+            window::show_warning(
+                &self.client,
+                format!(
+                    "Vlie cancelled analysis {} times in 60 seconds because more than \
+                     {MAX_OUTSTANDING_SNAPSHOTS} database snapshots were live during an update",
+                    breach.breaches_in_window,
+                ),
+            );
+        }
+        Some(breach)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::sync::mpsc;
+
+    use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
+    use salsa::Database;
+    use serde_json::{Value, json};
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream};
+    use tokio::sync::mpsc::{Receiver, Sender, channel};
+    use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+
+    use super::*;
+    use crate::bridge::Client;
+    use crate::capabilities::CapabilityFilter;
+    use crate::router::Router;
+
+    /// How long one wait for a wire message lasts before the test fails.
+    const PATIENCE: Duration = Duration::from_secs(30);
+
+    /// Bounded frame queue for [`Wire`]; if a test stops draining messages,
+    /// `read_frames` applies backpressure on the duplex pipe rather than
+    /// growing memory without bound.
+    const WIRE_CAPACITY: usize = 256;
+
+    /// The client end of an in-memory pipe to a server or a bare main loop.
+    pub(crate) struct Wire {
+        writer: tokio::io::WriteHalf<DuplexStream>,
+        incoming: Receiver<Value>,
+        /// Every message [`Wire::response`] passed over, in arrival order.
+        seen: Vec<Value>,
+    }
+
+    enum UsageCollectionRunning {}
+
+    impl Request for UsageCollectionRunning {
+        type Params = Value;
+        type Result = bool;
+        const METHOD: LspRequestMethod<'static> =
+            LspRequestMethod::Custom("test/usageCollectionRunning");
+        const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+    }
+
+    impl Wire {
+        /// A client that talks to nothing: the main loop it belongs to has no
+        /// handlers, so the wire carries exactly what a [`ServerState`] built
+        /// on the client sends.
+        fn capture() -> (Client, Wire) {
+            let (client_io, server_io) = tokio::io::duplex(1 << 16);
+            let (server_read, server_write) = tokio::io::split(server_io);
+            let (main_loop, socket) =
+                async_lsp::MainLoop::new_server(|_| async_lsp::router::Router::new(()));
+            tokio::spawn(async move {
+                let _ = main_loop
+                    .run(
+                        futures::io::BufReader::new(server_read.compat()),
+                        server_write.compat_write(),
+                    )
+                    .await;
+            });
+            let client = Client::new(socket, Arc::new(CapabilityFilter::new()));
+            (client, Wire::over(client_io))
+        }
+
+        /// A client of the server `serve` runs, on its own thread as
+        /// `vlie lsp` runs it, with `extend` registering more handlers on its
+        /// router.
+        pub(crate) fn serve(
+            extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static,
+        ) -> Wire {
+            Self::serve_with_priority(crate::priority::PriorityLayer::for_this_machine(), extend)
+        }
+
+        /// [`Wire::serve`], with `priority` sizing the background request pool.
+        pub(crate) fn serve_with_priority(
+            priority: crate::priority::PriorityLayer,
+            extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static,
+        ) -> Wire {
+            let (client_io, server_io) = tokio::io::duplex(1 << 20);
+            let (server_read, server_write) = tokio::io::split(server_io);
+            let spawned = std::thread::Builder::new()
+                .stack_size(vlie_common::depth::stack_size())
+                .spawn(move || {
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .expect("a test runtime");
+                    let _ = runtime.block_on(crate::serve_with_priority(
+                        futures::io::BufReader::new(server_read.compat()),
+                        server_write.compat_write(),
+                        priority,
+                        move |router| {
+                            router.request::<UsageCollectionRunning, _>(|state, _| {
+                                std::future::ready(Ok(state.usages.is_running()))
+                            });
+                            extend(router);
+                        },
+                        None,
+                    ));
+                });
+            assert!(spawned.is_ok(), "the server thread didn't start");
+            Wire::over(client_io)
+        }
+
+        fn over(client_io: DuplexStream) -> Wire {
+            let (reader, writer) = tokio::io::split(client_io);
+            let (sender, incoming) = channel(WIRE_CAPACITY);
+            tokio::spawn(read_frames(BufReader::new(reader), sender));
+            Wire {
+                writer,
+                incoming,
+                seen: Vec::new(),
+            }
+        }
+
+        /// Send `message` as one frame.
+        pub(crate) async fn send(&mut self, message: Value) {
+            let body = message.to_string();
+            let frame = format!("Content-Length: {}\r\n\r\n{body}", body.len());
+            let written = self.writer.write_all(frame.as_bytes()).await;
+            assert!(written.is_ok(), "the server closed the pipe");
+        }
+
+        /// Send request `id` with `method` and `params`.
+        pub(crate) async fn send_request(&mut self, id: i64, method: &str, params: Value) {
+            self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
+                .await;
+        }
+
+        /// Send notification `method`.
+        pub(crate) async fn notify(&mut self, method: &str, params: Value) {
+            self.send(json!({"jsonrpc": "2.0", "method": method, "params": params}))
+                .await;
+        }
+
+        /// Initialize a client with no capabilities and no workspace.
+        pub(crate) async fn initialize(&mut self) {
+            self.initialize_with(json!({"processId": null, "capabilities": {}}))
+                .await;
+        }
+
+        /// Initialize a client with `params`.
+        pub(crate) async fn initialize_with(&mut self, params: Value) {
+            self.send_request(0, "initialize", params).await;
+            let initialized = self.response(0).await;
+            assert!(initialized.get("result").is_some(), "{initialized}");
+            self.notify("initialized", json!({})).await;
+        }
+
+        /// Initialize a rootless session and wait until it loads the platform.
+        pub(crate) async fn initialize_full(&mut self, capabilities: Value) {
+            self.initialize_with(json!({
+                "processId": null,
+                "capabilities": capabilities,
+                "trace": "messages"
+            }))
+            .await;
+            loop {
+                let message = self.next().await;
+                if message["method"] == "$/logTrace"
+                    && message["params"]["message"] == "indexed 0 files"
+                {
+                    return;
+                }
+                if message.get("id").is_some() && message.get("method").is_some() {
+                    self.send(json!({"jsonrpc": "2.0", "id": message["id"], "result": null}))
+                        .await;
+                }
+                self.seen.push(message);
+            }
+        }
+
+        /// Let index and usage refreshes settle before holding a snapshot.
+        pub(crate) async fn wait_for_usage_collection(&mut self) {
+            tokio::time::timeout(PATIENCE, async {
+                loop {
+                    self.send_request(-1, "test/usageCollectionRunning", Value::Null)
+                        .await;
+                    let response = self.response(-1).await;
+                    match response["result"].as_bool() {
+                        Some(false) => break,
+                        Some(true) => tokio::time::sleep(Duration::from_millis(5)).await,
+                        None => panic!("missing usage collection status: {response}"),
+                    }
+                }
+            })
+            .await
+            .expect("usage collection settled");
+        }
+
+        /// The response to request `id`, answering every server request on the
+        /// way with `null`, as a client does.
+        pub(crate) async fn response(&mut self, id: i64) -> Value {
+            let is_response = |message: &Value| {
+                message.get("id") == Some(&json!(id)) && message.get("method").is_none()
+            };
+            if let Some(index) = self.seen.iter().position(is_response) {
+                return self.seen.remove(index);
+            }
+            loop {
+                let message = self.next().await;
+                if is_response(&message) {
+                    return message;
+                }
+                if message.get("id").is_some() && message.get("method").is_some() {
+                    self.send(json!({"jsonrpc": "2.0", "id": message["id"], "result": null}))
+                        .await;
+                }
+                self.seen.push(message);
+            }
+        }
+
+        /// The messages [`Wire::response`] passed over.
+        pub(crate) fn seen(&self) -> &[Value] {
+            &self.seen
+        }
+
+        /// The next message, failing the test after [`PATIENCE`].
+        async fn next(&mut self) -> Value {
+            match tokio::time::timeout(PATIENCE, self.incoming.recv()).await {
+                Ok(Some(message)) => message,
+                Ok(None) => panic!("the server closed the pipe"),
+                Err(_) => panic!(
+                    "no message within {PATIENCE:?}; passed over {:?}",
+                    self.seen
+                ),
+            }
+        }
+    }
+
+    /// Parse frames from `reader` into `incoming` until the pipe closes.
+    async fn read_frames(
+        mut reader: BufReader<tokio::io::ReadHalf<DuplexStream>>,
+        incoming: Sender<Value>,
+    ) {
+        loop {
+            let mut length = None;
+            loop {
+                let mut line = String::new();
+                match reader.read_line(&mut line).await {
+                    Ok(0) | Err(_) => return,
+                    Ok(_) => {}
+                }
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.strip_prefix("Content-Length: ") {
+                    length = value.trim().parse::<usize>().ok();
+                }
+            }
+            let Some(length) = length else {
+                return;
+            };
+            let mut body = vec![0; length];
+            if reader.read_exact(&mut body).await.is_err() {
+                return;
+            }
+            let Ok(message) = serde_json::from_slice(&body) else {
+                return;
+            };
+            if incoming.send(message).await.is_err() {
+                return;
+            }
+        }
+    }
+
+    /// REQ-8796: the third breach within 60 seconds warns, a fourth within
+    /// the minute after a warning doesn't, a breach once it passed warns
+    /// again, and three breaches spread over more than 60 seconds never do.
+    #[test]
+    fn three_breaches_within_sixty_seconds_warn_once_a_minute() {
+        let t0 = Instant::now();
+        let at = |seconds| t0 + Duration::from_secs(seconds);
+        let mut guard = SnapshotGuard::default();
+        let windows: Vec<(usize, bool)> = [0, 10, 20, 30, 85, 88]
+            .into_iter()
+            .map(|seconds| {
+                let breach = guard.breach(at(seconds));
+                (breach.breaches_in_window, breach.warn_user)
+            })
+            .collect();
+        assert_eq!(
+            windows,
+            [
+                (1, false),
+                (2, false),
+                (3, true),
+                (4, false),
+                // 30 s and 85 s are still in the window, 0 s to 20 s aren't.
+                (2, false),
+                (3, true),
+            ]
+        );
+
+        let mut spread = SnapshotGuard::default();
+        assert!(!spread.breach(at(0)).warn_user);
+        assert!(!spread.breach(at(30)).warn_user);
+        let expired = spread.breach(at(61));
+        assert_eq!(expired.breaches_in_window, 2);
+        assert!(!expired.warn_user);
+    }
+
+    /// REQ-8796: a breach drops the snapshot of a run no thread claimed, so
+    /// a write needn't wait for one, and leaves the claimed one to the
+    /// write's cancellation.
+    #[test]
+    fn a_breach_drops_only_unclaimed_snapshots() {
+        let db = VlieDatabase::new();
+        let mut guard = SnapshotGuard::default();
+        let queued = guard.hand_off(db.clone());
+        let started = guard.hand_off(db.clone());
+        let running = started.take().unwrap();
+        assert_eq!(db.outstanding_snapshots(), 2);
+
+        assert_eq!(guard.breach(Instant::now()).released, 1);
+        assert_eq!(db.outstanding_snapshots(), 1);
+        assert!(queued.take().is_none(), "the run finds its snapshot gone");
+        drop(running);
+        assert_eq!(db.outstanding_snapshots(), 0);
+    }
+
+    /// REQ-8796: sixteen live snapshots at a write leave the guard idle,
+    /// with nothing logged or shown.
+    #[tokio::test]
+    async fn sixteen_snapshots_leave_the_guard_idle() {
+        let (client, mut wire) = Wire::capture();
+        let mut state = ServerState::new(client);
+        let held: Vec<_> = (0..MAX_OUTSTANDING_SNAPSHOTS)
+            .map(|_| state.snapshot())
+            .collect();
+        assert_eq!(state.before_db_mutation_at(Instant::now()), None);
+        // The pipe keeps the order, so the marker shows nothing came first.
+        window::log_warning(&state.client, "end of notifications");
+        let marker = wire.next().await;
+        assert_eq!(marker["params"]["message"], "end of notifications");
+        drop(held);
+    }
+
+    /// REQ-8796: each write past 16 live snapshots logs a warning, and the
+    /// third within 60 seconds also shows one, but a fourth within the
+    /// minute shows none.
+    #[tokio::test]
+    async fn breaches_log_and_the_third_in_a_minute_warns() {
+        let (client, mut wire) = Wire::capture();
+        let mut state = ServerState::new(client);
+        let held: Vec<_> = (0..=MAX_OUTSTANDING_SNAPSHOTS)
+            .map(|_| state.snapshot())
+            .collect();
+        let t0 = Instant::now();
+        let mut methods = Vec::new();
+        for seconds in [0, 10, 20, 30] {
+            let breach = state.before_db_mutation_at(t0 + Duration::from_secs(seconds));
+            assert!(breach.is_some(), "a breach at {seconds} s");
+        }
+        window::log_warning(&state.client, "end of notifications");
+        loop {
+            let message = wire.next().await;
+            if message["params"]["message"] == "end of notifications" {
+                break;
+            }
+            assert_eq!(message["params"]["type"], 2, "{message}");
+            methods.push(message["method"].as_str().unwrap_or_default().to_owned());
+        }
+        assert_eq!(
+            methods,
+            [
+                "window/logMessage",
+                "window/logMessage",
+                "window/logMessage",
+                "window/showMessage",
+                "window/logMessage",
+            ]
+        );
+        drop(held);
+    }
+
+    /// The text the held document opens with.
+    const OPENED: &str = "class A {}";
+
+    /// A test request whose runs on the opened text hold their snapshot
+    /// until a write cancels them, and whose runs on the edited text answer
+    /// it.
+    enum HeldText {}
+
+    impl Request for HeldText {
+        type Params = Value;
+        type Result = Option<String>;
+        const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/heldText");
+        const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+    }
+
+    /// Hold `db` until a write cancels it, telling `started` first. A run
+    /// still holding it after 30 s returns, so a broken test fails rather
+    /// than hangs.
+    fn hold_until_cancelled(db: &VlieDatabase, started: &mpsc::Sender<()>) {
+        let _ = started.send(());
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < deadline {
+            db.unwind_if_revision_cancelled();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// REQ-8796, REQ-9818, REQ-9922: an edit that finds 17 live snapshots
+    /// logs the breach, and the request it cancelled still answers on the
+    /// edited text, never with `ContentModified`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_edit_past_the_limit_still_answers_on_the_new_text() {
+        let (started, holding) = mpsc::channel();
+        // Jobs draw on the background budget, so it must fit every holder
+        // for the write to find them all live at once.
+        let budget = crate::priority::PriorityLayer::new(MAX_OUTSTANDING_SNAPSHOTS + 1);
+        let mut wire = Wire::serve_with_priority(budget, move |router| {
+            router.request::<HeldText, _>(move |state, params: Value| {
+                let file = params["uri"]
+                    .as_str()
+                    .and_then(|uri| crate::uri::to_path(&gen_lsp_types::Uri(uri.to_owned())))
+                    .and_then(|path| state.vfs.lookup(&path));
+                // Sixteen jobs hold the revision with the request's run.
+                for _ in 0..MAX_OUTSTANDING_SNAPSHOTS {
+                    let started = started.clone();
+                    crate::executor::spawn_job(
+                        state,
+                        "held",
+                        crate::executor::Reruns::NEVER,
+                        move |db| hold_until_cancelled(db, &started),
+                    );
+                }
+                // The request's run holds only the opened revision, so the
+                // run after the edit answers whether the write cancelled it
+                // on a thread or dropped it before a thread took it.
+                let started = started.clone();
+                crate::executor::request_snapshot::<HeldText, _, _>(state, move |db| {
+                    let source = db.lookup_file(file?)?;
+                    let text = source.content(db).to_string();
+                    if text == OPENED {
+                        hold_until_cancelled(db, &started);
+                    }
+                    Some(text)
+                })
+            });
+        });
+        wire.initialize().await;
+        let uri = "file:///held/A.java";
+        wire.notify(
+            "textDocument/didOpen",
+            json!({
+                "textDocument": {
+                    "uri": uri, "languageId": "java", "version": 1, "text": OPENED
+                }
+            }),
+        )
+        .await;
+        // The open's usage collection ends in an internal change, which a
+        // request it overlaps answers with `ContentModified` (REQ-9817).
+        wire.wait_for_usage_collection().await;
+        wire.send(
+            json!({"jsonrpc": "2.0", "id": 7, "method": "test/heldText", "params": {"uri": uri}}),
+        )
+        .await;
+        // Every run took its snapshot when the request was handled, before
+        // the edit below, whether or not an analysis thread has started it:
+        // the runtime caps those threads by the machine's cores, so on a
+        // small machine most runs are still queued, and each still holds a
+        // snapshot. One run holding a thread is enough to know the runs are
+        // live; none returns before the write cancels it.
+        holding
+            .recv_timeout(Duration::from_secs(30))
+            .expect("a run holds its snapshot");
+        wire.notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument": {"uri": uri, "version": 2},
+                "contentChanges": [{"text": "class B {}"}]
+            }),
+        )
+        .await;
+        let answered = wire.response(7).await;
+        assert_eq!(answered["result"], "class B {}", "{answered}");
+        assert!(
+            wire.seen()
+                .iter()
+                .any(|m| m["method"] == "window/logMessage"
+                    && m["params"]["message"]
+                        .as_str()
+                        .is_some_and(|text| text.contains("database snapshots were live"))),
+            "the breach is logged"
+        );
+    }
+}

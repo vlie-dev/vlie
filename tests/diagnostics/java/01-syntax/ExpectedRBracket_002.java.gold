@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=90e0839cfc872a69 compiler.err.expected@2:46
+class Foo { void bar() { int[] a = new int[10; } }
+                                          // ^ J01003 array-creation-dimension
+
+## Diagnostics
+  (count: 1)
+J01003    JExpectedRBracket                    A closing bracket ']' is required to close the array dimension. Add ']' after the index expression.  2:46..2:46    ""

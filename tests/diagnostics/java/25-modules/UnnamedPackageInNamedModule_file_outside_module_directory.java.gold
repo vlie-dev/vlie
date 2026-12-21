@@ -1,0 +1,12 @@
+## Source
+//! tests: J25014 package-less-file-outside-module-root
+//! verdict: javac 25.0.5 reject h=a67116222d43d0bd compiler.err.not.in.module.on.module.source.path@6:1
+// ===== file: m/module-info.java =====
+module m {}
+// ===== file: tool/Helper.java =====
+class Helper {}
+//~^ J25046 file-outside-every-module-directory
+
+## Diagnostics
+  (count: 1)
+J25046    NotInModuleOnModuleSourcePath        This file is compiled with a module source path but lies in no module's directory on it. Move it into a module's directory.  6:1..6:6      "class"

@@ -1,0 +1,11 @@
+## Source
+fun f(): Int {
+    val x = 1
+    x = 2
+ // ^^^^^ K21002
+    return x
+}
+
+## Diagnostics
+  (count: 1)
+K21002    KValReassignment                     'x' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  3:5..3:10     "x = 2"

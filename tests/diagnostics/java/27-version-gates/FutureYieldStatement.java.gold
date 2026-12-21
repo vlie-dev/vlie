@@ -1,0 +1,17 @@
+## Source
+//! tests: J27018 unqualified-yield-call-below-release-14
+//! release: 13
+//! verdict: javac 25.0.5 accept h=29bb84206a078ecf compiler.warn.invalid.yield@8:9
+class Steps {
+    void yield(int step) {}
+
+    int run() {
+        yield(1);
+        //~^ J27018 unqualified-yield-call-below-release-14
+        return 2;
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J27018    FutureYieldStatement                 This calls a method named 'yield', which reads as a 'yield' statement from Java 14 on. Qualify the call, as in 'this.yield(...)'.  8:9..8:14     "yield"

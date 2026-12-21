@@ -1,0 +1,107 @@
+---
+artifact: requirements
+topic: java-diagnostics-reachability-returns
+revised: 2026-12-20
+---
+
+# Java Diagnostics Reachability Returns requirements
+
+## REQ-4950
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement.java, tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_later_findings.java, crates/vlie-cfg/tests/reachability_agreement.rs]
+
+When a statement in a function body of a file without syntax errors lies in a block unreachable from the CFG entry, the flow analysis MUST report J20001 UnreachableStatement once, at the earliest such statement by source position.
+
+## REQ-4951
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/java/19-control-flow-jumps/BreakOutsideSwitchOrLoop_after_failed_parse.java, tests/diagnostics/java/19-control-flow-jumps/ReturnOutsideMethod.java, tests/diagnostics/java/19-control-flow-jumps/ReturnOutsideMethod_002.java]
+
+When an instance or static initializer block provably cannot complete normally under JLS 14.22, the semantic analysis MUST report J20002 InitializerCannotCompleteNormally.
+
+## REQ-4952
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement.java, tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement_ok.java, crates/vlie-cfg/tests/reachability_agreement.rs]
+
+When a value-returning method in a file that parses cleanly can complete its body normally, the flow analysis MUST report J20003 MissingReturnStatement.
+
+## REQ-4953
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/java/20-reachability-and-returns/MissingReturnValue.java, tests/diagnostics/java/20-reachability-and-returns/MissingReturnValue_002.java, tests/diagnostics/java/20-reachability-and-returns/MissingReturnValue_003.java]
+
+When a bare `return;` outside any lambda body appears in a method whose resolved return type is not `void`, in a file without syntax errors, the inference MUST report J20004 MissingReturnValue.
+
+## REQ-4954
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/java/01-syntax/ExpectedExpr_002.java, tests/diagnostics/java/20-reachability-and-returns/UnexpectedReturnValue.java, tests/diagnostics/java/20-reachability-and-returns/UnexpectedReturnValue_002.java]
+
+When a `return` with an operand, outside any lambda body, appears in a `void` method or a constructor, in a file without syntax errors, the inference MUST report J20005 UnexpectedReturnValue.
+
+## REQ-4956
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [tests/diagnostics/java/20-reachability-and-returns/SwitchExpressionNoResultExpressions.java, tests/diagnostics/java/20-reachability-and-returns/SwitchExpressionNoResultExpressions_sealedThrows.java]
+
+When no arm of a switch expression yields a value or completes normally, so every arm throws or returns, the flow analysis MUST report J20007 SwitchExpressionNoResultExpressions.
+
+## REQ-4957
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/java/19-control-flow-jumps/CaseFallThrough_unreachable_switch.java, tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement.java, tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_002.java]
+
+The flow analysis MUST NOT report J20001 UnreachableStatement for a `catch` block, a basic `for` loop's update clause, a loop condition, the body of `if (false)` or the `else` of `if (true)`, or a statement bearing a `case` label.
+
+## REQ-4961
+
+- class: functional
+- status: approved
+- revised: 2026-12-01
+- verification: behavioural
+- elaborates: [REQ-9720]
+
+When a `finally` block cannot complete normally by JLS 14.22, with constant expressions evaluated and each `break` tied to its target, flow analysis MUST report the warning J20008 FinallyCannotComplete at the block's closing brace, in javac's lint category `finally`, off by default, because javac 25's `Flow.AliveAnalyzer.visitTry` reports `compiler.warn.finally.cannot.complete` there under `-Xlint:finally` (JLS 14.20.2).
+
+## REQ-6025
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [tests/diagnostics/java/20-reachability-and-returns/SwitchExpressionCompletesNormally.java, tests/diagnostics/java/20-reachability-and-returns/SwitchExpressionCompletesNormally_yield_inside_try_negative.java]
+
+Flow analysis MUST report J20006 SwitchExpressionCompletesNormally at the rule's block when a block-bodied rule of a switch expression can reach its end without a `yield` or a `throw`, because javac 25 reports `compiler.err.rule.completes.normally` there (Java Language Specification 15.28.1).
+
+## REQ-6026
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [tests/diagnostics/java/20-reachability-and-returns/SwitchExpressionCompletesNormally_colon.java, tests/diagnostics/java/20-reachability-and-returns/SwitchExpressionCompletesNormally_colon_negative.java]
+
+Flow analysis MUST report J20006 SwitchExpressionCompletesNormally once at the switch expression's closing brace when control can fall out of the last colon-form group of a switch expression, because javac 25 reports `compiler.err.switch.expression.completes.normally` there (Java Language Specification 15.28.1).

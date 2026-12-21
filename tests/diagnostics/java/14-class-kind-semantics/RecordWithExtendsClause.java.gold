@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=2c78e749d18ee720 compiler.err.expected@2:27
+record Point(int x, int y) extends Base {}
+                        // ^^^^^^^^^^^^ J14002 extends-undeclared-name
+
+## Diagnostics
+  (count: 1)
+J14002    JRecordWithExtendsClause             'extends' not allowed here                          2:28..2:40    "extends Base"
+          reported  2:27

@@ -1,0 +1,17 @@
+## Source
+//! tests: J01104 unqualified-call-with-arguments
+//! verdict: javac 25.0.5 reject h=152a021276d49c75 compiler.err.invalid.yield@8:13
+class Steps {
+    void yield(int a, int b) {}
+
+    void run() {
+        while (true) {
+            yield(1, 2);
+//          ^^^^^ J01104 unqualified-call-with-arguments
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J01104    JInvalidYield                        A method named 'yield' can't be called by its simple name from Java 14 on. Qualify the call, as in 'this.yield(...)'.  8:13..8:18    "yield"

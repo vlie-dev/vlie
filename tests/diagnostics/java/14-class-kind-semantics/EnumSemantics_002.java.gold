@@ -1,0 +1,16 @@
+## Source
+//! verdict: javac 25.0.5 reject h=fc5fdf49d981c647 compiler.err.enum.types.not.extensible@2:48 compiler.err.cant.inherit.from.final@2:67 compiler.err.enum.types.not.extensible@2:75 compiler.err.cant.inherit.from.final@2:94
+enum Suit { HEARTS, SPADES } enum Rank { ACE } class Card extends Suit {} class Deck extends Rank {}
+                                                               // ^^^^ J14010 class-extends-enum
+                                                               // ^^^^ J13011 enum-implicitly-final
+                                                                                          // ^^^^ J14010 class-extends-enum
+                                                                                          // ^^^^ J13011 enum-implicitly-final
+
+## Diagnostics
+  (count: 4)
+J13011    CannotInheritFromFinalOrAnonymous    Cannot inherit from final class 'Suit'. Remove 'final' on 'Suit', or use composition.  2:67..2:71    "Suit"
+J14010    EnumSemantics                        'Card' cannot subclass the enum 'Suit'. Enum types are implicitly final and cannot be extended.  2:67..2:71    "Suit"
+          reported  2:48
+J13011    CannotInheritFromFinalOrAnonymous    Cannot inherit from final class 'Rank'. Remove 'final' on 'Rank', or use composition.  2:94..2:98    "Rank"
+J14010    EnumSemantics                        'Deck' cannot subclass the enum 'Rank'. Enum types are implicitly final and cannot be extended.  2:94..2:98    "Rank"
+          reported  2:75

@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=a0a98af424155a3f compiler.err.illegal.start.of.expr@2:21
+class Foo { int x = && true; }
+                 // ^^ J01029 binary-operator-at-start
+
+## Diagnostics
+  (count: 1)
+J01029    JUnexpectedInExpression              This token cannot appear in an expression here. Remove it or fix the expression syntax.  2:21..2:23    "&&"

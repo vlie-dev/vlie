@@ -1,0 +1,35 @@
+## Source
+//! processors: lombok
+//! verdict: javac 25.0.5 reject h=c4b810299c6446ae compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@26:34
+// ===== file: lombok/Generated.java =====
+package lombok;
+public @interface Generated {}
+// ===== file: lombok/Getter.java =====
+package lombok;
+public @interface Getter { boolean lazy() default false; }
+// ===== file: p/V.java =====
+package p;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import lombok.Getter;
+
+// A lazy getter's field holds an AtomicReference<Object>, which the class
+// body reads; the getter returns the declared type.
+class V {
+    @Getter(lazy = true)
+    private final Map<String, Integer> cache = new HashMap<>();
+
+    int use() {
+        Object o = cache;
+        AtomicReference<Object> r = this.cache;
+        Map<String, Integer> m = cache;
+//~^ J08001 lombok-lazy-getter-field-is-a-holder
+        return getCache().size() + o.hashCode() + r.hashCode();
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J08001    TypeMismatch                         Incompatible types: 'AtomicReference<Object>' cannot be converted to 'Map<String, Integer>'. Convert the value, or change the declared type.  26:34..26:39  "cache"

@@ -1,0 +1,8 @@
+## Source
+@JvmInline
+value class Wrapper(val a: Int, val b: Int)
+         // ^^^^^^^ K14010
+
+## Diagnostics
+  (count: 1)
+K14010    KValueClassInvalidParameters         A 'value' class must have exactly one read-only ('val') constructor parameter. Adjust the constructor, or use a regular class.  2:13..2:20    "Wrapper"

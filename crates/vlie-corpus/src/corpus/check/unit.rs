@@ -1,0 +1,249 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Per-unit parse and checks: lexing, parsing, syntax analysis, round-trip,
+//! and structural validation.
+
+use rustc_hash::FxHashMap;
+use vlie_common::Language;
+use vlie_parser::AstNode;
+use vlie_parser::parser::Parse;
+
+use super::report::{
+    Allowlist, DiagnosticRecord, DiagnosticStage, UnitReport, diagnostic_records, language_label,
+};
+use super::structural::{check_contiguity, check_hierarchy, check_monotonicity, find_first_diff};
+use crate::corpus::check_common::{CorpusProject, SourceUnit};
+
+pub(super) fn check_unit(
+    project: &CorpusProject,
+    unit: &SourceUnit,
+    allowlist: &Allowlist,
+    hir_diag_map: &FxHashMap<String, Vec<DiagnosticRecord>>,
+) -> UnitReport {
+    let Some(parsed) = parse_unit(unit) else {
+        return UnitReport {
+            name: unit.name.clone(),
+            language: language_label(unit.language),
+            diagnostics: Vec::new(),
+            diagnostics_suppressed: 0,
+            roundtrip_failure: None,
+            structural_failures: Vec::new(),
+            skipped_reason: Some(format!("unsupported language: {:?}", unit.language)),
+        };
+    };
+
+    let mut diagnostics = parsed.diagnostics;
+    if let Some(hir_diags) = hir_diag_map.get(&unit.name) {
+        diagnostics.extend(hir_diags.iter().cloned());
+    }
+    let before = diagnostics.len();
+    diagnostics.retain(|d| {
+        !allowlist.suppresses_diagnostics(&project.path, Some(&unit.name), Some(&d.code))
+    });
+    let diagnostics_suppressed = before - diagnostics.len();
+
+    UnitReport {
+        name: unit.name.clone(),
+        language: language_label(unit.language),
+        diagnostics,
+        diagnostics_suppressed,
+        roundtrip_failure: parsed.roundtrip_failure,
+        structural_failures: parsed.structural_failures,
+        skipped_reason: None,
+    }
+}
+
+/// The lexer's diagnostics for `unit`, empty for a language without a lexer.
+fn lexer_diagnostics(unit: &SourceUnit) -> Vec<vlie_common::Diagnostic> {
+    match unit.language {
+        Language::Java => vlie_parser::lexer::java::token_stream(&unit.source).diagnostics,
+        Language::Kotlin => vlie_parser::lexer::kotlin::token_stream(&unit.source).diagnostics,
+        _ => Vec::new(),
+    }
+}
+
+/// What parsing one unit and checking its tree produced.
+struct ParsedUnit {
+    /// Lexer, parser, and syntax-analysis diagnostics, before any allowlist suppression.
+    diagnostics: Vec<DiagnosticRecord>,
+    roundtrip_failure: Option<String>,
+    structural_failures: Vec<String>,
+}
+
+/// Parses `unit` in the language it declares (`REQ-3702`) and runs the tree checks.
+///
+/// Returns `None` for a language the corpus does not parse.
+fn parse_unit(unit: &SourceUnit) -> Option<ParsedUnit> {
+    let is_module = unit.name == "module-info.java" || unit.name.ends_with("/module-info.java");
+    match unit.language {
+        Language::Java if is_module => Some(check_parse(
+            unit,
+            &vlie_parser::parse_java_module(&unit.source),
+        )),
+        Language::Java => Some(check_parse(
+            unit,
+            &vlie_parser::parse_java(&unit.source, vlie_parser::ParseMode::Full),
+        )),
+        Language::Kotlin => Some(check_parse(
+            unit,
+            &vlie_parser::parse_kotlin(&unit.source, vlie_parser::ParseMode::Full),
+        )),
+        _ => None,
+    }
+}
+
+fn check_parse<T: AstNode>(unit: &SourceUnit, parse: &Parse<T>) -> ParsedUnit {
+    // The Java parser suppresses errors explained by lexer faults. Lexical
+    // diagnostics come from the lexer and are absent from parse.errors().
+    let mut diagnostics = diagnostic_records(&lexer_diagnostics(unit), DiagnosticStage::Lexer);
+    diagnostics.extend(diagnostic_records(parse.errors(), DiagnosticStage::Parser));
+    let root = parse.tree().syntax().clone();
+
+    let parent_map = vlie_parser::analysis::ParentMap::build(&root);
+    let checks = vlie_parser::analysis::builtin_syntax_checks(unit.language);
+    let analysis_diagnostics = vlie_parser::analysis::run_enabled_checks(
+        &root,
+        &parent_map,
+        vlie_common::FileId::new(0),
+        unit.language,
+        checks,
+        vlie_common::TargetVersions::default(),
+        &|kind| kind.enabled_by_default(),
+    );
+    diagnostics.extend(diagnostic_records(
+        &analysis_diagnostics,
+        DiagnosticStage::SyntaxAnalysis,
+    ));
+
+    let reconstructed = root.text().to_string();
+    let roundtrip_failure = (reconstructed != unit.source).then(|| {
+        find_first_diff(&unit.source, &reconstructed)
+            .map(|byte| format!("first diff at byte {byte}"))
+            .unwrap_or_else(|| "content differs".to_string())
+    });
+
+    let mut structural_failures: Vec<String> = Vec::new();
+    check_contiguity(&root, &mut structural_failures);
+    check_monotonicity(&root, &mut structural_failures);
+    check_hierarchy(&root, &mut structural_failures);
+
+    ParsedUnit {
+        diagnostics,
+        roundtrip_failure,
+        structural_failures,
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+
+    /// A Java unit with a lexer fault and a parse error.
+    pub(crate) const JAVA_WITH_ERRORS: &str = "class A { int x = 1 \u{fffd} 2; int y = ; }";
+
+    pub(crate) fn project_and_unit(
+        language: Language,
+        source: &str,
+    ) -> (CorpusProject, SourceUnit) {
+        let unit = SourceUnit {
+            name: "A.java".to_string(),
+            source: source.to_string(),
+            language,
+        };
+        let project = CorpusProject {
+            path: "java/a.java".to_string(),
+            language,
+            units: Vec::new(),
+            skipped_reason: None,
+        };
+        (project, unit)
+    }
+
+    fn allowlist(json: &str) -> Allowlist {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("allowlist.json");
+        std::fs::write(&path, json).unwrap();
+        Allowlist::load(&path).unwrap()
+    }
+
+    pub(crate) fn run(
+        project: &CorpusProject,
+        unit: &SourceUnit,
+        allowlist: &Allowlist,
+    ) -> UnitReport {
+        check_unit(project, unit, allowlist, &FxHashMap::default())
+    }
+
+    #[test]
+    fn mixed_bundle_dispatches_diagnostics_and_hir_by_unit_language() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("bundle.java");
+        std::fs::write(
+            &file,
+            "// FILE: A.java\nclass A { void m() {} int x = ; }\n\
+            // FILE: B.kt\nfun f(): Int = return 1\nfun g() {}\n",
+        )
+        .unwrap();
+        let project = crate::corpus::check_common::extract_project(&file, dir.path());
+        let report = super::super::check_project(project, &Allowlist::default());
+        assert_eq!(report.units.len(), 2);
+        assert!(
+            report.units[0]
+                .diagnostics
+                .iter()
+                .any(|d| d.code.starts_with('J'))
+        );
+        assert!(
+            report.units[1]
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "K20002")
+        );
+        assert_eq!(report.hir_functions, 3);
+    }
+
+    #[test]
+    fn unsupported_language_skips_the_whole_unit() {
+        let (project, unit) = project_and_unit(Language::KotlinScript, "val x = 1");
+        let report = run(&project, &unit, &Allowlist::default());
+        assert!(
+            report
+                .skipped_reason
+                .as_deref()
+                .is_some_and(|r| r.starts_with("unsupported language"))
+        );
+        assert!(report.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn diagnostics_are_tagged_by_pass() {
+        let (project, unit) = project_and_unit(Language::Java, JAVA_WITH_ERRORS);
+        let report = run(&project, &unit, &Allowlist::default());
+        let stages: Vec<_> = report
+            .diagnostics
+            .iter()
+            .map(|d| serde_json::to_value(d.stage).unwrap())
+            .collect();
+        assert!(stages.contains(&serde_json::json!("lexer")), "{stages:?}");
+        assert!(stages.contains(&serde_json::json!("parser")), "{stages:?}");
+    }
+
+    #[test]
+    fn allowlist_suppression_counts_withheld_diagnostics() {
+        let (project, unit) = project_and_unit(Language::Java, JAVA_WITH_ERRORS);
+        let open = run(&project, &unit, &Allowlist::default());
+        let suppressed = run(
+            &project,
+            &unit,
+            &allowlist(
+                r#"{"schema_version": 1, "entries": [
+                    {"match": "java/a.java", "suppress": ["diagnostics"], "reason": "invalid on purpose"}
+                ]}"#,
+            ),
+        );
+        assert!(suppressed.diagnostics.is_empty());
+        assert_eq!(suppressed.diagnostics_suppressed, open.diagnostics.len());
+        assert!(suppressed.diagnostics_suppressed > 0);
+    }
+}

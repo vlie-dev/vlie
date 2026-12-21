@@ -1,0 +1,598 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Capability registration by availability level (ADR-0432).
+//!
+//! Each feature names the lowest level at which it answers fully. A client
+//! that registers the feature dynamically gets it in a
+//! `client/registerCapability` request once the server reaches that level,
+//! never before (REQ-1303). A client that doesn't gets it in the
+//! `initialize` result, and the feature answers with what the current level
+//! allows until its own level is reached (REQ-8807). `Lexical` features are
+//! always in the `initialize` result, because the server answers them from
+//! the start.
+//!
+//! A feature states its options once, and both forms derive from them
+//! (ADR-0460): the `initialize` result sets its provider property to the
+//! options, or `true` when it has none, and a registration sends the
+//! options with the documents it selects.
+
+use gen_lsp_types::{Registration, RegistrationParams, RegistrationRequest, ServerCapabilities};
+use serde_json::{Value, json};
+use vlie_salsa::AvailabilityLevel;
+
+use crate::capabilities::CapabilityFilter;
+use crate::server::ServerState;
+
+/// One feature the server registers.
+pub struct Feature {
+    /// The method the registration names.
+    pub method: &'static str,
+    /// The client capability whose `dynamicRegistration` decides how it is
+    /// registered.
+    pub client_capability: &'static [&'static str],
+    /// The level at which a dynamic client receives the feature.
+    pub level: AvailabilityLevel,
+    /// The `ServerCapabilities` property that advertises it.
+    pub provider: &'static str,
+    /// Its options, without a document selector, or `null` for none.
+    pub options: fn() -> Value,
+    /// Whether it answers on documents, so its registration selects the
+    /// Java and Kotlin ones.
+    pub documents: bool,
+}
+
+impl Feature {
+    /// The value its provider property takes in an `initialize` result.
+    pub fn advertised(&self) -> Value {
+        match (self.options)() {
+            Value::Null => Value::Bool(true),
+            options => options,
+        }
+    }
+
+    /// The options of its dynamic registration.
+    pub fn register_options(&self) -> Value {
+        let mut options = match (self.options)() {
+            Value::Object(options) => options,
+            _ => serde_json::Map::new(),
+        };
+        if self.documents {
+            options.insert("documentSelector".to_owned(), document_selector());
+        }
+        Value::Object(options)
+    }
+}
+
+/// The Java and Kotlin documents every registration selects.
+pub fn document_selector() -> Value {
+    json!([
+        {"language": "java"},
+        {"language": "kotlin"},
+        {"scheme": "file", "pattern": "**/*.{java,kt,kts}"}
+    ])
+}
+
+/// No options beyond the provider being on.
+fn none() -> Value {
+    Value::Null
+}
+
+/// A document feature with no options of its own.
+const fn document(
+    method: &'static str,
+    client_capability: &'static [&'static str],
+    level: AvailabilityLevel,
+    provider: &'static str,
+) -> Feature {
+    Feature {
+        method,
+        client_capability,
+        level,
+        provider,
+        options: none,
+        documents: true,
+    }
+}
+
+/// The first level at which the handler can produce a useful answer.
+/// Static clients can ask for progressive results before full registration.
+/// New semantic methods default to waiting for the classpath.
+pub fn minimum_execution_level(method: &str) -> AvailabilityLevel {
+    use AvailabilityLevel::*;
+    match method {
+        "initialize"
+        | "shutdown"
+        | "vlie/metrics"
+        | "vlie/syntaxTree"
+        | "textDocument/foldingRange"
+        | "textDocument/selectionRange"
+        | "textDocument/documentLink"
+        | "documentLink/resolve"
+        | "textDocument/onTypeFormatting"
+        | "textDocument/linkedEditingRange"
+        | "textDocument/formatting"
+        | "textDocument/rangeFormatting"
+        | "textDocument/rangesFormatting"
+        | "textDocument/willSaveWaitUntil"
+        | "workspace/willCreateFiles"
+        | "workspace/willDeleteFiles" => Lexical,
+        "textDocument/hover"
+        | "textDocument/signatureHelp"
+        | "textDocument/completion"
+        | "textDocument/inlineCompletion"
+        | "textDocument/semanticTokens"
+        | "textDocument/semanticTokens/full"
+        | "textDocument/semanticTokens/full/delta"
+        | "textDocument/semanticTokens/range"
+        | "textDocument/diagnostic"
+        | "workspace/diagnostic" => OpenFilesParsed,
+        "textDocument/documentSymbol"
+        | "workspace/symbol"
+        | "workspaceSymbol/resolve"
+        | "textDocument/definition"
+        | "textDocument/declaration"
+        | "textDocument/implementation"
+        | "textDocument/prepareTypeHierarchy"
+        | "typeHierarchy/supertypes"
+        | "typeHierarchy/subtypes"
+        | "textDocument/moniker"
+        | "vlie/itemTree" => FullyParsed,
+        _ => FullSemantic,
+    }
+}
+
+/// Every feature that registers by level, as SPC-0260's table assigns
+/// them. Text synchronization is left out: it is `Lexical`, and the server
+/// always advertises it.
+pub fn features() -> Vec<Feature> {
+    use AvailabilityLevel::{FullSemantic, FullyParsed, Lexical, OpenFilesParsed};
+    vec![
+        document(
+            "textDocument/foldingRange",
+            &["textDocument", "foldingRange"],
+            Lexical,
+            "foldingRangeProvider",
+        ),
+        document(
+            "textDocument/selectionRange",
+            &["textDocument", "selectionRange"],
+            Lexical,
+            "selectionRangeProvider",
+        ),
+        Feature {
+            options: || json!({"resolveProvider": true}),
+            ..document(
+                "textDocument/documentLink",
+                &["textDocument", "documentLink"],
+                Lexical,
+                "documentLinkProvider",
+            )
+        },
+        // Document and range formatting read only the document's syntax tree
+        // and run outside Salsa (`SPC-0340`, `REQ-9859`).
+        document(
+            "textDocument/formatting",
+            &["textDocument", "formatting"],
+            Lexical,
+            "documentFormattingProvider",
+        ),
+        Feature {
+            options: || json!({"rangesSupport": true}),
+            ..document(
+                "textDocument/rangeFormatting",
+                &["textDocument", "rangeFormatting"],
+                Lexical,
+                "documentRangeFormattingProvider",
+            )
+        },
+        // Indentation reads only the syntax tree's brackets and formatter
+        // layout (`REQ-9860`, `REQ-9972`).
+        Feature {
+            options: || json!({"firstTriggerCharacter": "\n", "moreTriggerCharacter": ["}"]}),
+            ..document(
+                "textDocument/onTypeFormatting",
+                &["textDocument", "onTypeFormatting"],
+                Lexical,
+                "documentOnTypeFormattingProvider",
+            )
+        },
+        document(
+            "textDocument/linkedEditingRange",
+            &["textDocument", "linkedEditingRange"],
+            Lexical,
+            "linkedEditingRangeProvider",
+        ),
+        // A highlight is the uses of the symbol resolution names, so it
+        // answers fully only once the workspace is analyzed.
+        document(
+            "textDocument/documentHighlight",
+            &["textDocument", "documentHighlight"],
+            FullSemantic,
+            "documentHighlightProvider",
+        ),
+        document(
+            "textDocument/documentSymbol",
+            &["textDocument", "documentSymbol"],
+            FullyParsed,
+            "documentSymbolProvider",
+        ),
+        document(
+            "textDocument/definition",
+            &["textDocument", "definition"],
+            FullyParsed,
+            "definitionProvider",
+        ),
+        // It reads every candidate file's resolutions, so it answers fully
+        // only once the workspace is analyzed.
+        document(
+            "textDocument/references",
+            &["textDocument", "references"],
+            FullSemantic,
+            "referencesProvider",
+        ),
+        // Lexical tokens come from the first parse; the full classification
+        // needs the workspace analyzed.
+        Feature {
+            options: crate::semantic::options,
+            ..document(
+                "textDocument/semanticTokens",
+                &["textDocument", "semanticTokens"],
+                FullSemantic,
+                "semanticTokensProvider",
+            )
+        },
+        // The types and callees a hint shows come from inference.
+        Feature {
+            options: || json!({"resolveProvider": true}),
+            ..document(
+                "textDocument/inlayHint",
+                &["textDocument", "inlayHint"],
+                FullSemantic,
+                "inlayHintProvider",
+            )
+        },
+        // A count is a search over the analyzed workspace.
+        Feature {
+            options: || json!({"resolveProvider": true}),
+            ..document(
+                "textDocument/codeLens",
+                &["textDocument", "codeLens"],
+                FullSemantic,
+                "codeLensProvider",
+            )
+        },
+        // A color call counts once inference resolves it.
+        document(
+            "textDocument/documentColor",
+            &["textDocument", "colorProvider"],
+            FullSemantic,
+            "colorProvider",
+        ),
+        // The names resolve through the body's scopes and inference.
+        document(
+            "textDocument/inlineValue",
+            &["textDocument", "inlineValue"],
+            FullSemantic,
+            "inlineValueProvider",
+        ),
+        // The suggestion is completion's first candidate.
+        document(
+            "textDocument/inlineCompletion",
+            &["textDocument", "inlineCompletion"],
+            FullSemantic,
+            "inlineCompletionProvider",
+        ),
+        // A receiver's members and the expected type come from inference.
+        Feature {
+            options: || json!({"triggerCharacters": [".", ":", "@"], "resolveProvider": true}),
+            ..document(
+                "textDocument/completion",
+                &["textDocument", "completion"],
+                FullSemantic,
+                "completionProvider",
+            )
+        },
+        // It edits every reference, which needs the workspace analyzed.
+        Feature {
+            options: || json!({"prepareProvider": true}),
+            ..document(
+                "textDocument/rename",
+                &["textDocument", "rename"],
+                FullSemantic,
+                "renameProvider",
+            )
+        },
+        // A parsed file supplies local headers before inference is available.
+        document(
+            "textDocument/hover",
+            &["textDocument", "hover"],
+            OpenFilesParsed,
+            "hoverProvider",
+        ),
+        Feature {
+            options: || json!({"triggerCharacters": ["(", ","], "retriggerCharacters": [","]}),
+            ..document(
+                "textDocument/signatureHelp",
+                &["textDocument", "signatureHelp"],
+                OpenFilesParsed,
+                "signatureHelpProvider",
+            )
+        },
+        // The index reads every workspace file's outline; it answers for
+        // the workspace, not a document.
+        Feature {
+            documents: false,
+            ..document(
+                "workspace/symbol",
+                &["workspace", "symbol"],
+                FullyParsed,
+                "workspaceSymbolProvider",
+            )
+        },
+        // A local's or an expression's type comes from inference.
+        document(
+            "textDocument/typeDefinition",
+            &["textDocument", "typeDefinition"],
+            FullSemantic,
+            "typeDefinitionProvider",
+        ),
+        document(
+            "textDocument/implementation",
+            &["textDocument", "implementation"],
+            FullyParsed,
+            "implementationProvider",
+        ),
+        document(
+            "textDocument/declaration",
+            &["textDocument", "declaration"],
+            FullyParsed,
+            "declarationProvider",
+        ),
+        document(
+            "textDocument/prepareTypeHierarchy",
+            &["textDocument", "typeHierarchy"],
+            FullyParsed,
+            "typeHierarchyProvider",
+        ),
+        // Incoming calls run find references.
+        document(
+            "textDocument/prepareCallHierarchy",
+            &["textDocument", "callHierarchy"],
+            FullSemantic,
+            "callHierarchyProvider",
+        ),
+        document(
+            "textDocument/moniker",
+            &["textDocument", "moniker"],
+            FullyParsed,
+            "monikerProvider",
+        ),
+        // A fix is offered for a diagnostic, which needs the analysis.
+        Feature {
+            options: crate::actions::options,
+            ..document(
+                "textDocument/codeAction",
+                &["textDocument", "codeAction"],
+                FullSemantic,
+                "codeActionProvider",
+            )
+        },
+        Feature {
+            options: || {
+                json!({
+                    "identifier": "vlie",
+                    "interFileDependencies": true,
+                    "workspaceDiagnostics": true
+                })
+            },
+            ..document(
+                "textDocument/diagnostic",
+                &["textDocument", "diagnostic"],
+                FullSemantic,
+                "diagnosticProvider",
+            )
+        },
+    ]
+}
+
+/// Whether the client registers `feature` dynamically.
+fn dynamic(filter: &CapabilityFilter, feature: &Feature) -> bool {
+    filter
+        .negotiated()
+        .registers_dynamically(feature.client_capability)
+}
+
+/// What the server registers, and what it still has to.
+#[derive(Default)]
+pub struct Registrations {
+    /// Features waiting for their level, by index into [`features`].
+    pending: Vec<usize>,
+}
+
+impl Registrations {
+    /// Advertise in `capabilities` every feature the client doesn't
+    /// register dynamically, and keep the rest for their level.
+    pub fn initialize(&mut self, filter: &CapabilityFilter, capabilities: &mut ServerCapabilities) {
+        self.pending.clear();
+        let Ok(Value::Object(mut advertised)) = serde_json::to_value(&*capabilities) else {
+            return;
+        };
+        for (index, feature) in features().iter().enumerate() {
+            if feature.level > AvailabilityLevel::Lexical && dynamic(filter, feature) {
+                self.pending.push(index);
+            } else {
+                advertised.insert(feature.provider.to_owned(), feature.advertised());
+            }
+        }
+        match serde_json::from_value(Value::Object(advertised)) {
+            Ok(merged) => *capabilities = merged,
+            Err(e) => tracing::error!("a feature's options don't form server capabilities: {e}"),
+        }
+    }
+
+    /// The registrations due at `level`, which leave the pending list.
+    pub fn due(&mut self, level: AvailabilityLevel) -> Vec<Registration> {
+        let features = features();
+        let mut due = Vec::new();
+        self.pending.retain(|&index| {
+            let feature = &features[index];
+            if feature.level > level {
+                return true;
+            }
+            due.push(Registration {
+                id: format!("vlie:{}", feature.method),
+                method: feature.method.to_owned(),
+                register_options: Some(feature.register_options()),
+            });
+            false
+        });
+        due
+    }
+}
+
+/// Register with the client every feature whose level the server reached.
+pub fn level_reached(state: &mut ServerState) {
+    let level = state.db.availability();
+    let registrations = state.registrations.due(level);
+    if registrations.is_empty() {
+        return;
+    }
+    let client = state.client.clone();
+    tokio::spawn(async move {
+        if let Err(e) = client
+            .request::<RegistrationRequest>(RegistrationParams { registrations })
+            .await
+        {
+            tracing::warn!("the client refused a registration: {e}");
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn filter(capabilities: Value) -> CapabilityFilter {
+        let filter = CapabilityFilter::new();
+        filter.set_client(capabilities);
+        filter
+    }
+
+    #[test]
+    fn registration_never_precedes_execution() {
+        for feature in features() {
+            assert!(
+                minimum_execution_level(feature.method) <= feature.level,
+                "{}",
+                feature.method
+            );
+        }
+    }
+
+    #[test]
+    fn parsed_open_files_unlock_hover_and_signature_help_once() {
+        let mut registrations = Registrations::default();
+        let mut capabilities = ServerCapabilities::default();
+        registrations.initialize(
+            &filter(json!({"textDocument": {
+                "hover": {"dynamicRegistration": true},
+                "signatureHelp": {"dynamicRegistration": true}
+            }})),
+            &mut capabilities,
+        );
+        assert!(capabilities.hover_provider.is_none());
+        assert!(capabilities.signature_help_provider.is_none());
+        assert!(registrations.due(AvailabilityLevel::Lexical).is_empty());
+        let due = registrations.due(AvailabilityLevel::OpenFilesParsed);
+        assert_eq!(
+            due.iter().map(|r| r.method.as_str()).collect::<Vec<_>>(),
+            ["textDocument/hover", "textDocument/signatureHelp"]
+        );
+        assert!(
+            registrations
+                .due(AvailabilityLevel::FullSemantic)
+                .is_empty()
+        );
+    }
+
+    /// REQ-8807: a client without dynamic registration gets every
+    /// capability in the `initialize` result.
+    #[test]
+    fn a_static_client_gets_every_capability_at_initialize() {
+        let mut registrations = Registrations::default();
+        let mut capabilities = ServerCapabilities::default();
+        registrations.initialize(&filter(json!({})), &mut capabilities);
+        let advertised = serde_json::to_value(&capabilities).unwrap();
+        for feature in features() {
+            assert!(
+                advertised.get(feature.provider).is_some(),
+                "{} isn't advertised",
+                feature.method
+            );
+        }
+        assert!(
+            registrations
+                .due(AvailabilityLevel::FullSemantic)
+                .is_empty()
+        );
+    }
+
+    /// ADR-0460: a feature's `initialize` advertisement and its
+    /// registration carry the same options, the registration with the
+    /// documents it selects.
+    #[test]
+    fn a_feature_advertises_and_registers_the_same_options() {
+        for feature in features() {
+            let mut registered = feature.register_options();
+            let selector = registered
+                .as_object_mut()
+                .and_then(|options| options.remove("documentSelector"));
+            assert_eq!(selector.is_some(), feature.documents, "{}", feature.method);
+            match feature.advertised() {
+                Value::Bool(true) => assert_eq!(registered, json!({}), "{}", feature.method),
+                advertised => assert_eq!(registered, advertised, "{}", feature.method),
+            }
+        }
+    }
+
+    #[test]
+    fn parsed_documents_enable_hover_and_signature_help() {
+        let mut registrations = Registrations::default();
+        registrations.initialize(
+            &filter(json!({"textDocument": {
+                "hover": {"dynamicRegistration": true},
+                "signatureHelp": {"dynamicRegistration": true}
+            }})),
+            &mut ServerCapabilities::default(),
+        );
+        assert!(registrations.due(AvailabilityLevel::Lexical).is_empty());
+        let due = registrations.due(AvailabilityLevel::OpenFilesParsed);
+        assert_eq!(
+            due.iter().map(|r| r.method.as_str()).collect::<Vec<_>>(),
+            ["textDocument/hover", "textDocument/signatureHelp"]
+        );
+    }
+
+    /// REQ-1303: a dynamic client gets a capability only once its level is
+    /// reached, and only once.
+    #[test]
+    fn a_dynamic_client_gets_a_capability_at_its_level() {
+        let mut registrations = Registrations::default();
+        let mut capabilities = ServerCapabilities::default();
+        registrations.initialize(
+            &filter(json!({"textDocument": {"diagnostic": {"dynamicRegistration": true}}})),
+            &mut capabilities,
+        );
+        assert!(capabilities.diagnostic_provider.is_none());
+        assert!(registrations.due(AvailabilityLevel::FullyParsed).is_empty());
+        let due = registrations.due(AvailabilityLevel::FullSemantic);
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].method, "textDocument/diagnostic");
+        assert!(
+            registrations
+                .due(AvailabilityLevel::FullSemantic)
+                .is_empty()
+        );
+    }
+}

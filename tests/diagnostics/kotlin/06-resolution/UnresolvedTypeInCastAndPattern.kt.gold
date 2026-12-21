@@ -1,0 +1,20 @@
+## Source
+fun classify(a: Any): Int {
+    val w = a as Widget
+              // ^^^^^^ K06001
+    if (a is Gizmo) {
+          // ^^^^^ K06001
+        return 1
+    }
+    return when (a) {
+        is Doohickey -> 2
+        // ^^^^^^^^^ K06001
+        else -> 0
+    }
+}
+
+## Diagnostics
+  (count: 3)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Widget' in type position. Import the type, add the dependency, or correct the name.  2:18..2:24    "Widget"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Gizmo' in type position. Import the type, add the dependency, or correct the name.  4:14..4:19    "Gizmo"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Doohickey' in type position. Import the type, add the dependency, or correct the name.  9:12..9:21    "Doohickey"

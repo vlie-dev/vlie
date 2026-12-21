@@ -1,0 +1,12 @@
+## Source
+class Host {
+    init {
+        @JvmInline
+        value class Local(val v: Int)
+                 // ^^^^^ K14020
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K14020    KLocalValueClass                     A 'value' class cannot be local. Declare 'Local' at the top level or as a nested member of a class.  4:21..4:26    "Local"

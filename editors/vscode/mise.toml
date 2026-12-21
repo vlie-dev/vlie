@@ -1,0 +1,75 @@
+# The Visual Studio Code extension's tasks, a part of the repository's mise
+# monorepo. Node.js comes from the root mise.toml.
+
+[tasks.install]
+description = "Install the npm dependencies the lockfile pins"
+run = "npm ci"
+sources = ["package.json", "package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+
+[tasks.format]
+description = "Check formatting with Prettier"
+depends = ["install"]
+run = "npm exec -- prettier --check ."
+
+[tasks.lint]
+description = "Lint with ESLint, failing on any warning"
+depends = ["install"]
+run = "npm exec -- eslint --max-warnings 0 ."
+
+[tasks.check]
+description = "Type-check with tsc"
+depends = ["install"]
+run = "npm exec -- tsc --noEmit"
+
+[tasks."test:unit"]
+description = "Run the unit tests"
+depends = ["install"]
+run = "npm exec -- vitest run"
+
+[tasks."test:integration"]
+description = "Run the integration tests in VS Code 1.91.0 against the stub server"
+depends = ["install"]
+run = 'if [ "$(uname -s)" = "Linux" ] && [ -z "${DISPLAY:-}" ] && command -v xvfb-run >/dev/null 2>&1; then xvfb-run -a -s "-screen 0 1280x1024x24" npm run -s test:integration; else npm run -s test:integration; fi'
+
+[tasks.test]
+description = "Run the unit tests, then the integration tests"
+depends = ["install"]
+run = [
+  "npm exec -- vitest run",
+  'if [ "$(uname -s)" = "Linux" ] && [ -z "${DISPLAY:-}" ] && command -v xvfb-run >/dev/null 2>&1; then xvfb-run -a -s "-screen 0 1280x1024x24" npm run -s test:integration; else npm run -s test:integration; fi',
+]
+
+[tasks.build]
+description = "Bundle the extension, then check the package and the server settings"
+depends = ["install"]
+run = [
+  "npm run build",
+  "npm run -s check-package",
+  "npm run -s settings -- --check",
+  "npm run -s assets -- --check",
+]
+
+[tasks.assets]
+description = "Write the grammars and language configurations from ../../grammars"
+depends = ["install"]
+run = "npm run -s assets"
+
+[tasks.settings]
+description = "Record a server's settings schema and declare its settings: mise run settings -- --server <vlie>"
+depends = ["install"]
+run = "npm run -s settings --"
+
+[tasks.package]
+description = "Build the platform packages from a server release: mise run package -- --assets <dir>"
+depends = ["install"]
+run = "npm run -s package --"
+
+[tasks."package:local"]
+description = "Build an unpublished package on this machine: mise run package:local -- --server <vlie>"
+depends = ["install"]
+run = "npm run -s package:local --"
+
+[tasks.ci]
+description = "Run every stage the pull request gate runs"
+depends = ["format", "lint", "check", "test", "build"]

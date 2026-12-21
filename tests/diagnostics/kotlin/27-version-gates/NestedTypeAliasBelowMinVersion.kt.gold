@@ -1,0 +1,9 @@
+## Source
+//! language-version: 2.2
+class Box {
+    typealias Id = Int //~ K27009 nested-type-alias-without-opt-in
+}
+
+## Diagnostics
+  (count: 1)
+K27009    KNestedTypeAliasBelowMinVersion      A 'typealias' declared inside a class, interface, or object requires Kotlin 2.3+. Set 'languageVersion' to 2.3 or higher, or move the typealias to the top level.  3:5..3:23     "typealias Id = Int"

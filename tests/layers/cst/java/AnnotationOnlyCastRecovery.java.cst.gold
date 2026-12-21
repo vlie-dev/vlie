@@ -1,0 +1,80 @@
+## Source
+@interface A {}
+
+class AnnotationOnlyCastRecovery {
+    static void main() {
+        Object o = (@A) "";
+    }
+}
+
+## CST
+SOURCE_FILE
+  ANNOTATION_DECL
+    MODIFIER_LIST
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "A"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "AnnotationOnlyCastRecovery"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          STATIC_KW "static"
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "main"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Object"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "o"
+              WHITESPACE " "
+              EQ "="
+              PAREN_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                ERROR
+                  ANNOTATION
+                    AT "@"
+                    NAME_REF
+                      IDENT "A"
+                R_PAREN ")"
+          ERROR
+            WHITESPACE " "
+            STRING_LITERAL "\"\""
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

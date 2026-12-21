@@ -1,0 +1,25 @@
+## Source
+//! verdict: javac 25.0.5 reject h=9d4f8c023eae135c compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@3:13 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@5:22 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@7:32 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@9:22 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@11:27 compiler.err.prob.found.req(compiler.misc.incompatible.type.in.conditional,-)@13:47
+class A {
+    int f = "x";
+//          ^^^ J08001 field-initializer
+    int r() { return "x"; }
+//                   ^^^ J08001 return-value
+    void assign() { int x; x = "y"; }
+//                             ^^^ J08001 assignment
+    int[] arr = { 1, "b" };
+//                   ^^^ J08001 array-initializer-element
+    <S> S make() { return "x"; }
+//                        ^^^ J08001 return-to-rigid-type-variable
+    void ternary(boolean c) { int y = c ? 1 : "a"; }
+//                                            ^^^ J08001 conditional-operand
+}
+
+## Diagnostics
+  (count: 6)
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  3:13..3:16    ""x""
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  5:22..5:25    ""x""
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  7:32..7:35    ""y""
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  9:22..9:25    ""b""
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'S'. Convert the value, or change the declared type.  11:27..11:30  ""x""
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  13:47..13:50  ""a""

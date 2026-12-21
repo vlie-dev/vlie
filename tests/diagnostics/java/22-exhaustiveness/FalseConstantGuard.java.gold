@@ -1,0 +1,22 @@
+## Source
+//! verdict: javac 25.0.5 reject h=13ca9af0dd1a39b8 compiler.err.guard.has.constant.expression.false@6:32 compiler.err.guard.has.constant.expression.false@8:35 compiler.err.guard.has.constant.expression.false@10:30
+class T {
+    static final boolean OFF = false;
+    void a(Object o) {
+        switch (o) {
+            case String s when false -> {}
+//                             ^^^^^ J22008 false-literal-guard
+            case Integer i when 1 > 2 -> {}
+//                              ^^^^^ J22008 false-constant-expression-guard
+            case Long l when OFF -> {}
+//                           ^^^ J22008 false-constant-expression-guard
+            default -> {}
+        }
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J22008    FalseConstantGuard                   This guard is the constant 'false', so the case never matches. Remove the case, or fix the guard.  6:32..6:37    "false"
+J22008    FalseConstantGuard                   This guard is the constant 'false', so the case never matches. Remove the case, or fix the guard.  8:33..8:38    "1 > 2"
+J22008    FalseConstantGuard                   This guard is the constant 'false', so the case never matches. Remove the case, or fix the guard.  10:30..10:33  "OFF"

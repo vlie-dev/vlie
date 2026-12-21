@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The HIR lowering integration tests, built as one test binary so a change
+//! relinks one executable instead of one per file. `layer_hir` stays its own
+//! binary, because it runs its own harness.
+
+mod common;
+mod lower_java_misc_tests;
+mod lower_kotlin_tests;
+mod lower_misc_tests;

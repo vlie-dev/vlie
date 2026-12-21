@@ -1,0 +1,175 @@
+## Source
+fun f() {
+    fun f(a: Boolean, b: Boolean): Boolean =
+    a ||
+    b
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+IDENT                        1  "a"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        7  "Boolean"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        7  "Boolean"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        7  "Boolean"
+WHITESPACE                   1  " "
+EQ                           1  "="
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        1  "a"
+WHITESPACE                   1  " "
+PIPE_PIPE                    2  "||"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        1  "b"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "f"
+        KT_PARAM_LIST
+          L_PAREN "("
+          KT_PARAM
+            KT_NAME
+              IDENT "a"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Boolean"
+          COMMA ","
+          KT_PARAM
+            KT_NAME
+              WHITESPACE " "
+              IDENT "b"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Boolean"
+          R_PAREN ")"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Boolean"
+        WHITESPACE " "
+        EQ "="
+        KT_BINARY_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              NEWLINE "\n"
+              WHITESPACE "    "
+              IDENT "a"
+          WHITESPACE " "
+          PIPE_PIPE "||"
+          KT_NAME_EXPR
+            KT_NAME_REF
+              NEWLINE "\n"
+              WHITESPACE "    "
+              IDENT "b"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "a" @Some(CstPtr { range: 20..30, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "b" @Some(CstPtr { range: 31..42, kind: KT_PARAM })
+    Idx::<Binding<'_>>(2) = "f" @Some(CstPtr { range: 9..69, kind: KT_FUN_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 20..30, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 31..42, kind: KT_PARAM })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 9..69, kind: KT_FUN_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(3)), mut: false) @Some(CstPtr { range: 9..69, kind: KT_FUN_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 54..60, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 63..69, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Or, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 54..69, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)], param_types: [Some(Named { qualifier: [], name: Name("Boolean"), type_args: [], qualifier_args: [], nullable: NotNull }), Some(Named { qualifier: [], name: Name("Boolean"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 9..69, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..71, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+}
+
+## Inference: f
+  54..60      ""                    Path                Boolean
+  63..69      ""                    Path                Boolean
+  54..69      ""                    BinaryOp            Boolean
+  9..69       ""                    Lambda              (Boolean, Boolean) -> Boolean
+  7..71       " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

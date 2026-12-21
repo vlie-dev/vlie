@@ -1,0 +1,537 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The declared bounds of a source type variable, with their own type
+//! arguments: `T extends Iterable<Foo>`'s bound is `Iterable<Foo>`, not raw
+//! `Iterable` (JLS 4.4).
+
+use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
+use vlie_types::{Type, TypeKind};
+
+use crate::context::resolve_type_ref_with_type_params;
+
+/// The class and interface types among the declared bounds of the type
+/// variable `owner`'s `index`-th, resolved with their arguments, for a type
+/// variable of a source class or a source method; a bound naming another
+/// type variable is left out. `None` for any other owner, or when its
+/// declaration can't be found, so the caller falls back to the bare bound
+/// classes.
+pub(crate) fn declared_bound_types<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+) -> Option<Vec<Type<'db>>> {
+    declared_bounds_as_written(db, view, owner, index).map(|bounds| {
+        bounds
+            .into_iter()
+            .flat_map(|ty| applied_bound_parts(db, ty))
+            .collect()
+    })
+}
+
+/// The leftmost declared bound of the type variable `owner`'s `index`-th,
+/// as written, whatever it names: `<U extends T>`'s is the type variable
+/// `T`, and `<V extends Comparable<V> & Cloneable>`'s is `Comparable<V>`.
+/// Erasure maps a type variable to the erasure of this bound (JLS 4.6).
+/// `None` for an owner [`declared_bound_types`] can't read, or a variable
+/// declared with no bound.
+pub(crate) fn leftmost_declared_bound<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+) -> Option<Type<'db>> {
+    let first = *declared_bounds_as_written(db, view, owner, index)?.first()?;
+    match first.kind(db) {
+        TypeKind::Intersection(parts) => parts.first().copied(),
+        _ => Some(first),
+    }
+}
+
+/// Each declared bound of the type variable `owner`'s `index`-th, resolved
+/// with its arguments and kept as written: a type variable bound stays a
+/// type variable, and `A & B` stays one intersection.
+pub(crate) fn declared_bounds_as_written<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+) -> Option<Vec<Type<'db>>> {
+    let mut bounds = match owner.origin(db) {
+        DeclOrigin::MethodTypeParams {
+            file,
+            top_level,
+            nesting,
+            member_index,
+        } => {
+            let loc = vlie_def::ItemLoc { top_level, nesting };
+            Some(method_type_param_bound_types(
+                db,
+                owner,
+                file,
+                &loc,
+                member_index,
+                index,
+            ))
+        }
+        DeclOrigin::Source(file) => class_type_param_bound_types(db, owner, file, index),
+        DeclOrigin::Local {
+            file,
+            top_level: Some(top_level),
+            nesting,
+            ..
+        } => {
+            let loc = vlie_def::ItemLoc { top_level, nesting };
+            local_class_type_param_bound_types(db, owner, file, &loc, index)
+        }
+        DeclOrigin::InnerMethodTypeParams { .. } => {
+            inner_method_type_param_bound_types(db, owner, index)
+        }
+        _ => None,
+    }?;
+    for bound in &mut bounds {
+        *bound = crate::context::canonicalize_type_in_view(db, view, *bound);
+    }
+    Some(bounds)
+}
+
+/// The file declaring the type variables `origin` owns, `None` for a class
+/// file's.
+fn declaring_file(origin: &DeclOrigin) -> Option<vlie_salsa::FileId> {
+    match origin {
+        DeclOrigin::Source(file)
+        | DeclOrigin::MethodTypeParams { file, .. }
+        | DeclOrigin::Local { file, .. }
+        | DeclOrigin::Anonymous { file, .. } => Some(*file),
+        DeclOrigin::InnerMethodTypeParams { class_origin, .. } => declaring_file(class_origin),
+        DeclOrigin::Bytecode | DeclOrigin::BytecodeMethodTypeParams { .. } | DeclOrigin::Error => {
+            None
+        }
+    }
+}
+
+/// Whether javac attributes the declared `bounds` of a type variable `owner`
+/// owns as erroneous (JLS 4.4): in Java, a bound after the first that names
+/// a class, which J14009 reports, makes the variable's whole bound an error
+/// type, which bounds no inference variable. `<Z extends A & B>` with two
+/// classes then infers `Z` from its arguments alone, and a mismatch shows
+/// where the result is used, as javac reports it. A Kotlin variable's bounds
+/// stand.
+pub fn bound_is_erroneous<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    bounds: &[Type<'db>],
+) -> bool {
+    let java = declaring_file(&owner.origin(db))
+        .and_then(|file| db.lookup_file(file))
+        .is_some_and(|sf| sf.language(db) == vlie_salsa::Language::Java);
+    java && bounds
+        .iter()
+        .flat_map(|bound| match bound.kind(db) {
+            TypeKind::Intersection(parts) => parts.to_vec(),
+            _ => vec![*bound],
+        })
+        .skip(1)
+        .any(|part| match part.kind(db) {
+            TypeKind::Applied { base, .. } => matches!(
+                vlie_def::type_decl_in(db, view, *base).kind(db),
+                vlie_def::DeclKind::Class
+                    | vlie_def::DeclKind::ValueClass
+                    | vlie_def::DeclKind::Enum
+                    | vlie_def::DeclKind::Record
+            ),
+            _ => false,
+        })
+}
+
+/// The declared bounds of the `index`-th type parameter of a method of a
+/// local or anonymous class, whose owner is `owner` (ADR-0651), read in the
+/// scopes the walker reads the method's signature in: its own type
+/// parameters, then the scopes around the class and the file's imports
+/// (`supertypes::body_class_signature_name`). `<T
+/// extends JCTree> T copy(T t)` in a `new TreeCopier<Void>() { ... }` has
+/// `JCTree` as `T`'s bound, and spring's `<T extends Bar>` on an anonymous
+/// `ConverterFactory`'s method the enclosing class's member `Bar` beside a
+/// class `Bar` of the package.
+fn inner_method_type_param_bound_types<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    index: u16,
+) -> Option<Vec<Type<'db>>> {
+    let type_params = vlie_hir::inner_method_type_params(db, owner)?;
+    let tp = type_params.get(index as usize)?;
+    let names: Vec<(&str, u16)> = type_params
+        .iter()
+        .enumerate()
+        .map(|(i, tp)| (tp.name.as_str(), i as u16))
+        .collect();
+    let (class, _) = vlie_hir::inner_method_owner_class(db, owner)?;
+    let (declaring, _) = vlie_hir::declaring_body(db, class)?;
+    let sf = db.lookup_file(declaring.file(db))?;
+    let fim = vlie_resolve::import_map::file_import_map(db, sf);
+    let view = vlie_def::ClassViewKey::of_file(db, fim.file);
+    let scope = |name: &str| {
+        crate::supertypes::body_class_signature_name(
+            db,
+            view,
+            &fim,
+            class,
+            crate::supertypes::SignatureScope::Members,
+            name,
+        )
+        .map(crate::supertypes::SignatureTypeName::body_type_name)
+    };
+    Some(
+        tp.bounds
+            .iter()
+            .map(|b| {
+                crate::context::resolve_type_ref_with_type_params_scoped(
+                    db,
+                    &fim,
+                    b,
+                    &names,
+                    owner,
+                    None,
+                    Some(&scope),
+                )
+            })
+            .collect(),
+    )
+}
+
+/// The type parameters the method or constructor `func` declares and their
+/// owner, whether the item tree declares its class or a body does. `None`
+/// for a body that is no method or constructor.
+pub(crate) fn function_type_params<'db>(
+    db: &'db dyn Db,
+    func: vlie_hir::FunctionLoc<'db>,
+) -> Option<(Box<[vlie_def::TypeParam]>, TypeId<'db>)> {
+    use vlie_def::MemberItem;
+    let file = func.file(db);
+    let (member, owner) = if func.inner_step(db).is_some() {
+        let member = vlie_hir::inner_member_item(db, func)?;
+        let (class, member_index) = vlie_hir::inner_method_member(db, func)?;
+        let name = member.type_param_owner_name()?;
+        let owner = vlie_def::method_type_param_owner(db, file, class, member_index, name);
+        (member, owner)
+    } else {
+        let sf = db.lookup_file(file)?;
+        let tree = vlie_def::queries::item_tree(db, sf);
+        let loc = func.item_loc(db)?;
+        let member_index = func.member(db)?;
+        let member = vlie_def::class_member(tree, loc, member_index)?.clone();
+        let name = member.type_param_owner_name()?;
+        let owner = vlie_def::source_method_type_param_owner(db, file, loc, member_index, name);
+        (member, owner)
+    };
+    match member {
+        MemberItem::Method(m) => Some((m.type_params, owner)),
+        MemberItem::Constructor(c) => Some((c.type_params, owner)),
+        _ => None,
+    }
+}
+
+/// The declared bounds of the `index`-th type parameter of the local class
+/// `owner`, declared in a body of the class at `loc` in `file`, resolved in
+/// that file's scope with the local class's own and the enclosing class's
+/// type parameters: `class MatchAttempt<N extends Number & Comparable<? super
+/// N>>` inside a method has `Number` and `Comparable<N>` as `N`'s bounds,
+/// whose members `N`'s values have (JLS 4.4, 4.9). A bound naming the
+/// enclosing method's type variable or another local class resolves to
+/// nothing, so it bounds nothing.
+fn local_class_type_param_bound_types<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    file: vlie_salsa::FileId,
+    loc: &vlie_def::ItemLoc,
+    index: u16,
+) -> Option<Vec<Type<'db>>> {
+    let class_item = vlie_hir::local_class_item(db, owner)?;
+    let tp = class_item.type_params.get(index as usize)?;
+    let names: Vec<(&str, u16)> = class_item
+        .type_params
+        .iter()
+        .enumerate()
+        .map(|(i, tp)| (tp.name.as_str(), i as u16))
+        .collect();
+    let sf = db.lookup_file(file)?;
+    let tree = vlie_def::queries::item_tree(db, sf);
+    let enclosing_owned: Option<(Vec<(String, u16)>, TypeId<'db>)> =
+        vlie_def::navigate_class_item(tree, loc).map(|cls| {
+            (
+                cls.type_params
+                    .iter()
+                    .enumerate()
+                    .map(|(i, tp)| (tp.name.to_string(), i as u16))
+                    .collect(),
+                TypeId::new(
+                    db,
+                    DeclOrigin::Source(file),
+                    vlie_def::compute_fqn(file, tree, loc),
+                ),
+            )
+        });
+    let enclosing_names: Vec<(&str, u16)> = enclosing_owned
+        .as_ref()
+        .map(|(names, _)| names.iter().map(|(s, i)| (s.as_str(), *i)).collect())
+        .unwrap_or_default();
+    let enclosing: crate::context::EnclosingTypeParams<'_, 'db> = enclosing_owned
+        .as_ref()
+        .map(|(_, tid)| (enclosing_names.as_slice(), *tid));
+    let fim = vlie_resolve::import_map::file_import_map(db, sf);
+    Some(
+        tp.bounds
+            .iter()
+            .map(|b| resolve_type_ref_with_type_params(db, &fim, b, &names, owner, enclosing))
+            .collect(),
+    )
+}
+
+/// The declared bounds of the `index`-th type parameter of the *class or
+/// interface* `owner` itself, with their own type arguments — the
+/// class/interface-level counterpart of [`method_type_param_bound_types`].
+/// `T extends Iterable<Foo>`'s bound resolves here to `Iterable<Foo>`, not
+/// raw `Iterable`. `None` when `owner`'s class item can't be navigated in
+/// `file`'s item tree (an unexpected shape), so the caller falls back to the
+/// bare-`TypeId` resolution.
+///
+/// Without this, member lookup through a class-level type parameter's bound
+/// (a `for (Foo f : xs)` over `xs: T` where `T extends Iterable<Foo>` is
+/// declared on the *class*, not the method) resolved the bound to bare
+/// `Iterable` with no type argument — `Iterable<E>`'s own `iterator()` then
+/// had nothing to substitute `E` with, collapsing the loop variable to an
+/// unbound placeholder and breaking every member access on it. Each bound
+/// is kept as written.
+fn class_type_param_bound_types<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    file: vlie_salsa::FileId,
+    index: u16,
+) -> Option<Vec<Type<'db>>> {
+    let sf = db.lookup_file(file)?;
+    let tree = vlie_def::queries::item_tree(db, sf);
+    let fqn = owner.fqn(db);
+    let class_item = vlie_def::class_item_for_fqn(tree, &fqn)?;
+    let tp = class_item.type_params.get(index as usize)?;
+
+    let names: Vec<(&str, u16)> = class_item
+        .type_params
+        .iter()
+        .enumerate()
+        .map(|(i, tp)| (tp.name.as_str(), i as u16))
+        .collect();
+
+    // The immediately-enclosing class's own type parameters, if any, so a
+    // bound written in terms of one (a nested class's type param bounded by
+    // its outer class's type param) resolves to a real `TypeParam` node
+    // rather than `Error`.
+    let enclosing_owned: Option<(Vec<(String, u16)>, TypeId<'db>)> = fqn
+        .class_path
+        .split_last()
+        .filter(|(_, rest)| !rest.is_empty())
+        .and_then(|(_, rest)| {
+            let enclosing_fqn = FqName::new(fqn.package.clone(), rest.to_vec().into_boxed_slice());
+            let enclosing_class = vlie_def::class_item_for_fqn(tree, &enclosing_fqn)?;
+            let enclosing_tid = TypeId::new(db, DeclOrigin::Source(file), enclosing_fqn);
+            Some((
+                enclosing_class
+                    .type_params
+                    .iter()
+                    .enumerate()
+                    .map(|(i, tp)| (tp.name.to_string(), i as u16))
+                    .collect(),
+                enclosing_tid,
+            ))
+        });
+    let enclosing_names: Vec<(&str, u16)> = enclosing_owned
+        .as_ref()
+        .map(|(names, _)| names.iter().map(|(s, i)| (s.as_str(), *i)).collect())
+        .unwrap_or_default();
+    let enclosing: crate::context::EnclosingTypeParams<'_, 'db> = enclosing_owned
+        .as_ref()
+        .map(|(_, tid)| (enclosing_names.as_slice(), *tid));
+
+    let fim = vlie_resolve::import_map::file_import_map(db, sf);
+    Some(
+        tp.bounds
+            .iter()
+            .map(|b| resolve_type_ref_with_type_params(db, &fim, b, &names, owner, enclosing))
+            .collect(),
+    )
+}
+
+/// The declared bounds of the `index`-th type parameter of the source method
+/// at `loc` / `member_index` (a top-level function when `loc` names one), with
+/// their own type arguments — `<U extends Seq<T>>`'s bound is `Seq<T>`, not raw
+/// `Seq`. Read from the method's own declaration and resolved against its
+/// declaring file's imports, so it is right for a callee in another file as
+/// much as for the function being walked. Each bound is kept as written.
+fn method_type_param_bound_types<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    file: vlie_salsa::FileId,
+    loc: &vlie_def::ItemLoc,
+    member_index: u32,
+    index: u16,
+) -> Vec<Type<'db>> {
+    use vlie_def::{Item, MemberItem, navigate_class_item, queries::item_tree};
+    let Some(sf) = db.lookup_file(file) else {
+        return Vec::new();
+    };
+    let tree = item_tree(db, sf);
+    let (type_params, class, cls_param_names_owned) = if loc.nesting.is_empty()
+        && let Some(Item::Function(f)) = tree.items.get(loc.top_level as usize)
+    {
+        (&f.type_params, None, Vec::new())
+    } else {
+        let Some(cls) = navigate_class_item(tree, loc) else {
+            return Vec::new();
+        };
+        let type_params = match cls.members.get(member_index as usize) {
+            Some(MemberItem::Method(m)) => &m.type_params,
+            Some(MemberItem::Constructor(c)) => &c.type_params,
+            _ => return Vec::new(),
+        };
+        let class = TypeId::new(
+            db,
+            DeclOrigin::Source(file),
+            vlie_def::compute_fqn(file, tree, loc),
+        );
+        // The declaring class's own type parameters, so a bound written in
+        // terms of one (`<C extends Collection<? super T>>` on
+        // `MappingIterator<T>`) resolves `T` to a real `TypeParam` node
+        // rather than failing outright to `Error` — an empty enclosing name
+        // list here meant `T` was never even recognized as a name, let alone
+        // substitutable with the receiver's actual type argument.
+        let cls_param_names_owned: Vec<(String, u16)> = cls
+            .type_params
+            .iter()
+            .enumerate()
+            .map(|(i, tp)| (tp.name.to_string(), i as u16))
+            .collect();
+        (type_params, Some(class), cls_param_names_owned)
+    };
+    let Some(tp) = type_params.get(index as usize) else {
+        return Vec::new();
+    };
+    let fim = vlie_resolve::import_map::file_import_map(db, sf);
+    let names: Vec<(&str, u16)> = type_params
+        .iter()
+        .enumerate()
+        .map(|(i, tp)| (tp.name.as_str(), i as u16))
+        .collect();
+    let cls_param_names: Vec<(&str, u16)> = cls_param_names_owned
+        .iter()
+        .map(|(s, i)| (s.as_str(), *i))
+        .collect();
+    tp.bounds
+        .iter()
+        .map(|b| {
+            resolve_type_ref_with_type_params(
+                db,
+                &fim,
+                b,
+                &names,
+                owner,
+                class.map(|c| (cls_param_names.as_slice(), c)),
+            )
+        })
+        .collect()
+}
+
+/// Whether a body declares the type variables `owner` owns, a local class's
+/// or a local or anonymous class method's, whose declarations the class
+/// provider (`vlie_def::type_decl`) can't reach.
+fn is_body_declared_owner(db: &dyn Db, owner: TypeId<'_>) -> bool {
+    matches!(
+        owner.origin(db),
+        DeclOrigin::Local { .. } | DeclOrigin::InnerMethodTypeParams { .. }
+    )
+}
+
+/// The classes the declared bounds of the type variable `owner`'s
+/// `index`-th name, without their type arguments, whoever declares it: the
+/// reader every check of a type variable against its bounds goes through.
+pub(crate) fn type_param_bound_classes<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+) -> std::sync::Arc<[TypeId<'db>]> {
+    if !is_body_declared_owner(db, owner) {
+        return vlie_def::type_decl_in(db, view, owner).type_param_bounds(db, index as usize);
+    }
+    body_declared_bound_parts(db, view, owner, index)
+        .into_iter()
+        .filter_map(|part| match part.kind(db) {
+            TypeKind::Applied { base, .. } => Some(*base),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The indexes of the type variables of `owner` itself among the declared
+/// bounds of its `index`-th, `[0]` for `U` in `<T, U extends T>`: the
+/// counterpart of [`type_param_bound_classes`] for a bound that is a sibling
+/// variable.
+pub(crate) fn type_param_bound_siblings<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+) -> std::sync::Arc<[u16]> {
+    if !is_body_declared_owner(db, owner) {
+        return vlie_def::type_decl_in(db, view, owner).type_param_bound_vars(db, index as usize);
+    }
+    body_declared_bound_parts(db, view, owner, index)
+        .into_iter()
+        .filter_map(|part| match part.kind(db) {
+            TypeKind::TypeParam { owner: o, index } if *o == owner => Some(*index),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Each declared bound of a body-declared type variable, an intersection
+/// split into its parts.
+fn body_declared_bound_parts<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+) -> Vec<Type<'db>> {
+    declared_bounds_as_written(db, view, owner, index)
+        .unwrap_or_default()
+        .into_iter()
+        .flat_map(|bound| match bound.kind(db) {
+            TypeKind::Intersection(parts) => parts.to_vec(),
+            _ => vec![bound],
+        })
+        .collect()
+}
+
+/// The class and interface types a resolved bound names: the bound itself,
+/// or each part of `A & B`, which the item tree keeps as one intersection.
+pub(crate) fn applied_bound_parts<'db>(db: &'db dyn Db, ty: Type<'db>) -> Vec<Type<'db>> {
+    match ty.kind(db) {
+        TypeKind::Applied { .. } => return vec![ty],
+        TypeKind::Intersection(_) => {}
+        _ => return Vec::new(),
+    }
+    let mut pending = vec![ty];
+    let mut seen = rustc_hash::FxHashSet::default();
+    let mut bounds = Vec::new();
+    while let Some(part) = pending.pop() {
+        if !seen.insert(part) {
+            continue;
+        }
+        match part.kind(db) {
+            TypeKind::Intersection(parts) => pending.extend(parts.iter().rev().copied()),
+            TypeKind::Applied { .. } => bounds.push(part),
+            _ => {}
+        }
+    }
+    bounds
+}

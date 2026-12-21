@@ -1,0 +1,9 @@
+## Source
+fun f(): String {
+    return null
+        // ^^^^ K12002
+}
+
+## Diagnostics
+  (count: 1)
+K12002    KNullForNonNullType                  Null cannot be a value of the non-null type 'String'. Make the type nullable ('String?'), or provide a non-null value.  2:12..2:16    "null"

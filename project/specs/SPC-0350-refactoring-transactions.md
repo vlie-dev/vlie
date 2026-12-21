@@ -1,0 +1,154 @@
+---
+id: SPC-0350
+artifact: spec
+status: live
+revised: 2026-12-20
+states:
+  [
+    REQ-1435,
+    REQ-1436,
+    REQ-1437,
+    REQ-1438,
+    REQ-1439,
+    REQ-1440,
+    REQ-1441,
+    REQ-1442,
+    REQ-8359,
+    REQ-8755,
+    REQ-8761,
+    REQ-6047,
+    REQ-6048,
+    REQ-0640,
+    REQ-0641,
+    REQ-0642,
+    REQ-0643,
+    REQ-0644,
+    REQ-0645,
+    REQ-0646,
+    REQ-0647,
+    REQ-0648,
+    REQ-0649,
+    REQ-0650,
+    REQ-0651,
+    REQ-0652,
+    REQ-0653,
+    REQ-0654,
+    REQ-0655,
+    REQ-0656,
+    REQ-0657,
+    REQ-0667,
+    REQ-0677,
+  ]
+---
+
+# Refactoring transactions (`vlie_service::transaction`)
+
+## Status
+
+| Aspect         | Current state                                                                                                                                                                             |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, and `vlie_lsp::edits::to_workspace_edit` serve rename, quick fixes, import edits, file moves, and completion imports. |
+| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `apply`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`)                      |
+
+## Scope
+
+This specification defines `RefactoringTransaction`: the single, protocol-agnostic atomic edit unit returned by every code-modifying service operation (rename, quick fixes, source actions, file moves, and completion auto-imports), its syntax-only validation contract, and its conversion to LSP `WorkspaceEdit`. Semantic conflict checks belong to each refactoring producer (such as rename in `SPC-0360`).
+
+## Boundary
+
+This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+
+## Behaviour
+
+### Pipeline
+
+```mermaid
+flowchart LR
+ Prod["Producer (rename, fixes, imports, file_moves, completion)"] --> Tx["RefactoringTransaction (FileId + ContentHash, Salsa-free)"]
+ Tx --> Val["RefactoringTransaction::validate(db)"]
+ Val -->|"Ok(validated)"| Lsp["vlie_lsp::edits::to_workspace_edit(db, tx, cx)"]
+ Val -->|"Err(TransactionError)"| Err["Refuse whole edit (no partial edits)"]
+ Lsp --> Client["LSP client applies WorkspaceEdit & sends didChange"]
+```
+
+### Core types and builder API (`crates/vlie-service/src/transaction.rs`)
+
+```rust
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextEdit {
+ pub range: TextRange, // byte range in original file text
+ pub new_text: SmolStr,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileEdit {
+ pub file: FileId,
+ pub content_hash: ContentHash, // 128-bit xxHash3 of text when edits were computed
+ pub edits: Vec<TextEdit>, // sorted and deduped by validate
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RefactoringTransaction {
+ pub label: SmolStr,
+ pub file_edits: Vec<FileEdit>,
+ pub creates: Vec<(String, String)>, // (path, initial_text)
+ pub deletes: Vec<FileId>,
+ pub moves: Vec<(FileId, String)>, // (file, new_filename_in_same_dir)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TransactionError {
+ MissingFile(FileId),
+ Overlap { file: FileId, first: TextRange, second: TextRange },
+ StaleContent(FileId),
+ BreaksSyntax(FileId),
+ InvalidTarget(String),
+}
+```
+
+`RefactoringTransaction` identifies files by `FileId` rather than `SourceFile` and holds no Salsa references, so it can cross threads and outlive the database snapshot it was built on. `ContentHash` is `vlie_common::ContentHash` (128-bit xxHash3), matching the hash carried by `vlie-vfs` and `SourceFile`.
+
+Builder and utility methods:
+
+- `RefactoringTransaction::new(label)` creates an empty transaction.
+- `edit(db, file, range, new_text)`, `insert(db, file, offset, text)`, `replace_node(db, file, node, new_text)`, and `delete_node(db, file, node)` append edits to `file`, stamping `content_hash` from `db.lookup_file(file)` the first time `file` is touched (or returning `TransactionError::MissingFile`). Because node ranges come from Vlie's lossless Rowan CST—which retains trivia and `ERROR` regions verbatim—unchanged source, comments, and formatting outside edited ranges reproduce byte-for-byte (`REQ-1442`).
+- `move_file(file, new_name)` records a same-directory file rename (used when renaming a top-level Java/Kotlin type).
+- `is_empty` returns `true` when all `file_edits`, `creates`, `deletes`, and `moves` are empty.
+- `TextEdit::overlaps` checks two original ranges in either order. An insertion conflicts with another insertion at the same offset or with the interior of a replacement. It may touch either boundary. Validation uses this check after deduplication. Fix All uses it before accepting a candidate's edits so a conflict skips that candidate as a unit (`SPC-0370`).
+- `apply(text, edits) -> String` applies sorted, non-overlapping edits to `text`.
+
+### Validation contract (`RefactoringTransaction::validate`)
+
+Every producer validates its transaction before returning it, guaranteeing all-or-nothing delivery with no partial edits (`REQ-1435`, `REQ-6047, REQ-6048`), deterministic output (`REQ-1441`), and preservation of comments and formatting outside edited ranges (`REQ-1442`).
+
+`validate(self, db)` checks syntax only (`REQ-1438`) and performs these checks in order:
+
+1. **Existence and freshness**: looks up every `FileEdit.file` in `db` (`MissingFile`) and verifies `ContentHash::of(current_text) == file_edit.content_hash` (`StaleContent`, `REQ-1437`). Staleness is checked by 128-bit content hash rather than a version counter so out-of-order or disk-originated edits are still caught; any edit anywhere in a touched file rejects the whole transaction so the caller retries from scratch on the fresh revision instead of rebasing byte ranges.
+2. **Sorting, deduplication, and overlap detection**: sorts each file's edits by `(range.start, range.end)`, removes exact duplicate edits (`dedup`), and rejects any adjacent pair where `second.start < first.end` or two distinct insertions share the same empty range (`Overlap`, `REQ-1436`).
+3. Each range starts and ends on UTF-8 character boundaries in the input, including empty insertions. Out-of-bounds or split-character ranges produce `StaleContent`.
+4. The error count in `vlie_parser::queries::full_cst(db, source)` is the baseline. The service parses the patched text in full mode and returns `BreaksSyntax` if the error count increases (`REQ-1438`).
+5. Delete and move sources must exist. `InvalidTarget` covers invalid paths, duplicate move sources, moving a deleted file, and destinations occupied by any workspace file or another operation. A move keeps the directory and extension. A create requires a Java, Kotlin or Kotlin script path without traversal and initial text with no parse errors.
+
+Keeping transaction validation syntax-only keeps `vlie_service::transaction` simple and decoupled from semantic queries while guaranteeing edits never regress syntax. The trade-off is that a validated transaction can still introduce semantic errors unless prevented by the refactoring producer, so semantic conflict detection (shadowing, name collisions, invalid identifiers) stays in each refactoring producer before edit computation (`REQ-1440`, for example rename conflict and shadowing checks in `SPC-0360`).
+
+Each proposed transaction re-parses every edited file.
+
+### LSP `WorkspaceEdit` conversion (`crates/vlie-lsp/src/edits.rs`)
+
+LSP-triggered refactorings return a `WorkspaceEdit` and never mutate the server's VFS directly (`REQ-1439`). Because the LSP client applies every returned `WorkspaceEdit` and handles undo natively, undo management is out of scope for `RefactoringTransaction`. The server never assumes a returned edit was applied; it learns the outcome from subsequent `textDocument/didChange` notifications, the client's or its own watcher's file events, or the background scanner's next pass over the disk (`SPC-0140`), and remains consistent if a client rejects or partially applies an edit.
+
+`vlie_lsp::edits::to_workspace_edit(db, transaction, cx)` is the single conversion path:
+
+- **Capability negotiation**: checks `EditContext` (captured on the main loop with negotiated capabilities, open document versions, `UriMapper`, and position encoding). Refuses the transaction with `REQUEST_FAILED` if `creates` is non-empty and the client does not support `"create"`, or if `deletes` is non-empty and the client does not support `"delete"`. This asymmetry with `moves` is intentional: omitting an unsupported file move degrades gracefully by leaving the renamed class in place while text edits still apply, whereas omitting an unsupported `create` or `delete` would leave the workspace inconsistent, so those must refuse the whole transaction.
+- **Versioned `documentChanges` vs. `changes`**: emits `documentChanges` with each open document's version (`OptionalVersionedTextDocumentIdentifier`, `REQ-8761`) when the client declares `documentChanges`, and falls back to `changes: HashMap<Uri, Vec<TextEdit>>` otherwise.
+- **Operation ordering**: emits `CreateFile` + initial `TextDocumentEdit`, then each non-empty `FileEdit` converted through `Converter`, then `RenameFile` for `moves` (only when the client declares `"rename"`, omitted otherwise so text edits still apply under `SPC-0360`), and finally `DeleteFile` for `deletes`.
+
+## Failure paths
+
+| Condition                                                             | Returned error / behavior                                                                     |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Target file absent from database                                      | `TransactionError::MissingFile(file)`                                                         |
+| Two edits of one file overlap (or two distinct inserts at one offset) | `TransactionError::Overlap { file, first, second }` (`REQ-1436`)                              |
+| File content hash changed or range out of bounds                      | `TransactionError::StaleContent(file)`; caller retries on fresh revision (`REQ-1437`)         |
+| Patched file has more parse errors than original                      | `TransactionError::BreaksSyntax(file)` (`REQ-1438`)                                           |
+| Client lacks `"create"` or `"delete"` resource op                     | `to_workspace_edit` returns `REQUEST_FAILED` and sends no partial edit (`REQ-6047, REQ-6048`) |

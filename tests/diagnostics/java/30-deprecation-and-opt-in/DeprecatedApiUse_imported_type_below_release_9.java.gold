@@ -1,0 +1,29 @@
+## Source
+//! tests: J30002 deprecated-class-imported-below-release-9
+//! release: 8
+//! xlint: deprecation
+//! compilation: J33005 J33006 J33007
+//! verdict: javac 25.0.5 accept h=1b251ff54e9dc20c compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.warn.has.been.deprecated@6:15 compiler.warn.has.been.deprecated@8:15
+import java.io.LineNumberInputStream;
+//~^ J30002 deprecated-class-imported-below-release-9
+import java.io.StringBufferInputStream;
+//~^ J30002 deprecated-class-imported-below-release-9
+import java.io.InputStream;
+import java.io.*;
+
+@SuppressWarnings("deprecation")
+class Use {
+    LineNumberInputStream lines;
+    StringBufferInputStream text;
+    InputStream in;
+}
+
+## Diagnostics
+  (count: 2)
+J30002    DeprecatedApiUse                     'java.io.LineNumberInputStream' in 'java.io' is deprecated. Move to its replacement.  6:15..6:37    ".LineNumberInputStream"
+J30002    DeprecatedApiUse                     'java.io.StringBufferInputStream' in 'java.io' is deprecated. Move to its replacement.  8:15..8:39    ".StringBufferInputStream"
+
+## Compilation diagnostics
+J33005 Source level 8 is obsolete, and a future javac will refuse it. Compile at a newer level.
+J33006 Target level 8 is obsolete, and a future javac will refuse it. Compile for a newer release.
+J33007 This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.

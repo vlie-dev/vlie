@@ -1,0 +1,120 @@
+---
+id: SPC-0120
+artifact: spec
+status: live
+revised: 2026-12-20
+states: [REQ-1060, REQ-1061, REQ-1062, REQ-1063, REQ-1371]
+---
+
+# Invalidation firewall and query cache policy
+
+## Status
+
+| Dimension            | Current state                                                                                                                                                           |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** — `ItemTree` firewall, LMDB warm-start bypass, LRU caps, pool/scale sizing, `gc_sweep`, and fixpoint eviction guard live                                |
+| Owning crates        | `vlie-parser` (`src/queries.rs`), `vlie-def` (`src/queries.rs`), `vlie-hir`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`, `vlie-analysis`, `vlie-common` (`memo_capacity`) |
+
+## Scope
+
+This specification owns the incremental query phases from source text to type inference, how the `ItemTree` invalidation firewall stops body-only and trivia-only edits from cascading across files, and which Salsa query memos are LRU-evicted versus retained. Database storage, durability, equality, and cancellation rules live in `SPC-0110`; LMDB disk persistence lives in `SPC-0175`.
+
+## Boundary
+
+| Phase | Query                                   | Cache policy                                                              | Purpose                                                                         |
+| ----- | --------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 1a    | `diet_cst`                              | LRU `max(1024, 64 * workers) * scale` (`[analysis] diet_trees` overrides) | Declaration-only CST for `item_tree` and background `parser_diagnostics`        |
+| 1b    | `expanded_cst`                          | LRU `max(1024, 64 * workers) * scale` (tracks `diet_cst`)                 | Passthrough to `diet_cst`; macro-expansion hook                                 |
+| 1c    | `full_cst`                              | LRU `max(64, 4 * workers) * scale`                                        | Complete CST with method bodies for open files, syntax checks, and HIR          |
+| 1d    | `lexer_diagnostics`                     | LRU `max(128, 8 * workers) * scale`                                       | Per-file lexer and encoding diagnostics; re-lexes independently of parse mode   |
+| 1e    | `parser_diagnostics`                    | LRU `max(128, 8 * workers) * scale`                                       | Parser errors from `diet_cst` (declarations only); safe for background indexing |
+| 1f    | `syntax_check_diagnostics`              | LRU `max(128, 8 * workers) * scale`                                       | Built-in CST structural checks from `full_cst`; open or analyzed files only     |
+| 1g    | `syntax_diagnostics`                    | LRU `max(128, 8 * workers) * scale`                                       | Aggregated syntax-stage diagnostics from `full_cst`                             |
+| 2     | `item_tree`                             | Persistent (no LRU); reads `SourceFile::persisted` on warm start          | Per-file declaration firewall (`crates/vlie-def/src/queries.rs`)                |
+| 3     | `function_body`, `class_init_body`      | LRU `max(128, 8 * workers) * scale`                                       | Per-body HIR lowering (`crates/vlie-hir/src/lib.rs`)                            |
+| 4     | `inference_acyclic`, `inference_cyclic` | LRU 128 for acyclic bodies, persistent for fixpoints                      | Per-body type inference (`REQ-1065`)                                            |
+
+## Behaviour
+
+`classpath_kotlin_facades` reads the package index for each archive with module mappings. Unindexed archives use the package fallback. The query keys library discovery by classpath data independently of source bodies.
+
+### The `ItemTree` invalidation firewall
+
+`ItemTree` captures a file's declaration surface — package, imports, modules, class/interface/enum/record/object shapes, supertypes, type parameters, modifiers, annotations, method/constructor signatures, fields, and properties — and omits function bodies and doc strings other than the semantic Java `@deprecated` block-tag bit (`Modifiers::DEPRECATED_BY_DOC` and `EnumConstantItem::deprecated_by_doc`, JLS 9.6.4.6), which invalidates `item_tree` when toggled. `ItemTree` holds no source offset (`SPC-0710`): where an import is written lives in the separate `import_spans` query, and a declaration's syntax is found again from its `FileAstId`. The flags `has_body`, `has_expression_body`, `has_default_value`, `has_default`, and `has_initializer` describe declaration syntax. Changes to body length or nonsemantic trivia leave `ItemTree`, `file_header`, and the corresponding class items equal.
+
+When an edit touches only statements inside a method or function body, whether or not it changes the body's length:
+
+- `diet_cst` and `full_cst` re-run for the edited file (incrementally splicing only the edited body when `SourceFile::reparse_base` applies, `SPC-0170`).
+- `item_tree` re-extracts the declarations. Its derived `PartialEq` compares every declaration, including those that moved. Salsa backdates the equal result, so the edit does not invalidate `workspace_type_index` or cross-file consumers of those declarations (`REQ-1060`, `REQ-3003`).
+- If a consumer requests `import_spans`, Salsa rechecks the locations. Imports above the edited body keep their spans, so Salsa can backdate that result too.
+- Queries that read the edited file's `full_cst` directly, including `function_body`, can re-execute when requested. Their source maps reflect the current positions even when declaration queries backdate.
+
+```text
+SourceFile input updated (body-only edit)
+├── diet_cst re-runs (incremental body stub splice if open)
+│   ├── parser_diagnostics re-runs (declarations only)
+│   └── item_tree backdates
+│       ├── workspace_type_index cached
+│       └── other files' declaration consumers cached
+├── lexer_diagnostics re-runs
+└── full_cst re-runs (open/analyzed files only, lazily)
+    ├── function_body re-lowers requested bodies
+    │   └── inference rechecks changed inputs
+    ├── syntax_check_diagnostics re-runs
+    └── syntax_diagnostics re-runs
+```
+
+`crates/vlie-lsp/tests/it/invalidation.rs` enforces this firewall across every LSP request class in Java and Kotlin, verifying that a length-changing edit of one document's first method body, ahead of a second method, annotated members, a defaulted parameter and a sibling type, re-executes zero queries keyed by another document (`REQ-9880`). `item_tree_body_edit_no_change` and `item_tree_kotlin_body_edit_no_change` (`crates/vlie-def/src/queries.rs`) check the same edit's `ItemTree` equality directly. Because `ItemTree` and HIR discard body trivia and doc comment text (aside from the Java `@deprecated` block-tag bit), trivia-only edits inside bodies leave semantic query results unchanged (`REQ-1063`), and comment-only edits anywhere that do not toggle `@deprecated` leave `ItemTree` unchanged (`REQ-1371`).
+
+On a warm start, `item_tree` checks `SourceFile::persisted` (`vlie-store` LMDB) first: if the file's `content_hash` matches the stored entry, `item_tree` returns the stored tree without invoking `expanded_cst` or parsing the file (`REQ-9895`). `file_import_map` and the module-import checks read import spans through `LazyImportSpans`, only when they report, so building a valid stored file's import map parses nothing.
+
+### Eviction and memo capacity policy
+
+| Category                 | Representative queries                                                                                                                                                                                                                                                                                                                                                                                                              | LRU cap                                                       |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Full parse               | `full_cst`                                                                                                                                                                                                                                                                                                                                                                                                                          | `64` (4 per worker)                                           |
+| Diet parse               | `diet_cst`, `expanded_cst`                                                                                                                                                                                                                                                                                                                                                                                                          | `1024` (64 per worker; overridden by `[analysis] diet_trees`) |
+| Local body & diagnostics | `function_body`, `class_init_body`, `decl_name_ranges`, `import_spans`, `body_constants`, `lexer_diagnostics`, `parser_diagnostics`, `syntax_check_diagnostics`, `syntax_diagnostics`, `resolution_diagnostics`, `type_diagnostics`, `flow_diagnostics`, `file_flow_diagnostics`, `semantic_diagnostics`, `hir_diagnostics`, `module_diagnostics`, `all_diagnostics`, `suppressions`, `class_files_completed`, `source_class_notes` | `128` (8 per worker)                                          |
+| Global, never evicted    | `item_tree`, `workspace_type_index`, `type_decl`, `module_graph`, `classpath_class_index`, `jar_class_index`, per-file service indexes                                                                                                                                                                                                                                                                                              | Unlimited                                                     |
+| Class stubs              | `lookup_class_stub`                                                                                                                                                                                                                                                                                                                                                                                                                 | `2048`                                                        |
+| Fixpoint, never evicted  | `inference_cyclic`, `fn_inferred_return_type`, `source_field_constant`, `view_matters`, `supertypes_in_view`                                                                                                                                                                                                                                                                                                                        | Unlimited (enforced by `fixpoint_queries_never_evict.rs`)     |
+
+- **Unified pool and scale sizing (`vlie_common::memo_capacity`, `vlie_analysis::set_memo_capacity`)**: Each bounded query declares its single-threaded base capacity via `#[salsa::tracked(lru = N)]`. `vlie_analysis::set_memo_capacity(db, budget)` in pool mode computes `max(base, threads * per_worker) * max(scale, 1)` (`4` per worker for `full_cst`, `64` for `diet_cst`/`expanded_cst`, `8` for `128`-cap queries; `scale = 0` is clamped to `1`). Because re-asserting an already-declared `lru = N` value is not free in Salsa (on `pmd`, calling the setter with unchanged values increases allocations from 176.7M to 186.5M), `memo_capacity` returns `Option<usize>` (`None` when the computed capacity equals `base`) and the default path (`memo_scale = 1` up to 16 workers) skips calling `set_lru_capacity` (`crates/vlie-common/src/lib.rs`). Leaving default caps small in batch mode and scaling only above 16 workers or with `memo_scale > 1` reflects how batch checking visits each file once (on `pmd`, every query executes once per input at 1 and 16 workers, while larger caps add RSS without speed because `full_cst` retains ~84% of allocations); above 16 workers an LRU of 64 becomes smaller than simultaneously live parses, and workloads that revisit files (such as editors) require `memo_scale > 1`. `[analysis] diet_trees` overrides the diet-tree cap via `vlie_parser::queries::set_diet_capacity` (`0` disables eviction). `vlie check` applies `[analysis] diet_trees` and `memo_scale`, whereas `vlie-lsp` leaves the declared defaults in place. The same budget sizes `import_spans`, `decl_name_ranges`, and `suppressions`. The persisted type-name index can serve a warm workspace without loading item trees.
+- **Explicit sweep (`gc_sweep`)**: Both `vlie check` (`src/lib.rs`, after shared workspace warmup) and `vlie-lsp` (`crates/vlie-lsp/src/server.rs`, after `install_index`) call `db.gc_sweep` (`trigger_lru_eviction`) so closed files keep their `ItemTree` and release transient diet/expanded CSTs (`REQ-9897`).
+- **Global queries and memory budget**: Global declaration and index queries are never evicted (`REQ-1061`) because evicting them would force full-workspace re-traversal. Bounding CST and body memos keeps parse retention low toward Vlie's 300–500 MB working-set target (`REQ-1062`); `lookup_class_stub` memos are LRU-bounded at `2048` (`vlie_stubs::set_memo_capacity` sizes the cap to `max(2048, 64 * workers) * scale`), and an evicted stub is read back from the library stub cache (`SPC-0740`), while uncapped `inference`, import, hint, and reference memos remain in memory for the life of the database.
+- **Initial indexing**. Before warming the shared queries, `vlie check` requests item trees in full waves of 512 indexed files. It sweeps the LRU caches and purges free allocator pages after each full wave. The module graph and workspace type index reuse those declarations and request any remaining trees. This bounds the syntax retained while a cold workspace loads.
+- **Batch memory limits**. `vlie check` processes up to 512 files per wave. It records completed classes by origin and qualified name, drops the wave reports, sweeps bounded memos and calls `vlie_common::memory::purge()` after every wave. When work remains, a count above 500,000 Salsa structs or 200,000 memos triggers a database rebuild. Each threshold is at least twice the corresponding count immediately after the last rebuild so that a large shared workspace index alone cannot trigger repeated rebuilds.
+- **Rebuilds**. Before the first rebuild, the check attaches the indexed files' item trees as content-keyed persisted inputs. It writes and reloads them through the workspace store when available. With `VLIE_STORE=0` or an unavailable store, a shared in-memory reader serves the encoded trees. The batch keeps the same inputs across waves. `VlieDatabase::rebuild_into` copies them into a fresh database and discards the old interned values and fixpoint memos. The check reapplies the pool and diet-tree capacities, warms the module graph, workspace type index and classpath module names, sweeps, purges and uses the fresh diagnostics configuration. Warming the declaration index requires no new source parses. The final compilation diagnostics combine completed classes from all waves.
+- **Durability isolation**: `LOW`-durability editor buffer updates invalidate only queries depending on that file's content, while `HIGH`-durability workspace, classpath, and singleton inputs skip revalidation on keystrokes.
+
+### Acyclic vs. cyclic inference split, `MemoBudget`, and cross-file cache policy
+
+Body inference splits at the Salsa boundary into two tracked queries:
+
+- `inference_acyclic` (`lru = 128`, no cycle recovery): handles bodies no other inference query reaches.
+- `inference_cyclic` (persistent, no LRU, fixpoint query, `REQ-1065`): handles bodies declaring an anonymous or local class or Kotlin expression bodies with no declared return type; every query inside the inference graph calls `inference_cyclic` so `inference_acyclic` never participates in a cycle.
+
+`vlie_analysis::set_memo_capacity(db, budget)` and `vlie_service::set_memo_capacity(db, budget)` size every registered LRU-bounded query via `MemoBudget`: `Pool { threads, scale }` scales caps with worker count (`4` per worker for `full_cst`, `2` for `ranked_symbols`, `8` for 128-cap queries, `64` for `member_closure`), `Restore` reapplies configured caps, and `Flush` sets each bounded cap to `1` for idle sweeps.
+
+Cross-file query cache policies:
+
+| Query                      | Crate          | Cache policy        | Role                                                                                              |
+| :------------------------- | :------------- | :------------------ | :------------------------------------------------------------------------------------------------ |
+| `file_import_map`          | `vlie-resolve` | LRU 128             | Per-file import map read across files                                                             |
+| `member_closure`           | `vlie-resolve` | LRU 1024            | Parameterized member closure keyed by type, name, reading file, access mode, and parameter keying |
+| `inherited_methods`        | `vlie-infer`   | LRU 512             | Owned method signatures and hierarchy edges keyed by class view and type (`SPC-1280`)             |
+| `decl_name_ranges`         | `vlie-hir`     | LRU 128             | Cross-file declaration name ranges for diagnostic locations                                       |
+| `file_header`              | `vlie-def`     | Persistent (no LRU) | Per-file package and imports (part of the declaration firewall)                                   |
+| `import_spans`             | `vlie-def`     | LRU 128             | Per-file import source spans, index for index with `ItemTree::imports`, read only to report       |
+| `classpath_facade_members` | `vlie-def`     | Persistent (no LRU) | Sorted per-package static file-facade members from `@Metadata` for binary-search lookup           |
+| `file_references`          | `vlie-service` | LRU 128             | Per-file reference index for find-references                                                      |
+| `body_hints`               | `vlie-service` | LRU 128             | Per-body inlay hints for visible open bodies                                                      |
+| `ranked_symbols`           | `vlie-service` | LRU 32              | Bounded workspace symbol results keyed by query and scope                                         |
+
+The `inherited_methods` query uses `max(512, 32 * workers) * scale` for pool sizing and restoration. Its callers share a result across files in the same class view. Changes to source signatures or classpath declarations invalidate the affected hierarchy.
+
+## Failure paths
+
+- **Diet-only diagnostics**: `parser_diagnostics` reads `diet_cst` and therefore does not see syntax errors inside skipped method bodies; open and analyzed files obtain body-level syntax errors through `syntax_diagnostics` (`full_cst`).
+- **Eviction recomputation**: Evicted local memos (`full_cst`, `diet_cst`, `function_body`, diagnostic queries) recompute transparently on demand; global queries are never configured with `lru`.
+- **Fixpoint + LRU hazard**: Combining `lru` with `cycle_initial` or `cycle_fn` in Salsa 0.28 causes spurious `salsa::Cancelled::PropagatedPanic`; `crates/vlie-testsuite/tests/it/fixpoint_queries_never_evict.rs` fails CI if any tracked query declares both.

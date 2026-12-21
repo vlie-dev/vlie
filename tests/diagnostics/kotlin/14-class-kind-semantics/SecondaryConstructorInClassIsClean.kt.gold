@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+class C {
+    constructor(n: Int)
+}
+
+## Diagnostics
+  (count: 0)

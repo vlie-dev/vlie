@@ -1,0 +1,8 @@
+## Source
+-> ::
+
+## Lexer
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+COLON_COLON                  2  "::"
+NEWLINE                      1  "\n"

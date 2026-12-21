@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+fun <T> f(T: Int) {
+    T
+}
+
+## Diagnostics
+  (count: 0)

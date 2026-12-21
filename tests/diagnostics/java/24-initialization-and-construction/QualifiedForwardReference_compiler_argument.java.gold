@@ -1,0 +1,13 @@
+## Source
+//! tests: J24012 compiler-argument
+//! options: -XDuseBeforeDeclarationWarning
+//! verdict: javac 25.0.5 accept h=94200cedb3098141 compiler.warn.forward.ref@5:32
+class Settings {
+    static int first = Settings.second;
+//~^ J24012 compiler-argument
+    static int second = 2;
+}
+
+## Diagnostics
+  (count: 1)
+J24012    QualifiedForwardReference            'second' is read in an initializer that runs before its declaration, so it still has its default value here. Reorder the declarations, or read it later.  5:32..5:39    ".second"

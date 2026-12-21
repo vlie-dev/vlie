@@ -1,0 +1,16 @@
+## Source
+//! verdict: javac 25.0.5 reject h=4858ca99588118b4 compiler.err.default.overrides.object.member@3:20 compiler.err.default.overrides.object.member@5:21 compiler.err.default.overrides.object.member@7:17
+interface Shape {
+    default String toString() { return "shape"; }
+//~^ J13019 default-to-string
+    default boolean equals(Object other) { return false; }
+//~^ J13019 default-equals
+    default int hashCode() { return 0; }
+//~^ J13019 default-hash-code
+}
+
+## Diagnostics
+  (count: 3)
+J13019    DefaultOverridesObjectMember         The default method 'toString' has the signature of a public method of 'Object', which every class implements, so the default never runs. Remove it, or make it abstract.  3:20..3:28    "toString"
+J13019    DefaultOverridesObjectMember         The default method 'equals' has the signature of a public method of 'Object', which every class implements, so the default never runs. Remove it, or make it abstract.  5:21..5:27    "equals"
+J13019    DefaultOverridesObjectMember         The default method 'hashCode' has the signature of a public method of 'Object', which every class implements, so the default never runs. Remove it, or make it abstract.  7:17..7:25    "hashCode"

@@ -1,0 +1,213 @@
+## Source
+fun f() {
+    fun f() { for ((k, v) in map) println(k) }
+}
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'iterator'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:30..2:33    "map"
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+KT_FOR_KW                    3  "for"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+L_PAREN                      1  "("
+IDENT                        1  "k"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "v"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+KT_IN_KW                     2  "in"
+WHITESPACE                   1  " "
+IDENT                        3  "map"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+IDENT                        7  "println"
+L_PAREN                      1  "("
+IDENT                        1  "k"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "f"
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_FOR_STMT
+            WHITESPACE " "
+            KT_FOR_KW "for"
+            WHITESPACE " "
+            L_PAREN "("
+            KT_PARAM
+              KT_DESTRUCTURING_DECL
+                L_PAREN "("
+                KT_DESTRUCTURING_COMPONENT
+                  KT_NAME
+                    IDENT "k"
+                COMMA ","
+                KT_DESTRUCTURING_COMPONENT
+                  KT_NAME
+                    WHITESPACE " "
+                    IDENT "v"
+                R_PAREN ")"
+            WHITESPACE " "
+            KT_IN_KW "in"
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "map"
+            R_PAREN ")"
+            KT_CALL_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "println"
+              KT_VALUE_ARG_LIST
+                L_PAREN "("
+                KT_VALUE_ARG
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      IDENT "k"
+                R_PAREN ")"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "$iter" @None
+    Idx::<Binding<'_>>(1) = "k" @Some(CstPtr { range: 30..31, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Binding<'_>>(2) = "v" @Some(CstPtr { range: 32..34, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Binding<'_>>(3) = "f" @Some(CstPtr { range: 9..56, kind: KT_FUN_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @None
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 30..31, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 32..34, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 9..56, kind: KT_FUN_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(3)), mut: false) @None
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(9)) @None
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(10)), mut: false) @Some(CstPtr { range: 30..31, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(11)), mut: false) @Some(CstPtr { range: 32..34, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(2)) @None
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(13)) @None
+    Idx::<Stmt<'_>>(6) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(16)), mut: false) @Some(CstPtr { range: 9..56, kind: KT_FUN_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["map"] }) @Some(CstPtr { range: 38..42, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["k"] }) @Some(CstPtr { range: 52..53, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Call(method: "println", args: [Idx::<Expr<'_>>(1)], type_args: []) @Some(CstPtr { range: 43..54, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(4) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
+    Idx::<Expr<'_>>(5) = Expr::Call(recv: Idx::<Expr<'_>>(4), method: "next", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(6) = Expr::Call(recv: Idx::<Expr<'_>>(4), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(7) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(8) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(6)) @None
+    Idx::<Expr<'_>>(9) = Expr::If(Idx::<Expr<'_>>(8), Idx::<Expr<'_>>(7), None) @None
+    Idx::<Expr<'_>>(10) = Expr::Call(recv: Idx::<Expr<'_>>(5), method: "component1", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(11) = Expr::Call(recv: Idx::<Expr<'_>>(5), method: "component2", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4)], tail: None, ) @None
+    Idx::<Expr<'_>>(13) = Expr::Loop(body: Idx::<Expr<'_>>(12), ) @None
+    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 23..54, kind: KT_FOR_STMT })
+    Idx::<Expr<'_>>(15) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(14)), ) @Some(CstPtr { range: 21..56, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(16) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(15)) @Some(CstPtr { range: 9..56, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(17) = Expr::Block(stmts: [Idx::<Stmt<'_>>(6)], tail: None, ) @Some(CstPtr { range: 7..58, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(17))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(3)])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(3) = For (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1), Idx::<Binding<'_>>(2)])
+}
+
+## Inference: f
+  38..42      " map"                Path                Result<<error>>
+  52..53      "k"                   Path                <error>
+  43..54      " println(k)"         Call                Unit
+  <no range>  <?>                   Call                <error>
+  <no range>  <?>                   LocalRef            <error>
+  <no range>  <?>                   Call                <error>
+  <no range>  <?>                   Call                <error>
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Call                <error>
+  <no range>  <?>                   Call                <error>
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  23..54      " for ((k, v) in map) println(k)"  Block               Unit
+  21..56      " { for ((k, v) in map) println(k) }"  Block               Unit
+  9..56       ""                    Lambda              () -> Unit
+  7..58       " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

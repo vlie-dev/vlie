@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=d3e27b4ce258ba4f compiler.err.illegal.combination.of.modifiers@2:45 compiler.warn.strictfp@2:45
+abstract class Foo { abstract strictfp void f(); }
+                           // ^^^^^^^^ J02014 abstract-strictfp-method
+//~^^ J02017 strictfp-on-method
+
+## Diagnostics
+  (count: 2)
+J02014    JAbstractStrictfp                    A method cannot be both 'abstract' and 'strictfp'. Remove one of the modifiers ('strictfp' has been deprecated since Java 17).  2:31..2:39    "strictfp"
+          reported  2:45
+J02017    JRedundantStrictfp                   'strictfp' has no effect: from Java 17 on, every floating-point expression is evaluated strictly. Remove it.  2:45..2:46    "f"

@@ -1,0 +1,31 @@
+[package]
+name = "vlie-gold"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Gold test infrastructure for Vlie: the diagnostics gold, the layer gold trees and their one entry point"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-common = { path = "../vlie-common" }
+vlie-parser = { path = "../vlie-parser" }
+vlie-def = { path = "../vlie-def" }
+vlie-hir = { path = "../vlie-hir" }
+vlie-infer = { path = "../vlie-infer" }
+vlie-resolve = { path = "../vlie-resolve" }
+vlie-salsa = { path = "../vlie-salsa" }
+vlie-starlark = { path = "../vlie-starlark" }
+vlie-stubs = { path = "../vlie-stubs" }
+vlie-types = { path = "../vlie-types" }
+vlie-vfs = { path = "../vlie-vfs" }
+smol_str = { workspace = true }
+rowan = "0.17"
+la-arena = "0.3"
+parking_lot = { workspace = true }
+expect-test = "1"
+libtest-mimic = "0.8"
+salsa = "0.28"

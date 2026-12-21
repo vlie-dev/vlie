@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=d518741e2cbaf2d1 compiler.err.already.defined(-,kindname.variable)@6:9
+enum Size {
+    SMALL;
+
+    int x;
+    int x;
+//      ^ J05006 enum-fields-of-one-name
+}
+
+## Diagnostics
+  (count: 1)
+J05006    FieldAlreadyDefined                  This class already declares a field named 'x'. Rename one of them.  6:9..6:10     "x"

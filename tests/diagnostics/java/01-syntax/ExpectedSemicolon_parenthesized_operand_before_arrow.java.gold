@@ -1,0 +1,24 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8140b5e85cf72426 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@3:19 compiler.err.expected@3:23 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@7:23 compiler.err.expected@7:27 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@10:23 compiler.err.expected@10:29
+class Foo {
+    Runnable r = (123) -> {};
+//                ^^^ J08001
+//                    ^ J01001 parenthesized-operand-before-arrow
+    void m() {
+        Runnable s = ("x") -> 1;
+//                    ^^^ J08001
+//                        ^ J01001 parenthesized-operand-before-arrow
+        Runnable t = (x + 1) -> {};
+//                    ^ J06004
+//                          ^ J01001 parenthesized-operand-before-arrow
+    }
+}
+
+## Diagnostics
+  (count: 6)
+J08001    TypeMismatch                         Incompatible types: 'int' cannot be converted to 'Runnable'. Convert the value, or change the declared type.  3:19..3:22    "123"
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  3:23..3:23    ""
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'Runnable'. Convert the value, or change the declared type.  7:23..7:26    ""x""
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  7:27..7:27    ""
+J06004    UnresolvedName                       Cannot find symbol 'x'. Check the spelling, import the type, or declare the variable.  10:23..10:24  "x"
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  10:29..10:29  ""

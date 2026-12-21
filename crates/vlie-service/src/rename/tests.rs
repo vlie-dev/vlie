@@ -1,0 +1,604 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use vlie_salsa::TestDb;
+
+use super::*;
+
+fn at(text: &str, needle: &str, nth: usize) -> TextSize {
+    TextSize::from(text.match_indices(needle).nth(nth).unwrap().0 as u32)
+}
+
+fn starts(edit: &RefactoringTransaction, file: FileId) -> Vec<TextSize> {
+    edit.file_edits
+        .iter()
+        .find(|f| f.file == file)
+        .map(|f| f.edits.iter().map(|e| e.range.start()).collect())
+        .unwrap_or_default()
+}
+
+/// The edits in `file`, as the text each range spelled and the text it
+/// gets.
+fn texts(edit: &RefactoringTransaction, file: FileId, text: &str) -> Vec<(String, String)> {
+    edit.file_edits
+        .iter()
+        .find(|f| f.file == file)
+        .map(|f| {
+            f.edits
+                .iter()
+                .map(|e| (text[e.range].to_owned(), e.new_text.to_string()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// REQ-9916, ADR-0439: renaming a Kotlin property edits the Java calls
+/// of its accessors to the new accessors, and leaves a name
+/// `@get:JvmName` pins.
+#[test]
+fn a_kotlin_property_renames_with_its_java_accessor_calls() {
+    let kt = "package p\nclass Box {\n var size: Int = 0\n var isOpen: Boolean = false\n @get:JvmName(\"total\") val sum: Int = 0\n}";
+    let java = "package q;\nimport p.Box;\nclass User { int f(Box b) { b.setSize(2); b.setOpen(b.isOpen()); return b.getSize() + b.total(); } }";
+    let mut db = TestDb::new();
+    let (kt_file, _) = db.add_file_at("src/p/Box.kt", kt, Language::Kotlin);
+    let (_, java_id) = db.add_file_at("src/q/User.java", java, Language::Java);
+    db.seal_workspace();
+    let size = rename(db.db(), kt_file, at(kt, "size", 0), "count").unwrap();
+    assert_eq!(
+        texts(&size, java_id, java),
+        [("setSize", "setCount"), ("getSize", "getCount")]
+            .map(|(a, b)| (a.to_owned(), b.to_owned()))
+    );
+    let open = rename(db.db(), kt_file, at(kt, "isOpen", 0), "isShut").unwrap();
+    assert_eq!(
+        texts(&open, java_id, java),
+        [("setOpen", "setShut"), ("isOpen", "isShut")].map(|(a, b)| (a.to_owned(), b.to_owned()))
+    );
+    let sum = rename(db.db(), kt_file, at(kt, "sum", 0), "whole").unwrap();
+    assert!(texts(&sum, java_id, java).is_empty(), "{sum:?}");
+}
+
+/// ADR-0679: a rename started at a Java call of a Kotlin setter, which
+/// kotlinc appends after the class's members, renames the property, its
+/// Java accessor calls and its Kotlin uses.
+#[test]
+fn a_kotlin_property_renames_from_its_java_setter_call() {
+    let kt = "package p\nclass Box {\n var size: Int = 0\n fun grow() { size += 1 }\n}";
+    let java = "package q;\nimport p.Box;\nclass User { int f(Box b) { b.setSize(2); return b.getSize(); } }";
+    let mut db = TestDb::new();
+    let (_, kt_id) = db.add_file_at("src/p/Box.kt", kt, Language::Kotlin);
+    let (java_file, java_id) = db.add_file_at("src/q/User.java", java, Language::Java);
+    db.seal_workspace();
+    let edit = rename(db.db(), java_file, at(java, "setSize", 0), "count").unwrap();
+    assert_eq!(
+        texts(&edit, java_id, java),
+        [("setSize", "setCount"), ("getSize", "getCount")]
+            .map(|(a, b)| (a.to_owned(), b.to_owned()))
+    );
+    // The declaration, and the Kotlin use as Kotlin resolves it.
+    assert!(
+        starts(&edit, kt_id).contains(&at(kt, "size", 0)),
+        "{edit:?}"
+    );
+    assert!(
+        texts(&edit, kt_id, kt)
+            .iter()
+            .all(|(old, new)| old == "size" && new == "count"),
+        "{edit:?}"
+    );
+}
+
+/// ADR-0679: renaming a Kotlin object keeps the name of its `INSTANCE`
+/// field, which a Java use resolves to the object.
+#[test]
+fn a_kotlin_object_renames_without_its_instance_field() {
+    let kt = "package p\nobject Reg { fun ping(): Int = 1 }";
+    let java = "package q;\nimport p.Reg;\nclass User { int f() { return Reg.INSTANCE.ping(); } }";
+    let mut db = TestDb::new();
+    let (kt_file, _) = db.add_file_at("src/p/Reg.kt", kt, Language::Kotlin);
+    let (_, java_id) = db.add_file_at("src/q/User.java", java, Language::Java);
+    db.seal_workspace();
+    let edit = rename(db.db(), kt_file, at(kt, "Reg", 0), "Registry").unwrap();
+    let edits = texts(&edit, java_id, java);
+    assert!(edits.iter().all(|(old, _)| old != "INSTANCE"), "{edits:?}");
+    assert!(
+        edits.contains(&("Reg".to_owned(), "Registry".to_owned())),
+        "{edits:?}"
+    );
+}
+
+/// REQ-9916: renaming a Java getter Kotlin reads as a property edits
+/// the Kotlin read to the new getter's property, and a new name that
+/// isn't a getter is refused.
+#[test]
+fn a_java_getter_renames_with_its_kotlin_property_reads() {
+    let java = "package p;\npublic class J { public String getName() { return \"\"; } }";
+    let kt = "package q\nimport p.J\nfun f(j: J): String = j.name";
+    let mut db = TestDb::new();
+    let (java_file, _) = db.add_file_at("src/p/J.java", java, Language::Java);
+    let (kt_file, kt_id) = db.add_file_at("src/q/F.kt", kt, Language::Kotlin);
+    db.seal_workspace();
+    assert!(
+        vlie_infer::type_diagnostics(db.db(), kt_file).is_empty(),
+        "Kotlin reads the Java getter as a property"
+    );
+    let renamed = rename(db.db(), java_file, at(java, "getName", 0), "getTitle").unwrap();
+    assert_eq!(
+        texts(&renamed, kt_id, kt),
+        [("name".to_owned(), "title".to_owned())]
+    );
+    assert!(matches!(
+        rename(db.db(), java_file, at(java, "getName", 0), "fetch"),
+        Err(RenameError::NotRenamable { .. })
+    ));
+}
+
+/// REQ-9916: an `is` property's own name is also its getter, so the
+/// language of each use decides which it spells: Java's `isOpen()`
+/// becomes the getter kotlinc gives `shut`, and Kotlin's read the name.
+#[test]
+fn a_kotlin_is_property_renames_its_java_getter_by_the_new_name() {
+    let kt = "package p\nclass Box {\n var isOpen: Boolean = false\n}\nfun k(b: Box): Boolean = b.isOpen";
+    let java = "package q;\nimport p.Box;\nclass User { boolean f(Box b) { b.setOpen(true); return b.isOpen(); } }";
+    let mut db = TestDb::new();
+    let (kt_file, kt_id) = db.add_file_at("src/p/Box.kt", kt, Language::Kotlin);
+    let (_, java_id) = db.add_file_at("src/q/User.java", java, Language::Java);
+    db.seal_workspace();
+    let shut = rename(db.db(), kt_file, at(kt, "isOpen", 0), "shut").unwrap();
+    assert_eq!(
+        texts(&shut, java_id, java),
+        [("setOpen", "setShut"), ("isOpen", "getShut")].map(|(a, b)| (a.to_owned(), b.to_owned()))
+    );
+    assert_eq!(
+        texts(&shut, kt_id, kt),
+        [("isOpen", "shut"), ("isOpen", "shut")].map(|(a, b)| (a.to_owned(), b.to_owned()))
+    );
+}
+
+/// REQ-9916: a Java `is` getter's name is also the property Kotlin
+/// reads it as, so a Kotlin read takes the new getter's property and a
+/// Kotlin call the new name, and a new name that isn't a getter is
+/// refused for the read.
+#[test]
+fn a_java_is_getter_renames_its_kotlin_reads_and_calls() {
+    let java = "package p;\npublic class J { public boolean isOpen() { return true; } }";
+    let kt = "package q\nimport p.J\nfun f(j: J): Boolean = j.isOpen && j.isOpen()";
+    let mut db = TestDb::new();
+    let (java_file, _) = db.add_file_at("src/p/J.java", java, Language::Java);
+    let (_, kt_id) = db.add_file_at("src/q/F.kt", kt, Language::Kotlin);
+    db.seal_workspace();
+    let renamed = rename(db.db(), java_file, at(java, "isOpen", 0), "getState").unwrap();
+    assert_eq!(
+        texts(&renamed, kt_id, kt),
+        [("isOpen", "state"), ("isOpen", "getState")].map(|(a, b)| (a.to_owned(), b.to_owned()))
+    );
+    assert!(matches!(
+        rename(db.db(), java_file, at(java, "isOpen", 0), "fetch"),
+        Err(RenameError::NotRenamable { .. })
+    ));
+}
+
+/// REQ-9917: Kotlin reads `getURL()` as `url`, lowercasing the whole
+/// leading capital run, so the read is found and renamed with it.
+#[test]
+fn a_java_acronym_getter_renames_its_kotlin_property_reads() {
+    let java = "package p;\npublic class J { public String getURL() { return \"\"; } }";
+    let kt = "package q\nimport p.J\nfun f(j: J): String = j.url";
+    let mut db = TestDb::new();
+    let (java_file, _) = db.add_file_at("src/p/J.java", java, Language::Java);
+    let (_, kt_id) = db.add_file_at("src/q/F.kt", kt, Language::Kotlin);
+    db.seal_workspace();
+    let renamed = rename(db.db(), java_file, at(java, "getURL", 0), "getHTMLText").unwrap();
+    assert_eq!(
+        texts(&renamed, kt_id, kt),
+        [("url".to_owned(), "htmlText".to_owned())]
+    );
+}
+
+/// REQ-1334, ADR-0766: a rename edits a name where an annotation's
+/// element value uses it, so `@A(x = C.class)` names the new class.
+#[test]
+fn a_rename_edits_names_in_element_values() {
+    let text = crate::navigation::tests::ELEMENT_VALUES;
+    let mut db = TestDb::new();
+    let (file, id) = db.add_file_at("src/q/U.java", text, Language::Java);
+    db.seal_workspace();
+    for (from, uses, to) in [
+        ("C {}", vec![at(text, "C.class", 0)], "D"),
+        ("K = 1", vec![at(text, "K)", 0), at(text, "K)", 1)], "L"),
+        ("W }", vec![at(text, "W)", 0)], "X"),
+        ("V, W", vec![at(text, "V; }", 0)], "Y"),
+    ] {
+        let edit = rename(db.db(), file, at(text, from, 0), to).unwrap();
+        let edited = starts(&edit, id);
+        for site in uses {
+            assert!(edited.contains(&site), "{from}: {edited:?}");
+        }
+    }
+}
+
+#[test]
+fn a_class_renames_with_its_constructors_uses_and_file() {
+    let text = "class Box { Box() {} Box(int n) {} Box copy() { return new Box(); } }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_file_at("src/Box.java", text, Language::Java);
+    db.seal_workspace();
+    let edit = rename(db.db(), file, at(text, "Box", 0), "Crate").unwrap();
+    let expected: Vec<TextSize> = (0..5).map(|n| at(text, "Box", n)).collect();
+    assert_eq!(starts(&edit, id), expected);
+    assert_eq!(edit.moves, [(id, "Crate.java".to_owned())]);
+}
+
+#[test]
+fn a_record_renames_from_its_header_and_from_a_use() {
+    let text = "record Pt(int x, int y) { Pt { } static Pt origin() { return new Pt(0, 0); } }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_file_at("src/Pt.java", text, Language::Java);
+    db.seal_workspace();
+    let expected: Vec<TextSize> = (0..4).map(|n| at(text, "Pt", n)).collect();
+    for site in [at(text, "Pt", 0), at(text, "Pt(0", 0)] {
+        let edit = rename(db.db(), file, site, "Point").unwrap();
+        assert_eq!(starts(&edit, id), expected, "{:?}", texts(&edit, id, text));
+        assert_eq!(edit.moves, [(id, "Point.java".to_owned())]);
+    }
+}
+
+#[test]
+fn a_record_component_renames_from_its_header_and_from_a_use() {
+    let text = "record Pt(int x) { Pt { x = x; } int twice() { return x + x(); } }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_file_at("src/Pt.java", text, Language::Java);
+    db.seal_workspace();
+    let expected: Vec<TextSize> = (0..5).map(|n| at(text, "x", n)).collect();
+    for site in [at(text, "x", 0), at(text, "x()", 0)] {
+        let edit = rename(db.db(), file, site, "y").unwrap();
+        assert_eq!(starts(&edit, id), expected, "{:?}", texts(&edit, id, text));
+    }
+}
+
+/// A Kotlin primary constructor has no name of its own, so a class
+/// rename edits the class's name and not the constructor's first
+/// parameter. A constructor call isn't a reference yet (BUG-0829).
+#[test]
+fn a_kotlin_class_renames_without_its_primary_constructor_parameters() {
+    let kt = "class P(val size: Int) {\n}\nfun g(p: P) = p.size";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_file_at("src/P.kt", kt, Language::Kotlin);
+    db.seal_workspace();
+    let edit = rename(db.db(), file, at(kt, "P", 0), "Q").unwrap();
+    assert_eq!(
+        texts(&edit, id, kt),
+        [("P", "Q"), ("P", "Q")].map(|(a, b)| (a.to_owned(), b.to_owned()))
+    );
+    assert_eq!(edit.moves, [(id, "Q.kt".to_owned())]);
+}
+
+/// A `val` parameter of a primary constructor declares a property, which
+/// renames from the parameter's name. Its uses as the constructor's
+/// parameter, in initializers and named arguments, wait for class
+/// initializers and constructor calls to be inferred (BUG-0829).
+#[test]
+fn a_kotlin_constructor_property_renames_from_its_header_and_from_a_use() {
+    let kt = "class P(val size: Int, step: Int) {\n fun f() = size\n}\n\
+              fun g(p: P) = p.size + p.f()";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_file_at("src/P.kt", kt, Language::Kotlin);
+    db.seal_workspace();
+    let expected: Vec<TextSize> = (0..3).map(|n| at(kt, "size", n)).collect();
+    for site in [at(kt, "size", 0), at(kt, "size", 2)] {
+        let edit = rename(db.db(), file, site, "length").unwrap();
+        assert_eq!(starts(&edit, id), expected, "{:?}", texts(&edit, id, kt));
+    }
+}
+
+/// JLS 8.10.4: a canonical constructor's parameters carry the names of
+/// the components, and an explicit accessor is the component's own.
+#[test]
+fn a_record_component_renames_with_its_explicit_accessor_and_canonical_parameter() {
+    let text = "record Pt(int x) { Pt(int x) { this.x = x; } public int x() { return x; } }\n\
+                class U { int f(Pt p) { return p.x(); } }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_file_at("src/Pt.java", text, Language::Java);
+    db.seal_workspace();
+    let expected: Vec<TextSize> = (0..7).map(|n| at(text, "x", n)).collect();
+    for site in [at(text, "x", 0), at(text, "x()", 1), at(text, "x =", 0)] {
+        let edit = rename(db.db(), file, site, "y").unwrap();
+        assert_eq!(starts(&edit, id), expected, "{:?}", texts(&edit, id, text));
+    }
+}
+
+/// An overload of an accessor's name is a method of its own, so its
+/// rename leaves the component alone.
+#[test]
+fn an_overload_of_an_accessor_renames_alone() {
+    let text = "record Pt(int x) { void x(int a) {} int g() { return x(); } }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_file_at("src/Pt.java", text, Language::Java);
+    db.seal_workspace();
+    let edit = rename(db.db(), file, at(text, "x(int", 0), "y").unwrap();
+    assert_eq!(starts(&edit, id), [at(text, "x(int", 0)]);
+}
+
+/// REQ-8754, ADR-0439: renaming the Kotlin class a file is named after
+/// renames the file, and the Java that names the file's facade class
+/// follows the facade's new name, unless `@file:JvmName` pins it.
+#[test]
+fn a_kotlin_class_renames_with_its_file_facade() {
+    let kt = "package p\n\nclass Box\n\nfun helper() = 1\n";
+    let java = "package q;\n\nimport p.BoxKt;\n\nclass U { int f() { return BoxKt.helper(); } }";
+    let mut db = TestDb::new();
+    let (kt_file, kt_id) = db.add_file_at("src/p/Box.kt", kt, Language::Kotlin);
+    let (_, java_id) = db.add_file_at("src/q/U.java", java, Language::Java);
+    db.seal_workspace();
+    let renamed = rename(db.db(), kt_file, at(kt, "Box", 0), "Crate").unwrap();
+    assert_eq!(renamed.moves, [(kt_id, "Crate.kt".to_owned())]);
+    assert_eq!(
+        texts(&renamed, java_id, java),
+        ["BoxKt"; 2].map(|old| (old.to_owned(), "CrateKt".to_owned()))
+    );
+    let pinned = "@file:JvmName(\"BoxKt\")\npackage p\n\nclass Box\n\nfun helper() = 1\n";
+    let mut db = TestDb::new();
+    let (kt_file, _) = db.add_file_at("src/p/Box.kt", pinned, Language::Kotlin);
+    let (_, java_id) = db.add_file_at("src/q/U.java", java, Language::Java);
+    db.seal_workspace();
+    let renamed = rename(db.db(), kt_file, at(pinned, "Box\n", 0), "Crate").unwrap();
+    assert!(texts(&renamed, java_id, java).is_empty(), "{renamed:?}");
+}
+
+#[test]
+fn a_method_renames_with_its_overrides() {
+    let text = "class Base { void run() {} }\nclass Sub extends Base { void run() { run(); } }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_java(text);
+    db.seal_workspace();
+    let edit = rename(db.db(), file, at(text, "run", 0), "go").unwrap();
+    let expected: Vec<TextSize> = (0..3).map(|n| at(text, "run", n)).collect();
+    assert_eq!(starts(&edit, id), expected);
+}
+
+#[test]
+fn a_rename_is_refused_for_what_it_must_not_change() {
+    let text = "class A { int a; int b; public String toString() { return \"\"; } \
+                public static void main(String[] args) {} void f() { int x = a; } }";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_java(text);
+    db.seal_workspace();
+    assert_eq!(
+        rename(db.db(), file, at(text, "a;", 0), "b"),
+        Err(RenameError::Conflict {
+            conflicting_with: "b".into()
+        })
+    );
+    assert_eq!(
+        rename(db.db(), file, at(text, "a;", 0), "class"),
+        Err(RenameError::InvalidName("class".into()))
+    );
+    assert!(matches!(
+        rename(db.db(), file, at(text, "toString", 0), "show"),
+        Err(RenameError::NotRenamable { .. })
+    ));
+    assert!(matches!(
+        prepare_rename(db.db(), file, at(text, "main", 0)),
+        Err(RenameError::NotRenamable { .. })
+    ));
+    let (range, name) = prepare_rename(db.db(), file, at(text, "x =", 0)).unwrap();
+    assert_eq!((range.start(), name.as_str()), (at(text, "x =", 0), "x"));
+}
+
+/// JLS 8.4.2: a method clashes with one of its new name only when their
+/// parameters erase alike, so a rename into a different overload goes
+/// ahead and one into the same signature is refused.
+#[test]
+fn a_method_renames_into_another_overload_but_not_its_signature() {
+    let text = "class A {\n  static String pad(String s, int w) { return s; }\n  \
+                static <T> String join(Iterable<T> items, String sep) { return sep; }\n  \
+                static String trim(String s, int w) { return s; }\n}";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_java(text);
+    db.seal_workspace();
+    assert!(rename(db.db(), file, at(text, "join", 0), "pad").is_ok());
+    assert_eq!(
+        rename(db.db(), file, at(text, "trim", 0), "pad"),
+        Err(RenameError::Conflict {
+            conflicting_with: "pad".into()
+        })
+    );
+    // A type variable erases to its bound, `Object` without one, so a
+    // generic method clashes with one taking what it erases to.
+    let generic = "class Base {}\nclass B {\n  <T> void f(T x) {}\n  <U> void h(U x) {}\n  \
+                   <N extends Base> void k(N x) {}\n  void m(Base x) {}\n  \
+                   void g(String x) {}\n}";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_java(generic);
+    db.seal_workspace();
+    for (from, to) in [("h(", "f"), ("k(", "m")] {
+        assert!(
+            matches!(
+                rename(db.db(), file, at(generic, from, 0), to),
+                Err(RenameError::Conflict { .. })
+            ),
+            "{from} into {to}"
+        );
+    }
+    assert!(rename(db.db(), file, at(generic, "k(", 0), "g").is_ok());
+}
+
+/// REQ-1452: a rename whose new name would hide another declaration
+/// from a reference, or be hidden from one of its own, changes what the
+/// code means, so it's refused. A use before the local's declaration,
+/// and a qualified use, see the field either way.
+#[test]
+fn a_rename_that_shadows_or_is_shadowed_is_refused() {
+    let text = "class A {\n  String name = \"n\";\n  String early() { return name; }\n  \
+                String f() { String before = name; int sum = 1; return this.name + name + sum; }\n}";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_java(text);
+    db.seal_workspace();
+    let conflict = |at_offset, new_name: &str| {
+        matches!(
+            rename(db.db(), file, at_offset, new_name),
+            Err(RenameError::Conflict { .. })
+        )
+    };
+    assert!(
+        conflict(at(text, "sum", 0), "name"),
+        "a local hides a field"
+    );
+    assert!(
+        conflict(at(text, "name", 0), "sum"),
+        "a local hides the field"
+    );
+    assert!(!conflict(at(text, "sum", 0), "total"));
+    let lone = "class B {\n  String name = \"n\";\n  String f() { return this.name; }\n  \
+                int g() { int sum = 1; return sum; }\n}";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_java(lone);
+    db.seal_workspace();
+    assert!(
+        rename(db.db(), file, at(lone, "name", 0), "sum").is_ok(),
+        "no use of the field sees the local"
+    );
+}
+
+#[test]
+fn identifiers_follow_the_language() {
+    assert!(is_identifier("$value", Language::Java));
+    assert!(!is_identifier("$value", Language::Kotlin));
+    assert!(is_identifier("val", Language::Java));
+    assert!(!is_identifier("val", Language::Kotlin));
+    assert!(!is_identifier("1st", Language::Java));
+}
+
+#[test]
+fn generated_declarations_and_locals_are_read_only() {
+    let text = "class Made { void f() { int value = 0; } }";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_file_at("src/generated/Made.java", text, Language::Java);
+    db.seal_workspace();
+    let modules = vlie_salsa::ModuleAssignments::builder(Default::default(), Default::default())
+        .generated_roots(["src/generated".into()].into())
+        .new(db.db());
+    db.db_mut().set_module_assignments(modules);
+    for needle in ["Made", "value"] {
+        assert!(
+            matches!(
+                prepare_rename(db.db(), file, at(text, needle, 0)),
+                Err(RenameError::NotRenamable { .. })
+            ),
+            "{needle}"
+        );
+    }
+}
+
+#[test]
+fn disjoint_blocks_do_not_conflict_or_hide_references() {
+    let text =
+        "class A { int field; int f() { { int left = 0; } { int right = 0; } return field; } }";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_java(text);
+    db.seal_workspace();
+    for (old, new) in [("left", "right"), ("left", "field"), ("field", "left")] {
+        assert!(
+            rename(db.db(), file, at(text, old, 0), new).is_ok(),
+            "{old} -> {new}"
+        );
+    }
+}
+
+#[test]
+fn an_unrelated_module_can_use_the_new_class_name() {
+    let mut db = TestDb::new();
+    let (file, a) = db.add_java("class A {}");
+    let (_, b) = db.add_java("class B {}");
+    db.seal_workspace();
+    let modules = vlie_salsa::ModuleAssignments::new(
+        db.db(),
+        [(a, "a".into()), (b, "b".into())].into(),
+        [("a".into(), vec![]), ("b".into(), vec![])].into(),
+    );
+    db.db_mut().set_module_assignments(modules);
+    assert!(rename(db.db(), file, 6u32.into(), "B").is_ok());
+}
+
+#[test]
+fn sibling_override_conflicts_are_checked() {
+    let text = "class A { void run() {} } class B extends A { void run() {} } class C extends A { void run() {} void stop() {} }";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_java(text);
+    db.seal_workspace();
+    assert!(matches!(
+        rename(db.db(), file, at(text, "run", 1), "stop"),
+        Err(RenameError::Conflict { .. })
+    ));
+}
+
+#[test]
+fn string_escapes_are_not_names_and_escaped_backslashes_end_the_escape() {
+    for name in ["n", "r", "t", "b", "f", "u0041", "uu0041"] {
+        let text =
+            format!(r#"class A {{ int {name}; String s = "hello\{name} \\{name} {name}"; }}"#);
+        let mut db = TestDb::new();
+        let (file, id) = db.add_java(&text);
+        db.seal_workspace();
+        let start = TextSize::of("class A { int ");
+        let tx = rename(db.db(), file, start, "word").unwrap();
+        let end = TextSize::of(text.as_str()) - TextSize::of("\"; }") - TextSize::of(name);
+        assert_eq!(
+            starts(&tx, id),
+            [start, end - TextSize::of(name) - TextSize::of(" "), end],
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn documentation_tags_keep_their_names_when_their_arguments_change() {
+    let text = "/** {@link link} {@code link} */ class link {}";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_java(text);
+    db.seal_workspace();
+    let tx = rename(db.db(), file, at(text, "link", 3), "Node").unwrap();
+    assert_eq!(starts(&tx, id), [1, 2, 3].map(|i| at(text, "link", i)));
+}
+
+#[test]
+fn only_the_declaring_callables_documentation_names_its_parameter() {
+    for (language, text) in [
+        (
+            Language::Java,
+            "class A { /** @param param info */ void f(int param) {} /** @param param other */ void g(int param) {} }",
+        ),
+        (
+            Language::Kotlin,
+            "/** @param [param] info */\nfun f(param: Int) {}\n/** [param] */\nfun g(param: Int) {}",
+        ),
+    ] {
+        let mut db = TestDb::new();
+        let (file, id) = db.add_file_at(
+            if language == Language::Java {
+                "A.java"
+            } else {
+                "A.kt"
+            },
+            text,
+            language,
+        );
+        db.seal_workspace();
+        let tx = rename(db.db(), file, at(text, "param", 2), "value").unwrap();
+        assert_eq!(
+            starts(&tx, id),
+            [1, 2].map(|i| at(text, "param", i)),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn rename_updates_whole_words_in_doc_comments_and_strings() {
+    let text = "/** {@link Box} */ class Box { String s = \"Box Boxed\"; }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_java(text);
+    db.seal_workspace();
+    let tx = rename(db.db(), file, at(text, "Box", 1), "Bag").unwrap();
+    assert_eq!(starts(&tx, id), [0, 1, 2].map(|i| at(text, "Box", i)));
+}

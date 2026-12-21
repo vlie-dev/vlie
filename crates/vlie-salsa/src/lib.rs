@@ -1,0 +1,433 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Salsa database for the Vlie platform.
+//!
+//! Provides the central database, Db trait, and all salsa inputs/interned types.
+
+mod core_types;
+mod db;
+mod inputs;
+mod interned;
+mod javac_options;
+mod kotlinc_options;
+pub use kotlinc_options::{
+    KotlinPluginConfig, KotlincOptions, can_read_internal, can_read_internal_from,
+    kotlinc_options_of, target_platform_of,
+};
+pub use vlie_common::TargetPlatform;
+pub mod test_db;
+mod vfs_bridge;
+mod well_known;
+
+pub use core_types::{
+    Annotated, BodyOwner, DeclOrigin, FqName, InnerClass, InnerMember, InnerStep,
+};
+pub use db::VlieDatabase;
+pub use inputs::SourceRootId;
+pub use inputs::{
+    ClasspathCompleteness, ClasspathInput, Compilation, CompilationId, CompilerOptions,
+    CompletionStats, DefaultBuild, DiagnosticsConfig, ExtensionConfigFile, ExtensionConfigFiles,
+    ExtensionOrigin, ExtensionSet, ExtensionSource, ExternalDiagnostic, ExternalDiagnostics,
+    ExternalPosition, FileCompilations, FileSet, GeneratedClassFile, JarEntry, LanguageVersions,
+    MavenCoordinates, ModuleAssignments, ModulePlacement, ModulePlacements, PatchArchive,
+    Persisted, PersistedReader, PlatformArchive, Producer, ProjectConfig, ProjectModel,
+    ReparseBase, SourceFile, SourcePaths, SourceRoot, UsageCounts, Workspace,
+};
+pub use inputs::{compact_profile_of, is_source_path_file, javac_options_of};
+pub use interned::{InternedPath, JarId, MemberId, Name, ScopeId, TypeId};
+pub use javac_options::{
+    AddExports, DiagsForm, HiddenOptions, JavacOptions, JavacPlugin, LintOptions, Profile,
+    is_java_name,
+};
+pub use salsa::Cancelled;
+pub use test_db::TestDb;
+pub use vfs_bridge::{VfsChange, apply_vfs_changes};
+pub use vlie_common::alloc_stats;
+pub use vlie_common::{Category, ContentHash, FileId, Language, Severity};
+pub use well_known::{WellKnownAnnotation, WellKnownType};
+
+/// Database trait for the Vlie platform.
+///
+/// Extends [`salsa::Database`] with file-map access and availability queries.
+/// All tracked functions in the workspace accept `db: &dyn Db`. Implement this
+/// trait on any custom database that needs to participate in the Salsa query graph.
+///
+/// The `#[salsa::db]` attribute wires the Salsa internal plumbing so that
+/// `#[salsa::tracked]` functions can accept `&dyn Db` as their database parameter.
+#[salsa::db]
+pub trait Db: salsa::Database {
+    /// Look up the Salsa input for the given file ID.
+    fn lookup_file(&self, id: FileId) -> Option<SourceFile>;
+    /// Current availability level of the database.
+    fn availability(&self) -> AvailabilityLevel;
+    /// Advance availability to `level`. Monotonic — ignored if `level` is below the
+    /// current value (see `VlieDatabase::set_availability`).
+    fn set_availability(&mut self, level: AvailabilityLevel);
+    /// Register or update a file handle in the database's file map.
+    fn insert_file(&mut self, id: FileId, file: SourceFile);
+    /// The durability `id`'s text was last written at, `None` for a file
+    /// the database doesn't hold.
+    fn file_durability(&self, id: FileId) -> Option<salsa::Durability>;
+    /// Record that `id`'s text was set at `durability`, which a rebuild of
+    /// the database gives the file again (ADR-0871).
+    fn set_file_durability(&mut self, id: FileId, durability: salsa::Durability);
+    /// Remove a file handle from the database's file map.
+    fn remove_file(&mut self, id: &FileId);
+    /// Returns the workspace input singleton, if one has been set.
+    fn workspace(&self) -> Option<Workspace>;
+    /// Store or replace the workspace input singleton.
+    fn set_workspace(&mut self, w: Workspace);
+    /// Returns the per-file target-version overrides input, if one has been set.
+    ///
+    /// Until set, all files resolve to [`vlie_common::TargetVersions::default`]
+    /// (latest/latest) — see `project/specs/SPC-0180-target-language-versions.md`.
+    fn language_versions(&self) -> Option<LanguageVersions>;
+    /// Store or replace the language-versions input singleton.
+    fn set_language_versions(&mut self, versions: LanguageVersions);
+    /// Returns the classpath input singleton (JDK + dependency JARs), if set.
+    fn classpath(&self) -> Option<ClasspathInput>;
+    /// Store or replace the classpath input singleton.
+    fn set_classpath(&mut self, cp: ClasspathInput);
+    /// Returns the per-file module-identity input singleton, if one has been set.
+    ///
+    /// `vlie_workspace::bootstrap_workspace` sets it from the synced or
+    /// convention modules, and gold fixtures from their `// MODULE:` lines.
+    fn module_assignments(&self) -> Option<ModuleAssignments>;
+    /// Store or replace the module-assignments input singleton.
+    fn set_module_assignments(&mut self, assignments: ModuleAssignments);
+    /// Returns the per-file compilation input singleton, if one has been set.
+    /// Unset means every file has an unknown compilation (ADR-0437).
+    fn file_compilations(&self) -> Option<FileCompilations>;
+    /// Store or replace the file-compilations input singleton.
+    fn set_file_compilations(&mut self, compilations: FileCompilations);
+    /// Returns the usage-counts input singleton, if a collection has set
+    /// one. Unset means completion ranks with no usage statistics.
+    fn completion_stats(&self) -> Option<CompletionStats>;
+    /// Store the usage-counts input singleton. Set it once, then change its
+    /// counts through the input's setter, which Salsa tracks.
+    fn set_completion_stats(&mut self, stats: CompletionStats);
+    /// Returns the per-file classpath-completeness input singleton, if one has
+    /// been set. Unset means every file is treated as classpath-complete.
+    fn classpath_completeness(&self) -> Option<ClasspathCompleteness>;
+    /// Store or replace the classpath-completeness input singleton.
+    fn set_classpath_completeness(&mut self, completeness: ClasspathCompleteness);
+    /// Returns the default-build input singleton, if one has been set. Unset
+    /// means the default build compiles every file.
+    fn default_build(&self) -> Option<DefaultBuild>;
+    /// Store or replace the default-build input singleton.
+    fn set_default_build(&mut self, default_build: DefaultBuild);
+    /// Returns the module-placements input singleton, if one has been set.
+    /// Unset means no file is compiled with a module source path or patched
+    /// into a module.
+    fn module_placements(&self) -> Option<ModulePlacements>;
+    /// Store or replace the module-placements input singleton.
+    fn set_module_placements(&mut self, placements: ModulePlacements);
+    /// Returns the source-paths input singleton, if one has been set. Unset
+    /// means no file compiles with a source path (ADR-0570).
+    fn source_paths(&self) -> Option<SourcePaths>;
+    /// Store or replace the source-paths input singleton.
+    fn set_source_paths(&mut self, paths: SourcePaths);
+    /// Returns the compiler-options input singleton, if one has been set.
+    /// Unset means every file compiles with javac's default options.
+    fn compiler_options(&self) -> Option<CompilerOptions>;
+    /// Store or replace the compiler-options input singleton.
+    fn set_compiler_options(&mut self, options: CompilerOptions);
+    /// Returns the outside diagnostics input singleton, if one has been set
+    /// (ADR-0592). Unset means no outside producer has reported.
+    fn external_diagnostics(&self) -> Option<ExternalDiagnostics>;
+    /// Store or replace the outside diagnostics input singleton.
+    fn set_external_diagnostics(&mut self, diagnostics: ExternalDiagnostics);
+    /// Returns the resolved diagnostics configuration, if one has been set.
+    /// Unset means every check runs, as with an empty `.vlie.toml`.
+    fn diagnostics_config(&self) -> Option<DiagnosticsConfig>;
+    /// Returns the extension-set input singleton, if one has been set
+    /// (ADR-0686). Unset means only the bundled extensions, run where their
+    /// processors run.
+    fn extension_set(&self) -> Option<ExtensionSet>;
+    /// Store or replace the extension-set input singleton.
+    fn set_extension_set(&mut self, set: ExtensionSet);
+    /// Returns the extensions' configuration files input, if one has been
+    /// set (ADR-0687). Unset means no configuration file applies.
+    fn extension_config_files(&self) -> Option<ExtensionConfigFiles>;
+    /// Store or replace the extensions' configuration files input.
+    fn set_extension_config_files(&mut self, files: ExtensionConfigFiles);
+    /// Store the diagnostics configuration singleton.
+    ///
+    /// Set it before the first query runs: the handle is a plain field, so
+    /// replacing it invalidates nothing. Change a setting through the input's
+    /// own setters instead, which Salsa tracks.
+    fn set_diagnostics_config(&mut self, config: DiagnosticsConfig);
+}
+
+/// Whether the check that reports `kind` runs on `file`.
+///
+/// A stage asks this before it runs a configurable check, so a check that
+/// is off costs nothing (REQ-3915). A check that can't be turned off returns
+/// `true` without reading anything, so it records no dependency. A
+/// configurable one reads the configuration, and a javac lint warning also
+/// the options of `file`'s compilation, inside the calling query, which is
+/// what makes a change to either re-run exactly the queries whose checks it
+/// switches. Whether a check can be turned off follows `kind`'s level in
+/// `file` ([`diagnostic_level`]), which only a descriptor whose level depends
+/// on a language feature reads from `file`'s versions.
+///
+/// The configuration decides first: a code or category it turns off is off,
+/// and a code `[lint.rules]` names is on whatever the build says. Otherwise a
+/// javac lint warning is on where javac's `Lint` for the compilation enables
+/// its category, built from the compilation's `-Xlint` options, its release
+/// and its preview setting as javac builds it; a warning javac reports only
+/// under a hidden `-XD` option is on where the compilation passes that
+/// option; a doclint diagnostic is on where the compilation's `-Xdoclint`
+/// options enable its group for every access level; a warning that isn't
+/// mandatory is off under `-nowarn`; and a diagnostic javac reports only
+/// under another option of its own only where the configuration names it.
+pub fn check_enabled(db: &dyn Db, file: FileId, kind: vlie_common::DiagnosticKind) -> bool {
+    let base = diagnostic_level(db, file, kind);
+    check_enabled_at(db, kind, base, || {
+        if kind.javac_lint().is_none() {
+            return kind.enabled_by_default();
+        }
+        let versions = resolve_target_versions(db, file);
+        javac_lint_on(kind, &javac_options_of(db, file), &versions)
+    })
+}
+
+/// The level `kind` has in `file` before any configuration: the level its
+/// descriptor's rule gives for `file`'s Kotlin language features (REQ-3418).
+/// A descriptor with a fixed level reads nothing, so asking records no
+/// dependency; one whose level depends on a feature reads `file`'s versions.
+pub fn diagnostic_level(
+    db: &dyn Db,
+    file: FileId,
+    kind: vlie_common::DiagnosticKind,
+) -> vlie_common::Severity {
+    match kind.level_rule() {
+        vlie_common::LevelRule::Fixed(level) => level,
+        rule @ vlie_common::LevelRule::Gated { .. } => {
+            let versions = resolve_target_versions(db, file);
+            rule.resolve(|feature| versions.kotlin_feature_enabled(feature))
+        }
+    }
+}
+
+/// Whether the check that reports `kind` runs in a compilation whose javac
+/// options are `javac` and whose versions are `versions`, as
+/// [`check_enabled`] decides it for a file of that compilation.
+pub fn check_enabled_in_compilation(
+    db: &dyn Db,
+    kind: vlie_common::DiagnosticKind,
+    javac: &JavacOptions,
+    versions: &vlie_common::TargetVersions,
+) -> bool {
+    let base = kind.level(|feature| versions.kotlin_feature_enabled(feature));
+    check_enabled_at(db, kind, base, || javac_lint_on(kind, javac, versions))
+}
+
+/// Whether the check that reports `kind` runs, as [`check_enabled`] decides
+/// it, for a diagnostic of a whole compilation, whose level is its
+/// descriptor's default, where `lint_on` says whether the compilation's javac
+/// enables `kind`'s lint category. A diagnostic the build's own javac
+/// reported, which its options already let through, passes `|| true`.
+pub fn check_enabled_by(
+    db: &dyn Db,
+    kind: vlie_common::DiagnosticKind,
+    lint_on: impl FnOnce() -> bool,
+) -> bool {
+    check_enabled_at(db, kind, kind.default_severity(), lint_on)
+}
+
+/// [`check_enabled_by`] where `kind`'s level before any configuration is
+/// `base`.
+fn check_enabled_at(
+    db: &dyn Db,
+    kind: vlie_common::DiagnosticKind,
+    base: vlie_common::Severity,
+    lint_on: impl FnOnce() -> bool,
+) -> bool {
+    if !kind.configurable_at(base) {
+        return true;
+    }
+    match db.diagnostics_config() {
+        Some(config) => config.runs(db, kind, base, lint_on),
+        None => lint_on(),
+    }
+}
+
+/// Whether `kind` is enabled by default or by `javac`'s options at `versions`:
+/// for a descriptor with no javac lint category, its own
+/// [`DiagnosticKind::enabled_by_default`] decides; for `always`, Vlie's
+/// category for a key javac prints with no `-Xlint` option, `true`; and for a
+/// javac lint category or `-X*` option, `javac`'s parsed options decide.
+fn javac_lint_on(
+    kind: vlie_common::DiagnosticKind,
+    javac: &JavacOptions,
+    versions: &vlie_common::TargetVersions,
+) -> bool {
+    // `-nowarn`: javac's `Log` writes a warning only when it is mandatory
+    // (`DefaultDiagnosticHandler.report`), and `Lint` still decides whether
+    // a mandatory one is reported at all.
+    if javac.nowarn
+        && kind.javac_lint().is_some()
+        && kind.default_severity() == vlie_common::Severity::Warning
+        && !kind.mandatory_javac_warning()
+    {
+        return false;
+    }
+    match kind.javac_lint() {
+        None => kind.enabled_by_default(),
+        Some("always") => true,
+        Some(hidden) if hidden.starts_with("-XD") => javac.hidden.enables(hidden),
+        Some("-Xdoclint") => kind
+            .doclint_group()
+            .is_some_and(|group| javac.doclint.enables_everywhere(group)),
+        Some(option) if option.starts_with('-') => false,
+        Some(category) => javac
+            .lint
+            .enables(category, versions.java, versions.java_preview),
+    }
+}
+
+/// The memory Salsa's memo tables hold, as its memory-usage report counts it.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct MemoUsage {
+    /// Memoized query results.
+    pub memos: usize,
+    /// Bytes those memos occupy: each value's inline size plus Salsa's
+    /// metadata, and heap size only for a query that declares how to measure
+    /// it, which none does yet. The figure is a floor on what memos retain.
+    pub bytes: usize,
+    /// Salsa structs: inputs, tracked structs and interned values together,
+    /// because Salsa's report names no kind. Interned types dominate, and
+    /// Salsa never frees one (ADR-0871).
+    pub structs: usize,
+}
+
+/// Measure what `db`'s memos hold (REQ-3914).
+///
+/// Walks every ingredient, so call it once analysis has finished.
+pub fn memo_usage(db: &mut dyn salsa::Database) -> MemoUsage {
+    let info = db.memory_usage();
+    let mut usage = MemoUsage::default();
+    for query in info.queries.values() {
+        usage.memos += query.count();
+        usage.bytes += query.size_of_fields()
+            + query.size_of_metadata()
+            + query.heap_size_of_fields().unwrap_or(0);
+    }
+    usage.structs = info
+        .structs
+        .iter()
+        .map(|ingredient| ingredient.count())
+        .sum();
+    usage
+}
+
+/// Whether javac, compiling `file`, reads the class `class` from a class
+/// file rather than from source: a class file's class, or a source class of
+/// another known compilation, which the build compiles first and javac
+/// reads from its output. A class read from a class file has what javac
+/// records there, its deprecation known from the start and no varargs type
+/// on a varargs parameter; a source class of the same compilation has them
+/// only as javac enters it.
+pub fn javac_reads_class_file(db: &dyn Db, class: TypeId<'_>, file: FileId) -> bool {
+    match class.origin(db) {
+        DeclOrigin::Bytecode => true,
+        DeclOrigin::Source(declaring) => {
+            let compilations = db.file_compilations();
+            let of = |f| compilations.and_then(|c| c.compilation_of(db, f));
+            let (own, theirs) = (of(file), of(declaring));
+            own.is_some() && theirs.is_some() && own != theirs
+        }
+        _ => false,
+    }
+}
+
+/// Resolves the target Java/Kotlin versions for `file`, consulting
+/// [`Db::language_versions`] if set, or the default otherwise.
+pub fn resolve_target_versions(db: &dyn Db, file: FileId) -> vlie_common::TargetVersions {
+    let mut versions = db
+        .language_versions()
+        .map(|v| v.resolve(db, file))
+        .unwrap_or_default();
+    if let Some(options) = kotlinc_options_of(db, file) {
+        versions.kotlin = options.language_version.unwrap_or(versions.kotlin);
+        versions.kotlin_features = options.language_features;
+    }
+    versions
+}
+
+use dashmap::DashMap;
+use rowan::GreenNode;
+use std::sync::Arc;
+
+pub use salsa::Durability;
+
+/// How much of the workspace the database can answer about, in the four
+/// levels SPC-0100 names (REQ-9891). During startup the level only rises, in
+/// declaration order (REQ-9910), and a change of level invalidates no
+/// memoized result (REQ-1035).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AvailabilityLevel {
+    /// The VFS is populated: lexical features, formatting and folding.
+    Lexical = 0,
+    /// Open files have a full tree and syntax diagnostics.
+    OpenFilesParsed = 1,
+    /// Every file has a diet tree and an item tree, and the indexes are built.
+    FullyParsed = 2,
+    /// Stubs are loaded, and resolution and inference are available.
+    FullSemantic = 3,
+}
+
+impl AvailabilityLevel {
+    /// The level a stored byte names.
+    pub fn from_u8(val: u8) -> Self {
+        match val {
+            0 => Self::Lexical,
+            1 => Self::OpenFilesParsed,
+            2 => Self::FullyParsed,
+            3 => Self::FullSemantic,
+            // Values above 3 are not defined. Treat as FullSemantic but warn.
+            other => {
+                tracing::warn!(
+                    value = other,
+                    "unknown AvailabilityLevel byte; defaulting to FullSemantic"
+                );
+                Self::FullSemantic
+            }
+        }
+    }
+
+    /// The byte that stores this level.
+    pub fn as_u8(self) -> u8 {
+        self as u8
+    }
+}
+
+/// Incremental parse cache shared across database clones (snapshots).
+///
+/// Uses [`DashMap`] for concurrent reads without a single global lock.
+#[derive(Debug, Default)]
+pub struct IncrementalParseCache {
+    cache: DashMap<FileId, Arc<GreenNode>>,
+}
+
+impl IncrementalParseCache {
+    pub fn new() -> Self {
+        Self {
+            cache: DashMap::new(),
+        }
+    }
+
+    pub fn get(&self, file: FileId) -> Option<Arc<GreenNode>> {
+        self.cache.get(&file).map(|entry| Arc::clone(&*entry))
+    }
+
+    pub fn insert(&self, file: FileId, node: Arc<GreenNode>) {
+        self.cache.insert(file, node);
+    }
+
+    pub fn remove(&self, file: FileId) {
+        self.cache.remove(&file);
+    }
+}

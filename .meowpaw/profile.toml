@@ -1,0 +1,65 @@
+# What this repository declares to the harness. Every section is optional: a
+# unit whose section is absent reports what it can't do and does nothing in its
+# place. Fill each value from what the repository already does, never from what
+# it might do.
+
+# One command per verification stage, each run by the shell from the
+# repository's root. Each is the command the matching task in mise.toml runs.
+# Local agents verify every stage through `cargo xtask verify` (commit tier)
+# and `cargo xtask verify --push` (full local parity before pushing)
+# instead of offloading test verdicts to CI. `check` runs Clippy, as CI does,
+# because Clippy type-checks every target `cargo check` does.
+[stages]
+format = "cargo fmt --all -- --check"
+lint = "cargo clippy --workspace --all-targets -- -D warnings"
+check = "cargo clippy --workspace --all-targets -- -D warnings"
+test = "cargo nextest run --workspace && cargo test --workspace --doc && cargo test --workspace --test layers && cargo test --workspace --test diagnostics"
+build = "cargo build --workspace --bin vlie"
+
+# The commit convention: Conventional Commits with the types .gitmessage lists,
+# a subject of at most 72 characters, and a `Refs: #<issue>` trailer linking
+# the GitHub issue every change must have. Release impact per type is taken from
+# the release requirements REQ-3803 to REQ-3805 and REQ-3817 under
+# project/requirements/, the last of which bumps no version for a refactor,
+# test, chore, build or CI change.
+[commits]
+subject_limit = 72
+trailers = ["Refs", "Signed-off-by"]
+
+[commits.types]
+feat = "minor"
+fix = "patch"
+perf = "patch"
+docs = "patch"
+refactor = "none"
+test = "none"
+chore = "none"
+build = "none"
+ci = "none"
+
+# The branch nobody commits to directly, and every pushed commit must carry a
+# verified signature.
+[git]
+trunk = "main"
+require_signatures = true
+
+# Where the record lives: the vision, specifications, requirements, decisions,
+# and research that hold every project document.
+[record]
+root = "project"
+
+# The tracker the record is projected onto.
+[tracker]
+kind = "github"
+
+# The documentation style the implement step writes to.
+[docs]
+style = "meow-prose"
+
+# The render target this repository's Markdown is written for.
+[markdown]
+target = "github"
+
+# Prose is written in American English.
+[prose]
+language = "en-US"

@@ -1,0 +1,12 @@
+## Source
+class C {
+    fun f(a: Int) {}
+    fun g() {
+        f(c = 1)
+           // ^ K11004
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K11004    KUnknownNamedArgument                No parameter named 'c' found on 'f'. Use the correct parameter name, or a positional argument.  4:15..4:16    "1"

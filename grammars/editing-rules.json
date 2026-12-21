@@ -1,0 +1,63 @@
+{
+  "$schema": "./schema/editing-rules.schema.json",
+  "languages": {
+    "java": {
+      "comments": {
+        "line": "//",
+        "block": ["/*", "*/"]
+      },
+      "brackets": [
+        ["{", "}"],
+        ["[", "]"],
+        ["(", ")"]
+      ],
+      "autoClosingPairs": [
+        { "open": "{", "close": "}" },
+        { "open": "[", "close": "]" },
+        { "open": "(", "close": ")" },
+        { "open": "\"", "close": "\"", "notIn": ["string"] },
+        { "open": "'", "close": "'", "notIn": ["string", "comment"] },
+        { "open": "/**", "close": " */", "notIn": ["string"] }
+      ],
+      "surroundingPairs": [
+        ["{", "}"],
+        ["[", "]"],
+        ["(", ")"],
+        ["<", ">"],
+        ["\"", "\""],
+        ["'", "'"]
+      ],
+      "indentTriggers": ["\n", "}"]
+    },
+    "kotlin": {
+      "comments": {
+        "line": "//",
+        "block": ["/*", "*/"]
+      },
+      "brackets": [
+        ["{", "}"],
+        ["[", "]"],
+        ["(", ")"]
+      ],
+      "autoClosingPairs": [
+        { "open": "{", "close": "}" },
+        { "open": "[", "close": "]" },
+        { "open": "(", "close": ")" },
+        { "open": "\"", "close": "\"", "notIn": ["string"] },
+        { "open": "'", "close": "'", "notIn": ["string", "comment"] },
+        { "open": "`", "close": "`", "notIn": ["string", "comment"] },
+        { "open": "/**", "close": " */", "notIn": ["string"] }
+      ],
+      "surroundingPairs": [
+        ["{", "}"],
+        ["[", "]"],
+        ["(", ")"],
+        ["<", ">"],
+        ["\"", "\""],
+        ["'", "'"],
+        ["`", "`"]
+      ],
+      "indentTriggers": ["\n", "}"]
+    }
+  }
+}

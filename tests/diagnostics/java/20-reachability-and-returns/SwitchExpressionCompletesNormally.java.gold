@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b075f8431c785c41 compiler.err.rule.completes.normally@2:85
+class T { int f(int y, boolean x) { return switch (y) { case 1 -> { if (x) yield 1; } default -> 0; }; } }
+                                                               // ^^^^^^^^^^^^^^^^^^^ J20006 yield-on-some-paths
+
+## Diagnostics
+  (count: 1)
+J20006    SwitchExpressionCompletesNormally    Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw.  2:67..2:86    "{ if (x) yield 1; }"

@@ -1,0 +1,22 @@
+## Source
+class Box {
+    val size: Int = 0
+}
+
+fun f(p: Box?): Int {
+    var x = p
+    val outer = {
+        val inner = { x = null }
+        inner()
+    }
+    if (x != null) {
+        return x.size
+            // ^ K17005
+    }
+    outer()
+    return 0
+}
+
+## Diagnostics
+  (count: 1)
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'Box' is impossible because 'x' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  12:16..12:17  "x"

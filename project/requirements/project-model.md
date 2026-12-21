@@ -1,0 +1,562 @@
+---
+artifact: requirements
+topic: project-model
+revised: 2026-12-20
+---
+
+# Project Model requirements
+
+## REQ-0669
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- imposed: the owner's instruction of 2026-12-06
+- tests: [tests/it/trust_cli.rs]
+
+When the CLI refuses an invocation because the target workspace is untrusted, it MUST exit with status code `2`.
+
+A dedicated non-zero exit code lets callers and scripts distinguish a workspace-trust refusal from diagnostic findings and other errors.
+
+## REQ-0678
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- imposed: the owner's instruction of 2026-12-06
+- tests: [crates/vlie-project/src/sync/hashes.rs, crates/vlie-project/src/sync/inputs.rs, crates/vlie-project/tests/it/freshness.rs, crates/vlie-project/tests/it/snapshot.rs, crates/vlie-project/tests/it/concurrency.rs, crates/vlie-corpus/src/check_corpus/sync.rs, tests/it/trust_cli.rs]
+
+When a trusted workspace's build files have changed since its last sync, a CLI or MCP call MUST synchronize the project model before answering, unless the caller explicitly requests skipping the sync.
+
+The comparison MUST include linked build files and every locally referenced Maven parent POM, including parents with custom filenames outside the workspace.
+
+Automatic re-synchronization ensures that non-interactive CLI and MCP callers immediately observe updated classpaths and dependencies after build-file edits (such as changes to `build.gradle.kts` or `pom.xml`) instead of analyzing against a stale project model.
+
+## REQ-0756
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- imposed: the owner's instruction of 2026-12-06
+- tests: [crates/vlie-project/tests/it/trust_gate.rs, crates/vlie-project/src/sync/nested.rs, crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-starlark/src/tests.rs, tests/it/trust_cli.rs]
+
+Vlie MUST NOT run a workspace's build scripts from the CLI, the MCP server, the daemon, or the language server until the user has trusted that workspace.
+
+Project sync invokes repository-controlled build executables such as `gradlew` or `mvnw`, which run arbitrary code from the repository; enforcing the trust gate inside Vlie itself protects CLI users, agents, and editors that do not provide their own workspace-trust prompt.
+
+## REQ-0757
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- imposed: the owner's instruction of 2026-12-06
+- tests: [crates/vlie-project/tests/it/trust_gate.rs, crates/vlie-project/tests/it/freshness.rs, crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-lsp/tests/it/session.rs, tests/it/trust_cli.rs]
+
+When a call needs a sync in a workspace the user has not trusted, Vlie MUST refuse it immediately with a message that names both the command granting trust and the option that proceeds without a sync.
+
+Refusing immediately across both CLI and MCP rather than blocking on an interactive prompt or MCP `input_required` ensures non-interactive callers never hang and learn both paths forward directly from the refusal; on the CLI, this refusal exits with code 2.
+
+## REQ-0758
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-common/src/path.rs, crates/vlie-project/src/trust.rs, crates/vlie-project/tests/it/trust_gate.rs, crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-starlark/src/tests.rs, tests/it/trust_cli.rs, tests/it/sync_cli.rs]
+
+Trust the user grants to a workspace MUST hold for every later CLI, MCP, and daemon call on that workspace and MUST NOT extend to any other workspace.
+
+Vlie MUST ignore a trust list inside the workspace and reject grants and revocations there, including when a symbolic link followed by a parent directory component resolves into the workspace.
+
+Recording consent per workspace—keyed by its canonical resolved root path—and sharing it across non-editor surfaces allows automated callers to proceed without re-prompting while preventing unapproved build-script execution in any other repository. Editor-level workspace trust remains a separate grant managed by the editor client.
+
+## REQ-0996
+
+- class: functional
+- status: approved
+- revised: 2026-12-09
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/gradle/retry.rs, crates/vlie-project/src/sync/gradle/wrapper_tests.rs]
+
+When a Gradle model run writes no model and fails on a Java virtual machine (JVM) outside the Java versions the build's Gradle release runs on, `vlie sync` MUST run the model again once on the newest installed Java Development Kit (JDK) inside that range.
+
+An old Gradle on a new JVM fails in ways that name no version, as Gradle 6.0.1 on Java 25 fails with `Could not initialize class org.codehaus.groovy.classgen.Verifier`, so the sync can't wait for Gradle's message to say which JVM to use.
+
+## REQ-1125
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: judgement
+- verifier: person
+
+Vlie MUST NOT statically interpret Gradle or Maven build files to resolve a project model; the build tool reports its own resolved model.
+
+## REQ-1126
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/session.rs, tests/it/trust_cli.rs]
+
+In an untrusted workspace, or in the language server unless `vlie.sync` is explicitly set to `"automatic"` for a trusted workspace, Vlie MUST NOT run `vlie sync` automatically after a build file changes.
+
+## REQ-1127
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-project/src/sync/config.rs, crates/vlie-project/src/sync/gradle/failure_tests.rs, crates/vlie-project/src/sync/maven/failure_tests.rs, crates/vlie-workspace/src/bootstrap/model_tests.rs]
+
+The `.vlie/project.json` schema MUST carry a `version` field and stay forward-compatible.
+
+## REQ-1128
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/maven/failure_tests.rs, tests/it/sync_cli.rs]
+
+When `vlie sync` fails and writes no usable model, it MUST exit with a non-zero status and an actionable message.
+
+## REQ-1129
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/gradle/failure_tests.rs, crates/vlie-project/src/sync/maven/failure_tests.rs, crates/vlie-project/src/sync/nested.rs, tests/it/sync_cli.rs]
+
+When some modules fail to sync, `vlie sync` MUST warn once per failed module and write the modules that succeeded.
+
+## REQ-1130
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/tool.rs, crates/vlie-project/src/sync/options.rs, crates/vlie-project/src/sync/mod.rs, crates/vlie-project/src/sync/gradle/failure_tests.rs, crates/vlie-project/src/sync/maven/failure_tests.rs, crates/vlie-project/src/sync/nested.rs]
+
+When the build tool exceeds its timeout, `vlie sync` MUST kill the build process and report the timeout.
+
+## REQ-1131
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/tool.rs, crates/vlie-project/src/sync/mod.rs, crates/vlie-project/src/sync/gradle/failure_tests.rs, crates/vlie-project/src/sync/maven/failure_tests.rs]
+
+When no JVM is available, `vlie sync` MUST ask the user for JDK 17 or later or a `JAVA_HOME` setting.
+
+## REQ-1132
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a build file changes after the last sync, Vlie MUST report the info diagnostic "Project model is stale. Run `vlie sync`."
+
+## REQ-1134
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/config.rs]
+
+Maven sync MUST mark a source root that a source generator or annotation processor populates as `generated: true` in the written model.
+
+## REQ-1135
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/config.rs]
+
+A file's unqualified type lookups MUST resolve against its own module's source roots, the modules that module depends on, and its classpath, not against every source file in the tree.
+
+## REQ-1138
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/config.rs]
+
+Maven sync MUST discover every module a multi-module reactor lists when it runs on a modern JDK.
+
+## REQ-1139
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/tool.rs, crates/vlie-project/src/sync/gradle/failure_tests.rs, crates/vlie-project/src/sync/maven/failure_tests.rs, tests/it/sync_cli.rs]
+
+When the build wrapper is not executable, `vlie sync` MUST set its executable bit, warn, and retry.
+
+## REQ-1140
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/tool.rs, crates/vlie-project/src/sync/gradle/failure_tests.rs, crates/vlie-project/src/sync/maven/failure_tests.rs]
+
+When the network is unavailable during sync, `vlie sync` MUST suggest `vlie sync --offline` or building the project once.
+
+## REQ-1141
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/options.rs, tests/it/sync_cli.rs]
+
+When no build wrapper or system build tool is found, `vlie sync` MUST suggest `gradle wrapper` or a Maven installation.
+
+## REQ-1142
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/tool.rs, crates/vlie-project/src/sync/gradle/failure_tests.rs, crates/vlie-project/src/sync/maven/failure_tests.rs, crates/vlie-project/tests/it/freshness.rs, tests/it/sync_cli.rs]
+
+When the build script fails, `vlie sync` MUST show the first relevant lines of the build tool's standard error.
+
+## REQ-5870
+
+- class: functional
+- status: approved
+- revised: 2026-12-06
+- verification: behavioural
+- tests: [crates/vlie-resolve/src/import_map.rs]
+
+When the model `vlie sync` writes lists a compilation's class path, Vlie MUST NOT resolve a class for that compilation from an archive the list doesn't name, so micronaut's `:micronaut-http-client-core` main compilation, whose list holds no jackson-annotations, can't read `JsonCreator$Mode` from a `buildSrc` Gradle archive that bundles it, and reports the warning javac reports for `Resource.class`.
+
+javac reads only the class path it's given, and a class found anywhere else hides a diagnostic javac reports.
+
+## REQ-6782
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+The project model MUST record, for a module whose Java sources the build compiles from a module source path or patches into a module, that placement and the module it names, as `java_module` in `.vlie/project.json`, and bootstrap MUST place each file of such a module in that module, because javac's module rules differ by placement: a file patched into module `M` belongs to `M`, and only a file on a module source path is checked for its package and its directory's module name.
+
+## REQ-7032
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: static
+- tests: [crates/vlie-bench/src/bench/check.rs]
+
+Published binaries and benchmark measurements MUST be built with the `dist` profile, which carries fat LTO and one codegen unit.
+
+## REQ-7904
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-workspace/src/lib.rs]
+
+When the analyzer checks that a sealed type's inheritors live in the same module, it MUST know the module each file belongs to.
+
+## REQ-7910
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
+
+Checking whether an imported class file is corrupt MUST NOT re-read and re-parse a loadable class for each import.
+
+## REQ-7912
+
+- class: functional
+- status: approved
+- revised: 2026-12-01
+- verification: behavioural
+
+A class Vlie reads from class files MUST be one type, named by its binary name, in every compilation that sees it, whichever archive or Java Development Kit (JDK) platform each compilation reads it from, so that a value of the class passed from one compilation's declaration to another's code is assignable to the same class there.
+
+javac compiles each compilation on its own and reads another module's signatures by name, so a class's name means one class to each compilation. When Vlie gave a class two types by the archive it came from, caffeine's `FakeTicker` stopped being a guava `Ticker`, byte-buddy reported `'TypePool' cannot be converted to 'TypePool'`, and error-prone's `check_api` read JDK 21's `JavacTool` as no JDK 25 `JavaCompiler`.
+
+## REQ-7913
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-def/src/decl_queries.rs, crates/vlie-infer/src/lib.rs, tests/diagnostics/java/11-call-application/PolymorphicSignatureInvocation_foreign_stub_negative.java, tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_platform_class_over_foreign_stub.java, tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_other_compilation_platform_stub_negative.java, tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_other_compilation_platform_stub_kotlin_expression_body_negative.java]
+
+Where several archives or Java Development Kit (JDK) platforms hold a class, the members, supertypes, annotations and module of the class that a file's analysis reads MUST come from the copy its compilation reads first: its own platform's, which hides every other platform, and else the first archive in its classpath's order, then an archive its module doesn't list in the pool's order; an archive another compilation of its module lists and it doesn't is never read. A workspace source declaration that another compilation compiles MUST likewise yield to a platform class of the same binary name, in the reading compilation's own sources and in the member signatures and supertypes it reads from that compilation's declarations, unless the declaration patches a platform module or its module compiles the platform itself; the compilation that compiles the declaration reads the declaration.
+
+javac's `ClassFinder` searches the platform classes and then the class path in order and takes the first copy it finds. disruptor builds on JDK 21, where `sun.misc.Unsafe` isn't deprecated for removal, and junit-framework's compilations read `org.jspecify` from the jspecify module and not from the copy the gradle-api jar bundles. Another compilation's classes reach javac as its class output on the class path, so netty's `common` reads the JDK's `MethodHandle` over the methodless stub of its `varhandle-stub` dependency, and `transport-sctp`'s tests read the JDK's `com.sun.nio.sctp` classes in the signatures of main's classes, which main compiles against its own stubs.
+
+## REQ-7930
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/java/01-syntax/UnexpectedInImport_003.java, tests/diagnostics/java/03-imports-and-packages/UnresolvedImport.java, tests/diagnostics/java/03-imports-and-packages/UnresolvedImport_002.java]
+
+Each archive a compilation's javac arguments name on `--module-path`, either directly or as a child of a directory on the module path, MUST be read by that compilation and ranked before the archives of its recorded class path, even when its recorded class path omits those archives and another compilation of the same module lists them on its class path.
+
+javac searches the module path through `ModuleFinder` before `ClassFinder` searches the class path, and code in the unnamed module reads every module rooted by `--add-modules=ALL-MODULE-PATH`. Passing a dependency solely on `--module-path` in a main compilation while a test compilation lists it on the class path MUST NOT hide that archive from the main compilation or produce spurious `J03001` unresolved-import diagnostics.
+
+## REQ-7931
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse.java, tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_annotation_element.java, tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_anonymous_class_field_argument_negative.java, crates/vlie-def/src/decl_queries.rs, tests/layers/types/java/PolymorphicSignatureReleaseEight.java, crates/vlie-def/src/canonical.rs, tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_other_compilation_platform_stub_negative.java]
+
+The JDK classes, members and annotations a compilation that compiles with `--release N` reads MUST be those of release `N`, whatever release another compilation of the workspace names and whether or not a compilation of the workspace compiles without one. A workspace source declaration that a release omits from the platform, such as a `VarHandle` stub at release 8, remains available to that compilation. A class present on that platform takes precedence over another compilation's output both in imports and in the signatures and supertypes read from that output.
+
+javac's `--release N` reads the platform from `ct.sym` at `N` (`JDKPlatformProvider`), so `new Locale("ja", "JP")` and `new URL(spec)` are deprecated at release 21 and not at 17, and `Deflater.getTotalIn()` only from 25. jetty compiles at release 17 beside modules that state no release, and Vlie read the JDK 25 image for every file, so it reported `J30002` on those calls where javac reports none.
+
+## REQ-7932
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/java/27-version-gates/PreviewApiDisabled.java, tests/diagnostics/java/27-version-gates/PreviewApiDisabled_preview_enabled_negative.java, crates/vlie-def/src/canonical.rs]
+
+A class an archive of a compilation's `--patch-module` holds MUST be the copy that compilation reads, before its platform's copy of the same class and in no other compilation.
+
+javac puts a patch's content into the module it names, ahead of the module's own classes (`Locations.PatchModulesLocationHandler`, which `ClassFinder` searches first for a module's classes). elasticsearch compiles `libs/core` and `libs/simdvec` at release 21 with `--patch-module java.base=jdk21-foreign-api.jar`, a copy of the foreign memory API without its Java 21 preview marking, so javac reports no `is.preview` where Vlie, reading `ct.sym` at 21 alone, reported `J27019` on every `MemorySegment` and `Arena`.
+
+## REQ-7933
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_overloaded_call.java, tests/diagnostics/java/11-call-application/AnonymousClassConstructorNotFound_first_error_at_the_creation.java, tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_exact_method_ref_parameters_verbose.java]
+
+A method a class declares, in source or in a class file, MUST keep an inherited method of its name out of a Java call's candidates only when each of its parameters erases to the class the inherited method's parameter erases to, compared by canonical name and never by simple name.
+
+javac's `Resolve.findMethod` collects every member method of the name the site's type has, and a method hides another only by overriding it (JLS 8.4.8, `Symbol.overrides`). jackson's `CBORFactory.configure(CBORParser.Feature, boolean)` and its inherited `configure(JsonParser.Feature, boolean)` name two classes called `Feature`; compared by simple name, the first hid the second, and elasticsearch's `cborFactory.configure(JsonParser.Feature.STRICT_DUPLICATE_DETECTION, true)` reported `J11002` that javac doesn't.
+
+## REQ-8698
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/mod.rs, crates/vlie-project/src/sync/config.rs, crates/vlie-project/src/sync/options.rs, crates/vlie-project/src/sync/gradle/failure_tests.rs, crates/vlie-project/src/sync/maven.rs, crates/vlie-project/src/sync/maven/failure_tests.rs, crates/vlie-project/src/sync/nested.rs, crates/vlie-lsp/src/sync.rs, crates/vlie-corpus/src/check_corpus/sync.rs, tests/it/sync_cli.rs]
+
+A sync that failed partway MUST NOT be reported as synced or cached as complete; `vlie sync --resync` discards the existing model and re-runs the build system.
+
+## REQ-8699
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/gradle/retry.rs, crates/vlie-project/src/sync/gradle/wrapper_tests.rs]
+
+When Gradle reports that the build requires a newer JVM runtime than the one running it, `vlie sync` MUST retry once with the smallest installed JDK that satisfies the requirement.
+
+## REQ-8701
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/config.rs]
+
+The synced project model SHOULD store each distinct dependency jar once in a shared pool referenced by module, with the same source roots and per-module jar sets once references are resolved.
+
+## REQ-8702
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+Gradle sync SHOULD skip classpath resolution for modules with no source roots, recomputing the skip on every sync and never skipping a module other modules depend on through project dependency edges.
+
+## REQ-8704
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+On a directory where it finds neither a Maven nor a Gradle build, `vlie sync` MUST fail, reporting that it found neither, and write no project model, because it reads no other build tool, such as Ant.
+
+## REQ-8720
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/detector.rs, crates/vlie-project/src/convention.rs, crates/vlie-workspace/src/bootstrap/model_tests.rs]
+
+Convention detection MUST find Maven and Gradle standard source layouts from the filesystem alone, without executing or parsing build files, and fall back gracefully when no convention matches.
+
+## REQ-8721
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/maven.rs, crates/vlie-project/src/sync/nested.rs, crates/vlie-project/tests/kotlin_sync.rs]
+
+`vlie sync` MUST extract the resolved project model from Gradle or Maven and write its classpath, dependencies, source sets, and compiler options to `.vlie/project.json`. Synced source roots MUST be workspace-relative and load successfully from the written model.
+
+## REQ-8722
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [crates/vlie-workspace/src/bootstrap/model_tests.rs, crates/vlie-project/tests/it/freshness.rs, tests/it/trust_cli.rs]
+
+When a synced workspace's build files have not changed (or the caller passes `--no-sync`, or `.vlie/project.json` carries no recorded build-file hashes), project loads MUST read the cached `.vlie/project.json` without invoking the build tool again.
+
+## REQ-8723
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [src/fmt.rs, tests/it/smoke.rs]
+
+On `vlie lsp`, `vlie check`, and `vlie fmt` startup, and after `vlie sync`, the Salsa workspace MUST be populated with every Java and Kotlin source file of the detected project.
+
+## REQ-9502
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Gradle or Maven module declares a Kotlin language version, the project model MUST use that version as the module's Kotlin target.
+
+## REQ-9504
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs]
+
+When `vlie sync` reads a single-module Maven project that has been built since its sources and its POM last changed, it MUST NOT run a Maven build phase.
+
+The generated roots are already on disk, and a second build costs as much as the first: on jackson-databind 8.7 s of the 12.6 s Maven time.
+
+## REQ-9506
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs]
+
+A person MUST be able to make `vlie sync` run a Maven build phase on a project it would not build.
+
+Whether a project was built is judged from file times, which a restored or copied tree can mislead.
+
+## REQ-9509
+
+- class: functional
+- status: approved
+- revised: 2026-12-01
+- verification: behavioural
+- elaborates: [REQ-7200]
+- tests: [crates/vlie-workspace/src/lib.rs]
+
+The workspace bootstrap MUST hold each Java file under an entry of a build module's source path, the `-sourcepath` or `--source-path` of its javac arguments with a relative entry resolved against the module's directory, that no compiled source root holds, as a source path file: in the workspace after every compiled file, assigned to the build module and to no compilation, resolving as a type for the module's compiled files, reporting no diagnostic of its own and skipped by the checks that compare compiled files. javac compiles only the files it is given and reads a source path file only when it looks a class up by the file's path (`JavaCompiler.complete`).
+
+## REQ-9511
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs]
+
+When `vlie sync` reads a Maven project that has not been built since its sources and its POM last changed, it MUST run, in each module, every plugin execution the build binds to the phases up to `process-test-sources` before it reads that module's generated roots.
+
+Generated roots stay empty until their generators run, and a missing generated type is a permanent false positive.
+
+## REQ-9512
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs, crates/vlie-project/src/sync/maven/compilation_tests.rs]
+
+When `vlie sync` reads a Maven project that has not been built since its sources and its POM last changed, it MUST compile the main and test sources of each module that runs an annotation processor.
+
+A processor writes its output only while javac runs, so its generated roots stay empty without a compile.
+
+## REQ-9514
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs]
+
+When `vlie sync` runs with `--offline`, it MUST run every Maven command it starts in offline mode.
+
+The sync advises `--offline` after a network failure, and today the flag reaches only Gradle.
+
+## REQ-9515
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs, crates/vlie-corpus/src/check_corpus/sync.rs]
+
+`vlie sync` MUST state in its output each Maven run it starts, with the goals and phases it ran and how long it took, and whether it compiled the project's sources and, where it did, how long the compile took.
+
+A sync that spent 22 s compiling and one that spent 22 s reading the model look the same from outside, and only per-run figures show which run to make faster.
+
+## REQ-9516
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs]
+
+When `vlie sync` reads a Maven project and the user did not explicitly request a build, it MUST NOT compile a module that runs no annotation processor.
+
+Compiling a module without annotation processors produces nothing that Vlie's project model reads and adds avoidable latency to workspace synchronization.
+
+## REQ-9518
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs, crates/vlie-project/src/sync/maven/recovery_tests.rs]
+
+`vlie sync` MUST read a Maven project's effective POM and the compile and test classpaths of every module in one Maven run, and where that run writes no classpath for a module, in one more Maven run that starts no lifecycle phase.
+
+Each Maven invocation starts a Java virtual machine and rebuilds the project model, adding several seconds of startup overhead per extra run. When a lifecycle plugin fails on a parent POM, Maven skips descendant modules, so a single fallback invocation that runs no lifecycle phase is required to recover the missing module classpaths.

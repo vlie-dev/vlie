@@ -1,0 +1,15 @@
+## Source
+//! tests: J23001 jdk-throws-variable-from-a-lambda-body
+//! verdict: javac 25.0.5 reject h=aa60b6857b955e4e compiler.err.unreported.exception.need.to.catch.or.throw@8:29
+import java.io.IOException;
+import java.util.Optional;
+
+class T {
+    String f(Optional<String> o) {
+        return o.orElseThrow(() -> new IOException()); //~ J23001 jdk-throws-variable-from-a-lambda-body
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J23001    UnreportedCheckedException           Unreported exception 'IOException' must be caught or declared. Add it to the method's 'throws' clause, or wrap the call in try/catch.  8:16..8:54    "o.orElseThrow(() -> new IOException())"

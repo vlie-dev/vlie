@@ -1,0 +1,11 @@
+## Source
+object Broken
+
+fun f() {
+    val x by Broken
+          // ^^^^^^ K16006
+}
+
+## Diagnostics
+  (count: 1)
+K16006    KDelegateOperatorContractError       Delegate operator 'getValue' on this property: no applicable 'getValue' function was found on the delegate.  4:14..4:20    "Broken"

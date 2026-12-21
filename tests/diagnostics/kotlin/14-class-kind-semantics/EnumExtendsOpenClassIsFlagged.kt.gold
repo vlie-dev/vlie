@@ -1,0 +1,11 @@
+## Source
+open class Base
+
+enum class E : Base() {
+            // ^^^^ K14018
+    A
+}
+
+## Diagnostics
+  (count: 1)
+K14018    KClassInSupertypeForEnum             An 'enum class' cannot extend a class 'Base'. Enums implicitly extend 'kotlin.Enum'; they may only implement interfaces.  3:16..3:20    "Base"

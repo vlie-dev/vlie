@@ -1,0 +1,719 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use super::toolchain::JarArtifact;
+use super::*;
+
+/// a Maven sync compiles with the capture plugin, so
+/// a processor's `Messager` warning reaches `.vlie/captured.json` with
+/// its file, position and processor, and the class file the processor
+/// generated is recorded as one javac reads in its next round.
+#[test]
+fn a_maven_compile_captures_a_processors_warning_and_generated_class() {
+    if vlie_common::testing::lacks("mvn on PATH", which::which("mvn").is_ok()) {
+        return;
+    }
+    let Some(java_home) = std::env::var_os("JAVA_HOME").map(PathBuf::from) else {
+        vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+        return;
+    };
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |p: &str, text: &str| {
+        let path = root.join(p);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    // The processor warns on each root element and, in its first round,
+    // writes `Gen.class`: an interface of version 51.0 with a default
+    // method, which javac's `ClassReader` rejects.
+    write(
+        "proc-src/proc/Gen.java",
+        "package proc;\n\
+         import java.io.*;\n\
+         import java.util.Set;\n\
+         import javax.annotation.processing.*;\n\
+         import javax.lang.model.SourceVersion;\n\
+         import javax.lang.model.element.*;\n\
+         @SupportedAnnotationTypes(\"*\")\n\
+         public class Gen extends AbstractProcessor {\n\
+         \x20   private boolean done;\n\
+         \x20   public boolean process(Set<? extends TypeElement> types, RoundEnvironment env) {\n\
+         \x20       if (done || env.processingOver()) return false;\n\
+         \x20       done = true;\n\
+         \x20       for (Element e : env.getRootElements()) {\n\
+         \x20           processingEnv.getMessager()\
+             .printWarning(\"look at \" + e.getSimpleName(), e);\n\
+         \x20       }\n\
+         \x20       try (DataOutputStream out = new DataOutputStream(\n\
+         \x20               processingEnv.getFiler()\
+             .createClassFile(\"Gen\").openOutputStream())) {\n\
+         \x20           out.writeInt(0xCAFEBABE); out.writeShort(0); out.writeShort(51);\n\
+         \x20           out.writeShort(7);\n\
+         \x20           out.writeByte(1); out.writeUTF(\"Gen\");\n\
+         \x20           out.writeByte(7); out.writeShort(1);\n\
+         \x20           out.writeByte(1); out.writeUTF(\"java/lang/Object\");\n\
+         \x20           out.writeByte(7); out.writeShort(3);\n\
+         \x20           out.writeByte(1); out.writeUTF(\"test\");\n\
+         \x20           out.writeByte(1); out.writeUTF(\"()V\");\n\
+         \x20           out.writeShort(0x0601); out.writeShort(2); out.writeShort(4);\n\
+         \x20           out.writeShort(0); out.writeShort(0); out.writeShort(1);\n\
+         \x20           out.writeShort(0x0001); out.writeShort(5); \
+             out.writeShort(6); out.writeShort(0);\n\
+         \x20           out.writeShort(0);\n\
+         \x20       } catch (IOException ex) {\n\
+         \x20           throw new UncheckedIOException(ex);\n\
+         \x20       }\n\
+         \x20       return false;\n\
+         \x20   }\n\
+         \x20   public SourceVersion getSupportedSourceVersion() { return \
+             SourceVersion.latest(); }\n\
+         }\n",
+    );
+    let classes = root.join("proc-classes");
+    let built = Command::new(java_home.join("bin").join("javac"))
+        .arg("-d")
+        .arg(&classes)
+        .arg(root.join("proc-src/proc/Gen.java"))
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{built:?}");
+    write(
+        "pom.xml",
+        "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n\
+         <modelVersion>4.0.0</modelVersion>\n\
+         <groupId>t</groupId><artifactId>app</artifactId><version>1</version>\n\
+         <properties>\n\
+         <maven.compiler.release>17</maven.compiler.release>\n\
+         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>\n\
+         </properties>\n\
+         <build><plugins><plugin>\n\
+         <groupId>org.apache.maven.plugins</groupId>\n\
+         <artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version>\n\
+         <configuration><compilerArgs>\n\
+         <arg>-processorpath</arg><arg>${project.basedir}/proc-classes</arg>\n\
+         <arg>-processor</arg><arg>proc.Gen</arg>\n\
+         </compilerArgs></configuration>\n\
+         </plugin></plugins></build>\n\
+         </project>\n",
+    );
+    write(
+        "src/main/java/app/App.java",
+        "package app;\n\nclass App {}\n",
+    );
+
+    let mut options =
+        SyncOptions::new(root.clone()).with_trust_policy(crate::TrustPolicy::ClientTrusted);
+    options.capture = crate::sync::capture::CaptureKit::prepare(&java_home);
+    assert!(options.capture.is_some(), "the capture plugin didn't build");
+    let config = crate::sync::sync(&root, &options).unwrap();
+
+    let captured = crate::sync::capture::load_captured(&root).expect("no captured.json");
+    assert!(captured.off.is_empty(), "{:?}", captured.off);
+    let module = &config.modules[0];
+    let compilation = captured
+        .compilations
+        .iter()
+        .find(|c| c.module.as_deref() == Some(module.id.as_str()))
+        .unwrap_or_else(|| panic!("no compilation of {:?}: {captured:?}", module.id));
+    let warning = compilation
+        .diagnostics
+        .iter()
+        .find(|d| d.key == "compiler.warn.proc.messager")
+        .expect("no proc.messager");
+    assert_eq!(warning.message, "look at App");
+    assert_eq!(warning.processor.as_deref(), Some("proc.Gen"));
+    assert!(
+        warning
+            .file
+            .as_deref()
+            .unwrap()
+            .ends_with("src/main/java/app/App.java")
+    );
+    assert_eq!((warning.line, warning.column), (3, 1));
+    let generated = compilation
+        .generated
+        .iter()
+        .find(|g| g.name == "Gen")
+        .unwrap_or_else(|| panic!("no generated Gen: {compilation:?}"));
+    assert!(generated.file.ends_with("target/classes/Gen.class"));
+    assert!(
+        compilation
+            .diagnostics
+            .iter()
+            .any(|d| d.key == "compiler.err.cant.access")
+    );
+}
+
+/// per-compilation test compiler settings (`testRelease`,
+/// `testSource`, `default-testCompile`) populate the `test` compilation
+/// without altering `main`.
+#[cfg(unix)]
+#[test]
+fn sync_maven_populates_test_compilation_release_and_args() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("pom.xml"), "<project></project>").unwrap();
+    std::fs::create_dir_all(root.join("src/main/java")).unwrap();
+    std::fs::create_dir_all(root.join("src/test/java")).unwrap();
+    std::fs::create_dir_all(root.join("src/test/kotlin")).unwrap();
+    let canon = root.canonicalize().unwrap();
+    std::fs::write(
+        root.join("mvnw"),
+        format!(
+            "#!/bin/sh\nmkdir -p .vlie\n\
+             printf '' > .vlie/dependencies.txt\n\
+             cat > .vlie/effective-pom.xml <<'EOF'\n\
+<project>\n\
+  <groupId>x</groupId><artifactId>gson</artifactId><version>1</version>\n\
+  <properties>\n\
+<maven.compiler.release>8</maven.compiler.release>\n\
+<maven.compiler.testRelease>17</maven.compiler.testRelease>\n\
+  </properties>\n\
+  <build>\n\
+<directory>{canon}/target</directory>\n\
+<sourceDirectory>{canon}/src/main/java</sourceDirectory>\n\
+<testSourceDirectory>{canon}/src/test/java</testSourceDirectory>\n\
+<plugins>\n\
+  <plugin><artifactId>kotlin-maven-plugin</artifactId></plugin>\n\
+  <plugin>\n\
+    <artifactId>maven-compiler-plugin</artifactId>\n\
+    <configuration>\n\
+      <release>8</release>\n\
+    </configuration>\n\
+    <executions>\n\
+      <execution>\n\
+        <id>default-testCompile</id>\n\
+        <goals><goal>testCompile</goal></goals>\n\
+        <configuration>\n\
+          <compilerArgs><arg>-Xlint:all</arg></compilerArgs>\n\
+        </configuration>\n\
+      </execution>\n\
+    </executions>\n\
+  </plugin>\n\
+</plugins>\n\
+  </build>\n\
+</project>\n\
+EOF\nexit 0\n",
+            canon = canon.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let options = SyncOptions::new(root.to_path_buf());
+    let project = sync_maven(root, &options).unwrap();
+    let module = &project.modules[0];
+    assert_eq!(module.compiler.as_ref().unwrap().java_release, Some(8));
+    let test = module
+        .compilations
+        .iter()
+        .find(|c| c.name == "test")
+        .unwrap();
+    assert_eq!(test.java_release, Some(17));
+    assert!(
+        test.other_outputs.iter().any(|output| {
+            output.compiler == "kotlinc"
+                && Path::new(&output.path) == canon.join("target/test-classes")
+        }),
+        "{:?}",
+        test.other_outputs
+    );
+    assert_eq!(
+        test.java_compiler_args.as_deref(),
+        Some(&["-Xlint:all".to_string()][..])
+    );
+}
+
+/// Maven sync extracts plugin-declared JPMS module names from
+/// `io.github.dmlloyd.module-info:module-info`, `moditect-maven-plugin`
+/// (`<moduleInfo><name>`, `<moduleInfoSource>`, `<moduleInfoFile>`), and
+/// manifest `Automatic-Module-Name` (`maven-jar-plugin`,
+/// `maven-bundle-plugin`, `bnd-maven-plugin`), ignoring unexpanded
+/// `${...}` placeholders.
+#[cfg(unix)]
+#[test]
+fn sync_maven_extracts_plugin_declared_java_module_names() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(
+        root.join("pom.xml"),
+        "<project><modules><module>dmlloyd</module><module>moditect-name</module>\
+          <module>moditect-src</module><module>moditect-file</module><module>jar-auto</module>\
+          <module>bnd-auto</module><module>unexpanded</module></modules></project>",
+    )
+    .unwrap();
+    for name in [
+        "dmlloyd",
+        "moditect-name",
+        "moditect-src",
+        "moditect-file",
+        "jar-auto",
+        "bnd-auto",
+        "unexpanded",
+    ] {
+        std::fs::create_dir_all(root.join(name).join("src/main/java")).unwrap();
+    }
+    std::fs::write(
+        root.join("moditect-file/src/main/java/module-info.java"),
+        "/* license header */\n// comment\n\
+            open module com.google.gson {\n    exports com.google.gson;\n}\n",
+    )
+    .unwrap();
+    let canon = root.canonicalize().unwrap();
+    std::fs::write(
+        root.join("mvnw"),
+        format!(
+            "#!/bin/sh\nmkdir -p .vlie dmlloyd/.vlie moditect-name/.vlie moditect-src/.vlie \
+                moditect-file/.vlie jar-auto/.vlie bnd-auto/.vlie unexpanded/.vlie\n\
+             for m in dmlloyd moditect-name moditect-src moditect-file jar-auto \
+                 bnd-auto unexpanded; do \
+                 printf '' > \"$m/.vlie/dependencies.txt\"; done\n\
+             cat > .vlie/effective-pom.xml <<'EOF'\n\
+<projects>\n\
+  <project>\n\
+<groupId>x</groupId><artifactId>dmlloyd</artifactId><version>1</version>\n\
+<build>\n\
+  <directory>{canon}/dmlloyd/target</directory>\n\
+  <sourceDirectory>{canon}/dmlloyd/src/main/java</sourceDirectory>\n\
+  <plugins>\n\
+    <plugin><artifactId>maven-compiler-plugin</artifactId><executions><execution>\
+      <id>default-compile</id><goals><goal>compile</goal></goals></execution></executions>\
+      </plugin>\n\
+    <plugin><groupId>io.github.dmlloyd.module-info</groupId>\
+      <artifactId>module-info</artifactId><executions><execution><configuration>\
+      <moduleName>io.netty.buffer</moduleName></configuration></execution></executions></plugin>\n\
+  </plugins>\n\
+</build>\n\
+  </project>\n\
+  <project>\n\
+<groupId>x</groupId><artifactId>moditect-name</artifactId><version>1</version>\n\
+<build>\n\
+  <directory>{canon}/moditect-name/target</directory>\n\
+  <sourceDirectory>{canon}/moditect-name/src/main/java</sourceDirectory>\n\
+  <plugins>\n\
+    <plugin><artifactId>maven-compiler-plugin</artifactId><executions><execution>\
+      <id>default-compile</id><goals><goal>compile</goal></goals></execution></executions>\
+      </plugin>\n\
+    <plugin><groupId>org.moditect</groupId><artifactId>moditect-maven-plugin</artifactId>\
+      <executions><execution><goals><goal>add-module-info</goal></goals><configuration>\
+      <module><moduleInfo><name>org.hibernate.validator</name></moduleInfo></module>\
+      </configuration></execution></executions></plugin>\n\
+  </plugins>\n\
+</build>\n\
+  </project>\n\
+  <project>\n\
+<groupId>x</groupId><artifactId>moditect-src</artifactId><version>1</version>\n\
+<build>\n\
+  <directory>{canon}/moditect-src/target</directory>\n\
+  <sourceDirectory>{canon}/moditect-src/src/main/java</sourceDirectory>\n\
+  <plugins>\n\
+    <plugin><artifactId>maven-compiler-plugin</artifactId><executions><execution>\
+      <id>default-compile</id><goals><goal>compile</goal></goals></execution></executions>\
+      </plugin>\n\
+    <plugin><groupId>org.moditect</groupId><artifactId>moditect-maven-plugin</artifactId>\
+      <configuration><module>\
+      <moduleInfoSource>\
+      module org.hibernate.validator.cdi {{ exports org.hibernate.validator.cdi; }}\
+      </moduleInfoSource></module></configuration></plugin>\n\
+  </plugins>\n\
+</build>\n\
+  </project>\n\
+  <project>\n\
+<groupId>x</groupId><artifactId>moditect-file</artifactId><version>1</version>\n\
+<build>\n\
+  <directory>{canon}/moditect-file/target</directory>\n\
+  <sourceDirectory>{canon}/moditect-file/src/main/java</sourceDirectory>\n\
+  <plugins>\n\
+    <plugin><artifactId>maven-compiler-plugin</artifactId><executions><execution>\
+      <id>default-compile</id><goals><goal>compile</goal></goals></execution></executions>\
+      </plugin>\n\
+    <plugin><groupId>org.moditect</groupId><artifactId>moditect-maven-plugin</artifactId>\
+      <configuration><module><moduleInfoFile>src/main/java/module-info.java</moduleInfoFile>\
+      </module></configuration></plugin>\n\
+  </plugins>\n\
+</build>\n\
+  </project>\n\
+  <project>\n\
+<groupId>x</groupId><artifactId>jar-auto</artifactId><version>1</version>\n\
+<build>\n\
+  <directory>{canon}/jar-auto/target</directory>\n\
+  <sourceDirectory>{canon}/jar-auto/src/main/java</sourceDirectory>\n\
+  <plugins>\n\
+    <plugin><artifactId>maven-compiler-plugin</artifactId><executions><execution>\
+      <id>default-compile</id><goals><goal>compile</goal></goals></execution></executions>\
+      </plugin>\n\
+    <plugin><artifactId>maven-jar-plugin</artifactId><configuration><archive><manifestEntries>\
+      <Automatic-Module-Name>org.apache.maven.impl</Automatic-Module-Name></manifestEntries>\
+      </archive></configuration></plugin>\n\
+  </plugins>\n\
+</build>\n\
+  </project>\n\
+  <project>\n\
+<groupId>x</groupId><artifactId>bnd-auto</artifactId><version>1</version>\n\
+<build>\n\
+  <directory>{canon}/bnd-auto/target</directory>\n\
+  <sourceDirectory>{canon}/bnd-auto/src/main/java</sourceDirectory>\n\
+  <plugins>\n\
+    <plugin><artifactId>maven-compiler-plugin</artifactId><executions><execution>\
+      <id>default-compile</id><goals><goal>compile</goal></goals></execution></executions>\
+      </plugin>\n\
+    <plugin><artifactId>bnd-maven-plugin</artifactId><configuration>\
+      <bnd>Automatic-Module-Name: org.example.bnd</bnd></configuration></plugin>\n\
+  </plugins>\n\
+</build>\n\
+  </project>\n\
+  <project>\n\
+<groupId>x</groupId><artifactId>unexpanded</artifactId><version>1</version>\n\
+<build>\n\
+  <directory>{canon}/unexpanded/target</directory>\n\
+  <sourceDirectory>{canon}/unexpanded/src/main/java</sourceDirectory>\n\
+  <plugins>\n\
+    <plugin><artifactId>maven-compiler-plugin</artifactId><executions><execution>\
+      <id>default-compile</id><goals><goal>compile</goal></goals></execution></executions>\
+      </plugin>\n\
+    <plugin><artifactId>maven-jar-plugin</artifactId><configuration><archive><manifestEntries>\
+      <Automatic-Module-Name>${{javaModuleName}}</Automatic-Module-Name></manifestEntries>\
+      </archive></configuration></plugin>\n\
+  </plugins>\n\
+</build>\n\
+  </project>\n\
+</projects>\n\
+EOF\nexit 0\n",
+            canon = canon.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let options = SyncOptions::new(root.to_path_buf());
+    let project = sync_maven(root, &options).unwrap();
+    let declared = |id: &str| {
+        project
+            .modules
+            .iter()
+            .find(|m| m.id == id)
+            .and_then(|m| m.declared_java_module.as_deref())
+    };
+    assert_eq!(declared(":dmlloyd"), Some("io.netty.buffer"));
+    assert_eq!(declared(":moditect-name"), Some("org.hibernate.validator"));
+    assert_eq!(
+        declared(":moditect-src"),
+        Some("org.hibernate.validator.cdi")
+    );
+    assert_eq!(declared(":moditect-file"), Some("com.google.gson"));
+    assert_eq!(declared(":jar-auto"), Some("org.apache.maven.impl"));
+    assert_eq!(declared(":bnd-auto"), Some("org.example.bnd"));
+    assert_eq!(declared(":unexpanded"), None);
+}
+
+#[test]
+fn maven_compiler_proc_property_and_execution_processor_paths_with_classifier() {
+    let pom = r#"<project>
+        <groupId>x</groupId><artifactId>app</artifactId><version>1</version>
+        <properties>
+            <maven.compiler.proc>full</maven.compiler.proc>
+        </properties>
+        <build>
+            <directory>/tmp/app/target</directory>
+            <sourceDirectory>/tmp/app/src/main/java</sourceDirectory>
+            <plugins>
+                <plugin>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <executions>
+                        <execution>
+                            <id>default-compile</id>
+                            <goals><goal>compile</goal></goals>
+                            <configuration>
+                                <annotationProcessorPaths>
+                                    <annotationProcessorPath>
+                                        <groupId>io.vertx</groupId>
+                                        <artifactId>vertx-codegen</artifactId>
+                                        <version>5.0.0</version>
+                                        <classifier>processor</classifier>
+                                    </annotationProcessorPath>
+                                </annotationProcessorPaths>
+                            </configuration>
+                        </execution>
+                    </executions>
+                </plugin>
+            </plugins>
+        </build>
+    </project>"#;
+    let reactor = parse_reactor(pom);
+    assert_eq!(reactor.len(), 1);
+    let args = &reactor[0].level.options;
+    assert!(
+        args.iter().any(|a| a == "-proc:full"),
+        "maven.compiler.proc property must emit -proc:full, got {args:?}"
+    );
+    assert_eq!(
+        reactor[0].level.processor_path,
+        [JarArtifact {
+            group: "io.vertx".into(),
+            artifact: "vertx-codegen".into(),
+            version: "5.0.0".into(),
+            classifier: Some("processor".into()),
+        }],
+        "execution-level annotationProcessorPaths must give the processor path, classifier included"
+    );
+}
+
+#[test]
+fn extra_compile_execution_and_same_reactor_source_processor() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    let canon = std::fs::canonicalize(root).unwrap();
+    // `:proc` declares a processor service in its resources (unbuilt).
+    let proc_meta = canon.join("proc/src/main/resources/META-INF/services");
+    std::fs::create_dir_all(&proc_meta).unwrap();
+    std::fs::write(
+        proc_meta.join("javax.annotation.processing.Processor"),
+        "org.example.MyProcessor\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(canon.join("proc/src/main/java")).unwrap();
+    // `:consumer` depends on `:proc` and has a Java21 multi-release execution.
+    std::fs::create_dir_all(canon.join("consumer/src/main/java")).unwrap();
+    std::fs::create_dir_all(canon.join("consumer/src/main/java21")).unwrap();
+    std::fs::create_dir_all(canon.join("consumer/src/test/java")).unwrap();
+    let custom_gen = canon.join("consumer/target/custom-gen/p");
+    std::fs::create_dir_all(&custom_gen).unwrap();
+    std::fs::write(custom_gen.join("Gen.java"), "package p; class Gen {}").unwrap();
+
+    let marker = canon.join("ran_test_compile.txt");
+    let proc_classes = canon.join("proc/target/classes");
+    std::fs::write(
+        root.join("mvnw"),
+        format!(
+            "#!/bin/sh\n\
+case \"$*\" in\n\
+  *effective-pom*)\n\
+out=\"\"\n\
+for a in \"$@\"; do case \"$a\" in -Doutput=*) out=\"${{a#-Doutput=}}\" ;; esac; done\n\
+cat > \"$out\" <<'EOF'\n\
+<projects>\n\
+  <project>\n\
+<groupId>x</groupId><artifactId>proc</artifactId><version>1.0</version>\n\
+<build>\n\
+  <directory>{canon}/proc/target</directory>\n\
+  <sourceDirectory>{canon}/proc/src/main/java</sourceDirectory>\n\
+  <resources><resource><directory>{canon}/proc/src/main/resources</directory></resource>\
+    </resources>\n\
+  <plugins>\n\
+    <plugin><artifactId>maven-compiler-plugin</artifactId><executions><execution>\
+      <id>default-compile</id><goals><goal>compile</goal></goals></execution></executions>\
+      </plugin>\n\
+  </plugins>\n\
+</build>\n\
+  </project>\n\
+  <project>\n\
+<groupId>x</groupId><artifactId>consumer</artifactId><version>1.0</version>\n\
+<build>\n\
+  <directory>{canon}/consumer/target</directory>\n\
+  <sourceDirectory>{canon}/consumer/src/main/java</sourceDirectory>\n\
+  <testSourceDirectory>{canon}/consumer/src/test/java</testSourceDirectory>\n\
+  <plugins>\n\
+    <plugin>\n\
+      <artifactId>maven-compiler-plugin</artifactId>\n\
+      <configuration><release>11</release>\
+        <generatedSourcesDirectory>\
+        {canon}/consumer/target/custom-gen</generatedSourcesDirectory></configuration>\n\
+      <executions>\n\
+        <execution><id>default-compile</id><goals><goal>compile</goal></goals></execution>\n\
+        <execution><id>default-testCompile</id><goals><goal>testCompile</goal></goals>\
+          </execution>\n\
+        <execution>\n\
+          <id>Java21</id>\n\
+          <goals><goal>compile</goal></goals>\n\
+          <configuration>\n\
+            <release>21</release>\n\
+            <compileSourceRoots>\
+              <compileSourceRoot>{canon}/consumer/src/main/java21</compileSourceRoot>\
+              </compileSourceRoots>\n\
+            <multiReleaseOutput>true</multiReleaseOutput>\n\
+          </configuration>\n\
+        </execution>\n\
+      </executions>\n\
+    </plugin>\n\
+  </plugins>\n\
+</build>\n\
+  </project>\n\
+</projects>\n\
+EOF\n\
+mkdir -p \"{canon}/proc/.vlie\" \"{canon}/consumer/.vlie\"\n\
+printf \"The following files have been resolved:\\n\" > \"{canon}/proc/.vlie/dependencies.txt\"\n\
+printf \"The following files have been resolved:\
+    \\n   x:proc:jar:1.0:compile:{proc_classes}\\n\" \
+    > \"{canon}/consumer/.vlie/dependencies.txt\"\n\
+exit 0\n\
+;;\n\
+  *test-compile*)\n\
+echo \"$*\" > \"{marker}\"\n\
+exit 0\n\
+;;\n\
+esac\n\
+exit 0\n",
+            canon = canon.display(),
+            marker = marker.display(),
+            proc_classes = proc_classes.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let options = SyncOptions::new(root.to_path_buf());
+    let project = sync_maven(root, &options).unwrap();
+    assert!(
+        marker.is_file(),
+        "same-reactor processor declared in :proc resources must trigger compile_processors"
+    );
+    let consumer = project
+        .modules
+        .iter()
+        .find(|m| m.id == ":consumer")
+        .unwrap();
+    assert!(
+        consumer
+            .source_roots
+            .iter()
+            .any(|r| r.path.ends_with("consumer/target/custom-gen") && r.generated),
+        "custom generatedSourcesDirectory must be registered as a generated root, got {:?}",
+        consumer.source_roots
+    );
+    let java21 = consumer
+        .compilations
+        .iter()
+        .find(|c| c.name == "Java21")
+        .unwrap_or_else(|| {
+            panic!(
+                "extra compile execution with compileSourceRoots must \
+                    create CompilationConfig, got {:?}",
+                consumer.compilations
+            )
+        });
+    assert_eq!(java21.java_release, Some(21));
+    assert!(
+        java21
+            .source_roots
+            .iter()
+            .any(|r| r.ends_with("consumer/src/main/java21"))
+    );
+    let test_comp = consumer
+        .compilations
+        .iter()
+        .find(|c| c.name == "test")
+        .unwrap();
+    assert!(
+        test_comp.depends_on.iter().any(|d| d == "Java21"),
+        "test compilation must depend on extra main compile execution Java21, got {:?}",
+        test_comp.depends_on
+    );
+}
+
+#[test]
+fn maven_compiler_args_verbatim_test_target_and_empty_release_override() {
+    let pom = r#"<projects>
+        <project>
+            <groupId>x</groupId><artifactId>http</artifactId><version>1</version>
+            <properties>
+                <maven.compiler.release>8</maven.compiler.release>
+                <maven.compiler.source>8</maven.compiler.source>
+                <maven.compiler.target>8</maven.compiler.target>
+            </properties>
+            <build>
+                <directory>/tmp/http/target</directory>
+                <sourceDirectory>/tmp/http/src/main/java</sourceDirectory>
+                <plugins>
+                    <plugin>
+                        <artifactId>maven-compiler-plugin</artifactId>
+                        <configuration>
+                            <release combine.self="override"/>
+                        </configuration>
+                        <executions>
+                            <execution><id>default-compile</id><goals><goal>compile</goal>
+                              </goals></execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </project>
+        <project>
+            <groupId>x</groupId><artifactId>log4j-ep</artifactId><version>1</version>
+            <build>
+                <directory>/tmp/log4j/target</directory>
+                <sourceDirectory>/tmp/log4j/src/main/java</sourceDirectory>
+                <testSourceDirectory>/tmp/log4j/src/test/java</testSourceDirectory>
+                <plugins>
+                    <plugin>
+                        <artifactId>maven-compiler-plugin</artifactId>
+                        <configuration>
+                            <source>1.6</source>
+                            <target>1.6</target>
+                            <testSource>25</testSource>
+                            <testTarget>25</testTarget>
+                            <annotationProcessorPaths>
+                                <path><groupId>com.google.errorprone</groupId>
+                                  <artifactId>error_prone_core</artifactId>
+                                  <version>2.36.0</version></path>
+                            </annotationProcessorPaths>
+                            <compilerArgs>
+                                <arg>-Alog4j.docgen.description=Apache Log4j Core</arg>
+                                <arg>-Xplugin:ErrorProne</arg>
+                            </compilerArgs>
+                            <testCompilerArgs>
+                                <arg>-Xplugin:ErrorProne</arg>
+                            </testCompilerArgs>
+                        </configuration>
+                        <executions>
+                            <execution><id>default-compile</id><goals><goal>compile</goal>
+                              </goals></execution>
+                            <execution><id>default-testCompile</id><goals>
+                              <goal>testCompile</goal></goals></execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </project>
+    </projects>"#;
+    let reactor = parse_reactor(pom);
+    assert_eq!(reactor.len(), 2);
+
+    // Empty `<release combine.self="override"/>` clears maven.compiler.release.
+    assert_eq!(
+        reactor[0].level.release, None,
+        "empty <release/> must clear inherited maven.compiler.release"
+    );
+    assert_eq!(reactor[0].level.source, Some(8));
+
+    // `<compilerArgs><arg>` stays a single verbatim token (never whitespace-split).
+    assert!(
+        reactor[1]
+            .level
+            .args
+            .iter()
+            .any(|a| a == "-Alog4j.docgen.description=Apache Log4j Core"),
+        "compilerArgs <arg> must stay verbatim, got {:?}",
+        reactor[1].level.args
+    );
+
+    // `test_level` honors `<testTarget>25</testTarget>` and keeps the
+    // plugin-level processor path.
+    let test_args = &reactor[1].test_level.options;
+    assert!(
+        reactor[1]
+            .test_level
+            .processor_path
+            .iter()
+            .any(|jar| jar.artifact == "error_prone_core"),
+        "plugin-level annotationProcessorPaths must reach the test compilation, got {:?}",
+        reactor[1].test_level.processor_path
+    );
+    let target_idx = test_args.iter().position(|a| a == "-target").unwrap();
+    assert_eq!(
+        test_args[target_idx + 1],
+        "25",
+        "testTarget must override main target 1.6, got {test_args:?}"
+    );
+}

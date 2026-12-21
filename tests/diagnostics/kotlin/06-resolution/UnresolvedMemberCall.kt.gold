@@ -1,0 +1,11 @@
+## Source
+class Box
+
+fun f(b: Box) {
+    b.doThing()
+ // ^^^^^^^^^^^ K06004
+}
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'doThing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  4:5..4:16     "b.doThing()"

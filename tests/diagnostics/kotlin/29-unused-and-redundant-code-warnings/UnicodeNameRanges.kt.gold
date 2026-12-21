@@ -1,0 +1,17 @@
+## Source
+//! enable: K29001
+// A local after a supplementary character, and one with a non-ASCII name,
+// each report at their name.
+fun f() {
+    val s = "😀"; val late = 1
+//      ^ K29001 unicode-name-range
+//                   ^ K29001 unicode-name-range
+    val café = 2
+//      ^ K29001 unicode-name-range
+}
+
+## Diagnostics
+  (count: 3)
+K29001    KUnusedVariable                      Variable 's' is never used. Remove it.              5:9..5:10     "s"
+K29001    KUnusedVariable                      Variable 'late' is never used. Remove it.           5:22..5:26    "late"
+K29001    KUnusedVariable                      Variable 'café' is never used. Remove it.           8:9..8:13     "café"

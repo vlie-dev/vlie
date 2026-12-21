@@ -1,0 +1,19 @@
+## Source
+class Runner {
+    inline fun runInline(block: () -> Unit) {
+        block()
+    }
+
+    fun runNonInline(block: () -> Unit) {
+        block()
+    }
+}
+
+fun f(r: Runner) {
+    r.runInline { r.runNonInline { return } }
+                                // ^^^^^^ K19009
+}
+
+## Diagnostics
+  (count: 1)
+K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  12:36..12:42  "return"

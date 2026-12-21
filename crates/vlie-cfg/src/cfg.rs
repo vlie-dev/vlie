@@ -1,0 +1,371 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! CFG data model: basic blocks, operations, terminators, and the graph itself.
+//!
+//! The CFG is built from a typed HIR [`Body`](vlie_hir::Body) by
+//! [`cfg()`](crate::builder::cfg). Blocks live in an
+//! [`Arena`](la_arena::Arena); edges are implicit in each block's
+//! [`Terminator`]. There is no `petgraph` dependency — traversal helpers
+//! ([`Cfg::rpo`], [`Cfg::po`]) operate directly on the arena.
+
+use la_arena::{Arena, ArenaMap};
+use rustc_hash::{FxHashMap, FxHashSet};
+use smallvec::SmallVec;
+
+use vlie_hir::{BindingId, ExprId, PatId};
+
+/// Identity of a basic block within a [`Cfg`].
+pub type BasicBlockId<'db> = la_arena::Idx<BasicBlock<'db>>;
+
+/// A control-flow graph for a single function/method body.
+///
+/// Blocks are stored in an arena; predecessors are precomputed for efficient
+/// backward dataflow. `locals` / `local_index` map each tracked
+/// [`BindingId`] to a dense index for bit-vector dataflow states.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cfg<'db> {
+    /// All basic blocks. `entry` and `exit` are always present.
+    pub blocks: Arena<BasicBlock<'db>>,
+    /// The unique entry block (no predecessors).
+    pub entry: BasicBlockId<'db>,
+    /// The unique exit block (no successors). All normal returns and the
+    /// fall-through tail flow here.
+    pub exit: BasicBlockId<'db>,
+    /// Precomputed predecessor lists, one entry per block.
+    pub predecessors: ArenaMap<BasicBlockId<'db>, SmallVec<[BasicBlockId<'db>; 2]>>,
+    /// Kotlin assignment states carried past a jump for checking the next
+    /// dead statement. These sources are never control-flow edges.
+    pub(crate) recovery_sources: FxHashMap<BasicBlockId<'db>, Box<[BasicBlockId<'db>]>>,
+    /// Maps each lowered [`ExprId`] to the block it was lowered into. Used by
+    /// reachability to attribute unreachable expressions to source ranges.
+    pub expr_block_map: FxHashMap<ExprId<'db>, BasicBlockId<'db>>,
+    /// The further blocks an expression lowered more than once is placed in,
+    /// a `finally` body having one copy per way control leaves its `try`.
+    /// An expression is unreachable only when every copy is.
+    pub expr_copy_blocks: FxHashMap<ExprId<'db>, SmallVec<[BasicBlockId<'db>; 1]>>,
+    /// Dense list of locals (parameters and `let`/`var` bindings) tracked by
+    /// dataflow. Index into this slice is the bit position used by analyses.
+    pub locals: Box<[BindingId<'db>]>,
+    /// Reverse of `locals`: binding → bit index.
+    pub local_index: FxHashMap<BindingId<'db>, usize>,
+    /// Bit indices (into `locals`) of the function's parameters, which are
+    /// definitely assigned on entry.
+    pub params: Box<[usize]>,
+    /// Locals their declaration assigns: an initializer, a catch parameter or
+    /// a pattern binding. Each [`CfgOp::Declare`] of one is followed in its
+    /// block by the declaration's own [`CfgOp::Write`].
+    pub declared_with_value: FxHashSet<BindingId<'db>>,
+    /// Block-bodied arms of a switch *expression* that control leaves the
+    /// switch from, each with its switch expression: an arm whose body can
+    /// complete normally (JLS 14.22) fails to yield a value,
+    /// `SwitchExpressionCompletesNormally`. A rule's arm is its block; a
+    /// colon-form group's arm is a block with no source of its own, because
+    /// it runs the groups it falls into after its own.
+    pub switch_arm_blocks: Box<[(ExprId<'db>, ExprId<'db>)]>,
+    /// Switch-*expression* nodes with no yielding arm (every arm throws/returns)
+    /// — `SwitchExpressionNoResultExpressions`.
+    pub switch_no_result: Box<[ExprId<'db>]>,
+    /// The graphs of the lambda bodies this body contains, each reached by a
+    /// [`CfgOp::Nested`] at the point the lambda appears. A lambda body runs
+    /// zero or more times, later, so it isn't part of this graph's paths; it
+    /// starts from the state where it appears (JLS 16.1.10).
+    pub nested: Box<[NestedGraph<'db>]>,
+    /// Whether this is a lambda body's graph. No local declared outside a
+    /// lambda is definitely unassigned before its body (JLS 16.1.10), so its
+    /// graph starts with every local possibly assigned.
+    pub lambda_body: bool,
+}
+
+/// The graph of a lambda body inside another graph. It shares the enclosing
+/// graph's locals and their indices, both graphs being built over one HIR
+/// body, and has the lambda's parameters as its `params`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NestedGraph<'db> {
+    /// The lambda expression.
+    pub lambda: ExprId<'db>,
+    pub graph: Cfg<'db>,
+}
+
+/// A maximal straight-line sequence of operations ending in a [`Terminator`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct BasicBlock<'db> {
+    /// Operations executed in order. Reads/writes feed dataflow gen/kill sets
+    /// without re-walking the HIR.
+    pub ops: SmallVec<[CfgOp<'db>; 4]>,
+    /// How control leaves this block.
+    pub terminator: Terminator<'db>,
+    /// The handler an exception raised in this block reaches: the innermost
+    /// `catch` dispatch or `finally` of the `try` region the block lies in,
+    /// or `None` outside every `try`. The edge carries the block's end state,
+    /// and a `try`'s empty entry block carries the state before it, so a
+    /// handler meets the state before the `try` with every state inside it
+    /// (JLS 16.2.15).
+    pub exception: Option<BasicBlockId<'db>>,
+}
+
+impl<'db> BasicBlock<'db> {
+    fn new(exception: Option<BasicBlockId<'db>>) -> Self {
+        Self {
+            ops: SmallVec::new(),
+            // Blocks start `Unreachable`; the builder rewrites the terminator
+            // as it discovers how control leaves the block. Any block that
+            // keeps `Unreachable` genuinely has no outgoing edge.
+            terminator: Terminator::Unreachable,
+            exception,
+        }
+    }
+
+    /// The terminator's successors, then the exception handler, in a
+    /// deterministic order and without repeats.
+    pub fn successors(&self) -> SmallVec<[BasicBlockId<'db>; 4]> {
+        let mut out = self.terminator.successors();
+        if let Some(h) = self.exception
+            && !out.contains(&h)
+        {
+            out.push(h);
+        }
+        out
+    }
+}
+
+/// A single operation inside a [`BasicBlock`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CfgOp<'db> {
+    /// A read of a local (`x` in expression position).
+    Read(BindingId<'db>, ExprId<'db>),
+    /// A write to a local (`x = …`, `let x = …`, `x++`).
+    Write(BindingId<'db>, ExprId<'db>),
+    /// Any other side-effecting / value expression with no local read/write
+    /// relevance (calls, literals, field access, …).
+    Expr(ExprId<'db>),
+    /// A resource acquired by a try-with-resources / `use` binding. Reserved
+    /// for resource-leak analysis; emitted by the builder for `try (R r = …)`.
+    ResourceOpen(BindingId<'db>),
+    /// The matching close of a [`CfgOp::ResourceOpen`].
+    ResourceClose(BindingId<'db>),
+    /// The block lies on the edge a constant condition can't take (JLS
+    /// 16.1.1): every local is definitely assigned and definitely unassigned
+    /// along it, though the edge stays reachable.
+    Vacuous,
+    /// A local's declaration is reached: from here the local is neither
+    /// definitely assigned nor possibly assigned, so a local declared in a
+    /// loop body starts unassigned on every iteration.
+    Declare(BindingId<'db>),
+    /// A local enters scope without its declaration running: a local a
+    /// switch block declares is in scope in every later group, and starts
+    /// unassigned on each entry to the switch (JLS 16.2.9). It resets the
+    /// local's assignment state as [`CfgOp::Declare`] does, but declares
+    /// nothing.
+    Unassign(BindingId<'db>),
+    /// A lambda appears here: the index of its graph in [`Cfg::nested`].
+    Nested(u32),
+}
+
+/// How control leaves a [`BasicBlock`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum Terminator<'db> {
+    /// Unconditional jump.
+    Goto(BasicBlockId<'db>),
+    /// Two-way conditional branch on a boolean `condition`.
+    Branch {
+        condition: ExprId<'db>,
+        then_block: BasicBlockId<'db>,
+        else_block: BasicBlockId<'db>,
+    },
+    /// `switch` / `when` over `scrutinee`. Each arm carries the pattern it
+    /// matched (when known) and its target block. `default` is the
+    /// fall-through taken when no arm matches (absent when the match is
+    /// syntactically exhaustive via a wildcard arm).
+    Switch {
+        scrutinee: ExprId<'db>,
+        arms: Box<[(Option<PatId<'db>>, BasicBlockId<'db>)]>,
+        default: Option<BasicBlockId<'db>>,
+    },
+    /// Function return — edge to [`Cfg::exit`].
+    Return { exit: BasicBlockId<'db> },
+    /// `throw` — edge to the nearest enclosing handler, or [`Cfg::exit`].
+    Throw { target: BasicBlockId<'db> },
+    /// No successors. Either the genuine exit terminator or dead code after a
+    /// diverging construct (`return`/`throw`/`break`/`continue`/infinite loop).
+    Unreachable,
+}
+
+impl<'db> Terminator<'db> {
+    /// The successor blocks of this terminator, in a deterministic order.
+    pub fn successors(&self) -> SmallVec<[BasicBlockId<'db>; 4]> {
+        let mut out = SmallVec::new();
+        match self {
+            Terminator::Goto(b)
+            | Terminator::Return { exit: b }
+            | Terminator::Throw { target: b } => {
+                out.push(*b);
+            }
+            Terminator::Branch {
+                then_block,
+                else_block,
+                ..
+            } => {
+                out.push(*then_block);
+                out.push(*else_block);
+            }
+            Terminator::Switch { arms, default, .. } => {
+                for (_, b) in arms.iter() {
+                    out.push(*b);
+                }
+                if let Some(d) = default {
+                    out.push(*d);
+                }
+            }
+            Terminator::Unreachable => {}
+        }
+        out
+    }
+}
+
+impl<'db> Cfg<'db> {
+    /// The bit index assigned to `binding`, if it is a tracked local.
+    pub fn local_idx(&self, binding: BindingId<'db>) -> Option<usize> {
+        self.local_index.get(&binding).copied()
+    }
+
+    /// Number of tracked locals (bit-vector width for dataflow).
+    pub fn num_locals(&self) -> usize {
+        self.locals.len()
+    }
+
+    /// Predecessors of `block`.
+    pub fn predecessors(&self, block: BasicBlockId<'db>) -> &[BasicBlockId<'db>] {
+        self.predecessors
+            .get(block)
+            .map(|v| v.as_slice())
+            .unwrap_or(&[])
+    }
+
+    /// Successors of `block`.
+    pub fn successors(&self, block: BasicBlockId<'db>) -> SmallVec<[BasicBlockId<'db>; 4]> {
+        self.blocks[block].successors()
+    }
+
+    /// Reverse postorder from the entry block — the natural iteration order for
+    /// forward dataflow.
+    pub fn rpo(&self) -> Vec<BasicBlockId<'db>> {
+        let mut post = self.po();
+        post.reverse();
+        post
+    }
+
+    /// Postorder from the entry block — the natural iteration order for
+    /// backward dataflow.
+    pub fn po(&self) -> Vec<BasicBlockId<'db>> {
+        let mut visited: FxHashSet<BasicBlockId<'db>> = FxHashSet::default();
+        let mut order = Vec::with_capacity(self.blocks.len());
+        self.postorder_from(self.entry, &mut visited, &mut order);
+        order
+    }
+
+    /// Every block in postorder, the blocks the entry reaches first, then
+    /// the dead regions: from each block no other block reaches, in arena
+    /// order, then from each block left over, which lies on a cycle no live
+    /// or dead root reaches. Dataflow visits dead code in this order too.
+    pub fn traversal(&self) -> Traversal<'db> {
+        let mut visited: FxHashSet<BasicBlockId<'db>> = FxHashSet::default();
+        let mut postorder = Vec::with_capacity(self.blocks.len());
+        self.postorder_from(self.entry, &mut visited, &mut postorder);
+        let reachable: FxHashSet<BasicBlockId<'db>> = postorder.iter().copied().collect();
+        for (id, _) in self.blocks.iter() {
+            if !visited.contains(&id) && self.predecessors(id).is_empty() {
+                self.postorder_from(id, &mut visited, &mut postorder);
+            }
+        }
+        for (id, _) in self.blocks.iter() {
+            if !visited.contains(&id) {
+                self.postorder_from(id, &mut visited, &mut postorder);
+            }
+        }
+        Traversal {
+            postorder,
+            reachable,
+        }
+    }
+
+    /// Append to `order`, in postorder, every block `root` reaches that
+    /// `visited` doesn't hold yet, marking each visited.
+    fn postorder_from(
+        &self,
+        root: BasicBlockId<'db>,
+        visited: &mut FxHashSet<BasicBlockId<'db>>,
+        order: &mut Vec<BasicBlockId<'db>>,
+    ) {
+        // Iterative DFS with an explicit stack so deeply nested bodies do not
+        // overflow the native stack.
+        let mut stack: Vec<(BasicBlockId<'db>, usize)> = vec![(root, 0)];
+        visited.insert(root);
+        while let Some((block, child)) = stack.last().copied() {
+            let succs = self.successors(block);
+            if child < succs.len() {
+                stack
+                    .last_mut()
+                    .expect("invariant: stack is non-empty inside the while-let")
+                    .1 += 1;
+                let next = succs[child];
+                if visited.insert(next) {
+                    stack.push((next, 0));
+                }
+            } else {
+                order.push(block);
+                stack.pop();
+            }
+        }
+    }
+}
+
+/// Every block of a [`Cfg`] in a deterministic postorder, with the blocks the
+/// entry reaches, as [`Cfg::traversal`] computes them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Traversal<'db> {
+    /// Every block, once, in postorder: the live ones first.
+    pub postorder: Vec<BasicBlockId<'db>>,
+    /// The blocks reachable from [`Cfg::entry`].
+    pub reachable: FxHashSet<BasicBlockId<'db>>,
+}
+
+impl<'db> Traversal<'db> {
+    /// Whether the entry reaches `block`.
+    pub fn is_reachable(&self, block: BasicBlockId<'db>) -> bool {
+        self.reachable.contains(&block)
+    }
+
+    /// Every block in reverse postorder.
+    pub fn reverse_postorder(&self) -> impl Iterator<Item = BasicBlockId<'db>> + '_ {
+        self.postorder.iter().rev().copied()
+    }
+}
+
+/// Recompute `predecessors` from the blocks' terminators. Called by the builder
+/// once the graph is complete.
+pub(crate) fn compute_predecessors<'db>(
+    blocks: &Arena<BasicBlock<'db>>,
+) -> ArenaMap<BasicBlockId<'db>, SmallVec<[BasicBlockId<'db>; 2]>> {
+    let mut preds: ArenaMap<BasicBlockId<'db>, SmallVec<[BasicBlockId<'db>; 2]>> =
+        ArenaMap::default();
+    for (id, _) in blocks.iter() {
+        preds.insert(id, SmallVec::new());
+    }
+    for (id, block) in blocks.iter() {
+        for succ in block.successors() {
+            if let Some(list) = preds.get_mut(succ)
+                && !list.contains(&id)
+            {
+                list.push(id);
+            }
+        }
+    }
+    preds
+}
+
+/// A freshly-allocated, empty (`Unreachable`-terminated) block whose
+/// exceptions reach `exception`.
+pub(crate) fn empty_block<'db>(exception: Option<BasicBlockId<'db>>) -> BasicBlock<'db> {
+    BasicBlock::new(exception)
+}

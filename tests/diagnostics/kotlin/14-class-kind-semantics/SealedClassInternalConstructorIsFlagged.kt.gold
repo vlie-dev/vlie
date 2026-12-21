@@ -1,0 +1,7 @@
+## Source
+sealed class S internal constructor()
+            // ^^^^^^^^ K14013
+
+## Diagnostics
+  (count: 1)
+K14013    KNonPrivateOrProtectedConstructorInSealed  A sealed class constructor may only be 'private' or 'protected'. Remove the modifier, or use 'protected'.  1:16..1:24    "internal"

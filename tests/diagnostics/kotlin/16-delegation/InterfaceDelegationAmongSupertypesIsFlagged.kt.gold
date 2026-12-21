@@ -1,0 +1,15 @@
+## Source
+interface A {
+    fun a()
+}
+
+interface B {
+    fun b()
+}
+
+interface C : A, B by d
+              // ^ K16002
+
+## Diagnostics
+  (count: 1)
+K16002    KDelegationInInterface               An interface cannot use 'by' delegation. Remove the 'by' clause delegating to 'B'.  9:18..9:19    "B"

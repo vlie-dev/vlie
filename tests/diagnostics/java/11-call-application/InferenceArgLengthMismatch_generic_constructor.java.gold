@@ -1,0 +1,34 @@
+## Source
+//! tests: J11005 generic-constructor-inferred-type-arguments
+//! verdict: javac 25.0.5 reject h=a8ea1478dcd934b1 compiler.err.cant.apply.symbol(compiler.misc.infer.arg.length.mismatch,kindname.constructor)@11:16 compiler.err.cant.apply.symbol(compiler.misc.infer.arg.length.mismatch,kindname.constructor)@16:16 compiler.err.cant.apply.symbol(compiler.misc.infer.arg.length.mismatch,kindname.constructor)@24:9
+// A generic constructor is inferred as a generic method is, so a creation,
+// an anonymous class's creation and `super(..)` that pass it the wrong
+// number of arguments fail its inference by the count.
+class Holder {
+    <T> Holder(T value) {
+    }
+
+    static Holder make() {
+        return new Holder("a", "b");
+//~^ J11005 generic-constructor-inferred-type-arguments
+    }
+
+    static Object anonymous() {
+        return new Holder("a", "b") {
+//~^ J11005 generic-constructor-inferred-type-arguments
+        };
+    }
+}
+
+class SubHolder extends Holder {
+    SubHolder() {
+        super("a", "b");
+//~^ J11005 generic-constructor-inferred-type-arguments
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J11005    InferenceArgLengthMismatch           Cannot infer type arguments: the actual and formal argument lists differ in length. Match the parameter count.  11:16..11:36  "new Holder("a", "b")"
+J11005    InferenceArgLengthMismatch           Cannot infer type arguments: the actual and formal argument lists differ in length. Match the parameter count.  16:16..18:10  "new Holder("a", "b") {\n//~^ J11005 generic-constructor-inferred-type-arguments\n        }"
+J11005    InferenceArgLengthMismatch           Cannot infer type arguments: the actual and formal argument lists differ in length. Match the parameter count.  24:9..24:24   "super("a", "b")"

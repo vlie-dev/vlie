@@ -1,0 +1,40 @@
+## Source
+//! verdict: javac 25.0.5 reject h=76b9f08179d0843d compiler.err.cant.resolve(-,kindname.class)@6:13 compiler.err.cant.resolve(-,kindname.class)@6:27 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@9:11 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@11:10 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@13:7 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@13:35 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@17:25 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@19:31 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@21:38 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@24:16
+import java.util.List;
+
+class Base {}
+
+class Uses<@P T> extends @Q Base {
+//          ^ J06007 unresolved-type-parameter-annotation
+//                        ^ J06007 unresolved-type-use-annotation
+    List<@A String> field;
+//        ^ J06007 unresolved-type-use-annotation
+    int @B [] array;
+//       ^ J06007 unresolved-type-use-annotation
+    <@C U> void generic() throws @D Exception {}
+//    ^ J06007 unresolved-type-parameter-annotation
+//                                ^ J06007 unresolved-type-use-annotation
+    void body(Object o) {
+        Object cast = (@F String) o;
+//                      ^ J06007 unresolved-type-use-annotation
+        Object created = new @G Object();
+//                            ^ J06007 unresolved-type-use-annotation
+        boolean test = o instanceof @H String;
+//                                   ^ J06007 unresolved-type-use-annotation
+    }
+    java.util.@I List<String> qualified;
+//             ^ J06007 unresolved-type-use-annotation
+}
+
+## Diagnostics
+  (count: 10)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'P'. Import it, add the dependency, or correct the name.  6:13..6:14    "P"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Q'. Import it, add the dependency, or correct the name.  6:27..6:28    "Q"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'A'. Import it, add the dependency, or correct the name.  9:11..9:12    "A"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'B'. Import it, add the dependency, or correct the name.  11:10..11:11  "B"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'C'. Import it, add the dependency, or correct the name.  13:7..13:8    "C"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'D'. Import it, add the dependency, or correct the name.  13:35..13:36  "D"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'F'. Import it, add the dependency, or correct the name.  17:25..17:26  "F"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'G'. Import it, add the dependency, or correct the name.  19:31..19:32  "G"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'H'. Import it, add the dependency, or correct the name.  21:38..21:39  "H"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'I'. Import it, add the dependency, or correct the name.  24:16..24:17  "I"

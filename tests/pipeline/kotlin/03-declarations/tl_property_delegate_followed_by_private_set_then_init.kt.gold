@@ -1,0 +1,115 @@
+## Source
+class C {
+    var x: Int by del()
+        private set
+    init {}
+}
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'del'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:19..2:24    "del()"
+
+## Lexer
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "C"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAR_KW                    3  "var"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+WHITESPACE                   1  " "
+IDENT                        2  "by"
+WHITESPACE                   1  " "
+IDENT                        3  "del"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        7  "private"
+WHITESPACE                   1  " "
+IDENT                        3  "set"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        4  "init"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "C"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAR_KW "var"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "x"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+        KT_PROPERTY_DELEGATE
+          WHITESPACE " "
+          IDENT "by"
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "del"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              R_PAREN ")"
+        KT_SETTER
+          KT_MODIFIER_LIST
+            NEWLINE "\n"
+            WHITESPACE "        "
+            IDENT "private"
+          WHITESPACE " "
+          IDENT "set"
+      KT_INIT_BLOCK
+        NEWLINE "\n"
+        WHITESPACE "    "
+        IDENT "init"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

@@ -1,0 +1,139 @@
+## Source
+fun run(block: () -> Unit) {}
+
+fun lambda(x: String?) {
+    run { x!! }
+    x.length //~ K12004 lambda
+}
+
+fun fallback(a: String?, x: String?) {
+    a ?: x!!
+    x.length //~ K12004 elvis
+}
+
+class Receiver {
+    fun consume(value: String) {}
+}
+
+fun safe(r: Receiver?, x: String?) {
+    r?.consume(x!!)
+    x.length //~ K12004 safe-call
+}
+
+fun arm(c: Boolean, x: String?) {
+    when (c) {
+        true -> x!!
+        else -> x.length //~ K12004 sibling
+    }
+    x.length //~ K12004 after-when
+}
+
+fun caught(x: String?) {
+    try {
+        x!!
+    } catch (e: Exception) {
+        x.length //~ K12004 catch
+    }
+    x.length //~ K12004 after-try
+}
+
+fun contract(a: String?, x: String?) {
+    a ?: checkNotNull(x)
+    x.length //~ K12004 conditional-contract
+}
+
+fun shortCircuit(c: Boolean, x: String?) {
+    val ok = c && x!!.isEmpty()
+    x.length //~ K12004 short-circuit
+}
+
+fun emptyWhen(x: String?) {
+    if (x == null) when {}
+    x.length //~ K12004 empty-when-completes
+}
+
+fun catchAfterWrite(initial: String?, value: String?) {
+    var x = initial
+    if (x == null) return
+    try {
+        x = value
+        x!!
+    } catch (e: Exception) {
+        x.length //~ K12004 exceptional-write
+    }
+    x.length //~ K12004 caught-write
+}
+
+fun siblingAfterWrite(initial: String?, c: Boolean) {
+    var x = initial
+    if (x == null) return
+    when (c) {
+        true -> x = null
+        else -> x.length
+    }
+    x.length //~ K12004 arm-write
+}
+
+fun siblingCatch(initial: String?) {
+    var x = initial
+    if (x == null) return
+    try {
+        throw Exception()
+    } catch (e: IllegalArgumentException) {
+        x = null
+    } catch (e: Exception) {
+        x.length
+    }
+    x.length //~ K12004 catch-write
+}
+
+fun finallyAfterWrite(initial: String?, value: String?) {
+    var x = initial
+    if (x == null) return
+    try {
+        x = value
+        x!!
+    } finally {
+        x.length //~ K12004 finally-write
+    }
+}
+
+fun whenConditionWrite(initial: String?, c: Boolean) {
+    var x = initial
+    if (x == null) return
+    when {
+        if (c) { x = null; false } else false -> {}
+        else -> x.length //~ K12004 when-condition-write
+    }
+}
+
+fun loopWhenConditionWrite(initial: String?, c: Boolean, d: Boolean) {
+    var x = initial
+    if (x == null) return
+    while (c) {
+        x.length //~ K12004 loop-when-condition-write
+        when {
+            if (d) { x = null; false } else false -> {}
+        }
+    }
+}
+
+## Diagnostics
+  (count: 17)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  5:5..5:6      "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  10:5..10:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  19:5..19:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  25:17..25:18  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  27:5..27:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  34:9..34:10   "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  36:5..36:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  41:5..41:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  46:5..46:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  51:5..51:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  61:9..61:10   "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  63:5..63:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  73:5..73:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  86:5..86:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  96:9..96:10   "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  105:17..105:18  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  113:9..113:10  "x"

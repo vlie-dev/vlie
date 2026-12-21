@@ -1,0 +1,167 @@
+---
+id: SPC-0560
+artifact: spec
+status: live
+revised: 2026-12-20
+states:
+  [
+    REQ-2250,
+    REQ-2251,
+    REQ-2252,
+    REQ-2253,
+    REQ-2254,
+    REQ-2255,
+    REQ-2256,
+    REQ-2257,
+    REQ-2260,
+    REQ-2261,
+    REQ-2262,
+    REQ-2263,
+    REQ-2264,
+    REQ-2265,
+    REQ-2266,
+    REQ-7922,
+    REQ-8383,
+    REQ-8458,
+    REQ-8466,
+    REQ-8467,
+    REQ-8470,
+    REQ-8484,
+    REQ-8525,
+    REQ-8528,
+    REQ-9302,
+    REQ-9311,
+  ]
+---
+
+# Kotlin inference features and smart casts
+
+## Status
+
+| Property                 | Value                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                             |
+| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/writes.rs`, `walk/receivers.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/contracts.rs`, `walk/flow.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/member_delegate.rs`, `walk/convention.rs` |
+
+Core Kotlin expression inference, `KotlinPolicy`, SAM conversion, context-driven and single-call source builder inference, suspend-lambda CPS decoding, trailing-lambda alignment, delegated-property/convention checks, and forward-walk smart casts are implemented.
+
+## Scope
+
+This specification owns the Kotlin-specific parts of body type inference (extension-function calls, SAM conversion, builder inference, lambda typing cases, scope functions, index reads, throw-contract narrowing, suspend functions and JVM CPS suspend lambdas, platform-type coercions, delegated-property and loop/destructuring operator conventions) and the forward-walk smart-cast engine (`TypeRefinementMap`) shared by Java and Kotlin. It is a child of `SPC-0540` and delegates constraint-engine mechanics to `SPC-0570` and `SPC-0580`.
+
+## Boundary
+
+- Declared class and extension implicit receivers, DSL markers, and coroutine receivers are resolved in `vlie-resolve`; body inference consumes those resolved receiver types. A lambda's implicit receiver cannot be bound during HIR lowering (`Expr::Lambda` in `crates/vlie-hir/src/expr.rs` deliberately has no receiver field) because the expected function type is unknown until the enclosing call's signature is inferred. Instead, `vlie-infer` populates `InferenceContext::lambda_receiver_scopes: FxHashMap<ScopeIdx, Type>` inside `walk::func::schedule_lambda` (`crates/vlie-infer/src/walk/func.rs`) before walking the lambda body.
+- Call signature resolution must run before lambda argument scheduling so the expected `T. -> R` receiver is on `expected_stack` when `schedule_lambda` runs. `InferenceContext::fixup` discards `lambda_receiver_scopes`, leaving lambda receivers internal to inference.
+- Smart casts run during the forward expression walk in `vlie-infer` with no CFG; `vlie-cfg` does not feed `TypeRefinementMap` (`REQ-7900`).
+- Kotlin generic call solving runs through `KotlinPolicy` (`crates/vlie-infer/src/infer/kotlin.rs`) on the shared constraint engine, keeping nullability significant and omitting Java boxing/unboxing rewrites.
+
+## Behaviour
+
+Kotlin bytecode members expose default arguments, extension receivers, parameter types and property relationships through the declaration adapter. A definitely non-null type retains its underlying type for resolution. JVM mapped-type equivalence depends on the active compilation platform.
+
+For Kotlin library calls, the extension receiver constrains the method's type parameters independently of the value arguments. The receiver takes no value-parameter slot. For a star or default import, inference compares receiver classifiers with the actual type and its supertypes in import order. A bound property reference has no parameters. An unbound property reference takes the qualifier type as its parameter. Both return the property's type with receiver arguments substituted.
+
+### Kotlin inference features
+
+- **Extension functions (`walk/call.rs`)**: Candidates come from `file_import_map` and enclosing scopes, with receiver type compatibility checked against the call's receiver expression (`REQ-2266`).
+- **SAM conversion (`walk/func.rs`, `walk/functional.rs`)**: When a lambda or method reference targets a functional interface (`descriptor` / `extract_sam_signature`), Case B infers the body against the SAM parameter types and returns the interface type, with unsolved SAM return type arguments refined from the inferred body type via `refine_sam_return_type_arg` (`REQ-7922`). `schedule_lambda` Case A currently records `TypeKind::Function` rather than the SAM interface type for zero-parameter and explicitly typed lambdas. SAM detection admits any `DeclKind::Interface` with one abstract method so Kotlin lambdas convert to Java SAM interfaces (`Runnable`, `Comparator`), at the trade-off of also admitting Kotlin-declared plain interfaces without `fun`.
+- **Builder inference / single-call source PCLA (`walk/func.rs`, `walk/call.rs`)**:
+- Builder inference represents postponed builder receiver variables directly in the type system (`TypeKind::InferVar` with `InferVarFlavour::BuilderReceiver`, `REQ-9311`) rather than maintaining out-of-band builder bookkeeping alongside it, and `vlie_hir::Expr::Lambda` carries no receiver field because the expected function type is known only during inference after HIR lowering.
+- `generic_param_types` runs Phase 1 (`phase_one_instantiation`) to solve type parameters already determined by plain arguments or the call's expected return type (`REQ-8467`), pushing per-argument expected types to callbacks.
+- Any remaining type parameter occurring in a lambda's receiver position (`Function { receiver: Some(recv), .. }`) or a callback's return position is minted as `TypeKind::InferVar { id, flavour: InferVarFlavour::BuilderReceiver }` rather than `Error` (`REQ-9311`).
+- Inside the lambda body, `lookup_method_as_declared` calls `extract_postponed_bindings` (`walk/call.rs`) whenever a called method's parameter carries a `BuilderReceiver` variable, recording argument types into `ctx.postponed_bindings` (and tracking `ctx.postponed_consumed_args` for `K10008 KBuilderInferenceStubReceiverEscapes`). `resolve_generic_method` feeds those bounds as `Problem.lower` into `KotlinPolicy` (`REQ-8466`).
+- `resolve_call_signature` resolves same-file top-level functions and receiver/enclosing-class members (not imported or stdlib classpath facades such as `buildList`/`buildMap`), and `resolve_generic_method` skips `K10003`–`K10009` for bytecode callees.
+- `InferenceContext::fixup` runs `substitute_solved_infer_vars` unconditionally so any unsolved `BuilderReceiver` variable becomes `TypeKind::Error` and never escapes into `InferenceResult` (`REQ-8467`, `REQ-2401`).
+- **Lambda inference cases (`walk/func.rs`, `walk/entry.rs`)**:
+- **Case A**: Every parameter type is explicit in source (including zero-parameter lambdas); the body is inferred immediately.
+- **Case B**: Parameter types come from an expected `TypeKind::Function` or SAM interface (`REQ-2260`).
+- **Case C**: No expected function or SAM type is available; parameters get fresh inference variables and the body is deferred to Phase 2 (up to two passes via `infer_lambda_deferred`, `REQ-2261`). After Phase 2, Kotlin reports `K10006 KCannotInferParameterType` for wholly unconstrained non-synthetic lambda parameters unless the enclosing call itself failed to resolve.
+- **Lambda implicit receivers**: `schedule_lambda` populates `InferenceContext::lambda_receiver_scopes` for both Case A (including zero-parameter builder lambdas) and Case B when the expected type carries `Function { receiver: Some(T), .. }`. Currently only bare method calls on `TypeKind::Applied` receivers (`walk::call::enclosing_lambda_receiver`) read `lambda_receiver_scopes`; explicit `Expr::This`, bare property paths (`infer_path`), and Case C deferred lambdas (`infer_lambda_deferred`) do not consult it.
+- **Scope functions (`walk/func.rs`, `walk/call.rs`)**: Value-parameter scope functions (`let`, `also`, and user-defined equivalents such as `fun <T, R> T.myLet(block: (T) -> R): R`) solve `T` from the receiver and type `it` through Case B. Receiver-lambda scope functions (`myRun`, `myApply` with `block: T. -> R`) populate `lambda_receiver_scopes` for bare method calls on `Applied` receivers, while bare property accesses inside those lambdas do not consult `lambda_receiver_scopes`.
+- **Index read (`walk/resolve.rs`)**: `Expr::Index` dispatches to `infer_index`, which handles array indexing (`arr[0]`) directly from the array's element type and otherwise searches the receiver class and its supertypes via `lookup_get_return_type` for a `get` operator and substitutes the receiver's class type arguments (`REQ-2262`). `lookup_get_return_type` inspects `DeclOrigin::Source` declarations and falls back to `Object` for bytecode/stdlib classes.
+- **Throw-contract narrowing (`walk/call.rs`)**: When a receiverless `checkNotNull(x)`, `requireNotNull(x)`, or `requireNonNull(x)` returns normally, `maybe_narrow_throw_contract` records `NotNull` for the first argument through the same target lookup as `!!` (`REQ-2257`).
+- **Suspend functions (`walk/expr.rs`, `walk/func.rs`)**: Source `suspend fun` types carry `TypeKind::Function { suspend: true, .. }`, and `Expr::SuspendPoint` transparently delegates to its inner expression.
+- **Platform-type coercions (`walk/entry.rs`)**: Flowing a `T!` (`Nullability::Unknown`) value into a Kotlin non-null return position emits `K46001` (`maybe_emit_return_platform_coercion`).
+- **Delegated properties and operator conventions (`walk/delegate.rs`, `walk/member_delegate.rs`, `walk/convention.rs`)**:
+- Local (`K16006`) and top-level class member (`K16007`) `by <expr>` delegated properties check `provideDelegate` (arity 2), `getValue` (arity 2), and `setValue` (arity 3 for `var`), and report `K06015 KConventionCallAmbiguity` on ambiguous operator lookup.
+- `for`-loop (`iterator`, `hasNext`, `next`, arity 0) and destructuring (`componentN`, arity 0) conventions also check `K06015` via `convention.rs`. Each of a `for` loop's `iterator()`, `hasNext()` and `next()` is a synthetic `Expr::Call` of its own (`SPC-0610`); an iterator type with neither `hasNext` nor `next` reports `K06004` for each, as kotlinc reports both.
+
+### Suspend lambdas across the classpath boundary
+
+Kotlin compiles `suspend` lambdas via CPS transform, turning `suspend CoroutineScope. -> T` into:
+
+```text
+kotlin.jvm.functions.Function2<
+ -kotlinx.coroutines.CoroutineScope,
+ -kotlin.coroutines.Continuation<-T>,
+ +java.lang.Object
+>
+```
+
+- **CPS recognition (`walk/func.rs`, `walk/functional.rs`)**: For non-Java calls, `functional::descriptor` invokes `suspend_sam_signature`. When a parameter is `kotlin.jvm.functions.FunctionN` whose penultimate type argument is `kotlin.coroutines.Continuation<R>`, it strips the continuation and trailing `Object` return and yields `(params = A1..An-1, ret = R)`, allowing the lambda body to constrain `R` (`REQ-2263`). Keying on the structural CPS encoding rather than hardcoding `kotlinx.coroutines.runBlocking`/`launch`/`async`/`withContext`/`flow` by name covers user-written classpath suspend builders uniformly. Java callers see the raw JVM `FunctionN` signature with `Continuation` as an ordinary parameter.
+- **Trailing-lambda alignment (`walk/func.rs`)**: For Kotlin calls with fewer arguments than declared parameters whose last argument is a lambda, `align_expected_to_args` aligns the trailing lambda to the **last** parameter so omitted leading parameters with defaults (as in `runBlocking { 42 }`) do not misalign the lambda against parameter 0 (`REQ-2265`). Source `ParamItem` declarations also record explicit defaults.
+
+### Smart casts (`TypeRefinementMap`)
+
+The forward walk in `vlie-infer` keeps path facts separate from the declared types in `InferenceContext::binding_types` (`REQ-8383`). It consumes no CFG or post-dominator data (`REQ-7900`).
+
+```rust
+pub(crate) struct TypeRefinementMap<'db> {
+    layers: Vec<RefinementLayer<'db>>,
+    saved: Vec<RefinementLayer<'db>>,
+    try_stack: Vec<TryState<'db>>,
+    view: vlie_def::ClassViewKey<'db>,
+}
+
+pub(crate) enum NarrowTarget<'db> {
+    Local(BindingId<'db>),
+    Property {
+        receiver: TypeId<'db>,
+        kind: vlie_hir::ImplicitReceiverKind,
+        name: smol_str::SmolStr,
+    },
+}
+
+pub(crate) enum Narrowing<'db> {
+    IsType(Type<'db>),
+    IsNotType(Type<'db>),
+    NotNull,
+}
+```
+
+#### Facts and writes
+
+- `resolve_narrow_target` keys a local by its binding and a property by its receiver (or declaring owner for non-instance properties such as top-level file-facade properties) and name. A bare `p`, `this.p` and a labeled `this@label.p` share facts only when they select the same receiver. An extension receiver and a class dispatch receiver remain distinct even when their types coincide. Reads use the resolved path, and the write prepass uses the same lookup before the path is typed. The member read checks stability as described in `SPC-1680`.
+- `extract_narrowings` walks conditions with an explicit worklist. A Kotlin `x is T` supplies `IsType(T)` on success and `IsNotType(T)` on failure. A negated test swaps the facts. Pattern bindings receive the same pair. Java applies the facts only to pattern bindings (JLS 15.20.2, `REQ-2250`).
+- `IsType(T)` selects a subtype or forms an intersection. `IsNotType(T)` records exclusion while preserving the effective type, including any positive narrowing. It cannot trigger a stability diagnostic by itself.
+- A comparison with null establishes `NotNull` on the unequal path. After a successful `x!!`, both the expression and subsequent reads of the target are non-null (`REQ-2251`). `NotNull` strips nullable and platform nullability.
+- Simple and compound assignments and prefix and postfix increments and decrements clear every fact for the resolved target after operand evaluation (`REQ-2252`). The capture scan follows HIR enter and exit events and marks mutable locals written across lambda or local function boundaries (`K17005`, `K17006`).
+
+#### Joins and divergence
+
+- `snapshot_top` copies the current layer. `save_top` stacks it and `restore_saved` reinstates it. `join_saved` intersects the saved layer with the current one using `merge_layers`. A fact survives only if both paths retain it.
+- An `if` joins the two exits. A missing `else` contributes the entry facts plus the condition's negative facts. When only one branch diverges, the other supplies the continuation (`REQ-2254`, `REQ-9302`). Only non-null `TypeKind::Never` proves divergence. Kotlin and Java null literals have nullable and unknown nullability respectively (`REQ-2256`).
+- The right operand of `&&` or `&` sees the left's positive facts. For `||` or `|` it sees the negative facts. A true conjunction combines both positive sets and a false disjunction combines both negative sets (`REQ-2255`). A write in a later operand invalidates earlier facts for that target before the walk applies the guard to either branch (`REQ-2252`).
+- The logical right operand, Elvis fallback, and safe-call operation join with their entry. Assertions and throw contracts in these regions cannot establish a fact on a skipped path, while a possible write still invalidates earlier facts.
+- A lambda or anonymous function joins its normal exits with its entry. Smart casts established by a guard, assertion, or throw contract inside the body stay local to it, even when `callsInPlace` guarantees execution. A write can invalidate a caller's fact. For example, `run { x!! }; x.length` still requires a safe call when `x` was nullable on entry.
+- For a call-argument lambda, `vlie_def::map_kotlin_call_args` maps named arguments, `vararg` spans, defaulted parameters, and trailing lambdas to parameter slots. Inference intersects unconditional `callsInPlace` contracts across applicable candidates. When the result is `AtLeastOnce`, it clears targets written in the body before entry because a later invocation can observe an earlier write. An `ExactlyOnce` body uses the caller's entry facts.
+- Every lambda or anonymous function tracks local `return` exits targeting that callable itself (explicit `label@` via `BodySourceMap::labeled_exprs`, implicit call-site `return@call` via `BodySourceMap::unresolved_jump_labels` when no explicit label suppresses it, and unlabeled `return` inside `fun() { ... }`), clearing targets written in any enclosing `finally` block and joining each local-return snapshot with the body's non-diverging tail exit, whereas non-local `return` jumps to the enclosing function diverge past the call (`REQ-2256`). Deferred Case C lambdas snapshot the facts active at their definition site and clear targets written in their body during Phase 1, so Phase 2 evaluates them against their definition-site facts rather than guards written later in the enclosing body.
+- A Kotlin lambda's or anonymous function's effective result type is the least upper bound of its normal completion type (omitted when the body diverges with non-null `Never`) and the value type of each local `return` targeting it (`Unit` for a bare `return`, a numeric literal at its default type). A lambda literal or expression-bodied `fun` completes with its tail value; a block-bodied `fun` (a `KT_BLOCK` body) completes with `Unit`, so its last statement is never its result. Local returns never unify with the enclosing function's return type.
+- Each match arm contributes to a common exit that includes the path where no arm runs. A write in one arm does not affect a mutually exclusive sibling. A failed pattern condition, a failed guard, or a Java case that falls through can change what the next arm reads. An empty match completes with `Unit`.
+- `try` builds its normal continuation from the `try` body's normal exit (omitted when the body diverges with non-null `Never`) joined with each non-diverging `catch` exit. Entry facts minus targets written in the `try` body seed every `catch` clause and the exceptional entry into `finally`; targets written in any `catch` body are also cleared from `finally`'s exceptional entry without clearing facts on the normal continuation. When a `finally` block is present, it runs against the intersection of the reachable normal continuation and the exceptional entry, and its own writes and facts update the normal continuation (or leave the `try` diverging when `finally` diverges).
+- A loop prepass uses a worklist to collect all written locals and properties, including writes in nested expressions. Entry drops only those targets. Exit restores the cleared entry so body-only facts cannot escape (`REQ-2253`, `REQ-8458`).
+- A loop has type `Unit` if a break can target it and non-null `Never` otherwise. Unlabeled breaks target the innermost loop or Java switch statement. Labeled breaks use HIR label identity. Lambda and separate class bodies do not contribute exits. A synthetic exit for a literal-true loop condition is unreachable.
+
+| Pattern                                  | Continuation                                                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `if (x == null) return; use(x)`          | The return leaves only the non-null path.                                                   |
+| `if (a == null \|\| b == null) return`   | Both operands are non-null.                                                                 |
+| `x!!; x.length`                          | The assertion establishes non-nullness for the read.                                        |
+| `if (x is T) use(x) else ...`            | The else branch records the exclusion of `T`.                                               |
+| `if (x == null) null else 1`             | The null branch completes, so `x` remains nullable.                                         |
+| `checkNotNull(x)` or `requireNotNull(x)` | Normal completion establishes non-nullness for the local or receiver property (`REQ-2257`). |
+
+## Failure paths
+
+Unresolved names, cyclic type definitions, and malformed signatures lower to `Ty::Error` (`TypeKind::Error`), which suppresses cascading type-mismatch diagnostics while preserving downstream inference progress. Recursive type traversal and constraint solving enforce bounded depth and cycle guards, and Salsa cancellation unwinds cleanly.

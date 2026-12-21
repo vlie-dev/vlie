@@ -1,0 +1,20 @@
+## Source
+//! verdict: javac 25.0.5 reject h=13cbbe3396c34d4d compiler.err.type.found.req(compiler.misc.type.req.class.array,-)@12:25
+class Refs {
+    interface Sig {
+        void m(int s);
+    }
+
+    Sig consume(Sig s) {
+        return s;
+    }
+
+    void meth() {
+        Sig s = consume(int::new);
+//~^ J08011 primitive-constructor-reference
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J08011    ReferenceTypeRequired                Unexpected type 'int': a reference type is required here. Use an object, or box the value.  12:25..12:28  "int"

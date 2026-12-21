@@ -1,0 +1,20 @@
+## Source
+//! tests: J29003 arguments-of-the-target
+//! xlint: -XDfind=diamond
+//! verdict: javac 25.0.5 accept h=2a7de6704222b9c9 compiler.warn.diamond.redundant.args@7:36 compiler.warn.diamond.redundant.args@11:49
+import java.util.ArrayList;
+
+class Lists<X> {
+    Lists<String> field = new Lists<String>();
+//~^ J29003 arguments-of-the-target
+
+    void run() {
+        ArrayList<Integer> local = new ArrayList<Integer>();
+//~^ J29003 arguments-of-the-target
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J29003    RedundantDiamondArguments            These type arguments are the ones a diamond '<>' infers from the target. Write '<>' instead.  7:27..7:46    "new Lists<String>()"
+J29003    RedundantDiamondArguments            These type arguments are the ones a diamond '<>' infers from the target. Write '<>' instead.  11:36..11:60  "new ArrayList<Integer>()"

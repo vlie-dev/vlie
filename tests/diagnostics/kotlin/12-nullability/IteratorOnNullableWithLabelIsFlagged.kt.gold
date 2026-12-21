@@ -1,0 +1,21 @@
+## Source
+fun f(xs: IntBox?) {
+    loop@ for (x in xs) {
+                 // ^^ K12009
+        break@loop
+    }
+}
+
+class IntBox(private val value: Int) {
+    private var done = false
+    operator fun iterator(): IntBox = this
+    operator fun hasNext(): Boolean = !done
+    operator fun next(): Int {
+        done = true
+        return value
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K12009    KIteratorOnNullable                  Cannot iterate over a nullable value of type 'IntBox?'. Use '?.let { for (x in it) ... }', or guard with a null check.  2:21..2:23    "xs"

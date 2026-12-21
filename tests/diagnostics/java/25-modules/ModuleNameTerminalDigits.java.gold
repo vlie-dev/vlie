@@ -1,0 +1,18 @@
+## Source
+//! tests: J25017 component-ends-in-digit
+//! verdict: javac 25.0.5 accept h=edb40066d2ce8108 compiler.warn.poor.choice.for.module.name@8:11 compiler.warn.poor.choice.for.module.name@8:16
+// ===== file: com.app2.core3/com/app/A.java =====
+package com.app;
+
+public class A {}
+// ===== file: com.app2.core3/module-info.java =====
+module com.app2.core3 {
+//~^ J25017 component-ends-in-digit
+//~^^ J25017 component-ends-in-digit
+    exports com.app;
+}
+
+## Diagnostics
+  (count: 2)
+J25017    ModuleNameTerminalDigits             Module name component 'app2' ends in a digit, which reads as a version number. Choose a name without terminal digits.  8:11..8:16    ".app2"
+J25017    ModuleNameTerminalDigits             Module name component 'core3' ends in a digit, which reads as a version number. Choose a name without terminal digits.  8:16..8:22    ".core3"

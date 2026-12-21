@@ -1,0 +1,5240 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Initial workspace population: project detection + filesystem walk → Salsa.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use rustc_hash::{FxHashMap, FxHashSet};
+use salsa::Setter;
+use vlie_common::TargetVersions;
+use vlie_salsa::{
+    ClasspathCompleteness, ClasspathInput, ContentHash, Db, FileId, JarEntry, LanguageVersions,
+    SourceFile, Workspace,
+};
+use vlie_vfs::{FileLanguage, Vfs};
+use walkdir::WalkDir;
+
+mod layout;
+
+pub use layout::SourceLayout;
+pub(crate) use layout::place_new_file;
+
+/// A module's source roots paired with its detected target versions.
+///
+/// Different modules in a multi-module Gradle/Maven workspace can declare
+/// different `sourceCompatibility`/`jvmTarget` values — see
+/// `project/specs/SPC-0180-target-language-versions.md` for how per-module
+/// detection results turn into per-file [`LanguageVersions`] overrides.
+struct ModuleRoots {
+    /// Build-tool identity of the module (`:byte-buddy-dep`, a Maven module
+    /// path, or a convention-detected module directory), recorded per file as
+    /// [`vlie_salsa::ModuleAssignments`] so a check that reasons about a
+    /// *compilation* rather than the whole workspace has something to ask.
+    /// `None` for the workspace-root catch-all, which is not a real module.
+    id: Option<smol_str::SmolStr>,
+    roots: Vec<ModuleRoot>,
+    versions: TargetVersions,
+    /// The modules this one is compiled against, when the project model
+    /// states every edge (ADR-0387); `None` leaves the module seeing every
+    /// module's types.
+    deps: Option<Vec<smol_str::SmolStr>>,
+    /// The compilations each of this module's compilations compiles against
+    /// when the project model states every edge, scoped to each compilation's
+    /// own classpath / dependency scopes (never mixing `test` or `archTest`
+    /// edges into `main`).
+    compilation_deps: BTreeMap<smol_str::SmolStr, Vec<vlie_salsa::CompilationId>>,
+    /// The module's compilations by name (ADR-0437).
+    compilations: BTreeMap<smol_str::SmolStr, vlie_salsa::Compilation>,
+    /// The JEP 238 dependency view selected by each compilation.
+    jar_releases: BTreeMap<smol_str::SmolStr, u16>,
+    /// Maven or Gradle compilations with no compiler home in the model.
+    unpinned: BTreeSet<smol_str::SmolStr>,
+    /// The equivalent for a build module with no compilation records.
+    unpinned_module: bool,
+    /// The names of the compilations that compile its tests.
+    tests: BTreeSet<smol_str::SmolStr>,
+    /// Where javac's module system places the module's Java sources, when
+    /// the project model records a module source path or a patch.
+    java_module: Option<vlie_project::JavaModulePlacement>,
+    /// Plugin-declared JPMS module name exposed to dependent sibling modules
+    /// when the module's compiled sources contain no `module-info.java`.
+    declared_java_module: Option<smol_str::SmolStr>,
+    /// The javac options the project model's javac arguments state for the
+    /// module (ADR-0535), `None` when no model states them.
+    javac: Option<Arc<vlie_salsa::JavacOptions>>,
+    /// The javac options of each compilation the project model gives
+    /// arguments of its own (ADR-0615).
+    compilation_javac: BTreeMap<smol_str::SmolStr, Arc<vlie_salsa::JavacOptions>>,
+    /// The build file that states the module's options, where a
+    /// compilation-level diagnostic of the module is shown (ADR-0545);
+    /// `None` for a module no project model states.
+    descriptor: Option<PathBuf>,
+    /// The module's source path, the `-sourcepath` of its javac arguments
+    /// with each entry resolved against the module's directory, `None` when
+    /// the arguments give none (ADR-0570).
+    source_path: Option<Vec<PathBuf>>,
+}
+
+/// The placement of a file under `root`, a source root of a module the
+/// project model places as `java_module`.
+fn file_placement(
+    java_module: &vlie_project::JavaModulePlacement,
+    root: &Path,
+) -> vlie_salsa::ModulePlacement {
+    match java_module {
+        vlie_project::JavaModulePlacement::SourcePath { name } => {
+            // The root is compared with files' logical paths, which come from
+            // their canonical paths.
+            let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+            vlie_salsa::ModulePlacement::SourcePath {
+                name: smol_str::SmolStr::new(name),
+                root: vlie_common::logical_path(&canonical),
+            }
+        }
+        vlie_project::JavaModulePlacement::Patch { name } => vlie_salsa::ModulePlacement::Patch {
+            name: smol_str::SmolStr::new(name),
+        },
+    }
+}
+
+/// One source root of a module, and the compilation that compiles it.
+struct ModuleRoot {
+    path: PathBuf,
+    generated: bool,
+    /// The compilation's name within the module, or `None` for the
+    /// catch-all, whose files have no compilation.
+    compilation: Option<smol_str::SmolStr>,
+    /// The Java level the compilation targets where the model names one
+    /// per compilation, as a test source set compiled at a later release
+    /// has, and whether it is a `--release`.
+    java: Option<(vlie_common::JavaVersion, bool)>,
+    /// Whether the compilation's own compiler arguments enable preview,
+    /// where the model records them per compilation.
+    java_preview: Option<bool>,
+    /// The feature version of the toolchain JDK whose javac compiles the
+    /// compilation, where the model names one (REQ-9472).
+    java_compiler: Option<vlie_common::JavaVersion>,
+    /// The patterns of files under the root the build's compiler skips, so
+    /// the module doesn't claim them (REQ-9903).
+    excludes: Vec<String>,
+}
+
+impl ModuleRoot {
+    fn new(path: PathBuf, compilation: Option<&str>) -> Self {
+        Self {
+            path,
+            generated: false,
+            compilation: compilation.map(smol_str::SmolStr::new),
+            java: None,
+            java_preview: None,
+            java_compiler: None,
+            excludes: Vec::new(),
+        }
+    }
+
+    /// Whether the build compiles `path`, a file the walk found under this
+    /// root, which names it under `canonical`, the root's canonical path.
+    fn compiles(&self, canonical: &Path, path: &Path) -> bool {
+        self.excludes.is_empty()
+            || path.strip_prefix(canonical).map_or(true, |relative| {
+                !vlie_project::sync::excluded_by(&self.excludes, relative)
+            })
+    }
+}
+
+/// The compilations a module with no project model has: `main` and `test`,
+/// each seeing the whole classpath, and `test` seeing `main`.
+fn convention_compilations(module: &str) -> BTreeMap<smol_str::SmolStr, vlie_salsa::Compilation> {
+    let main = vlie_salsa::CompilationId {
+        module: smol_str::SmolStr::new(module),
+        name: smol_str::SmolStr::new_static("main"),
+    };
+    BTreeMap::from([
+        (
+            main.name.clone(),
+            vlie_salsa::Compilation {
+                archives: None,
+                depends_on: Vec::new(),
+                platform: None,
+                patches: Default::default(),
+                ..Default::default()
+            },
+        ),
+        (
+            smol_str::SmolStr::new_static("test"),
+            vlie_salsa::Compilation {
+                archives: None,
+                friend_compilations: vec![main.clone()],
+                depends_on: vec![main],
+                platform: None,
+                patches: Default::default(),
+                ..Default::default()
+            },
+        ),
+    ])
+}
+
+/// Result of an initial [`bootstrap_workspace`] call.
+#[derive(Debug, Clone)]
+pub struct BootstrapReport {
+    /// Source roots that were walked (convention-detected, or the workspace root itself
+    /// as a fallback when no Gradle/Maven build files were found).
+    pub source_roots: Vec<PathBuf>,
+    /// Files interned into the Salsa workspace by this call.
+    pub files_indexed: Vec<FileId>,
+    /// What reading `.vlie/project.json` warned of: a model that doesn't
+    /// load, so convention detection supplied the roots, or one a newer
+    /// Vlie wrote (REQ-1127).
+    pub model_warning: Option<String>,
+    /// How the scanned modules claim a source file, for one created later.
+    pub layout: SourceLayout,
+}
+
+/// Detects the project, walks its source roots, interns every `.java`/`.kt` file into
+/// `vfs` and `db`, and populates the Salsa [`Workspace`] input.
+///
+/// Falls back to walking `workspace_root` itself when no Gradle/Maven build files are
+/// found (`vlie_project::detect_project` returns `None`) — e.g. a single-file or
+/// non-build-tool-managed directory should still be analysable.
+///
+/// Raises `db`'s [`vlie_salsa::AvailabilityLevel`] to `ItemTree` once population
+/// finishes. JDK/classpath wiring (`FullSemantic`) is a separate concern (#164, #265).
+pub fn bootstrap_workspace<D: Db>(
+    db: &mut D,
+    vfs: &mut Vfs,
+    workspace_root: &Path,
+) -> BootstrapReport {
+    let scan = scan_workspace(workspace_root, &vfs.disk_reader());
+    apply_workspace_scan(db, vfs, scan)
+}
+
+/// One additional compilation view of a physical source file (ADR-0437).
+pub(crate) struct FileView {
+    pub(crate) path: PathBuf,
+    pub(crate) compilation: vlie_salsa::CompilationId,
+    pub(crate) versions: Option<TargetVersions>,
+    pub(crate) placement: Option<vlie_salsa::ModulePlacement>,
+}
+
+/// What scanning one workspace root read from disk: its modules and every
+/// source file they compile, read, with what each file belongs to. It holds
+/// no database and no VFS, so the language server scans on a background
+/// job and applies the scan on its main loop (ADR-0457).
+pub struct WorkspaceScan {
+    modules: Vec<ModuleRoots>,
+    source_roots: Vec<PathBuf>,
+    /// Each admitted source file in discovery order, with what reading it
+    /// gave.
+    discovered: Vec<(PathBuf, FileLanguage, std::io::Result<vlie_vfs::DiskRead>)>,
+    pub(crate) views: Vec<FileView>,
+    pub(crate) path_versions: BTreeMap<PathBuf, TargetVersions>,
+    /// The versions of a file no module overrides, compiled by the detected
+    /// JDK's javac.
+    default_versions: TargetVersions,
+    pub(crate) path_modules: BTreeMap<PathBuf, smol_str::SmolStr>,
+    pub(crate) path_compilations: BTreeMap<PathBuf, vlie_salsa::CompilationId>,
+    /// Where the module system places each file of a module compiled with a
+    /// module source path or a patch.
+    pub(crate) path_placements: BTreeMap<PathBuf, vlie_salsa::ModulePlacement>,
+    pub(crate) catch_all_only: FxHashSet<PathBuf>,
+    module_dependencies: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>>,
+    /// Whether a synced project model claims the root's modules.
+    pub(crate) synced: bool,
+    /// The paths a synced module claims as sources.
+    pub(crate) trusted: FxHashSet<PathBuf>,
+    /// The roots those paths lie under: each synced module's source roots
+    /// and every module's source path entries, which the VFS trusts for a
+    /// file that arrives after bootstrap.
+    trusted_roots: Vec<PathBuf>,
+    /// Each source root with the encoding its module's `-encoding` names,
+    /// which its Java files decode with (ADR-0546).
+    encodings: Vec<(PathBuf, vlie_vfs::SourceEncoding)>,
+    /// Each module's source path entries, as logical paths (ADR-0570).
+    source_path_roots: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>>,
+    /// The files on a source path that no compiled root holds.
+    pub(crate) source_path_files: FxHashSet<PathBuf>,
+    /// What the build's javac reported in the last sync that compiled
+    /// (ADR-0592).
+    captured: Option<vlie_project::sync::capture::CapturedModel>,
+    /// What reading the synced model warned of.
+    model_warning: Option<String>,
+    layout: SourceLayout,
+    /// The kept files a byte-identical copy was left out for (REQ-7029): a
+    /// change to one may bring its copy back.
+    pub(crate) copy_keepers: FxHashSet<PathBuf>,
+    /// The directories the walk couldn't read, for a reason other than
+    /// their absence: what lies under one is unknown, not gone.
+    pub(crate) unread: Vec<PathBuf>,
+}
+
+impl WorkspaceScan {
+    /// The store path, compilation and content hash of every file and
+    /// compilation view the scan read, as applying the scan gives them to
+    /// the inputs, so the workspace store can be probed for them before the
+    /// scan is applied.
+    pub fn store_entries(
+        &self,
+    ) -> Vec<(
+        smol_str::SmolStr,
+        Option<vlie_salsa::CompilationId>,
+        ContentHash,
+    )> {
+        let read: FxHashMap<&Path, ContentHash> = self
+            .discovered
+            .iter()
+            .filter_map(|(path, _, read)| match read {
+                Ok(vlie_vfs::DiskRead::Loaded { hash, .. }) => Some((path.as_path(), *hash)),
+                _ => None,
+            })
+            .collect();
+        let entry = |path: &Path, compilation: Option<vlie_salsa::CompilationId>| {
+            let hash = *read.get(path)?;
+            let logical = vlie_common::logical_path(&Vfs::canonical_path(path));
+            Some((logical, compilation, hash))
+        };
+        let primaries = self
+            .discovered
+            .iter()
+            .filter_map(|(path, _, _)| entry(path, self.path_compilations.get(path).cloned()));
+        let views = self
+            .views
+            .iter()
+            .filter_map(|view| entry(&view.path, Some(view.compilation.clone())));
+        primaries.chain(views).collect()
+    }
+}
+
+/// Detect the project at `workspace_root`, walk its source roots and read
+/// every source file `reader` admits, touching no database.
+pub fn scan_workspace(workspace_root: &Path, reader: &vlie_vfs::DiskReader) -> WorkspaceScan {
+    discover_workspace(workspace_root, reader).read(reader, || {})
+}
+
+/// What discovering one workspace root found: its modules and the source
+/// files reading will read, not yet read. Reading is the scan's costliest
+/// part, so a caller that reports progress counts the files of every root
+/// first and then reads them (ADR-0469).
+pub struct DiscoveredWorkspace {
+    pub(crate) scan: WorkspaceScan,
+    pub(crate) files: Vec<(PathBuf, FileLanguage)>,
+}
+
+impl DiscoveredWorkspace {
+    /// How many source files reading will read.
+    pub fn file_count(&self) -> usize {
+        self.files.len()
+    }
+
+    /// Every source file indexing keeps, by the path the walk found it at,
+    /// in discovery order: the files under each module's roots the build
+    /// compiles, each byte-identical copy of an earlier file left out, and
+    /// nothing a pruned resources directory or an exclusion holds.
+    pub fn source_files(&self) -> impl Iterator<Item = &Path> {
+        self.files.iter().map(|(path, _)| path.as_path())
+    }
+
+    /// Read every discovered file through `reader`, each Java file decoded
+    /// with its source root's encoding, calling `on_file` after each one.
+    pub fn read(self, reader: &vlie_vfs::DiskReader, mut on_file: impl FnMut()) -> WorkspaceScan {
+        let DiscoveredWorkspace { mut scan, files } = self;
+        let mut reader = reader.clone();
+        reader.set_source_encodings(scan.encodings.iter().cloned());
+        scan.discovered = files
+            .into_iter()
+            .map(|(path, language)| {
+                let read = reader.read(&path);
+                on_file();
+                (path, language, read)
+            })
+            .collect();
+        scan
+    }
+}
+
+/// Detect the project at `workspace_root` and walk its source roots for
+/// the files `reader` admits, reading none of them and touching no
+/// database.
+pub fn discover_workspace(
+    workspace_root: &Path,
+    reader: &vlie_vfs::DiskReader,
+) -> DiscoveredWorkspace {
+    let mut resolved = resolve_modules(workspace_root);
+    let modules = &resolved.modules;
+    // A root several compilations share is listed once.
+    let mut walked = FxHashSet::default();
+    let source_roots: Vec<PathBuf> = modules
+        .iter()
+        .flat_map(|m| m.roots.iter().map(|r| r.path.clone()))
+        .filter(|path| walked.insert(path.clone()))
+        .collect();
+    // ADR-0546: a root's Java files decode with the encoding its first
+    // module's `-encoding` names, as that module keeps the root's files. A
+    // source path entry's files decode with it too, because javac reads
+    // them with the compilation's `-encoding` (ADR-0570).
+    let mut encoded = FxHashSet::default();
+    let encodings: Vec<(PathBuf, vlie_vfs::SourceEncoding)> = modules
+        .iter()
+        .flat_map(|m| {
+            let encoding = vlie_vfs::SourceEncoding::javac(
+                m.javac.as_ref().and_then(|javac| javac.encoding.as_deref()),
+            );
+            m.roots
+                .iter()
+                .map(|r| r.path.clone())
+                .chain(m.source_path.iter().flatten().cloned())
+                .map(move |path| (path, encoding.clone()))
+        })
+        .filter(|(path, _)| encoded.insert(path.clone()))
+        .collect();
+
+    // `resolve_modules` always appends exactly one catch-all module last (see
+    // its own doc comment) — a file only *this* module discovers (no synced
+    // or convention module claimed it first) has no resolved classpath beyond
+    // the JDK/Kotlin stdlib, and is tracked separately below so classpath-
+    // dependent diagnostics can be suppressed for it.
+    let catch_all_index = modules.len() - 1;
+
+    // Walk each module's roots separately (rather than flattening first) so every
+    // discovered file can be tagged with its owning module's detected versions —
+    // a multi-module workspace can have different `sourceCompatibility` per module.
+    let mut discovered: Vec<(PathBuf, FileLanguage)> = Vec::new();
+    let mut path_versions: BTreeMap<PathBuf, TargetVersions> = BTreeMap::new();
+    // A file no toolchain claims compiles with the detected JDK's javac,
+    // which decides the class-file versions it reads (REQ-9472).
+    let detected = detected_compiler();
+    let default_versions = TargetVersions {
+        java_compiler: detected,
+        ..TargetVersions::default()
+    };
+    let mut path_modules: BTreeMap<PathBuf, smol_str::SmolStr> = BTreeMap::new();
+    let mut path_compilations: BTreeMap<PathBuf, vlie_salsa::CompilationId> = BTreeMap::new();
+    let mut path_placements: BTreeMap<PathBuf, vlie_salsa::ModulePlacement> = BTreeMap::new();
+    // The paths a further compilation compiles (either another compilation of
+    // the same module or another synced module sharing a physical source root),
+    // each with that compilation's own metadata, in discovery order.
+    let mut views: Vec<FileView> = Vec::new();
+    let mut catch_all_only: FxHashSet<PathBuf> = FxHashSet::default();
+    // A path discovered under an explicitly synced module's own source root
+    // (`.vlie/project.json`, `idx < resolved.synced_root_count`) is
+    // authoritative — the real build tool named this exact directory as
+    // source, generated or not (`target/generated-sources/annotations`,
+    // `build/generated/...`). The generic `target/`/`build/` exclusion
+    // heuristic `Vfs::populate_from_walk` applies to everything else exists
+    // to keep an *unconfigured* recursive scan from indexing raw build
+    // output; it must not override an explicit source root the sync step
+    // deliberately reported, or annotation-processor-generated code (real,
+    // analyzable source once it exists on disk) never enters the workspace
+    // at all — see the "Match/API DSL" false-positive family this exact gap
+    // caused (`$Cons`/`$Nil`/`$Developer` unresolved despite the generated
+    // file existing and even being listed in `project.json`).
+    let mut trusted: FxHashSet<PathBuf> = FxHashSet::default();
+    let mut seen = FxHashSet::default();
+    // Byte-identical files reached through different source roots are one file
+    // analyzed several times. guava's `LocalCache.java` appears four times —
+    // once in `guava/src` and three more under `guava-gwt/target/`, because the
+    // GWT module republishes the same sources — and every copy is lowered,
+    // inferred and reported independently.
+    //
+    // Keying on content rather than path is what catches that: the paths differ,
+    // the work does not. The first path wins, so which copy survives is decided
+    // by module and root order, not by filesystem enumeration order.
+    let mut by_content: FxHashMap<u64, CopyKeeper> = FxHashMap::default();
+    let mut copy_keepers: FxHashSet<PathBuf> = FxHashSet::default();
+    let mut unread: Vec<PathBuf> = Vec::new();
+    // The compilation edge beside each module edge a lost copy adds, so the
+    // compilation that lost the file still sees the one that kept it.
+    let mut copy_edges: Vec<(vlie_salsa::CompilationId, vlie_salsa::CompilationId)> = Vec::new();
+    // ADR-0387: the edges of each module whose edges the project model
+    // states. A module that loses a file to an earlier module's copy, by path
+    // or by content, still compiles against that file, so it gains an edge to
+    // the module that kept it.
+    let mut module_dependencies: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>> = modules
+        .iter()
+        .filter_map(|m| Some((m.id.clone()?, m.deps.clone()?)))
+        .collect();
+    // Per-compilation edges stated by the project model, before any shared
+    // copy adds a module edge, so `shares_copy` never conflates `test` /
+    // `archTest` dependencies with `main`.
+    let stated_compilation_edges: BTreeMap<
+        vlie_salsa::CompilationId,
+        Vec<vlie_salsa::CompilationId>,
+    > = modules
+        .iter()
+        .filter(|m| m.deps.is_some())
+        .flat_map(|m| {
+            let id = m.id.clone();
+            m.compilation_deps.iter().filter_map(move |(comp, deps)| {
+                Some((
+                    vlie_salsa::CompilationId {
+                        module: id.clone()?,
+                        name: comp.clone(),
+                    },
+                    deps.clone(),
+                ))
+            })
+        })
+        .collect();
+    let mut add_edge = |from: &Option<smol_str::SmolStr>, to: Option<&smol_str::SmolStr>| {
+        if let (Some(from), Some(to)) = (from, to)
+            && from != to
+            && let Some(deps) = module_dependencies.get_mut(from)
+            && !deps.contains(to)
+        {
+            deps.push(to.clone());
+        }
+    };
+    // ADR-0570: each module's source path, as logical paths, and the files
+    // on it that no compiled root holds.
+    let mut source_path_roots: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>> =
+        BTreeMap::new();
+    let mut source_path_files: FxHashSet<PathBuf> = FxHashSet::default();
+    let mut order = crate::layout::SourceOrder::default();
+    for (idx, module) in modules.iter().enumerate() {
+        // The source path is walked after every module's compiled roots, so
+        // a compiled file keeps its path and wins a name it shares with a
+        // source path file, and before the catch-all, which would compile
+        // what it finds.
+        if idx == catch_all_index {
+            for module in modules {
+                let (Some(id), Some(entries)) = (&module.id, &module.source_path) else {
+                    continue;
+                };
+                let mut logical = Vec::new();
+                for entry in entries {
+                    let canonical = std::fs::canonicalize(entry).unwrap_or_else(|_| entry.clone());
+                    logical.push(vlie_common::logical_path(&canonical));
+                    order.push_root(canonical.clone(), true, true, Vec::new());
+                    for (path, language) in walk_source_files(&canonical, &mut unread) {
+                        if language != FileLanguage::Java || !seen.insert(path.clone()) {
+                            continue;
+                        }
+                        let versions = TargetVersions {
+                            java_compiler: detected,
+                            ..module.versions
+                        };
+                        if versions != default_versions {
+                            path_versions.insert(path.clone(), versions);
+                        }
+                        path_modules.insert(path.clone(), id.clone());
+                        trusted.insert(path.clone());
+                        source_path_files.insert(path.clone());
+                        discovered.push((path, language));
+                    }
+                }
+                source_path_roots.insert(id.clone(), logical);
+            }
+        }
+        for root in &module.roots {
+            let canonical = root
+                .path
+                .canonicalize()
+                .unwrap_or_else(|_| root.path.clone());
+            order.push_root(
+                canonical.clone(),
+                idx < resolved.synced_root_count,
+                false,
+                root.excludes.clone(),
+            );
+            for (path, language) in walk_source_files(&canonical, &mut unread) {
+                // A file the build's compiler skips belongs to no module of
+                // this root, so a later one, the catch-all at the last, takes
+                // it as a file outside the default build (REQ-9760).
+                if !root.compiles(&canonical, &path) {
+                    continue;
+                }
+                let root_javac = root
+                    .compilation
+                    .as_deref()
+                    .and_then(|name| module.compilation_javac.get(name))
+                    .or(module.javac.as_ref());
+                let current_compilation = match (&module.id, &root.compilation) {
+                    (Some(id), Some(name)) => Some(vlie_salsa::CompilationId {
+                        module: id.clone(),
+                        name: name.clone(),
+                    }),
+                    _ => None,
+                };
+                if seen.contains(&path) {
+                    // ADR-0437: another compilation of the same module, or
+                    // another synced module sharing the same physical source
+                    // root, gets its own compilation view. Trailing convention
+                    // modules (`idx >= resolved.synced_root_count`) must not
+                    // mint views for files already claimed by a synced module.
+                    let cross_module_synced =
+                        idx < resolved.synced_root_count && trusted.contains(&path);
+                    let view = current_compilation.clone().filter(|c| {
+                        path_modules.get(&path) == Some(&c.module) || cross_module_synced
+                    });
+                    match view {
+                        Some(compilation) => {
+                            let new = path_compilations.get(&path) != Some(&compilation)
+                                && !views
+                                    .iter()
+                                    .any(|v| v.path == path && v.compilation == compilation);
+                            if new {
+                                let versions = root_target_versions(module, root, detected);
+                                let placement = root_module_placement(
+                                    module,
+                                    root,
+                                    root_javac,
+                                    &path,
+                                    workspace_root,
+                                );
+                                views.push(FileView {
+                                    path: path.clone(),
+                                    compilation,
+                                    versions: (versions != default_versions).then_some(versions),
+                                    placement,
+                                });
+                            }
+                        }
+                        None => {
+                            add_edge(&module.id, path_modules.get(&path));
+                            if let (Some(from), Some(to)) =
+                                (current_compilation, path_compilations.get(&path))
+                            {
+                                copy_edges.push((from, to.clone()));
+                            }
+                        }
+                    }
+                    continue;
+                }
+                // Identical files patched into two modules are two classes,
+                // so the placement `--patch-module` gives counts too, whether
+                // stated on the module or on this root's compilation.
+                let patched = module.java_module.clone().or_else(|| {
+                    root_javac
+                        .and_then(|javac| javac.patched_module(&path, workspace_root))
+                        .map(|name| vlie_project::JavaModulePlacement::Patch {
+                            name: name.to_string(),
+                        })
+                });
+                // A copy is the same work only where its names mean the same
+                // classes: a compilation that compiles against the keeper's
+                // compilation anyway (and whose own dependents also reach the
+                // keeper), as guava-gwt republishes `:guava`'s sources. A
+                // compilation that only shares a test-only edge or exposes the
+                // type to dependents that cannot reach the keeper keeps its
+                // copy.
+                if let Some(keeper) = earlier_copy_owner(
+                    &path,
+                    patched.as_ref(),
+                    &mut by_content,
+                    &current_compilation,
+                ) && shares_copy(
+                    &stated_compilation_edges,
+                    &current_compilation,
+                    keeper.compilation.as_ref(),
+                ) {
+                    let owner = keeper.compilation;
+                    let owner_module = owner.as_ref().map(|c| &c.module);
+                    add_edge(&module.id, owner_module);
+                    if let (Some(from), Some(to)) = (current_compilation, owner) {
+                        copy_edges.push((from, to));
+                    }
+                    copy_keepers.insert(keeper.path);
+                    continue;
+                }
+                seen.insert(path.clone());
+                // Only a module that actually detected a version (REQ-3311)
+                // becomes a per-file override. `module.versions` defaults to
+                // `TargetVersions::default()` when nothing was detected — a
+                // module with no declared `sourceCompatibility`, or the
+                // catch-all — and `LanguageVersions::resolve` prefers an
+                // override to the default, so recording one unconditionally
+                // for every file made the `.vlie.toml` `[project]` default
+                // `apply_language_versions` sets afterward unreachable.
+                let versions = root_target_versions(module, root, detected);
+                if versions != default_versions {
+                    path_versions.insert(path.clone(), versions);
+                }
+                if let Some(id) = &module.id {
+                    path_modules.insert(path.clone(), id.clone());
+                    if let Some(compilation) = current_compilation {
+                        path_compilations.insert(path.clone(), compilation);
+                    }
+                }
+                if let Some(placement) =
+                    root_module_placement(module, root, root_javac, &path, workspace_root)
+                {
+                    path_placements.insert(path.clone(), placement);
+                }
+                if idx == catch_all_index {
+                    catch_all_only.insert(path.clone());
+                }
+                if idx < resolved.synced_root_count {
+                    trusted.insert(path.clone());
+                }
+                discovered.push((path, language));
+            }
+        }
+    }
+
+    for (from, to) in copy_edges {
+        if from.module == to.module {
+            continue;
+        }
+        if let Some(compilation) = resolved
+            .modules
+            .iter_mut()
+            .find(|m| m.id.as_ref() == Some(&from.module))
+            .and_then(|m| m.compilations.get_mut(&from.name))
+            && !compilation.depends_on.contains(&to)
+        {
+            compilation.depends_on.push(to);
+        }
+    }
+
+    let layout = SourceLayout::new(
+        &resolved.modules,
+        &layout::ScanContext {
+            workspace_root,
+            detected,
+            default_versions,
+            synced_root_count: resolved.synced_root_count,
+        },
+        order,
+    );
+    // Reading is the scan's costliest part, so it reads only what indexing
+    // keeps: a path the build names as source, or one no exclusion covers,
+    // within the size limit, since no larger file is interned (REQ-1089).
+    let files = discovered
+        .into_iter()
+        .filter(|(path, _)| reader.admits(path, trusted.contains(path)) && reader.fits(path))
+        .collect();
+    let trusted_roots = resolved
+        .modules
+        .iter()
+        .take(resolved.synced_root_count)
+        .flat_map(|m| m.roots.iter().map(|r| r.path.clone()))
+        .chain(
+            resolved
+                .modules
+                .iter()
+                .flat_map(|m| m.source_path.iter().flatten().cloned()),
+        )
+        .collect();
+    DiscoveredWorkspace {
+        scan: WorkspaceScan {
+            synced: resolved.synced_root_count > 0,
+            modules: resolved.modules,
+            source_roots,
+            discovered: Vec::new(),
+            views,
+            path_versions,
+            default_versions,
+            path_modules,
+            path_compilations,
+            path_placements,
+            catch_all_only,
+            module_dependencies,
+            trusted,
+            trusted_roots,
+            encodings,
+            source_path_roots,
+            source_path_files,
+            captured: vlie_project::sync::capture::load_captured(workspace_root),
+            model_warning: resolved.model_warning,
+            layout,
+            copy_keepers,
+            unread,
+        },
+        files,
+    }
+}
+
+/// Fills the outside-diagnostics input from a sync's capture, merged with
+/// what earlier roots put there (ADR-0592). An entry whose file the
+/// workspace doesn't hold, or whose hash doesn't read, is dropped: the
+/// capture is the build's output, checked again where it enters.
+fn apply_captured<D: Db>(
+    db: &mut D,
+    vfs: &Vfs,
+    captured: vlie_project::sync::capture::CapturedModel,
+) {
+    let mut entries: Vec<vlie_salsa::ExternalDiagnostic> = db
+        .external_diagnostics()
+        .map(|e| e.entries(db).to_vec())
+        .unwrap_or_default();
+    let mut generated_classes: Vec<vlie_salsa::GeneratedClassFile> = db
+        .external_diagnostics()
+        .map(|e| e.generated_classes(db).to_vec())
+        .unwrap_or_default();
+    let provenance = smol_str::SmolStr::new(captured.synced_at.as_deref().unwrap_or("unknown"));
+    for compilation in captured.compilations {
+        let module = compilation.module.map(smol_str::SmolStr::from);
+        // ADR-0605: each class file a processor generated, read from the
+        // class output directory that holds it, keyed by its own content.
+        for class in &compilation.generated {
+            let class_path = format!("{}.class", class.name.replace('.', "/"));
+            let file = Path::new(&class.file);
+            let root = class
+                .name
+                .split('.')
+                .try_fold(file, |path, _| path.parent());
+            let Some(root) = root.filter(|root| root.join(&class_path) == file && file.is_file())
+            else {
+                continue;
+            };
+            generated_classes.push(vlie_salsa::GeneratedClassFile {
+                module: module.clone(),
+                name: smol_str::SmolStr::new(&class.name),
+                root: vlie_salsa::JarEntry::new(root.to_path_buf(), compute_file_hash(file)),
+                class_path: smol_str::SmolStr::new(class_path),
+            });
+        }
+        for d in compilation.diagnostics {
+            let position = match &d.file {
+                Some(file) => {
+                    let Some(file_id) = vfs.lookup(Path::new(file)) else {
+                        continue;
+                    };
+                    let Some(text_hash) = d
+                        .text_hash
+                        .as_deref()
+                        .and_then(vlie_common::ContentHash::from_hex)
+                    else {
+                        continue;
+                    };
+                    Some(vlie_salsa::ExternalPosition {
+                        file: file_id,
+                        line: d.line,
+                        column: d.column,
+                        offset_utf16: d.offset,
+                        text_hash,
+                    })
+                }
+                None => None,
+            };
+            entries.push(vlie_salsa::ExternalDiagnostic {
+                producer: if d.kotlinc {
+                    vlie_salsa::Producer::BuildKotlinc
+                } else {
+                    vlie_salsa::Producer::BuildJavac {
+                        processor: d.processor.map(smol_str::SmolStr::from),
+                    }
+                },
+                key: smol_str::SmolStr::new(&d.key),
+                error: d.kind == "ERROR",
+                position,
+                module: module.clone(),
+                message: smol_str::SmolStr::new(&d.message),
+                provenance: provenance.clone(),
+            });
+        }
+    }
+    let input = vlie_salsa::ExternalDiagnostics::new(db, entries.into(), generated_classes.into());
+    db.set_external_diagnostics(input);
+}
+
+/// Intern a scan's files into `vfs` and `db` and populate the Salsa
+/// [`Workspace`] input, merged with what earlier roots put there.
+pub fn apply_workspace_scan<D: Db>(
+    db: &mut D,
+    vfs: &mut Vfs,
+    scan: WorkspaceScan,
+) -> BootstrapReport {
+    let WorkspaceScan {
+        modules,
+        source_roots,
+        discovered,
+        views,
+        path_versions,
+        default_versions,
+        path_modules,
+        path_compilations,
+        path_placements,
+        catch_all_only,
+        module_dependencies,
+        synced,
+        trusted,
+        trusted_roots,
+        encodings,
+        source_path_roots,
+        source_path_files,
+        captured,
+        model_warning,
+        layout,
+        copy_keepers,
+        unread: _,
+    } = scan;
+    // A file read again later, for a change on disk or a closed editor
+    // buffer, decodes as the scan read it (REQ-8268), and one that arrives
+    // under a root the build names as source passes the exclusions as the
+    // scan's files did.
+    vfs.set_source_encodings(encodings);
+    vfs.set_trusted_roots(trusted_roots);
+    let mut file_ids: Vec<FileId> = Vec::with_capacity(discovered.len());
+    for (path, language, read) in discovered {
+        let read = match read {
+            // REQ-1089: a file that grew past the size limit since the walk
+            // is never interned.
+            Ok(vlie_vfs::DiskRead::TooLarge) => continue,
+            Ok(read) => read,
+            Err(e) => {
+                tracing::warn!(
+                    path = %path.display(),
+                    error = %e,
+                    "skipped a file workspace bootstrap couldn't read"
+                );
+                continue;
+            }
+        };
+        let file_id = vfs.intern_file(path, language);
+        vfs.install(file_id, read);
+        intern_into_db(db, vfs, file_id);
+        file_ids.push(file_id);
+    }
+
+    // ADR-0437: one view of a shared file for each further compilation that
+    // compiles it, so every query keyed by the view answers for that
+    // compilation.
+    let interned: FxHashSet<FileId> = file_ids.iter().copied().collect();
+    let mut view_compilations: Vec<(FileId, vlie_salsa::CompilationId)> = Vec::new();
+    let mut view_versions: Vec<(FileId, Option<TargetVersions>)> = Vec::new();
+    let mut view_placements: Vec<(FileId, Option<vlie_salsa::ModulePlacement>)> = Vec::new();
+    for file_view in views {
+        let Some(file) = vfs
+            .lookup(&file_view.path)
+            .filter(|file| interned.contains(file))
+        else {
+            continue;
+        };
+        let view = vfs.add_view(file);
+        if intern_into_db(db, vfs, view) {
+            file_ids.push(view);
+            view_compilations.push((view, file_view.compilation));
+            view_versions.push((view, file_view.versions));
+            view_placements.push((view, file_view.placement));
+        }
+    }
+
+    let existing = db
+        .workspace()
+        .map(|w| w.files(db).to_vec())
+        .unwrap_or_default();
+    // Deduplicate keeping first-seen order: when two files declare the same
+    // type, the earlier one wins, so the order must not change between runs.
+    let mut listed = FxHashSet::default();
+    let all_files: Arc<[FileId]> = existing
+        .into_iter()
+        .chain(file_ids.iter().copied())
+        .filter(|&id| listed.insert(id))
+        .collect();
+    let mut keepers: BTreeSet<FileId> = db
+        .workspace()
+        .map(|w| w.copy_keepers(db).clone())
+        .unwrap_or_default();
+    keepers.extend(copy_keepers.iter().filter_map(|path| vfs.lookup(path)));
+    let workspace = Workspace::builder(all_files).copy_keepers(keepers).new(db);
+    db.set_workspace(workspace);
+
+    let mut overrides: BTreeMap<FileId, TargetVersions> = db
+        .language_versions()
+        .map(|lv| lv.overrides(db).clone())
+        .unwrap_or_default();
+    for &file_id in &file_ids {
+        let canonical = vfs.file_path(file_id);
+        if let Some(&versions) = path_versions.get(canonical) {
+            overrides.insert(file_id, versions);
+        }
+    }
+    for (view, versions) in view_versions {
+        match versions {
+            Some(v) => {
+                overrides.insert(view, v);
+            }
+            None => {
+                overrides.remove(&view);
+            }
+        }
+    }
+    let language_versions = LanguageVersions::new(db, overrides, default_versions);
+    db.set_language_versions(language_versions);
+
+    // Which module each file belongs to — the grouping a *compilation* is, as
+    // opposed to the whole workspace. A check that asks "is this the same
+    // compilation?" (J05001 duplicate class, K14036 sealed inheritance) can
+    // only answer it from here; before this, the input existed but production
+    // never filled it, so two Maven modules that each carry a copy of the same
+    // test utility read as one illegal double declaration.
+    // Resolve each walked path *through the VFS* rather than comparing it to
+    // `vfs.file_path`: `intern_file` stores the canonicalized path, while
+    // `path_modules` is keyed by the raw path the walk produced. Matching the
+    // two directly silently produced an empty map on every real workspace —
+    // and an empty map means every consumer sees "unknown module", which they
+    // are all required to treat as "never fires". J05001 (duplicate class) and
+    // K14036 (sealed inheritance), the checks this input exists for, were
+    // therefore inert in production.
+    // Merged into the existing map, as the version overrides above are, so a
+    // second workspace root adds its modules instead of dropping the first's.
+    let mut assignments: BTreeMap<FileId, smol_str::SmolStr> = db
+        .module_assignments()
+        .map(|ma| ma.by_file(db).clone())
+        .unwrap_or_default();
+    for (path, id) in &path_modules {
+        if let Some(file_id) = vfs.lookup(path) {
+            assignments.insert(file_id, id.clone());
+        }
+    }
+    for (view, compilation) in &view_compilations {
+        assignments.insert(*view, compilation.module.clone());
+    }
+    let mut declared_modules: BTreeMap<smol_str::SmolStr, smol_str::SmolStr> = db
+        .module_assignments()
+        .map(|ma| ma.declared_modules(db).clone())
+        .unwrap_or_default();
+    for module in &modules {
+        if let (Some(id), Some(name)) = (&module.id, &module.declared_java_module) {
+            declared_modules.insert(id.clone(), name.clone());
+        }
+    }
+    // Merged as the files are: another root's modules keep their edges, and
+    // this scan's modules take the edges it states.
+    let mut dependencies: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>> = db
+        .module_assignments()
+        .map(|ma| ma.dependencies(db).clone())
+        .unwrap_or_default();
+    dependencies.extend(module_dependencies);
+    let mut generated = db
+        .module_assignments()
+        .map(|ma| ma.generated_roots(db).clone())
+        .unwrap_or_default();
+    for root in modules
+        .iter()
+        .flat_map(|m| &m.roots)
+        .filter(|r| r.generated)
+    {
+        let path = root
+            .path
+            .canonicalize()
+            .unwrap_or_else(|_| root.path.clone());
+        generated.insert(vlie_common::logical_path(&path));
+    }
+    let module_assignments = vlie_salsa::ModuleAssignments::new(db, assignments, dependencies);
+    if !generated.is_empty() {
+        module_assignments.set_generated_roots(db).to(generated);
+    }
+    if !declared_modules.is_empty() {
+        module_assignments
+            .set_declared_modules(db)
+            .to(declared_modules);
+    }
+    db.set_module_assignments(module_assignments);
+
+    // ADR-0437: the compilation each file belongs to, merged into the
+    // existing input as the module assignments are.
+    let (mut by_file, mut compilations, mut tests, mut jar_releases) = db
+        .file_compilations()
+        .map(|fc| {
+            (
+                fc.by_file(db).clone(),
+                fc.compilations(db).clone(),
+                fc.tests(db).clone(),
+                fc.jar_releases(db).clone(),
+            )
+        })
+        .unwrap_or_default();
+    for (path, id) in &path_compilations {
+        if let Some(file_id) = vfs.lookup(path) {
+            by_file.insert(file_id, id.clone());
+        }
+    }
+    by_file.extend(view_compilations);
+    // ADR-0535: each build module's javac options, merged into the existing
+    // input as the module assignments are.
+    let (
+        mut options,
+        mut compilation_options,
+        mut descriptors,
+        mut unpinned_modules,
+        mut unpinned_compilations,
+    ) = db
+        .compiler_options()
+        .map(|o| {
+            (
+                o.by_module(db).clone(),
+                o.by_compilation(db).clone(),
+                o.descriptors(db).clone(),
+                o.unpinned_modules(db).clone(),
+                o.unpinned_compilations(db).clone(),
+            )
+        })
+        .unwrap_or_default();
+    for module in &modules {
+        if let (Some(id), Some(javac)) = (&module.id, &module.javac) {
+            options.insert(id.clone(), Arc::clone(javac));
+        }
+        if let Some(id) = &module.id {
+            compilation_options.retain(|c: &vlie_salsa::CompilationId, _| &c.module != id);
+            unpinned_modules.remove(id);
+            if module.unpinned_module {
+                unpinned_modules.insert(id.clone());
+            }
+            for (name, compilation) in &module.compilations {
+                let key = vlie_salsa::CompilationId {
+                    module: id.clone(),
+                    name: name.clone(),
+                };
+                if module.unpinned.contains(name) {
+                    unpinned_compilations.insert(key.clone());
+                } else {
+                    unpinned_compilations.remove(&key);
+                }
+                if let Some(&release) = module.jar_releases.get(name) {
+                    jar_releases.insert(key.clone(), release);
+                }
+                if module.tests.contains(name) {
+                    tests.insert(key.clone());
+                } else {
+                    tests.remove(&key);
+                }
+                compilations.insert(key, compilation.clone());
+            }
+            for (name, javac) in &module.compilation_javac {
+                let compilation = vlie_salsa::CompilationId {
+                    module: id.clone(),
+                    name: name.clone(),
+                };
+                compilation_options.insert(compilation, Arc::clone(javac));
+            }
+        }
+        if let (Some(id), Some(descriptor)) = (&module.id, &module.descriptor) {
+            descriptors.insert(id.clone(), descriptor.clone());
+        }
+    }
+    let processor_archives =
+        processor_archives(options.values().chain(compilation_options.values()));
+    let compiler_options = vlie_salsa::CompilerOptions::builder(
+        options,
+        compilation_options,
+        Arc::default(),
+        descriptors,
+        processor_archives,
+    )
+    .unpinned_compilations(unpinned_compilations)
+    .unpinned_modules(unpinned_modules)
+    .new(db);
+    db.set_compiler_options(compiler_options);
+    if let Some(captured) = captured {
+        apply_captured(db, vfs, captured);
+    }
+    let file_compilations = vlie_salsa::FileCompilations::builder(by_file, compilations)
+        .tests(tests)
+        .jar_releases(jar_releases)
+        .new(db);
+    db.set_file_compilations(file_compilations);
+
+    // Merged into the existing inputs below as the module assignments are,
+    // with this scan's own files decided again: a re-index after a sync that
+    // newly claims a file no longer counts it catch-all only or unbuilt.
+    let scanned: FxHashSet<FileId> = file_ids.iter().copied().collect();
+    let mut incomplete: BTreeSet<FileId> = db
+        .classpath_completeness()
+        .map(|cc| cc.incomplete(db).clone())
+        .unwrap_or_default();
+    incomplete.retain(|id| !scanned.contains(id));
+    for &file_id in &file_ids {
+        let canonical = vfs.file_path(file_id);
+        if catch_all_only.contains(canonical) {
+            incomplete.insert(file_id);
+        }
+    }
+    let classpath_completeness = ClasspathCompleteness::new(db, incomplete);
+    db.set_classpath_completeness(classpath_completeness);
+    // REQ-9760: with a synced model, a file no synced module claims is
+    // outside the default build, as one a convention module or the catch-all
+    // found under a module only an inactive profile lists. Merged into the
+    // existing input, so a second root keeps the first's unbuilt files, and
+    // this scan's files are decided again, so a file a new sync claims is
+    // built.
+    let mut unbuilt: BTreeSet<FileId> = db
+        .default_build()
+        .map(|build| build.unbuilt(db).clone())
+        .unwrap_or_default();
+    unbuilt.retain(|id| !scanned.contains(id));
+    if synced {
+        unbuilt.extend(
+            file_ids
+                .iter()
+                .copied()
+                .filter(|&id| !trusted.contains(vfs.file_path(id))),
+        );
+    }
+    let default_build = vlie_salsa::DefaultBuild::new(db, unbuilt);
+    db.set_default_build(default_build);
+
+    // Where the module system places each file of a module the project
+    // model compiles with a module source path or a patch, merged into the
+    // existing input as the module assignments are.
+    let mut placements: BTreeMap<FileId, vlie_salsa::ModulePlacement> = db
+        .module_placements()
+        .map(|p| p.by_file(db).clone())
+        .unwrap_or_default();
+    for (path, placement) in path_placements {
+        if let Some(file_id) = vfs.lookup(&path) {
+            placements.insert(file_id, placement);
+        }
+    }
+    for (view, placement) in view_placements {
+        match placement {
+            Some(p) => {
+                placements.insert(view, p);
+            }
+            None => {
+                placements.remove(&view);
+            }
+        }
+    }
+    let module_placements = vlie_salsa::ModulePlacements::new(db, placements);
+    db.set_module_placements(module_placements);
+
+    // ADR-0570: each module's source path and the files read from it alone,
+    // merged into the existing input as the placements are, with this
+    // scan's own files decided again.
+    let (mut by_module, default_entries, mut on_source_path) = db
+        .source_paths()
+        .map(|p| {
+            (
+                p.by_module(db).clone(),
+                p.default(db).clone(),
+                p.files(db).clone(),
+            )
+        })
+        .unwrap_or_default();
+    by_module.extend(source_path_roots);
+    on_source_path.retain(|id| !scanned.contains(id));
+    on_source_path.extend(
+        source_path_files
+            .iter()
+            .filter_map(|path| vfs.lookup(path))
+            .filter(|id| scanned.contains(id)),
+    );
+    let source_paths = vlie_salsa::SourcePaths::new(db, by_module, default_entries, on_source_path);
+    db.set_source_paths(source_paths);
+
+    db.set_availability(vlie_salsa::AvailabilityLevel::FullyParsed);
+
+    BootstrapReport {
+        source_roots,
+        files_indexed: file_ids,
+        model_warning,
+        layout,
+    }
+}
+
+/// Detect the JDK and Kotlin stdlib, and load project dependency JARs, then
+/// register them as the Salsa [`ClasspathInput`] so that `workspace_type_index`
+/// can include bytecode types.
+///
+/// Safe to call even when no JDK/stdlib is found (classpath will contain only dep
+/// JARs) or when `.vlie/project.json` is absent (classpath will contain only the
+/// JDK/stdlib). Sets availability to [`vlie_salsa::AvailabilityLevel::FullSemantic`],
+/// and returns each warning the scan raised: a toolchain JDK whose platform it
+/// couldn't read (REQ-9471), or a dependency archive it couldn't resolve.
+#[must_use = "report every ClasspathWarning where the user reads warnings (REQ-8661)"]
+pub fn bootstrap_classpath<D: Db>(db: &mut D, workspace_root: &Path) -> Vec<ClasspathWarning> {
+    bootstrap_classpath_roots(db, std::slice::from_ref(&workspace_root.to_path_buf()))
+}
+
+/// [`bootstrap_classpath`] for a workspace of several roots: one classpath
+/// holding the JDK, the Kotlin stdlib and every root's dependency JARs,
+/// each JAR once, in root order.
+///
+/// The classpath is one input for the whole database, so indexing roots one
+/// at a time would leave only the last root's dependencies on it.
+#[must_use = "report every ClasspathWarning where the user reads warnings (REQ-8661)"]
+pub fn bootstrap_classpath_roots<D: Db>(
+    db: &mut D,
+    workspace_roots: &[PathBuf],
+) -> Vec<ClasspathWarning> {
+    apply_classpath(db, scan_classpath(workspace_roots))
+}
+
+/// The classpath scanning the workspace roots found, each archive hashed,
+/// before it becomes the database's input. Hashing every archive is the
+/// costly part, so the language server scans on a background job
+/// (ADR-0457).
+#[must_use = "pass to apply_classpath and report every ClasspathWarning (REQ-8661)"]
+pub struct ClasspathScan(Vec<JarEntry>, Vec<ClasspathWarning>);
+
+impl ClasspathScan {
+    /// The scan of `jars`, with the library caches brought in line with
+    /// them: the shared cache records the content each path holds and drops
+    /// replaced content no path holds any more, and each root's project
+    /// cache keeps only the scanned content (REQ-1155). This waits for the
+    /// caches' cross-process write lock, so it runs where the scan runs,
+    /// never on a thread that answers requests (REQ-6049).
+    fn reconciled(
+        jars: Vec<JarEntry>,
+        warnings: Vec<ClasspathWarning>,
+        workspace_roots: &[PathBuf],
+    ) -> Self {
+        if let Err(error) = vlie_stubs::record_archives(&vlie_stubs::default_cache_dir(None), &jars)
+        {
+            tracing::warn!(%error, "shared classpath cache unavailable");
+        }
+        let valid: Vec<_> = jars.iter().map(|j| j.hash).collect();
+        for root in workspace_roots {
+            if let Err(error) = vlie_stubs::invalidate_stale_cache(
+                &vlie_stubs::default_cache_dir(Some(root)),
+                &valid,
+            ) {
+                tracing::warn!(%error, "project classpath cache unavailable");
+            }
+        }
+        Self(jars, warnings)
+    }
+}
+
+/// Set the scanned classpath as the one [`ClasspathInput`], and return each
+/// warning the scan raised, for the caller to report where its user reads
+/// warnings.
+#[must_use = "report every ClasspathWarning where the user reads warnings (REQ-8661)"]
+pub fn apply_classpath<D: Db>(db: &mut D, scan: ClasspathScan) -> Vec<ClasspathWarning> {
+    let jars_arc: Arc<[JarEntry]> = Arc::from(scan.0);
+    let classpath = ClasspathInput::new(db, jars_arc);
+    db.set_classpath(classpath);
+    db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+    scan.1
+}
+
+/// Find the JDK view, the Kotlin stdlib and every root's dependency
+/// archives, and hash each, touching no database.
+pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
+    // The library cache opens here, outside every query, so the queries
+    // reading the classpath's stubs and indexes read it from their first
+    // call and never open the store themselves (REQ-3114).
+    vlie_stubs::open_stub_cache();
+    let mut jars: Vec<JarEntry> = Vec::new();
+    let mut warnings: Vec<ClasspathWarning> = Vec::new();
+    let mut seen_toolchains: FxHashSet<PathBuf> = FxHashSet::default();
+    let mut seen_unresolved: FxHashSet<vlie_project::UnresolvedArchive> = FxHashSet::default();
+    // A model that doesn't load gives no classpath; `synced_model` warns of
+    // it once, as the load falls back to convention detection.
+    let configs: Vec<(&PathBuf, vlie_project::ProjectConfig)> = workspace_roots
+        .iter()
+        .filter_map(|root| Some((root, vlie_project::load_project_config(root).ok()??)))
+        .collect();
+    // The classpath is one input, so it holds one JDK view: the release of
+    // the first root that has a project model.
+    let release = configs
+        .first()
+        .and_then(|(_, config)| jdk_view_release(config));
+
+    // JDK: its `ct.sym` view at the release every Java module compiles with,
+    // as `javac --release` reads it, else the runtime image (jimage or rt.jar).
+    if let Some((path, view_release)) = platform_view(release) {
+        let companions = vlie_stubs::jdk_boot_companion_jars(&path);
+        let hash = compute_file_hash(&path);
+        jars.push(match view_release {
+            Some(release) => JarEntry::at_release(path, hash, release),
+            None => JarEntry::new(path, hash),
+        });
+        for companion in companions {
+            push_jdk_companion(&mut jars, companion);
+        }
+    }
+    // `ct.sym` at each other release a compilation's `--release` names, and
+    // the runtime image of each other JDK a compilation's toolchain compiles
+    // against, each of which only its compilations read (REQ-9985,
+    // ADR-0571, ADR-0645).
+    let host = detected_compiler();
+    let mut releases: FxHashMap<PathBuf, BTreeSet<u16>> = FxHashMap::default();
+    let mut patches = Vec::new();
+    for (root, config) in &configs {
+        for module in &config.modules {
+            let module_dir = root.join(module.path.as_deref().unwrap_or(""));
+            let module_archives = module.module_archives(config);
+            for compilation in module.effective_compilations() {
+                let comp_args = compilation
+                    .java_compiler_args
+                    .as_ref()
+                    .or(module.compiler.as_ref().map(|c| &c.java_compiler_args));
+                let options = comp_args
+                    .map(|args| vlie_salsa::JavacOptions::parse(args))
+                    .unwrap_or_default();
+                let preview = options.enable_preview;
+                let view = jar_release(module, &compilation, host);
+                for path in module
+                    .compilation_archives(config, &compilation)
+                    .into_iter()
+                    .chain(module_path_archives(&module_archives, &options.module_path))
+                {
+                    releases.entry(path).or_default().insert(view);
+                }
+                for patch in patch_archives(&options, &module_dir) {
+                    releases.entry(patch.path.clone()).or_default().insert(view);
+                    patches.push(patch.path);
+                }
+                if let Some(release) = module.release_of(&compilation) {
+                    let preview_on_toolchain = preview
+                        && compilation
+                            .java_home
+                            .as_deref()
+                            .and_then(toolchain_compiler)
+                            .is_some_and(|v| v.0 == release);
+                    if !preview_on_toolchain
+                        && let Some(view) =
+                            release_ct_sym(release.into(), compilation.java_home.as_deref())
+                        && !jars
+                            .iter()
+                            .any(|jar| jar.path == view && jar.release == Some(u16::from(release)))
+                    {
+                        let hash = jars
+                            .iter()
+                            .find(|jar| jar.path == view)
+                            .map_or_else(|| compute_file_hash(&view), |jar| jar.hash);
+                        jars.push(JarEntry::at_release(view, hash, release.into()));
+                    }
+                }
+                let Some(home) = module
+                    .platform_home(&compilation)
+                    .or(compilation.java_home.as_deref())
+                else {
+                    continue;
+                };
+                let (platform, unreadable) =
+                    toolchain_platform(Path::new(home), module.source_of(&compilation));
+                if let Some(warning) = unreadable
+                    && seen_toolchains.insert(warning.home.clone())
+                {
+                    warnings.push(ClasspathWarning::UnreadableToolchain(warning));
+                }
+                let Some(platform) = platform else {
+                    continue;
+                };
+                let companions = vlie_stubs::jdk_boot_companion_jars(&platform.path);
+                if !jars
+                    .iter()
+                    .any(|jar| jar.path == platform.path && jar.release == platform.release)
+                {
+                    let hash = jars
+                        .iter()
+                        .find(|jar| jar.path == platform.path)
+                        .map_or_else(|| compute_file_hash(&platform.path), |jar| jar.hash);
+                    jars.push(match platform.release {
+                        Some(release) => JarEntry::at_release(platform.path, hash, release),
+                        None => JarEntry::new(platform.path, hash),
+                    });
+                }
+                for companion in companions {
+                    push_jdk_companion(&mut jars, companion);
+                }
+            }
+        }
+    }
+
+    // One pool entry per physical dependency, except for JEP 238 archives
+    // whose class entries depend on the referencing compilation's release.
+    let mut listed: FxHashSet<PathBuf> = jars.iter().map(|jar| jar.path.clone()).collect();
+    let mut add_archive = |path: PathBuf, hash, sources: Option<PathBuf>| {
+        if vlie_stubs::is_multi_release_jar(&path) {
+            let views = releases
+                .remove(&path)
+                .unwrap_or_else(|| BTreeSet::from([u16::from(host.0)]));
+            for release in views {
+                jars.push(
+                    JarEntry::at_release(path.clone(), hash, release).with_sources(sources.clone()),
+                );
+            }
+        } else {
+            jars.push(JarEntry::new(path, hash).with_sources(sources));
+        }
+    };
+    // The fallback Kotlin stdlib can itself be a multi-release dependency.
+    if let Some(path) = vlie_stubs::detect_kotlin_stdlib()
+        && listed.insert(path.clone())
+    {
+        let hash = compute_file_hash(&path);
+        add_archive(path, hash, None);
+    }
+    for (_, config) in &configs {
+        let resolved = vlie_project::resolve_classpath(config);
+        for unresolved in resolved.unresolved {
+            if !seen_unresolved.contains(&unresolved) {
+                seen_unresolved.insert(unresolved.clone());
+                warnings.push(ClasspathWarning::UnresolvedArchive(unresolved));
+            }
+        }
+        for jar in resolved.jars {
+            if listed.insert(jar.path.clone()) {
+                add_archive(jar.path, jar.hash, jar.source_path);
+            }
+        }
+    }
+    for patch in patches {
+        if listed.insert(patch.clone()) {
+            let hash = compute_file_hash(&patch);
+            add_archive(patch, hash, None);
+        }
+    }
+    ClasspathScan::reconciled(jars, warnings, workspace_roots)
+}
+
+/// The javac options `args` state for a compilation of the build module in
+/// `module_dir`, where the build runs javac, with each processor path entry
+/// read against it as javac's class loader reads a relative one, and the
+/// path elements javac doesn't find there.
+fn parse_javac(args: &[String], module_dir: &Path) -> vlie_salsa::JavacOptions {
+    let mut javac = vlie_salsa::JavacOptions::parse(args);
+    if let Some(entries) = javac.processor_path.as_mut() {
+        for entry in entries.iter_mut() {
+            *entry = module_dir.join(&*entry);
+        }
+    }
+    javac.find_missing_path_elements(module_dir);
+    javac
+}
+
+/// The fingerprinted archives every processor path of `options` names, each
+/// once, leaving out an entry that doesn't exist.
+fn processor_archives<'a>(
+    options: impl IntoIterator<Item = &'a Arc<vlie_salsa::JavacOptions>>,
+) -> Arc<[vlie_salsa::JarEntry]> {
+    let mut seen = FxHashSet::default();
+    options
+        .into_iter()
+        .flat_map(|javac| javac.processor_path.iter().flatten())
+        .filter(|path| path.exists() && seen.insert(path.to_path_buf()))
+        .map(|path| vlie_salsa::JarEntry::new(path.clone(), compute_file_hash(path)))
+        .collect()
+}
+
+/// `javac` with the `--system` the compilations on `platforms` compile with
+/// when each reads the platform of a toolchain JDK other than the workspace's
+/// (REQ-9985): Java 25's javac compiles against another JDK's modules only
+/// through `--system`, as the conformance oracle runs such a build
+/// (REQ-7063), so `Arguments.validate` gives no `source.no.system.modules.path`
+/// for it. Options that name a `--system` of their own keep it.
+fn toolchain_system<'a>(
+    mut javac: vlie_salsa::JavacOptions,
+    platforms: impl IntoIterator<Item = Option<&'a vlie_salsa::PlatformArchive>>,
+    workspace_platform: Option<&vlie_salsa::PlatformArchive>,
+) -> vlie_salsa::JavacOptions {
+    if javac.system.is_some() {
+        return javac;
+    }
+    let mut platforms = platforms.into_iter();
+    let Some(Some(first)) = platforms.next() else {
+        return javac;
+    };
+    // `ct.sym` at a release is `--release`'s view, never a `--system`.
+    if first.release.is_none()
+        && Some(first) != workspace_platform
+        && platforms.all(|p| p == Some(first))
+    {
+        javac.system = Some(smol_str::SmolStr::new(first.path.to_string_lossy()));
+    }
+    javac
+}
+
+/// The `ct.sym` serving `--release` at `release`: the detected JDK's first so
+/// every compilation at the same release shares one archive, or the toolchain
+/// JDK's own `ct.sym` when the detected JDK does not hold `release` (for
+/// example `--release 26` on a JDK 27 toolchain).
+fn release_ct_sym(release: u16, java_home: Option<&str>) -> Option<PathBuf> {
+    if let Some((view, Some(_))) = platform_view(Some(release)) {
+        return Some(view);
+    }
+    let home = Path::new(java_home?);
+    let image = vlie_stubs::jdk_at(home).path()?.to_path_buf();
+    vlie_stubs::jdk_release_view(&image, release)
+}
+
+/// The workspace's JDK view: the detected JDK's `ct.sym` at `release`, as
+/// `javac --release` reads it, with that release, or else its runtime image
+/// (jimage or rt.jar).
+fn platform_view(release: Option<u16>) -> Option<(PathBuf, Option<u16>)> {
+    let jdk = vlie_stubs::detect_jdk();
+    let image = jdk.path()?;
+    let view = release
+        .and_then(|release| Some((vlie_stubs::jdk_release_view(image, release)?, Some(release))));
+    Some(view.unwrap_or_else(|| (image.to_path_buf(), None)))
+}
+
+/// Why the classpath a scan found falls short of the one the project model
+/// names, each for the caller to report: the CLI on stderr, the language
+/// server in its client's log.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ClasspathWarning {
+    /// A toolchain JDK whose platform can't be read, so its compilations
+    /// read the detected JDK's (REQ-9471).
+    UnreadableToolchain(UnreadableToolchain),
+    /// A dependency archive the model names that isn't on the classpath.
+    UnresolvedArchive(vlie_project::UnresolvedArchive),
+}
+
+impl std::fmt::Display for ClasspathWarning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnreadableToolchain(toolchain) => toolchain.fmt(f),
+            Self::UnresolvedArchive(archive) => archive.fmt(f),
+        }
+    }
+}
+
+/// A toolchain JDK whose platform Vlie can't read, so the compilations on
+/// it read the detected JDK's instead (REQ-9471).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct UnreadableToolchain {
+    /// The JDK's home, as the project model names it.
+    pub home: PathBuf,
+    /// Why its platform can't be read, with each cause.
+    pub reason: String,
+}
+
+impl std::fmt::Display for UnreadableToolchain {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the toolchain JDK at {} can't be read ({}), so its compilations read the detected JDK's platform",
+            self.home.display(),
+            self.reason
+        )
+    }
+}
+
+/// The platform a compilation on the toolchain JDK at `home` reads,
+/// compiling at `level`, or `None` where the workspace's view serves it,
+/// and the warning to report where the JDK's own platform can't be read.
+///
+/// The JDK's runtime image serves where its feature version differs from
+/// the detected JDK's: one of the same version serves the same API, so the
+/// workspace's view stands in for it and its classes are read once
+/// (REQ-9985). Where the image can't be read, the detected JDK's view at
+/// `level` serves, as `platform_view` gives it (REQ-9471).
+fn toolchain_platform(
+    home: &Path,
+    level: Option<u8>,
+) -> (
+    Option<vlie_salsa::PlatformArchive>,
+    Option<UnreadableToolchain>,
+) {
+    let Some(path) = toolchain_image(home) else {
+        return (None, None);
+    };
+    let source = vlie_stubs::jdk_at(home);
+    match vlie_stubs::check_jdk_readable(&source) {
+        Ok(()) => (
+            Some(vlie_salsa::PlatformArchive {
+                path,
+                release: None,
+            }),
+            None,
+        ),
+        Err(error) => {
+            let chain: Vec<String> =
+                std::iter::successors(Some(&error as &dyn std::error::Error), |e| e.source())
+                    .map(ToString::to_string)
+                    .collect();
+            let reason = chain.join(": ");
+            let fallback_release = level.map(u16::from).or_else(|| {
+                vlie_common::jdk_feature_version(home).and_then(|v| u16::try_from(v).ok())
+            });
+            let fallback = platform_view(fallback_release)
+                .map(|(path, release)| vlie_salsa::PlatformArchive { path, release });
+            let warning = UnreadableToolchain {
+                home: home.to_path_buf(),
+                reason,
+            };
+            (fallback, Some(warning))
+        }
+    }
+}
+
+/// The runtime image of the JDK at `home`, where its feature version
+/// differs from the detected JDK's.
+fn toolchain_image(home: &Path) -> Option<PathBuf> {
+    let feature = vlie_common::jdk_feature_version(home)?;
+    if detected_feature() == Some(feature) {
+        return None;
+    }
+    vlie_stubs::jdk_at(home).path().map(Path::to_path_buf)
+}
+
+/// The feature version of the JDK Vlie detects, read from its home's
+/// `release` file.
+fn detected_feature() -> Option<u32> {
+    let detected = vlie_stubs::detect_jdk();
+    let home = detected
+        .path()?
+        .ancestors()
+        .find(|dir| dir.join("release").is_file())?;
+    vlie_common::jdk_feature_version(home)
+}
+
+/// The JDK whose javac compiles a file no toolchain claims: the detected
+/// one, or the reference javac's release where none is found (REQ-9472).
+fn detected_compiler() -> vlie_common::JavaVersion {
+    detected_feature()
+        .and_then(|feature| u8::try_from(feature).ok())
+        .map_or(vlie_common::JavaVersion::LATEST, vlie_common::JavaVersion)
+}
+
+/// The feature version of the toolchain JDK at `home`, whose javac decides
+/// which class-file versions its compilations read (REQ-9472).
+fn toolchain_compiler(home: &str) -> Option<vlie_common::JavaVersion> {
+    vlie_common::jdk_feature_version(Path::new(home))
+        .and_then(|feature| u8::try_from(feature).ok())
+        .map(vlie_common::JavaVersion)
+}
+
+/// Add `companion`, a boot JAR beside a JDK 8 `rt.jar`, to `jars` as
+/// platform classes, or mark it so where a dependency already listed it.
+fn push_jdk_companion(jars: &mut Vec<JarEntry>, companion: PathBuf) {
+    match jars.iter_mut().find(|jar| jar.path == companion) {
+        Some(jar) => jar.jdk_platform = true,
+        None => {
+            let hash = compute_file_hash(&companion);
+            jars.push(JarEntry::jdk_companion(companion, hash));
+        }
+    }
+}
+
+fn compute_file_hash(path: &Path) -> [u8; 16] {
+    vlie_project::compute_jar_hash(path).unwrap_or([0u8; 16])
+}
+
+/// The workspace's default JDK platform release, or `None` for the
+/// runtime image. Dependency JARs use each compilation's own release.
+///
+/// It is the platform of a file no compilation holds, and of a compilation
+/// with no `--release` and no toolchain of its own; a compilation with a
+/// `--release` reads `ct.sym` at it (ADR-0645). A module compiling with
+/// `-source` alone reads the running JDK's whole image, private members and
+/// newer classes included, so any such module keeps the image. Otherwise the
+/// highest release wins, so no module loses a class its own release has.
+fn jdk_view_release(config: &vlie_project::ProjectConfig) -> Option<u16> {
+    let mut release = None;
+    for module in &config.modules {
+        let has_java = module
+            .source_roots
+            .iter()
+            .any(|r| r.language.as_deref() == Some("java"));
+        if !has_java {
+            continue;
+        }
+        let module_release = module.compiler.as_ref()?.java_release?;
+        release = release.max(Some(u16::from(module_release)));
+    }
+    release
+}
+
+/// JEP 238 follows --release or the compiler JDK, independent of -source.
+fn jar_release(
+    module: &vlie_project::ModuleConfig,
+    compilation: &vlie_project::CompilationConfig,
+    host: vlie_common::JavaVersion,
+) -> u16 {
+    u16::from(module.release_of(compilation).unwrap_or_else(|| {
+        compilation
+            .java_home
+            .as_deref()
+            .and_then(toolchain_compiler)
+            .unwrap_or(host)
+            .0
+    }))
+}
+
+/// Creates the `SourceFile` Salsa input of a `vfs` file whose content the
+/// VFS already holds: a scanned file's, installed from its read, or a
+/// view's, which shares its file's. Nothing here reads the disk, so the
+/// language server applies a scan on its main loop without blocking on I/O.
+fn intern_into_db<D: Db>(db: &mut D, vfs: &mut Vfs, file_id: FileId) -> bool {
+    let content = vfs.content(file_id);
+    let hash = vfs.content_hash(file_id);
+    let hash = if hash == ContentHash::UNKNOWN {
+        ContentHash::of(&content)
+    } else {
+        hash
+    };
+    let language = map_language(vfs.language(file_id));
+    let path = vlie_common::logical_path(vfs.file_path(file_id));
+    // A saved file's text is held at MEDIUM, and an editor's text, which a
+    // document opened while the workspace was read has, at LOW (REQ-1033).
+    let durability = if vfs.has_overlay(file_id) {
+        salsa::Durability::LOW
+    } else {
+        salsa::Durability::MEDIUM
+    };
+    let sf = SourceFile::builder(file_id, content, hash, language, path)
+        .undecodable(vfs.undecodable(file_id))
+        .durability(durability)
+        .new(db);
+    db.insert_file(file_id, sf);
+    db.set_file_durability(file_id, durability);
+    true
+}
+
+/// Whether this file's *content* has not been indexed already.
+///
+/// Hashes the bytes rather than comparing them: a collision would drop a real
+/// file, but at 64 bits over a corpus of tens of thousands of files that is
+/// vanishingly unlikely, and the alternative — holding every source file in
+/// memory to compare — costs more than the duplicates do.
+///
+/// Unreadable files are treated as new, so a permissions error surfaces as a
+/// read failure downstream rather than as a silently missing file here.
+///
+/// Identical bytes are the same work only where the file means the same: a
+/// module descriptor declares the module of the directory it sits in, and a
+/// file placed in a module of a module source path, or patched into one,
+/// belongs to that module. So the key holds a descriptor's directory and the
+/// file's `placement` beside its bytes, and two directories of a module
+/// source path that declare one module both stay (JLS 7.7, javac's
+/// `duplicate.module`).
+///
+/// Target language versions for a file discovered under `root` of `module`.
+fn root_target_versions(
+    module: &ModuleRoots,
+    root: &ModuleRoot,
+    detected: vlie_common::JavaVersion,
+) -> TargetVersions {
+    let mut versions = match root.java {
+        Some((java, java_release)) => TargetVersions {
+            java,
+            java_release,
+            ..module.versions
+        },
+        None => module.versions,
+    };
+    if let Some(preview) = root.java_preview {
+        versions.java_preview = preview;
+    }
+    let mut compiler = root.java_compiler.unwrap_or(detected);
+    if root.java_compiler.is_none() && versions.java.0 > compiler.0 {
+        compiler = versions.java;
+    }
+    versions.java_compiler = compiler;
+    versions
+}
+
+/// Module placement (`SourcePath` or `--patch-module`) for `path` under `root`.
+fn root_module_placement(
+    module: &ModuleRoots,
+    root: &ModuleRoot,
+    root_javac: Option<&Arc<vlie_salsa::JavacOptions>>,
+    path: &Path,
+    workspace_root: &Path,
+) -> Option<vlie_salsa::ModulePlacement> {
+    if let Some(java_module) = &module.java_module {
+        Some(file_placement(java_module, &root.path))
+    } else {
+        // ADR-0547: javac compiles a file under a directory of
+        // `--patch-module` into that module.
+        root_javac
+            .and_then(|javac| javac.patched_module(path, workspace_root))
+            .map(|name| vlie_salsa::ModulePlacement::Patch { name: name.clone() })
+    }
+}
+
+/// Whether `from` reaches `target` in the compilation dependency graph.
+fn compilation_reaches(
+    edges: &BTreeMap<vlie_salsa::CompilationId, Vec<vlie_salsa::CompilationId>>,
+    from: &vlie_salsa::CompilationId,
+    target: &vlie_salsa::CompilationId,
+) -> bool {
+    let mut stack = vec![from];
+    let mut visited: FxHashSet<&vlie_salsa::CompilationId> = FxHashSet::default();
+    while let Some(current) = stack.pop() {
+        if current == target {
+            return true;
+        }
+        if visited.insert(current) {
+            stack.extend(edges.get(current).into_iter().flatten());
+        }
+    }
+    false
+}
+
+/// Whether `current` may analyze `keeper`'s byte-identical copy of a file in
+/// place of its own: either has no compilation (catch-all or unstated edges),
+/// or `current` reaches `keeper` through compilation-scoped edges AND every
+/// compilation depending on `current` also reaches `keeper` (so dropping
+/// `current`'s copy never hides the type from its downstream dependents).
+fn shares_copy(
+    stated: &BTreeMap<vlie_salsa::CompilationId, Vec<vlie_salsa::CompilationId>>,
+    current: &Option<vlie_salsa::CompilationId>,
+    keeper: Option<&vlie_salsa::CompilationId>,
+) -> bool {
+    let (Some(current), Some(keeper)) = (current, keeper) else {
+        return true;
+    };
+    if current == keeper || !stated.contains_key(current) {
+        return true;
+    }
+    if !compilation_reaches(stated, current, keeper) {
+        return false;
+    }
+    // Every direct dependent of `current` must also directly list `keeper` on
+    // its own compilation classpath (`ModuleVisibility` is 1-hop direct per
+    // ADR-0387); otherwise dropping `current`'s copy hides types `current`
+    // compiles from modules that depend only on `current`.
+    for (dependent, deps) in stated {
+        if dependent != current && deps.contains(current) && !deps.contains(keeper) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The first file discovery found with some content, which it keeps, and
+/// the compilation that compiles it.
+#[derive(Clone)]
+struct CopyKeeper {
+    path: PathBuf,
+    compilation: Option<vlie_salsa::CompilationId>,
+}
+
+/// The file that kept an earlier byte-identical copy of `path`, or `None`
+/// when `path` is the first file with its content, which `compilation` now
+/// keeps.
+fn earlier_copy_owner(
+    path: &Path,
+    placement: Option<&vlie_project::JavaModulePlacement>,
+    seen: &mut FxHashMap<u64, CopyKeeper>,
+    compilation: &Option<vlie_salsa::CompilationId>,
+) -> Option<CopyKeeper> {
+    use std::collections::hash_map::Entry;
+    use std::hash::{Hash, Hasher};
+    let Ok(bytes) = std::fs::read(path) else {
+        return None;
+    };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    if path.file_name().is_some_and(|n| n == "module-info.java") {
+        path.parent().hash(&mut hasher);
+    }
+    match placement {
+        Some(vlie_project::JavaModulePlacement::SourcePath { name }) => {
+            ("source-path", name).hash(&mut hasher);
+        }
+        Some(vlie_project::JavaModulePlacement::Patch { name }) => {
+            ("patch", name).hash(&mut hasher);
+        }
+        None => {}
+    }
+    match seen.entry(hasher.finish()) {
+        Entry::Occupied(keeper) => Some(keeper.get().clone()),
+        Entry::Vacant(slot) => {
+            slot.insert(CopyKeeper {
+                path: path.to_path_buf(),
+                compilation: compilation.clone(),
+            });
+            None
+        }
+    }
+}
+
+/// What reading a workspace root's synced project model gave.
+struct SyncedModel {
+    /// The model, read from `.vlie/project.json` without running any build
+    /// tool (REQ-8722); `None` where no sync wrote one or it doesn't load.
+    config: Option<vlie_project::ProjectConfig>,
+    /// What the user is told when the model doesn't load, as the load then
+    /// falls back to convention detection, or when a newer sync wrote it, as
+    /// the load then ignores the fields it doesn't know (REQ-1127).
+    warning: Option<String>,
+}
+
+/// The synced project model at `workspace_root`, with the warning reading
+/// it gave, which is logged as well.
+fn synced_model(workspace_root: &Path) -> SyncedModel {
+    let reads = vlie_project::sync::PROJECT_CONFIG_VERSION;
+    let (config, warning) = match vlie_project::load_project_config(workspace_root) {
+        Ok(Some(config)) => {
+            let warning = config.from_newer_schema().then(|| {
+                tracing::warn!(
+                    root = %workspace_root.display(),
+                    version = config.version,
+                    reads,
+                    "a newer Vlie wrote the project model; fields this one doesn't know are \
+                     ignored"
+                );
+                format!(
+                    "the project model in {} was written by a newer Vlie (schema version {}, \
+                     this one reads {reads}); fields this one doesn't know are ignored",
+                    workspace_root.display(),
+                    config.version,
+                )
+            });
+            (Some(config), warning)
+        }
+        Ok(None) => (None, None),
+        Err(error) => {
+            tracing::warn!(
+                root = %workspace_root.display(),
+                %error,
+                "the project model doesn't load, so source roots come from convention \
+                 detection; run `vlie sync --resync` to rebuild it"
+            );
+            (
+                None,
+                Some(format!(
+                    "{error}, so source roots come from convention detection; run \
+                     `vlie sync --resync` to rebuild it"
+                )),
+            )
+        }
+    };
+    SyncedModel { config, warning }
+}
+
+/// [`synced_modules`] of the model at `workspace_root`, when it loads.
+#[cfg(test)]
+fn resolve_synced_modules(workspace_root: &Path) -> Option<Vec<ModuleRoots>> {
+    let config = synced_model(workspace_root).config?;
+    synced_modules(workspace_root, &config)
+}
+
+/// Modules from an already-synced project model (`.vlie/project.json`,
+/// written by `vlie sync` or the check-corpus tooling), when one exists —
+/// the build tool's own resolved source sets, correct even for a
+/// non-standard layout (custom Gradle `sourceSets`, per-module Java-release
+/// variants like `src/main/java21`, generated-code directories, ...) that
+/// the directory-existence convention heuristic below has no way to see.
+/// `SourceRootConfig::path` is relative to the synced project's own root
+/// (the Gradle init script relativizes against `rootProject.projectDir`),
+/// unlike `ConventionModule::source_roots`'s already-absolute paths, so
+/// this is the one place in this file that joins against `workspace_root`.
+/// `None` when the synced model names no source roots in any module (falls
+/// through to convention detection).
+fn synced_modules(
+    workspace_root: &Path,
+    config: &vlie_project::ProjectConfig,
+) -> Option<Vec<ModuleRoots>> {
+    let descriptor_root = workspace_root
+        .canonicalize()
+        .unwrap_or_else(|_| workspace_root.to_path_buf());
+    let host = detected_compiler();
+    let synced_build = matches!(config.build_system.as_deref(), Some("maven" | "gradle"));
+    let workspace_platform = platform_view(jdk_view_release(config))
+        .map(|(path, release)| vlie_salsa::PlatformArchive { path, release });
+    // ADR-0645: `ct.sym` at each release a compilation names, as
+    // `scan_classpath` puts it in the pool.
+    let mut release_views: FxHashMap<(u8, Option<String>), Option<vlie_salsa::PlatformArchive>> =
+        FxHashMap::default();
+    let mut release_view = |release: u8, java_home: Option<&str>| {
+        let key = (release, java_home.map(str::to_owned));
+        release_views
+            .entry(key)
+            .or_insert_with(|| {
+                release_ct_sym(release.into(), java_home).map(|path| vlie_salsa::PlatformArchive {
+                    path,
+                    release: Some(release.into()),
+                })
+            })
+            .clone()
+    };
+    let modules: Vec<ModuleRoots> = config
+        .modules
+        .iter()
+        .filter_map(|m| {
+            if m.source_roots.is_empty() {
+                return None;
+            }
+            let mut seen = FxHashSet::default();
+            // Skip `kind: "resource"`/`"test-resource"` entries (no
+            // `language`) — the Gradle init script reports a source set's
+            // resource directories alongside its real Java/Kotlin ones (see
+            // `bundled_gradle_init_script`), but a resource directory is not
+            // source to analyze. Walking one anyway would index any `.java`
+            // file placed there (e.g. a real-world sample fixture another
+            // module's test suite parses as literal input) as if it were
+            // real project code — see `resolve_convention_modules`'s
+            // matching filter for the concrete case this fixed.
+            // ADR-0437: a root is walked once for each compilation that
+            // lists it, so a root several compilations share gives its files
+            // one view per compilation after the first.
+            let mut derived = m.effective_compilations();
+            // The owning source set is the canonical file. Other views inherit
+            // its roots even when the language versions happen to agree.
+            let sets: BTreeMap<_, _> = derived
+                .iter()
+                .map(|c| {
+                    (
+                        c.name.clone(),
+                        (c.source_roots.clone(), c.kmp_depends_on.clone()),
+                    )
+                })
+                .collect();
+            for c in &mut derived {
+                let mut pending = c.kmp_depends_on.clone();
+                let mut seen = FxHashSet::default();
+                while let Some(parent) = pending.pop() {
+                    if seen.insert(parent.clone())
+                        && let Some((paths, parents)) = sets.get(&parent)
+                    {
+                        pending.extend(parents.iter().cloned());
+                        for path in paths {
+                            if !c.source_roots.contains(path) {
+                                c.source_roots.push(path.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            let mut roots: Vec<ModuleRoot> = Vec::new();
+            for r in m.source_roots.iter().filter(|r| r.language.is_some()) {
+                let path = workspace_root.join(&r.path);
+                let mut listing = derived
+                    .iter()
+                    .filter(|c| c.source_roots.contains(&r.path))
+                    .collect::<Vec<_>>();
+                listing.sort_by_key(|c| !sets[&c.name].0.contains(&r.path));
+                let mut listing = listing.into_iter().peekable();
+                if listing.peek().is_none() {
+                    if seen.insert((path.clone(), None)) {
+                        let mut root = ModuleRoot::new(path, None);
+                        root.generated = r.generated;
+                        root.excludes.clone_from(&r.excludes);
+                        roots.push(root);
+                    }
+                    continue;
+                }
+                for c in listing {
+                    if seen.insert((path.clone(), Some(smol_str::SmolStr::new(&c.name)))) {
+                        let mut root = ModuleRoot::new(path.clone(), Some(&c.name));
+                        root.generated = r.generated;
+                        root.excludes.clone_from(&r.excludes);
+                        root.java = c
+                            .java_release
+                            .map(|r| (vlie_common::JavaVersion(r), true))
+                            .or(c.java_source.map(|s| (vlie_common::JavaVersion(s), false)));
+                        root.java_preview = c
+                            .java_compiler_args
+                            .as_ref()
+                            .map(|args| vlie_salsa::JavacOptions::parse(args).enable_preview);
+                        // The build's toolchain javac compiles it, whatever
+                        // `--release` it reads the platform at.
+                        root.java_compiler = c.java_home.as_deref().and_then(toolchain_compiler);
+                        roots.push(root);
+                    }
+                }
+            }
+            let module_archives = m.module_archives(config);
+            let coordinates = Arc::new(
+                m.dependency_refs
+                    .iter()
+                    .filter_map(|r| config.jar_pool.get(r.index))
+                    .chain(&m.dependencies)
+                    .filter_map(|dep| {
+                        Some((
+                            PathBuf::from(&dep.path),
+                            vlie_salsa::MavenCoordinates {
+                                gav: dep.maven_coordinates()?.into(),
+                                classifier: dep.classifier.as_deref().map(smol_str::SmolStr::new),
+                            },
+                        ))
+                    })
+                    .collect::<BTreeMap<_, _>>(),
+            );
+            let module_dir = workspace_root.join(m.path.as_deref().unwrap_or(""));
+            let compilations: BTreeMap<smol_str::SmolStr, vlie_salsa::Compilation> = derived
+                .iter()
+                .map(|c| {
+                    let args = c
+                        .java_compiler_args
+                        .as_ref()
+                        .or(m.compiler.as_ref().map(|c| &c.java_compiler_args));
+                    let options = args.map(|args| vlie_salsa::JavacOptions::parse(args));
+                    let module_path = options
+                        .as_ref()
+                        .map(|o| o.module_path.as_slice())
+                        .unwrap_or_default();
+                    let patches: Arc<[vlie_salsa::PatchArchive]> = options
+                        .as_ref()
+                        .map(|o| patch_archives(o, &module_dir))
+                        .unwrap_or_default()
+                        .into();
+                    let mut archives = module_path_archives(&module_archives, module_path);
+                    for archive in m.compilation_archives(config, c) {
+                        if !archives.contains(&archive) {
+                            archives.push(archive);
+                        }
+                    }
+                    archives.extend(m.unanalyzed_outputs(config, c));
+                    let preview = options.as_ref().is_some_and(|o| o.enable_preview);
+                    let platform = m
+                        .release_of(c)
+                        .filter(|&release| {
+                            !(preview
+                                && c.java_home
+                                    .as_deref()
+                                    .and_then(toolchain_compiler)
+                                    .is_some_and(|v| v.0 == release))
+                        })
+                        .and_then(|release| release_view(release, c.java_home.as_deref()))
+                        .or_else(|| {
+                            let home = m.platform_home(c).or(c.java_home.as_deref())?;
+                            toolchain_platform(Path::new(home), m.source_of(c)).0
+                        })
+                        .or_else(|| workspace_platform.clone())
+                        .filter(|_| c.target_platform.uses_jvm());
+                    if let Some(ref plat) = platform {
+                        archives = after_boot_companions(
+                            vlie_stubs::jdk_boot_companion_jars(&plat.path),
+                            archives,
+                        );
+                    }
+                    let archives: Arc<[PathBuf]> = archives.into();
+                    let local = |name: &String| vlie_salsa::CompilationId {
+                        module: smol_str::SmolStr::new(&m.id),
+                        name: smol_str::SmolStr::new(name),
+                    };
+                    let compiler = m.compiler.as_ref();
+                    let kotlinc = c
+                        .kotlin_compiler_args
+                        .as_ref()
+                        .or_else(|| compiler.map(|o| &o.kotlin_compiler_args))
+                        .map(|args| {
+                            let mut options = vlie_salsa::KotlincOptions::parse(args);
+                            if let Some(base) = compiler {
+                                for id in &base.kotlin_plugin_ids {
+                                    options.activate_plugin(id);
+                                }
+                                options.language_version = options.language_version.or_else(|| {
+                                    base.kotlin_language_version
+                                        .as_deref()
+                                        .or(base.kotlin_version.as_deref())
+                                        .and_then(vlie_common::KotlinVersion::of_release)
+                                });
+                                options.api_version = options.api_version.or_else(|| {
+                                    base.kotlin_api_version
+                                        .as_deref()
+                                        .and_then(vlie_common::KotlinVersion::of_release)
+                                });
+                            }
+                            Arc::new(options)
+                        });
+                    let depends_on = c
+                        .depends_on
+                        .iter()
+                        .map(|name| vlie_salsa::CompilationId {
+                            module: smol_str::SmolStr::new(&m.id),
+                            name: smol_str::SmolStr::new(name),
+                        })
+                        .collect();
+                    (
+                        smol_str::SmolStr::new(&c.name),
+                        vlie_salsa::Compilation {
+                            archives: Some(archives),
+                            target_platform: c.target_platform,
+                            friend_compilations: c.friend_compilations.iter().map(local).collect(),
+                            kmp_depends_on: c.kmp_depends_on.iter().map(local).collect(),
+                            coordinates: Arc::clone(&coordinates),
+                            kotlinc,
+                            depends_on,
+                            platform,
+                            patches,
+                        },
+                    )
+                })
+                .collect();
+            // javac takes `--system` only from target 9 (`Arguments`), so a
+            // compilation at a level below runs on javac's own image.
+            let module_level = m
+                .compiler
+                .as_ref()
+                .and_then(|c| c.java_release.or(c.java_source));
+            let takes_system = |c: &vlie_project::CompilationConfig| {
+                c.java_release
+                    .or(c.java_source)
+                    .or(module_level)
+                    .is_none_or(|level| level >= 9)
+            };
+            let platform_of = |name: &str| {
+                compilations
+                    .get(name)
+                    .and_then(|c: &vlie_salsa::Compilation| c.platform.as_ref())
+            };
+            let all_take_system = derived.iter().all(&takes_system);
+            // Every module of the model is a build module javac compiles
+            // with options of its own, none where the model records no
+            // arguments, so its compilations keep their own level, compiler
+            // and build descriptor.
+            let module_args = m
+                .compiler
+                .as_ref()
+                .map_or(&[][..], |c| &c.java_compiler_args);
+            let javac = {
+                let javac = parse_javac(module_args, &module_dir);
+                Some(Arc::new(if all_take_system {
+                    toolchain_system(
+                        javac,
+                        derived.iter().map(|c| platform_of(&c.name)),
+                        workspace_platform.as_ref(),
+                    )
+                } else {
+                    javac
+                }))
+            };
+            // ADR-0615: a compilation whose compile task the model records
+            // arguments of its own for compiles with them, on its own
+            // toolchain's `--system` as the module's options take theirs.
+            // ADR-0678: a Gradle compilation of a named module takes the
+            // module path Gradle infers, and REQ-6966: a compilation's
+            // options name the manifest class path entries javac doesn't
+            // find; either needs options of the compilation's own.
+            let gradle = config.build_system.as_deref() == Some("gradle");
+            let compilation_javac = derived
+                .iter()
+                .filter_map(|c| {
+                    let own = c.java_compiler_args.as_ref();
+                    let args = own.map_or(module_args, Vec::as_slice);
+                    let mut javac = parse_javac(args, &module_dir);
+                    let class_path = m.compilation_archives(config, c);
+                    let mut own_options = own.is_some();
+                    let modular = gradle
+                        && c.source_roots
+                            .iter()
+                            .any(|r| workspace_root.join(r).join("module-info.java").is_file());
+                    if modular && javac.module_path.is_empty() {
+                        javac.module_path = gradle_module_path(&class_path);
+                        own_options |= !javac.module_path.is_empty();
+                    }
+                    let class_path: Vec<PathBuf> = class_path
+                        .into_iter()
+                        .filter(|entry| !javac.module_path.contains(entry))
+                        .collect();
+                    let missing = missing_manifest_class_path(&class_path);
+                    own_options |= !missing.is_empty();
+                    javac.missing_path_elements.extend(missing);
+                    if !own_options {
+                        return None;
+                    }
+                    let javac = if takes_system(c) {
+                        toolchain_system(javac, [platform_of(&c.name)], workspace_platform.as_ref())
+                    } else {
+                        javac
+                    };
+                    Some((smol_str::SmolStr::new(&c.name), Arc::new(javac)))
+                })
+                .collect();
+            let versions = m
+                .compiler
+                .as_ref()
+                .map(|c| vlie_common::TargetVersions {
+                    java: c
+                        .java_release
+                        .or(c.java_source)
+                        .map(vlie_common::JavaVersion)
+                        .unwrap_or_default(),
+                    // kotlinc's `-language-version` decides the language
+                    // rules, and the Kotlin release the build uses stands in
+                    // where it gives none; either may name a patch release,
+                    // such as `1.9.20`.
+                    kotlin: c
+                        .kotlin_language_version
+                        .as_deref()
+                        .and_then(vlie_common::KotlinVersion::of_release)
+                        .or_else(|| {
+                            vlie_common::KotlinVersion::from_compiler_args(&c.kotlin_compiler_args)
+                        })
+                        .or_else(|| {
+                            c.kotlin_version
+                                .as_deref()
+                                .and_then(vlie_common::KotlinVersion::of_release)
+                        })
+                        .unwrap_or_default(),
+                    // REQ-3418: the features the module's kotlinc arguments
+                    // turn on or off decide a feature-gated level.
+                    kotlin_features: vlie_common::KotlinFeatures::from_compiler_args(
+                        &c.kotlin_compiler_args,
+                    ),
+                    // ADR-0392: the build's own `--enable-preview` decides
+                    // whether a preview feature is legal in the module.
+                    java_preview: javac.as_ref().is_some_and(|j| j.enable_preview),
+                    // ADR-0550: `-XDforcePreview` makes every feature a
+                    // preview in the module.
+                    java_force_preview: javac.as_ref().is_some_and(|j| j.hidden.force_preview),
+                    java_release: c.java_release.is_some(),
+                    // Each root sets the JDK that compiles it.
+                    ..vlie_common::TargetVersions::default()
+                })
+                .unwrap_or_default();
+            let source_path = javac.as_ref().and_then(|j| {
+                j.source_path
+                    .as_ref()
+                    .map(|entries| entries.iter().map(|e| module_dir.join(e)).collect())
+            });
+            let compilation_deps: BTreeMap<smol_str::SmolStr, Vec<vlie_salsa::CompilationId>> =
+                derived
+                    .iter()
+                    .map(|c| {
+                        let mut deps: Vec<vlie_salsa::CompilationId> = c
+                            .depends_on
+                            .iter()
+                            .map(|name| vlie_salsa::CompilationId {
+                                module: smol_str::SmolStr::new(&m.id),
+                                name: smol_str::SmolStr::new(name),
+                            })
+                            .collect();
+                        for item in &c.classpath {
+                            if let vlie_project::sync::ClasspathItem::Compilation {
+                                module,
+                                compilation,
+                            } = item
+                            {
+                                let dep = vlie_salsa::CompilationId {
+                                    module: smol_str::SmolStr::new(module),
+                                    name: smol_str::SmolStr::new(compilation),
+                                };
+                                if !deps.contains(&dep) {
+                                    deps.push(dep);
+                                }
+                            }
+                        }
+                        for d in &m.module_deps {
+                            if c.scopes.iter().any(|s| s == &d.scope) {
+                                let dep = vlie_salsa::CompilationId {
+                                    module: smol_str::SmolStr::new(&d.id),
+                                    name: smol_str::SmolStr::new(
+                                        d.compilation.as_deref().unwrap_or("main"),
+                                    ),
+                                };
+                                if !deps.contains(&dep) {
+                                    deps.push(dep);
+                                }
+                            }
+                        }
+                        (smol_str::SmolStr::new(&c.name), deps)
+                    })
+                    .collect();
+            // A compilation sees another module's compilation only by an
+            // edge of its own, so `main` never sees what only `test` reads.
+            let mut compilations = compilations;
+            for (name, deps) in &compilation_deps {
+                if let Some(compilation) = compilations.get_mut(name) {
+                    for dep in deps.iter().filter(|dep| dep.module != m.id.as_str()) {
+                        if !compilation.depends_on.contains(dep) {
+                            compilation.depends_on.push(dep.clone());
+                        }
+                    }
+                }
+            }
+            Some(ModuleRoots {
+                id: Some(smol_str::SmolStr::new(&m.id)),
+                source_path,
+                roots,
+                versions,
+                deps: config.module_deps_complete().then(|| {
+                    let mut deps: Vec<smol_str::SmolStr> = m
+                        .module_deps
+                        .iter()
+                        .map(|d| smol_str::SmolStr::new(&d.id))
+                        .collect();
+                    // Compilations (e.g., Gradle `internalClusterTest`) can
+                    // depend on another module's compilation via
+                    // `ClasspathItem::Compilation` without that module
+                    // appearing in `m.module_deps`; include those modules so
+                    // module-level visibility matches compilation-level edges.
+                    for comp_deps in compilation_deps.values() {
+                        for dep in comp_deps {
+                            if dep.module != m.id.as_str() && !deps.contains(&dep.module) {
+                                deps.push(dep.module.clone());
+                            }
+                        }
+                    }
+                    deps
+                }),
+                compilation_deps,
+                compilations,
+                jar_releases: derived
+                    .iter()
+                    .map(|c| (c.name.as_str().into(), jar_release(m, c, host)))
+                    .collect(),
+                unpinned: derived
+                    .iter()
+                    .filter(|c| synced_build && c.java_home.is_none())
+                    .map(|c| c.name.as_str().into())
+                    .collect(),
+                unpinned_module: synced_build && derived.is_empty(),
+                tests: derived
+                    .iter()
+                    .filter(|c| c.compiles_tests())
+                    .map(|c| smol_str::SmolStr::new(&c.name))
+                    .collect(),
+                java_module: m.java_module.clone(),
+                declared_java_module: m
+                    .declared_java_module
+                    .as_deref()
+                    .map(smol_str::SmolStr::new),
+                javac,
+                compilation_javac,
+                descriptor: Some(config.descriptor_of(&descriptor_root, m)),
+            })
+        })
+        .collect();
+    (!modules.is_empty()).then_some(modules)
+}
+
+/// A compilation's `archives` with the JDK 8 boot class path archives
+/// beside its platform's `rt.jar`, `companions`, read first, because javac 8
+/// reads the whole boot class path before the class path: a dependency that
+/// repackages `javax.crypto` doesn't shadow `jce.jar`'s. An archive both
+/// name keeps its boot position.
+fn after_boot_companions(companions: Vec<PathBuf>, archives: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut ordered = companions;
+    for archive in archives {
+        if !ordered.contains(&archive) {
+            ordered.push(archive);
+        }
+    }
+    ordered
+}
+
+/// The archives of `module_archives` that a compilation's javac reads
+/// through its `--module-path`, in the module path's order: each the module
+/// path names itself, or that sits in a directory it names (REQ-7930).
+/// javac's `ModuleFinder` resolves the module path before the class path
+/// is read, so a module of the path wins over a class path copy of its
+/// packages. An archive the module's dependencies don't name is in no
+/// compilation's list and every compilation of the module reads it already.
+fn module_path_archives(module_archives: &[PathBuf], module_path: &[PathBuf]) -> Vec<PathBuf> {
+    let mut archives = Vec::new();
+    for entry in module_path {
+        for archive in module_archives {
+            if (archive == entry || archive.parent() == Some(entry.as_path()))
+                && !archives.contains(archive)
+            {
+                archives.push(archive.clone());
+            }
+        }
+    }
+    archives
+}
+
+/// The entries the manifest `Class-Path` attributes of `class_path`'s
+/// archives add that don't exist, each once (REQ-6966): javac's
+/// `FSInfo.getJarClassPath` adds each entry an archive's manifest names,
+/// read against the archive's directory, follows the entries that exist in
+/// turn, and its `Locations` warns `path.element.not.found` for each one
+/// that doesn't; an entry the class path already names isn't added again.
+fn missing_manifest_class_path(class_path: &[PathBuf]) -> Vec<PathBuf> {
+    let mut seen: FxHashSet<PathBuf> = class_path.iter().cloned().collect();
+    let mut next: Vec<PathBuf> = class_path.iter().rev().cloned().collect();
+    let mut missing = Vec::new();
+    while let Some(archive) = next.pop() {
+        if !archive.is_file() {
+            continue;
+        }
+        let mut found = Vec::new();
+        for entry in vlie_stubs::manifest_class_path(&archive) {
+            if !seen.insert(entry.clone()) {
+                continue;
+            }
+            if entry.exists() {
+                found.push(entry);
+            } else {
+                missing.push(entry);
+            }
+        }
+        next.extend(found.into_iter().rev());
+    }
+    missing
+}
+
+/// The module path Gradle's `JavaCompile` infers for a compilation of a
+/// named module from its `class_path` (ADR-0678): each entry that declares
+/// itself a module, by a `module-info.class` or a manifest
+/// `Automatic-Module-Name`, in class path order.
+fn gradle_module_path(class_path: &[PathBuf]) -> Vec<PathBuf> {
+    class_path
+        .iter()
+        .filter(|entry| vlie_stubs::declared_archive_module(entry).is_some())
+        .cloned()
+        .collect()
+}
+
+/// The archives `options`' `--patch-module` puts into a module, each with
+/// that module and read against `module_dir`, where the build runs javac: an
+/// archive file, never a directory, which names source the compilation
+/// compiles into the module (ADR-0645). elasticsearch patches `java.base`
+/// with a jar of Java 21's foreign memory API compiled without its preview
+/// marking.
+fn patch_archives(
+    options: &vlie_salsa::JavacOptions,
+    module_dir: &Path,
+) -> Vec<vlie_salsa::PatchArchive> {
+    options
+        .patch_modules
+        .iter()
+        .flat_map(|(module, paths)| paths.iter().map(move |path| (module, path)))
+        .map(|(module, path)| vlie_salsa::PatchArchive {
+            module: module.clone(),
+            path: module_dir.join(path),
+        })
+        .filter(|patch| patch.path.is_file())
+        .collect()
+}
+
+/// Modules from convention-based detection (source roots + target versions):
+/// a directory-existence heuristic (`src/main/java` exists ⇒ it's a source
+/// root) that requires no successful build-tool invocation at all — so it
+/// still finds a module a partial or failed sync missed. Empty when no
+/// Gradle/Maven build system is found, or detection found one but named no
+/// source roots anywhere.
+fn resolve_convention_modules(workspace_root: &Path) -> Vec<ModuleRoots> {
+    match vlie_project::detect_project(workspace_root) {
+        Some(model) => model
+            .modules
+            .iter()
+            .filter_map(|m| {
+                // `detect_source_roots`'s convention list also reports
+                // `src/main/resources`/`src/test/resources` (tagged
+                // `Resource`/`TestResource`, `language: None`) alongside real
+                // Java/Kotlin roots — kept for callers that want the full
+                // module layout, but a resource directory is not source to
+                // analyze. `walk_source_files` finds files by extension
+                // alone, so an unfiltered resource root gets walked the same
+                // as a real one: a `.java` file sitting in
+                // `src/test/resources` as literal test-fixture data (a
+                // real-world sample another module's test suite parses to
+                // exercise the parser, not code meant to compile) gets
+                // indexed and analyzed as if it were real project source.
+                // Only roots with a detected language are real source.
+                let roots: Vec<ModuleRoot> = m
+                    .source_roots
+                    .iter()
+                    .filter(|r| r.language.is_some())
+                    .map(|r| {
+                        let test = r.kind == vlie_project::SourceRootKind::Test;
+                        ModuleRoot::new(r.path.clone(), Some(if test { "test" } else { "main" }))
+                    })
+                    .collect();
+                if roots.is_empty() {
+                    return None;
+                }
+                // A convention module has no build-tool id; its own root
+                // directory is the only identity it has, and it is stable
+                // and unique across the workspace.
+                let id = smol_str::SmolStr::new(m.path.to_string_lossy());
+                Some(ModuleRoots {
+                    compilations: convention_compilations(&id),
+                    tests: BTreeSet::from([smol_str::SmolStr::new_static("test")]),
+                    id: Some(id),
+                    roots,
+                    versions: TargetVersions {
+                        java: m.java_version.unwrap_or_default(),
+                        kotlin: m.kotlin_version.unwrap_or_default(),
+                        java_preview: false,
+                        java_force_preview: false,
+                        // A text scan can't tell `--release` from a source
+                        // level, so it restricts no JDK class.
+                        java_release: false,
+                        // Each file is set to the JDK that compiles it.
+                        ..TargetVersions::default()
+                    },
+                    deps: None,
+                    compilation_deps: BTreeMap::new(),
+                    java_module: None,
+                    declared_java_module: None,
+                    javac: None,
+                    compilation_javac: BTreeMap::new(),
+                    descriptor: None,
+                    jar_releases: BTreeMap::new(),
+                    unpinned: BTreeSet::new(),
+                    unpinned_module: false,
+                    source_path: None,
+                })
+            })
+            .collect(),
+        None => Vec::new(),
+    }
+}
+
+/// The modules to walk for source files: the synced project model's modules
+/// (see [`resolve_synced_modules`]) first, then convention-detected modules,
+/// then an unconditional whole-`workspace_root` catch-all last.
+///
+/// All three sources are *unioned*, not one preferred over the others
+/// wholesale, and the catch-all is not merely a fallback for when the other
+/// two find *nothing* — it always runs, because either source can be only
+/// *partially* complete without ever looking empty:
+///
+/// - A sync that only partially resolved (e.g. a large multi-module Maven
+///   reactor where most submodules failed dependency resolution and the
+///   synced model names only the few that succeeded) still returns a
+///   non-empty, real-looking module list.
+/// - A build that overrides its source directory to a non-standard path
+///   (`<sourceDirectory>` pointing at a bare `guava/src` instead of the
+///   conventional `src/main/java`) makes every convention-detected module
+///   resolve to zero source roots — silently, not as an error.
+///
+/// Either case previously produced a module list that looked non-empty (or,
+/// pre-union, *was* non-empty) and so never triggered the old
+/// only-when-totally-empty fallback, permanently losing real source
+/// coverage. `bootstrap_workspace`'s own file-level dedup (first module to
+/// discover a given canonical path wins, including for its per-file
+/// target-version tag) makes the unconditional catch-all free of precision
+/// cost: every file the synced model or convention detection already found
+/// keeps that source's more accurate target-version attribution, and the
+/// catch-all only ever contributes the files neither source saw at all.
+/// `resolve_modules`'s result, plus how many of the leading entries came
+/// from an explicitly synced project model (`.vlie/project.json`) — those
+/// roots are authoritative (a real Maven/Gradle build told us this exact
+/// directory is source) and should not be second-guessed by the generic
+/// `target/`/`build/` exclusion heuristic `walk_source_files`'s caller
+/// applies to everything else. See `bootstrap_workspace`'s use of
+/// `synced_root_count`.
+struct ResolvedModules {
+    modules: Vec<ModuleRoots>,
+    synced_root_count: usize,
+    /// What reading the synced model warned of.
+    model_warning: Option<String>,
+}
+
+fn resolve_modules(workspace_root: &Path) -> ResolvedModules {
+    let SyncedModel { config, warning } = synced_model(workspace_root);
+    let mut modules = config
+        .and_then(|config| synced_modules(workspace_root, &config))
+        .unwrap_or_default();
+    let synced_root_count = modules.len();
+    modules.extend(resolve_convention_modules(workspace_root));
+    modules.push(ModuleRoots {
+        id: None,
+        roots: vec![ModuleRoot::new(workspace_root.to_path_buf(), None)],
+        versions: TargetVersions::default(),
+        deps: None,
+        compilation_deps: BTreeMap::new(),
+        compilations: BTreeMap::new(),
+        tests: BTreeSet::new(),
+        java_module: None,
+        declared_java_module: None,
+        javac: None,
+        compilation_javac: BTreeMap::new(),
+        descriptor: None,
+        jar_releases: BTreeMap::new(),
+        unpinned: BTreeSet::new(),
+        unpinned_module: false,
+        source_path: None,
+    });
+    ResolvedModules {
+        modules,
+        synced_root_count,
+        model_warning: warning,
+    }
+}
+
+/// Recursively walks `root`, returning every file recognized as Java/Kotlin source.
+/// Mirrors `vlie_vfs::scanner`'s walk pattern; exclusions are applied later by
+/// [`Vfs::populate_from_walk`].
+///
+/// Prunes a directory sitting directly under `src/main/` or `src/test/` whose
+/// name is not a real Java/Kotlin source-set name (`java`, `kotlin`) — this
+/// only ever matters when `root` is broad enough to *contain* a
+/// `src/main`/`src/test` (the workspace-root catch-all; a module's own
+/// already-scoped root, e.g. `.../src/main/java` itself, is never broad
+/// enough to reach a sibling this way). Two cases this excludes:
+///
+/// - A `resources`/`test-resources` directory: no build tool ever compiles
+///   anything found there, even a `.java` file placed inside by mistake or
+///   as deliberate test-fixture data (this repo's `PROJECTS`-corpus
+///   projects use it for exactly that — see the `test_sourcecode` case
+///   below for the general pattern).
+/// - Any other non-standard sibling directory: a project can place
+///   arbitrary extra data next to its real source sets under `src/main`/
+///   `src/test`, and no standard tool would ever treat it as a source,
+///   resource, or module root either. javaparser's own
+///   `src/test/test_sourcecode/` — a tree of real-world sample `.java`
+///   files used as literal parser-test input — is the concrete case that
+///   surfaced this.
+///
+/// Without this, the catch-all indexed either kind as if it were real
+/// project code: full classpath expectations, and (before the
+/// `ClasspathCompleteness` two-pass fix in `workspace_type_index`) even a
+/// chance of a same-named fixture class shadowing the real one it was
+/// copied from.
+///
+/// A directory the walk can't read, for a reason other than its absence,
+/// is added to `unread`: the files under it are unknown, not gone, so a
+/// reconciliation keeps the members it holds (REQ-8266).
+fn walk_source_files(root: &Path, unread: &mut Vec<PathBuf>) -> Vec<(PathBuf, FileLanguage)> {
+    WalkDir::new(root)
+        .follow_links(false)
+        .sort_by_file_name()
+        .into_iter()
+        .filter_entry(|entry| {
+            // Only a `src/main` or `src/test` the walk reaches below its
+            // own root counts: the root is a directory the build or the
+            // convention named as sources, and a synced module can itself
+            // *be* `src/main` or `src/test`, as
+            // `<sourceDirectory>src/main/</sourceDirectory>` makes it, or
+            // `src`, where every directory below is a package the build
+            // compiles. So the entry must sit at least three levels down,
+            // with both `src` and `main` or `test` strictly inside the root
+            // (`bootstrap_walks_a_synced_root_that_is_src_main_itself` and
+            // `bootstrap_uses_an_already_synced_project_models_non_standard_source_root`).
+            if entry.depth() < 3 || !entry.file_type().is_dir() {
+                return true;
+            }
+            let mut ancestors = entry.path().components().rev().skip(1);
+            let (Some(parent), Some(grandparent)) = (ancestors.next(), ancestors.next()) else {
+                return true;
+            };
+            crate::layout::walked_dir(
+                entry.file_name(),
+                parent.as_os_str(),
+                grandparent.as_os_str(),
+            )
+        })
+        .filter_map(|entry| match entry {
+            Ok(entry) => Some(entry),
+            Err(error) => {
+                let gone = error
+                    .io_error()
+                    .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound);
+                if !gone {
+                    unread.push(error.path().unwrap_or(root).to_path_buf());
+                }
+                None
+            }
+        })
+        .filter(|entry| entry.file_type().is_file())
+        .filter_map(|entry| {
+            // A `.gradle`/`.gradle.kts` file is a build script by
+            // definition, never ordinary source, regardless of which root
+            // reported it — unlike the generic `target/`/`build/` exclusion
+            // heuristic below it in the pipeline (which an explicitly
+            // synced root is right to override, since a real build tool
+            // just named that directory as source), this is a narrow,
+            // structural exclusion by exact naming convention, so it holds
+            // even for a root the sync step trusts. Without it, a Gradle
+            // "precompiled script plugin" reached through `buildSrc`'s own
+            // synced `src/main/kotlin` source root (merged in so
+            // `buildSrc`'s *real* Kotlin sources get a classpath) bypassed
+            // `ExclusionSet::is_excluded`'s ordinary walk-time check
+            // entirely — a trusted path skips it by design — and was
+            // analyzed as if it were ordinary Kotlin, whose top-level
+            // statements are not valid outside Gradle's own script-plugin
+            // compilation mode.
+            let language = crate::layout::walked_language(entry.path())?;
+            // The caller resolves the root once. WalkDir follows no links
+            // below it, so each descendant already has its canonical path.
+            Some((entry.into_path(), language))
+        })
+        .collect()
+}
+
+pub(crate) fn map_language(language: FileLanguage) -> vlie_salsa::Language {
+    match language {
+        FileLanguage::Unknown => vlie_salsa::Language::Unknown,
+        FileLanguage::Java => vlie_salsa::Language::Java,
+        FileLanguage::Kotlin => vlie_salsa::Language::Kotlin,
+        FileLanguage::KotlinScript => vlie_salsa::Language::KotlinScript,
+        FileLanguage::Groovy => vlie_salsa::Language::Groovy,
+    }
+}
+
+#[cfg(test)]
+mod model_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::VlieDatabase;
+
+    #[test]
+    fn applying_a_replaced_archive_evicts_its_old_classpath_entries() {
+        use vlie_store::{Store, Table};
+        let root = tempfile::tempdir().unwrap();
+        let jar = root.path().join("dependency.jar");
+        let apply = |bytes: &[u8]| {
+            std::fs::write(&jar, bytes).unwrap();
+            let hash = compute_file_hash(&jar);
+            let mut db = VlieDatabase::new();
+            let warnings = apply_classpath(
+                &mut db,
+                ClasspathScan::reconciled(
+                    vec![JarEntry::new(jar.clone(), hash)],
+                    Vec::new(),
+                    &[root.path().into()],
+                ),
+            );
+            assert!(warnings.is_empty());
+            hash
+        };
+        // Include the unique directory in the input so other tests cannot
+        // hold a second registration for this content in the shared store.
+        let old = apply(format!("{jar:?}a").as_bytes());
+        let store = Store::shared(&vlie_stubs::default_cache_dir(None)).unwrap();
+        let key = vlie_store::archive_key(&old, "p/A.class");
+        store
+            .write(|w| {
+                w.put(
+                    Table::DeclIndex,
+                    &old,
+                    &vlie_stubs::JarClassIndex::default(),
+                )?;
+                w.put(
+                    Table::Stubs,
+                    &key,
+                    &vlie_stubs::ClassStub::new("p.A".into()),
+                )
+            })
+            .unwrap();
+        let present = || {
+            store.present_masks(
+                &[old.to_vec(), key.clone()],
+                &[Table::Stubs, Table::DeclIndex],
+            )
+        };
+        assert_eq!(present(), [Table::DeclIndex.bit(), Table::Stubs.bit()]);
+        assert_ne!(apply(format!("{jar:?}b").as_bytes()), old);
+        assert_eq!(present(), [0, 0]);
+    }
+
+    #[test]
+    fn a_toolchain_platform_is_the_modules_system() {
+        let archive = |path: &str, release: Option<u16>| vlie_salsa::PlatformArchive {
+            path: PathBuf::from(path),
+            release,
+        };
+        let workspace = archive("/jdk25/lib/modules", None);
+        let parse = |args: &[&str]| {
+            vlie_salsa::JavacOptions::parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
+        };
+        let jdk21_image = archive("/jdk21/lib/modules", None);
+        let jdk21 = Some(&jdk21_image);
+        let jdk25 = Some(&workspace);
+        let toolchain = [jdk21, jdk21];
+        assert_eq!(
+            toolchain_system(parse(&["-source", "11"]), toolchain, Some(&workspace))
+                .system
+                .as_deref(),
+            Some("/jdk21/lib/modules")
+        );
+        assert_eq!(
+            toolchain_system(parse(&["-source", "11"]), [jdk25], Some(&workspace)).system,
+            None
+        );
+        assert_eq!(
+            toolchain_system(parse(&[]), [jdk21, jdk25], Some(&workspace)).system,
+            None
+        );
+        assert_eq!(
+            toolchain_system(parse(&["--system", "none"]), toolchain, Some(&workspace))
+                .system
+                .as_deref(),
+            Some("none")
+        );
+        // ADR-0645: `ct.sym` at a release is `--release`'s view, no system.
+        let release_17 = archive("/jdk25/lib/ct.sym", Some(17));
+        assert_eq!(
+            toolchain_system(parse(&[]), [Some(&release_17)], Some(&workspace)).system,
+            None
+        );
+    }
+
+    /// REQ-9471: a compilation whose toolchain JDK has an image Vlie can't
+    /// read compiles against the detected JDK's view at its level, never
+    /// against the unreadable image as an empty platform.
+    #[test]
+    fn an_unreadable_toolchain_image_falls_back_to_the_detected_jdk() {
+        let detected = platform_view(Some(11));
+        if vlie_common::testing::lacks("a JDK (JAVA_HOME)", detected.is_some()) {
+            return;
+        }
+        let (view, view_release) = detected.unwrap();
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = tmp.path().join("src/main/java");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("Main.java"), "class Main {}").unwrap();
+        // A feature version no detected JDK has, so the toolchain's own
+        // image is the one its compilation would read.
+        let home = tmp.path().join("jdk-99");
+        std::fs::create_dir_all(home.join("lib")).unwrap();
+        std::fs::write(home.join("release"), "JAVA_VERSION=\"99\"\n").unwrap();
+        let image = home.join("lib/modules");
+        std::fs::write(&image, b"not a runtime image").unwrap();
+        let config = vlie_project::ProjectConfig {
+            module_edges_complete: None,
+            included_builds: Vec::new(),
+            failed_builds: Vec::new(),
+            build_files: None,
+            jar_pool: Vec::new(),
+            working_set: Vec::new(),
+            version: 1,
+            synced_at: None,
+            build_system: Some("maven".to_string()),
+            modules: vec![vlie_project::ModuleConfig {
+                dependency_refs: Vec::new(),
+                id: ":".to_string(),
+                display_name: None,
+                path: None,
+                source_roots: vec![vlie_project::sync::SourceRootConfig {
+                    path: "src/main/java".to_string(),
+                    kind: "source".to_string(),
+                    language: Some("java".to_string()),
+                    generated: false,
+                    package_prefix: None,
+                    excludes: Vec::new(),
+                }],
+                dependencies: Vec::new(),
+                module_deps: Vec::new(),
+                compiler: None,
+                compilations: vec![vlie_project::sync::CompilationConfig {
+                    name: "main".to_string(),
+                    source_roots: vec!["src/main/java".to_string()],
+                    scopes: vec!["main".to_string()],
+                    depends_on: Vec::new(),
+                    target_platform: Default::default(),
+                    kmp_depends_on: Vec::new(),
+                    friend_compilations: Vec::new(),
+                    kotlin_compiler_args: None,
+                    java_release: None,
+                    java_source: Some(11),
+                    java_compiler_args: None,
+                    java_compiler_command_line: false,
+                    java_home: Some(home.to_string_lossy().into_owned()),
+                    java_output: None,
+                    other_outputs: Vec::new(),
+                    classpath: Vec::new(),
+                }],
+                java_module: None,
+                declared_java_module: None,
+                coordinates: None,
+                exported_classpath: Vec::new(),
+                unresolved_dependencies: Vec::new(),
+            }],
+        };
+        vlie_project::write_project_config(tmp.path(), &config).unwrap();
+
+        let scan = scan_classpath(&[tmp.path().to_path_buf()]);
+        assert!(
+            scan.0.iter().all(|jar| jar.path != image),
+            "the unreadable image joined the classpath"
+        );
+        assert!(
+            scan.0
+                .iter()
+                .any(|jar| jar.path == view && jar.release == view_release),
+            "the detected JDK's view at 11 is missing from the classpath"
+        );
+        let [ClasspathWarning::UnreadableToolchain(warning)] = scan.1.as_slice() else {
+            panic!("one warning for the toolchain JDK, got {:?}", scan.1);
+        };
+        assert_eq!(warning.home, home);
+        assert!(
+            warning.reason.contains("isn't a jimage runtime image"),
+            "{}",
+            warning.reason
+        );
+
+        let modules = resolve_synced_modules(tmp.path()).expect("the synced module");
+        let platform = modules[0].compilations["main"].platform.clone();
+        assert_eq!(
+            platform,
+            Some(vlie_salsa::PlatformArchive {
+                path: view,
+                release: view_release,
+            })
+        );
+    }
+
+    #[test]
+    fn bootstrap_populates_workspace_from_plain_directory() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("Foo.java"), "class Foo {}").unwrap();
+        std::fs::write(tmp.path().join("Bar.kt"), "class Bar").unwrap();
+        std::fs::write(tmp.path().join("README.md"), "not source").unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        assert_eq!(report.files_indexed.len(), 2);
+        assert_eq!(report.source_roots, vec![tmp.path().to_path_buf()]);
+
+        let workspace = db.workspace().expect("workspace should be set");
+        assert_eq!(workspace.files(&db).len(), 2);
+
+        for &file_id in &report.files_indexed {
+            let sf = db.lookup_file(file_id).expect("file should be interned");
+            assert!(!sf.content(&db).is_empty());
+        }
+        assert_eq!(
+            db.availability(),
+            vlie_salsa::AvailabilityLevel::FullyParsed
+        );
+    }
+
+    /// REQ-8540, issue #508: `Workspace.files` keeps the order the walk
+    /// discovered the files in, so when two files declare the same type the
+    /// one that wins is the same on every run.
+    #[test]
+    fn bootstrap_keeps_workspace_files_in_discovery_order() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let names: Vec<String> = (0..12).map(|i| format!("F{i:02}.java")).collect();
+        for (i, name) in names.iter().enumerate().rev() {
+            std::fs::write(tmp.path().join(name), format!("class F{i:02} {{}}")).unwrap();
+        }
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        let workspace = db.workspace().expect("workspace should be set");
+        let found: Vec<String> = workspace
+            .files(&db)
+            .iter()
+            .map(|&id| {
+                vfs.file_path(id)
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(found, names);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn discovery_resolves_the_root_without_following_nested_links() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("real");
+        let alias = tmp.path().join("alias");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("A.java"), "class A {}").unwrap();
+        std::os::unix::fs::symlink(&root, &alias).unwrap();
+        std::os::unix::fs::symlink(root.join("A.java"), root.join("B.java")).unwrap();
+        let scan = discover_workspace(&alias, &Vfs::new().disk_reader());
+        assert_eq!(
+            scan.files,
+            [(
+                root.canonicalize().unwrap().join("A.java"),
+                FileLanguage::Java
+            )]
+        );
+    }
+
+    /// Regression: a Gradle "precompiled script plugin" — an arbitrarily
+    /// named `*.gradle.kts` file under `buildSrc/src/main/kotlin/` — is a
+    /// build script, not application source, even when that directory is an
+    /// explicitly *synced* source root (as `buildSrc`'s own merged model
+    /// reports it, so its real hand-written sources get a classpath). The
+    /// generic `target/`/`build/` exclusion heuristic a synced root
+    /// deliberately overrides (see the comment above `walk_source_files`'s
+    /// call site) does not apply here — a `.gradle.kts` file is never
+    /// legitimate Kotlin application source, regardless of which root
+    /// reported it — so `walk_source_files` must filter it out directly.
+    #[test]
+    fn walk_source_files_excludes_build_scripts_even_under_a_trusted_root() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(tmp.path().join("src/main/kotlin")).unwrap();
+        std::fs::write(
+            tmp.path().join("src/main/kotlin/Common.kt"),
+            "fun helper() {}",
+        )
+        .unwrap();
+        std::fs::write(
+            tmp.path().join("src/main/kotlin/my-plugin.gradle.kts"),
+            "plugins { `kotlin-dsl` }",
+        )
+        .unwrap();
+
+        let files = walk_source_files(tmp.path(), &mut Vec::new());
+        let names: Vec<String> = files
+            .iter()
+            .map(|(p, _)| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+
+        assert!(names.contains(&"Common.kt".to_string()));
+        assert!(
+            !names.contains(&"my-plugin.gradle.kts".to_string()),
+            "a precompiled script plugin must never be walked as source, got {names:?}"
+        );
+    }
+
+    /// Regression test: a `.java` file sitting under `src/test/resources`
+    /// (or `src/main/resources`) is real-world fixture data — a sample file
+    /// another module's test suite parses as literal input, not code meant
+    /// to compile — but `detect_source_roots`'s convention list still
+    /// reports the resource directory itself (tagged `Resource`/
+    /// `TestResource`, no `language`) alongside the real Java/Kotlin roots.
+    /// Before this fix, `resolve_convention_modules` walked it unfiltered,
+    /// treating it as a genuine convention-detected module source root — so
+    /// the file was analyzed as real project code, with a full classpath
+    /// expectation, rather than falling only to the workspace-root catch-all
+    /// (and being marked classpath-incomplete there, same as any other
+    /// catch-all-only file).
+    #[test]
+    fn bootstrap_excludes_resource_directories_from_convention_source_roots() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("build.gradle"), "").unwrap();
+        let src_main_java = tmp.path().join("src/main/java");
+        std::fs::create_dir_all(&src_main_java).unwrap();
+        std::fs::write(src_main_java.join("Main.java"), "class Main {}").unwrap();
+        let test_resources = tmp.path().join("src/test/resources");
+        std::fs::create_dir_all(&test_resources).unwrap();
+        std::fs::write(test_resources.join("Fixture.java"), "class Fixture {}").unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        let contents: FxHashSet<String> = report
+            .files_indexed
+            .iter()
+            .map(|&id| db.lookup_file(id).unwrap().content(&db).to_string())
+            .collect();
+        assert!(contents.contains("class Main {}"));
+        assert!(
+            !contents.contains("class Fixture {}"),
+            "a .java file under a resource directory must not be indexed at all — no \
+             build tool ever compiles anything found there"
+        );
+    }
+
+    /// Regression test: same outcome as the resource-directory test above,
+    /// for a non-standard sibling directory under
+    /// `src/main`/`src/test` — javaparser's own `src/test/test_sourcecode/`,
+    /// a tree of real-world sample files used as literal parser-test input —
+    /// is not a source, resource, or module root by any Maven/Gradle
+    /// convention. `walk_source_files` prunes it entirely, so it is never
+    /// indexed at all, not even via the catch-all.
+    #[test]
+    fn bootstrap_excludes_non_standard_src_subdirectories_entirely() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("build.gradle"), "").unwrap();
+        let src_main_java = tmp.path().join("src/main/java");
+        std::fs::create_dir_all(&src_main_java).unwrap();
+        std::fs::write(src_main_java.join("Main.java"), "class Main {}").unwrap();
+        let test_sourcecode = tmp.path().join("src/test/test_sourcecode");
+        std::fs::create_dir_all(&test_sourcecode).unwrap();
+        std::fs::write(test_sourcecode.join("Sample.java"), "class Sample {}").unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        let contents: FxHashSet<String> = report
+            .files_indexed
+            .iter()
+            .map(|&id| db.lookup_file(id).unwrap().content(&db).to_string())
+            .collect();
+        assert!(contents.contains("class Main {}"));
+        assert!(
+            !contents.contains("class Sample {}"),
+            "a file under a non-standard src/test subdirectory must not be indexed at all"
+        );
+    }
+
+    #[test]
+    fn bootstrap_indexes_convention_source_roots_and_the_wider_catch_all() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("build.gradle"), "").unwrap();
+        let src_main_java = tmp.path().join("src/main/java");
+        std::fs::create_dir_all(&src_main_java).unwrap();
+        std::fs::write(src_main_java.join("Main.java"), "class Main {}").unwrap();
+        // Outside any convention source root — still indexed via the
+        // unconditional whole-workspace-root catch-all (see
+        // `resolve_modules`'s doc comment), just without a resolved target
+        // version tag (default, not the module's own Java 8 in a real
+        // Gradle project without version info here).
+        std::fs::write(tmp.path().join("Scratch.java"), "class Scratch {}").unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        // The catch-all also picks up the (empty) `build.gradle` itself
+        // (recognized as Groovy source) — this test only cares about the
+        // two Java files.
+        let java_contents: FxHashSet<String> = report
+            .files_indexed
+            .iter()
+            .filter(|&&id| vfs.language(id) == FileLanguage::Java)
+            .map(|&id| db.lookup_file(id).unwrap().content(&db).to_string())
+            .collect();
+        assert_eq!(
+            java_contents,
+            ["class Main {}".to_string(), "class Scratch {}".to_string()]
+                .into_iter()
+                .collect::<FxHashSet<_>>()
+        );
+    }
+
+    #[test]
+    fn bootstrap_marks_catch_all_only_files_classpath_incomplete() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("build.gradle"), "").unwrap();
+        let src_main_java = tmp.path().join("src/main/java");
+        std::fs::create_dir_all(&src_main_java).unwrap();
+        std::fs::write(src_main_java.join("Main.java"), "class Main {}").unwrap();
+        // Only reached via the catch-all, unlike Main.java above — must be
+        // marked classpath-incomplete so classpath-dependent diagnostics get
+        // suppressed for it downstream (see `vlie-analysis::all_diagnostics`).
+        std::fs::write(tmp.path().join("Scratch.java"), "class Scratch {}").unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        let completeness = db
+            .classpath_completeness()
+            .expect("classpath completeness should be set");
+        let mut checked = 0;
+        for &file_id in &report.files_indexed {
+            let sf = db.lookup_file(file_id).unwrap();
+            let incomplete = completeness.is_incomplete(&db, file_id);
+            match sf.content(&db).as_ref() {
+                "class Main {}" => {
+                    assert!(!incomplete, "convention-covered file must stay complete");
+                    checked += 1;
+                }
+                "class Scratch {}" => {
+                    assert!(incomplete, "catch-all-only file must be marked incomplete");
+                    checked += 1;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(checked, 2, "both files should have been checked");
+    }
+
+    /// Regression test: an already-synced project model (`.vlie/project.json`,
+    /// written by `vlie sync` or the check-corpus tooling) must be consulted
+    /// alongside convention-based guessing — a non-standard source directory
+    /// (a custom Gradle `sourceSets` layout like `src/main/java21`, which the
+    /// directory-existence convention heuristic has no way to discover)
+    /// resolves correctly when the sync already named it.
+    #[test]
+    fn bootstrap_uses_an_already_synced_project_models_non_standard_source_root() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("build.gradle"), "").unwrap();
+        let custom_src = tmp.path().join("src/main/java21");
+        std::fs::create_dir_all(&custom_src).unwrap();
+        std::fs::write(custom_src.join("Main.java"), "class Main {}").unwrap();
+        // The conventional location exists too, but is empty — it must not
+        // manufacture a duplicate or spurious second file.
+        let conventional_src = tmp.path().join("src/main/java");
+        std::fs::create_dir_all(&conventional_src).unwrap();
+
+        let config = vlie_project::ProjectConfig {
+            module_edges_complete: None,
+            included_builds: Vec::new(),
+            failed_builds: Vec::new(),
+            build_files: None,
+            jar_pool: Vec::new(),
+            working_set: Vec::new(),
+            version: 1,
+            synced_at: None,
+            build_system: Some("gradle".to_string()),
+            modules: vec![vlie_project::ModuleConfig {
+                dependency_refs: Vec::new(),
+                id: ":".to_string(),
+                display_name: None,
+                path: None,
+                source_roots: vec![vlie_project::sync::SourceRootConfig {
+                    path: "src/main/java21".to_string(),
+                    kind: "source".to_string(),
+                    language: Some("java".to_string()),
+                    generated: false,
+                    package_prefix: None,
+                    excludes: Vec::new(),
+                }],
+                dependencies: Vec::new(),
+                module_deps: Vec::new(),
+                compiler: None,
+                compilations: Vec::new(),
+                java_module: None,
+                declared_java_module: None,
+                coordinates: None,
+                exported_classpath: Vec::new(),
+                unresolved_dependencies: Vec::new(),
+            }],
+        };
+        vlie_project::write_project_config(tmp.path(), &config).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        // The whole-workspace-root catch-all (see `resolve_modules`'s doc
+        // comment) also picks up `build.gradle` itself (recognized as
+        // Groovy source) — this test only cares that the synced module's
+        // own non-standard source root resolved its one real Java file,
+        // and that it was not duplicated with the (empty) conventional one.
+        let java_contents: Vec<String> = report
+            .files_indexed
+            .iter()
+            .filter(|&&id| vfs.language(id) == FileLanguage::Java)
+            .map(|&id| db.lookup_file(id).unwrap().content(&db).to_string())
+            .collect();
+        assert_eq!(java_contents, vec!["class Main {}".to_string()]);
+    }
+
+    /// REQ-3418: a synced module's kotlinc arguments turn on the Kotlin
+    /// language features its files' feature-gated levels follow, and its
+    /// language version, given as a patch release, is read as its major and
+    /// minor numbers.
+    #[test]
+    fn a_modules_kotlinc_arguments_reach_its_files_language_features() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("build.gradle"), "").unwrap();
+        let src = tmp.path().join("src/main/kotlin");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("Main.kt"), "fun main() {}").unwrap();
+
+        let config = vlie_project::ProjectConfig {
+            build_files: None,
+            module_edges_complete: None,
+            included_builds: Vec::new(),
+            failed_builds: Vec::new(),
+            jar_pool: Vec::new(),
+            working_set: Vec::new(),
+            version: 1,
+            synced_at: None,
+            build_system: Some("gradle".to_string()),
+            modules: vec![vlie_project::ModuleConfig {
+                dependency_refs: Vec::new(),
+                id: ":".to_string(),
+                display_name: None,
+                path: None,
+                source_roots: vec![vlie_project::sync::SourceRootConfig {
+                    path: "src/main/kotlin".to_string(),
+                    kind: "source".to_string(),
+                    language: Some("kotlin".to_string()),
+                    generated: false,
+                    package_prefix: None,
+                    excludes: Vec::new(),
+                }],
+                dependencies: Vec::new(),
+                module_deps: Vec::new(),
+                compiler: Some(vlie_project::sync::CompilerConfig {
+                    java_release: None,
+                    java_source: None,
+                    java_target: None,
+                    kotlin_version: Some("2.1.20".to_string()),
+                    kotlin_api_version: None,
+                    kotlin_language_version: Some("1.9.0".to_string()),
+                    kotlin_plugin_ids: Vec::new(),
+                    annotation_processors: Vec::new(),
+                    java_compiler_args: Vec::new(),
+                    java_compiler_command_line: false,
+                    kotlin_compiler_args: vec![
+                        "-XXLanguage:+ForbidParenthesizedLhsInAssignments".to_string(),
+                    ],
+                }),
+                compilations: Vec::new(),
+                java_module: None,
+                declared_java_module: None,
+                coordinates: None,
+                exported_classpath: Vec::new(),
+                unresolved_dependencies: Vec::new(),
+            }],
+        };
+        vlie_project::write_project_config(tmp.path(), &config).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let main = report
+            .files_indexed
+            .iter()
+            .copied()
+            .find(|&id| vfs.file_path(id).file_name().unwrap() == "Main.kt")
+            .unwrap();
+        let versions = vlie_salsa::resolve_target_versions(&db, main);
+        assert_eq!(versions.kotlin, vlie_common::KotlinVersion::V1_9);
+        assert!(versions.kotlin_feature_enabled("ForbidParenthesizedLhsInAssignments"));
+        assert_eq!(
+            vlie_salsa::diagnostic_level(
+                &db,
+                main,
+                vlie_common::DiagnosticKind::KWrappedLhsInAssignment
+            ),
+            vlie_common::Severity::Error
+        );
+    }
+
+    /// REQ-8268, REQ-8269, REQ-8271: a Java file decodes with its module's
+    /// `-encoding`, a module that states none decodes as UTF-8 and records
+    /// the byte it can't map, and a file read again decodes the same way.
+    #[test]
+    fn each_module_decodes_its_files_with_its_own_encoding() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("pom.xml"), "<project/>").unwrap();
+        // The two files differ, as byte-identical files are one file.
+        for (dir, text) in [
+            ("latin/src", b"class A { String s = \"\xe9\"; }"),
+            ("plain/src", b"class B { String s = \"\xe9\"; }"),
+        ] {
+            let src = tmp.path().join(dir);
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::write(src.join("A.java"), text).unwrap();
+        }
+        let module = |id: &str, args: &[&str]| vlie_project::ModuleConfig {
+            dependency_refs: Vec::new(),
+            id: id.to_string(),
+            display_name: None,
+            path: Some(id.trim_start_matches(':').to_string()),
+            source_roots: vec![vlie_project::sync::SourceRootConfig {
+                path: format!("{}/src", id.trim_start_matches(':')),
+                kind: "source".to_string(),
+                language: Some("java".to_string()),
+                generated: false,
+                package_prefix: None,
+                excludes: Vec::new(),
+            }],
+            dependencies: Vec::new(),
+            module_deps: Vec::new(),
+            compiler: Some(vlie_project::sync::CompilerConfig {
+                java_release: None,
+                java_source: None,
+                java_target: None,
+                kotlin_version: None,
+                kotlin_api_version: None,
+                kotlin_language_version: None,
+                kotlin_plugin_ids: Vec::new(),
+                annotation_processors: Vec::new(),
+                java_compiler_args: args.iter().map(|a| a.to_string()).collect(),
+                java_compiler_command_line: false,
+                kotlin_compiler_args: Vec::new(),
+            }),
+            compilations: Vec::new(),
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+        };
+        let config = vlie_project::ProjectConfig {
+            module_edges_complete: None,
+            included_builds: Vec::new(),
+            failed_builds: Vec::new(),
+            build_files: None,
+            jar_pool: Vec::new(),
+            working_set: Vec::new(),
+            version: 1,
+            synced_at: None,
+            build_system: Some("maven".to_string()),
+            modules: vec![
+                module(":latin", &["-encoding", "ISO-8859-1"]),
+                module(":plain", &[]),
+            ],
+        };
+        vlie_project::write_project_config(tmp.path(), &config).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let file = |vfs: &Vfs, dir: &str| vfs.lookup(&tmp.path().join(dir).join("A.java")).unwrap();
+        let latin = file(&vfs, "latin/src");
+        let plain = file(&vfs, "plain/src");
+        let source = |id| db.lookup_file(id).unwrap();
+        assert_eq!(
+            source(latin).content(&db).as_ref(),
+            "class A { String s = \"\u{e9}\"; }"
+        );
+        assert_eq!(source(latin).undecodable(&db), None);
+        assert_eq!(
+            source(plain).content(&db).as_ref(),
+            "class B { String s = \"\u{fffd}\"; }"
+        );
+        let undecodable = source(plain).undecodable(&db).unwrap();
+        assert_eq!(undecodable.encoding, "UTF-8");
+        assert_eq!(undecodable.sequences[0].hex(), "E9");
+
+        std::fs::write(
+            tmp.path().join("latin/src/A.java"),
+            b"class A { String s = \"\xfe\"; }",
+        )
+        .unwrap();
+        vfs.load_file(latin).unwrap();
+        assert_eq!(
+            vfs.content(latin).as_ref(),
+            "class A { String s = \"\u{fe}\"; }"
+        );
+        assert_eq!(vfs.undecodable(latin), None);
+    }
+
+    /// REQ-9760: with a synced model, a file only convention detection finds,
+    /// as in a module only an inactive profile lists, is outside the default
+    /// build, and a synced module's file is in it.
+    #[test]
+    fn a_file_no_synced_module_claims_is_outside_the_default_build() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("pom.xml"), "<project/>").unwrap();
+        for (dir, class) in [
+            ("core/src/main/java", "Core"),
+            ("fuzz/src/main/java", "Fuzz"),
+        ] {
+            let src = tmp.path().join(dir);
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::write(
+                src.join(format!("{class}.java")),
+                format!("class {class} {{}}"),
+            )
+            .unwrap();
+        }
+        std::fs::write(tmp.path().join("fuzz/pom.xml"), "<project/>").unwrap();
+        let config = project(vec![vlie_project::ModuleConfig {
+            dependency_refs: Vec::new(),
+            id: ":core".to_string(),
+            display_name: None,
+            path: Some("core".to_string()),
+            source_roots: vec![vlie_project::sync::SourceRootConfig {
+                path: "core/src/main/java".to_string(),
+                kind: "source".to_string(),
+                language: Some("java".to_string()),
+                generated: false,
+                package_prefix: None,
+                excludes: Vec::new(),
+            }],
+            dependencies: Vec::new(),
+            module_deps: Vec::new(),
+            compiler: None,
+            compilations: Vec::new(),
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+        }]);
+        vlie_project::write_project_config(tmp.path(), &config).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let build = db
+            .default_build()
+            .expect("the bootstrap sets the default build");
+        let mut seen = Vec::new();
+        for &id in &report.files_indexed {
+            let text = db.lookup_file(id).unwrap().content(&db).to_string();
+            if text.starts_with("class ") {
+                seen.push((text, build.builds(&db, id)));
+            }
+        }
+        seen.sort();
+        assert_eq!(
+            seen,
+            [
+                ("class Core {}".to_string(), true),
+                ("class Fuzz {}".to_string(), false)
+            ]
+        );
+    }
+
+    /// REQ-9903: a file its root's excludes name, which the build's compiler
+    /// skips, is outside the default build, and its siblings are in it.
+    #[test]
+    fn a_file_its_root_excludes_is_outside_the_default_build() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("pom.xml"), "<project/>").unwrap();
+        let src = tmp.path().join("src");
+        std::fs::create_dir_all(src.join("p")).unwrap();
+        std::fs::write(src.join("module-info.java"), "module m {}").unwrap();
+        std::fs::write(src.join("p/Kept.java"), "class Kept {}").unwrap();
+        let config = project(vec![vlie_project::ModuleConfig {
+            dependency_refs: Vec::new(),
+            id: ":m".to_string(),
+            display_name: None,
+            path: Some(".".to_string()),
+            source_roots: vec![vlie_project::sync::SourceRootConfig {
+                path: "src".to_string(),
+                kind: "source".to_string(),
+                language: Some("java".to_string()),
+                generated: false,
+                package_prefix: None,
+                excludes: vec!["module-info.java".to_string()],
+            }],
+            dependencies: Vec::new(),
+            module_deps: Vec::new(),
+            compiler: None,
+            compilations: Vec::new(),
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+        }]);
+        vlie_project::write_project_config(tmp.path(), &config).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let build = db
+            .default_build()
+            .expect("the bootstrap sets the default build");
+        let mut seen = Vec::new();
+        for &id in &report.files_indexed {
+            let text = db.lookup_file(id).unwrap().content(&db).to_string();
+            if text.starts_with("class ") || text.starts_with("module ") {
+                seen.push((text, build.builds(&db, id)));
+            }
+        }
+        seen.sort();
+        assert_eq!(
+            seen,
+            [
+                ("class Kept {}".to_string(), true),
+                ("module m {}".to_string(), false)
+            ]
+        );
+    }
+
+    /// REQ-9760: a re-index after a sync that newly claims a file puts it in
+    /// the default build, as the new model states.
+    #[test]
+    fn a_file_a_new_sync_claims_joins_the_default_build() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("pom.xml"), "<project/>").unwrap();
+        for (dir, class) in [
+            ("core/src/main/java", "Core"),
+            ("fuzz/src/main/java", "Fuzz"),
+        ] {
+            let src = tmp.path().join(dir);
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::write(
+                src.join(format!("{class}.java")),
+                format!("class {class} {{}}"),
+            )
+            .unwrap();
+        }
+        std::fs::write(tmp.path().join("fuzz/pom.xml"), "<project/>").unwrap();
+        let module = |name: &str| vlie_project::ModuleConfig {
+            dependency_refs: Vec::new(),
+            id: format!(":{name}"),
+            display_name: None,
+            path: Some(name.to_string()),
+            source_roots: vec![vlie_project::sync::SourceRootConfig {
+                path: format!("{name}/src/main/java"),
+                kind: "source".to_string(),
+                language: Some("java".to_string()),
+                generated: false,
+                package_prefix: None,
+                excludes: Vec::new(),
+            }],
+            dependencies: Vec::new(),
+            module_deps: Vec::new(),
+            compiler: None,
+            compilations: Vec::new(),
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+        };
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        vlie_project::write_project_config(tmp.path(), &project(vec![module("core")])).unwrap();
+        bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        vlie_project::write_project_config(
+            tmp.path(),
+            &project(vec![module("core"), module("fuzz")]),
+        )
+        .unwrap();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let build = db
+            .default_build()
+            .expect("the bootstrap sets the default build");
+        let mut seen = Vec::new();
+        for &id in &report.files_indexed {
+            let text = db.lookup_file(id).unwrap().content(&db).to_string();
+            if text.starts_with("class ") {
+                seen.push((text, build.builds(&db, id)));
+            }
+        }
+        seen.sort();
+        assert_eq!(
+            seen,
+            [
+                ("class Core {}".to_string(), true),
+                ("class Fuzz {}".to_string(), true)
+            ]
+        );
+    }
+
+    /// ADR-0437: a synced module's source and test roots put their files in
+    /// its `main` and `test` compilations, `main` without the test-scoped
+    /// dependency, and the catch-all's files in no compilation.
+    #[test]
+    fn bootstrap_records_each_files_compilation() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for (dir, class) in [("src/main/java", "Main"), ("src/test/java", "MainTest")] {
+            let src = tmp.path().join(dir);
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::write(
+                src.join(format!("{class}.java")),
+                format!("class {class} {{}}"),
+            )
+            .unwrap();
+        }
+        std::fs::write(tmp.path().join("Loose.java"), "class Loose {}").unwrap();
+        let root = |path: &str, kind: &str| vlie_project::sync::SourceRootConfig {
+            path: path.to_string(),
+            kind: kind.to_string(),
+            language: Some("java".to_string()),
+            generated: false,
+            package_prefix: None,
+            excludes: Vec::new(),
+        };
+        let dependency = |path: &str, scope: &str| vlie_project::sync::DependencyConfig {
+            id: path.to_string(),
+            group: "g".to_string(),
+            artifact: path.to_string(),
+            version: "1".to_string(),
+            classifier: None,
+            path: path.to_string(),
+            source_path: None,
+            scope: scope.to_string(),
+            direct: true,
+        };
+        let module = vlie_project::ModuleConfig {
+            dependency_refs: Vec::new(),
+            id: ":app".to_string(),
+            display_name: None,
+            path: None,
+            source_roots: vec![
+                root("src/main/java", "source"),
+                root("src/test/java", "test"),
+            ],
+            dependencies: vec![
+                dependency("/libs/guava.jar", "compile"),
+                dependency("/libs/junit.jar", "test"),
+            ],
+            module_deps: Vec::new(),
+            compiler: None,
+            compilations: Vec::new(),
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+        };
+        vlie_project::write_project_config(tmp.path(), &project(vec![module])).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let compilations = db.file_compilations().expect("compilations are recorded");
+        let of = |name: &str| {
+            let id = report
+                .files_indexed
+                .iter()
+                .copied()
+                .find(|&id| vfs.file_path(id).ends_with(name))
+                .unwrap();
+            compilations
+                .compilation_of(&db, id)
+                .map(|c| (c.module.to_string(), c.name.to_string()))
+        };
+        assert_eq!(of("Main.java"), Some((":app".into(), "main".into())));
+        assert_eq!(of("MainTest.java"), Some((":app".into(), "test".into())));
+        assert_eq!(of("Loose.java"), None);
+
+        let main = vlie_salsa::CompilationId {
+            module: ":app".into(),
+            name: "main".into(),
+        };
+        let test = vlie_salsa::CompilationId {
+            module: ":app".into(),
+            name: "test".into(),
+        };
+        let table = compilations.compilations(&db);
+        assert_eq!(
+            table[&main].archives.as_deref(),
+            Some(&[PathBuf::from("/libs/guava.jar")][..])
+        );
+        assert_eq!(
+            table[&test].archives.as_deref(),
+            Some(
+                &[
+                    PathBuf::from("/libs/guava.jar"),
+                    PathBuf::from("/libs/junit.jar")
+                ][..]
+            )
+        );
+        assert_eq!(table[&test].depends_on, [main]);
+    }
+
+    /// REQ-7930: a compilation whose build passes its dependencies to javac on the
+    /// module path, as elasticsearch's x-pack plugins do for `main` alone,
+    /// reads those archives, though its recorded class path names none of
+    /// them and its module's test compilation lists them.
+    #[test]
+    fn a_compilation_reads_the_archives_its_module_path_names() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for (dir, class) in [("src/main/java", "Main"), ("src/test/java", "MainTest")] {
+            let src = tmp.path().join(dir);
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::write(
+                src.join(format!("{class}.java")),
+                format!("class {class} {{}}"),
+            )
+            .unwrap();
+        }
+        let root = |path: &str, kind: &str| vlie_project::sync::SourceRootConfig {
+            path: path.to_string(),
+            kind: kind.to_string(),
+            language: Some("java".to_string()),
+            generated: false,
+            package_prefix: None,
+            excludes: Vec::new(),
+        };
+        let dependency = |path: &str, scope: &str| vlie_project::sync::DependencyConfig {
+            id: path.to_string(),
+            group: "g".to_string(),
+            artifact: path.to_string(),
+            version: "1".to_string(),
+            classifier: None,
+            path: path.to_string(),
+            source_path: None,
+            scope: scope.to_string(),
+            direct: true,
+        };
+        let compilation = |name: &str,
+                           roots: &[&str],
+                           classpath: Vec<vlie_project::sync::ClasspathItem>,
+                           args: Option<Vec<String>>| {
+            vlie_project::sync::CompilationConfig {
+                name: name.to_string(),
+                source_roots: roots.iter().map(|r| r.to_string()).collect(),
+                scopes: vec![name.to_string()],
+                depends_on: Vec::new(),
+                target_platform: Default::default(),
+                kmp_depends_on: Vec::new(),
+                friend_compilations: Vec::new(),
+                kotlin_compiler_args: None,
+                java_release: None,
+                java_source: None,
+                java_compiler_args: args,
+                java_compiler_command_line: false,
+                java_home: None,
+                java_output: None,
+                other_outputs: Vec::new(),
+                classpath,
+            }
+        };
+        let archive = |index| vlie_project::sync::ClasspathItem::Archive { index };
+        let module = vlie_project::ModuleConfig {
+            dependency_refs: (0..3)
+                .map(|index| vlie_project::sync::DependencyRef {
+                    index,
+                    scope: "test".to_string(),
+                })
+                .collect(),
+            id: ":esql".to_string(),
+            display_name: None,
+            path: None,
+            source_roots: vec![
+                root("src/main/java", "source"),
+                root("src/test/java", "test"),
+            ],
+            dependencies: Vec::new(),
+            module_deps: Vec::new(),
+            compiler: None,
+            compilations: vec![
+                compilation(
+                    "main",
+                    &["src/main/java"],
+                    vec![archive(0)],
+                    Some(vec![
+                        "--add-modules=ALL-MODULE-PATH".to_string(),
+                        "--module-path=/libs/lucene-core.jar:/libs/mods".to_string(),
+                    ]),
+                ),
+                compilation(
+                    "test",
+                    &["src/test/java"],
+                    vec![archive(0), archive(1), archive(2)],
+                    None,
+                ),
+            ],
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+        };
+        let mut config = project(vec![module]);
+        config.jar_pool = vec![
+            dependency("/libs/jts.jar", "compile"),
+            dependency("/libs/lucene-core.jar", "test"),
+            dependency("/libs/mods/hppc.jar", "test"),
+        ];
+        vlie_project::write_project_config(tmp.path(), &config).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let compilations = db.file_compilations().expect("compilations are recorded");
+        let main = vlie_salsa::CompilationId {
+            module: ":esql".into(),
+            name: "main".into(),
+        };
+        assert_eq!(
+            compilations.compilations(&db)[&main].archives.as_deref(),
+            Some(
+                &[
+                    PathBuf::from("/libs/lucene-core.jar"),
+                    PathBuf::from("/libs/mods/hppc.jar"),
+                    PathBuf::from("/libs/jts.jar"),
+                ][..]
+            )
+        );
+    }
+
+    /// Two directories of a module source path whose descriptors are byte
+    /// for byte the same both stay in the workspace, because each declares
+    /// the module of its own directory, while two identical sources with no
+    /// placement are still read once.
+    #[test]
+    fn identical_descriptors_of_two_module_directories_both_stay() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for dir in ["m1x", "m2x"] {
+            let src = tmp.path().join(dir);
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::write(src.join("module-info.java"), "module blah {}").unwrap();
+        }
+        for dir in ["a", "b"] {
+            let src = tmp.path().join(dir).join("p");
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::write(src.join("C.java"), "package p; class C {}").unwrap();
+        }
+        let module = |name: &str, placed: bool| vlie_project::ModuleConfig {
+            dependency_refs: Vec::new(),
+            id: format!(":{name}"),
+            display_name: None,
+            path: None,
+            source_roots: vec![vlie_project::sync::SourceRootConfig {
+                path: name.to_string(),
+                kind: "source".to_string(),
+                language: Some("java".to_string()),
+                generated: false,
+                package_prefix: None,
+                excludes: Vec::new(),
+            }],
+            dependencies: Vec::new(),
+            module_deps: Vec::new(),
+            compiler: None,
+            compilations: Vec::new(),
+            java_module: placed.then(|| vlie_project::JavaModulePlacement::SourcePath {
+                name: name.to_string(),
+            }),
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+        };
+        vlie_project::write_project_config(
+            tmp.path(),
+            &project(vec![
+                module("m1x", true),
+                module("m2x", true),
+                module("a", false),
+                module("b", false),
+            ]),
+        )
+        .unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let count = |suffix: &str| {
+            report
+                .files_indexed
+                .iter()
+                .filter(|&&id| vfs.file_path(id).ends_with(suffix))
+                .count()
+        };
+        assert_eq!(count("module-info.java"), 2);
+        assert_eq!(count("C.java"), 1);
+    }
+
+    /// A byte-identical source is read once only by a module that compiles
+    /// against the module keeping it, as guava-gwt republishes `:guava`'s
+    /// sources. Two module sets the model keeps apart, as guava's main and
+    /// `android/` reactors, each keep their copy, because each copy's names
+    /// mean its own module's classes.
+    #[test]
+    fn an_identical_source_is_shared_only_along_a_stated_edge() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for dir in ["a", "b", "c"] {
+            let src = tmp.path().join(dir).join("p");
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::write(src.join("C.java"), "package p; class C {}").unwrap();
+        }
+        let module = |name: &str, deps: &[&str]| vlie_project::ModuleConfig {
+            dependency_refs: Vec::new(),
+            id: format!(":{name}"),
+            display_name: None,
+            path: None,
+            source_roots: vec![vlie_project::sync::SourceRootConfig {
+                path: name.to_string(),
+                kind: "source".to_string(),
+                language: Some("java".to_string()),
+                generated: false,
+                package_prefix: None,
+                excludes: Vec::new(),
+            }],
+            dependencies: Vec::new(),
+            module_deps: deps
+                .iter()
+                .map(|d| vlie_project::sync::ModuleDepConfig {
+                    id: d.to_string(),
+                    scope: "compile".to_string(),
+                    exported: false,
+                    compilation: None,
+                })
+                .collect(),
+            compiler: None,
+            compilations: Vec::new(),
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+        };
+        let mut config = project(vec![
+            module("a", &[]),
+            module("b", &[]),
+            module("c", &[":a"]),
+        ]);
+        config.module_edges_complete = Some(true);
+        vlie_project::write_project_config(tmp.path(), &config).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let kept: Vec<String> = report
+            .files_indexed
+            .iter()
+            .map(|&id| vfs.file_path(id).to_string_lossy().into_owned())
+            .filter(|p| p.ends_with("C.java"))
+            .collect();
+        assert_eq!(
+            kept.len(),
+            2,
+            "a and b each keep a copy, c shares a's: {kept:?}"
+        );
+        assert!(kept.iter().any(|p| p.contains("/a/")));
+        assert!(kept.iter().any(|p| p.contains("/b/")));
+    }
+
+    /// A second workspace root adds its modules to the first's, instead of
+    /// replacing them, so a multi-root workspace keeps every file's module.
+    #[test]
+    fn a_second_root_keeps_the_first_roots_modules() {
+        let synced = |dir: &Path, module: &str| {
+            let src = dir.join("src");
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::write(
+                src.join(format!("{module}.java")),
+                format!("class {module} {{}}"),
+            )
+            .unwrap();
+            let config = vlie_project::ProjectConfig {
+                module_edges_complete: None,
+                included_builds: Vec::new(),
+                failed_builds: Vec::new(),
+                build_files: None,
+                jar_pool: Vec::new(),
+                working_set: Vec::new(),
+                version: 1,
+                synced_at: None,
+                build_system: None,
+                modules: vec![vlie_project::ModuleConfig {
+                    dependency_refs: Vec::new(),
+                    id: format!(":{module}"),
+                    display_name: None,
+                    path: None,
+                    source_roots: vec![vlie_project::sync::SourceRootConfig {
+                        path: "src".to_string(),
+                        kind: "source".to_string(),
+                        language: Some("java".to_string()),
+                        generated: false,
+                        package_prefix: None,
+                        excludes: Vec::new(),
+                    }],
+                    dependencies: Vec::new(),
+                    module_deps: Vec::new(),
+                    compiler: None,
+                    compilations: Vec::new(),
+                    java_module: None,
+                    declared_java_module: None,
+                    coordinates: None,
+                    exported_classpath: Vec::new(),
+                    unresolved_dependencies: Vec::new(),
+                }],
+            };
+            vlie_project::write_project_config(dir, &config).unwrap();
+        };
+        let first = tempfile::TempDir::new().unwrap();
+        let second = tempfile::TempDir::new().unwrap();
+        synced(first.path(), "A");
+        synced(second.path(), "B");
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let a = bootstrap_workspace(&mut db, &mut vfs, first.path()).files_indexed;
+        let b = bootstrap_workspace(&mut db, &mut vfs, second.path()).files_indexed;
+
+        let assignments = db.module_assignments().unwrap();
+        let module = |ids: &[FileId]| {
+            ids.iter()
+                .find(|&&id| vfs.language(id) == FileLanguage::Java)
+                .and_then(|&id| assignments.module_of(&db, id))
+        };
+        assert_eq!(module(&a).as_deref(), Some(":A"));
+        assert_eq!(module(&b).as_deref(), Some(":B"));
+        let files = db.workspace().unwrap().files(&db).len();
+        assert!(files >= 2, "both roots' files stay in the workspace");
+    }
+
+    /// Regression test: a synced source root whose path happens to sit
+    /// under a `target/`-named directory (Maven's build-output convention —
+    /// `target/generated-sources/annotations`, where an annotation
+    /// processor's own generated code lands) must still be indexed. The
+    /// generic `target/`/`build/` exclusion patterns
+    /// (`vlie_vfs::exclusion::ExclusionSet`) exist to keep an *unconfigured*
+    /// recursive scan from indexing raw build output — they must not
+    /// override an explicit source root a real synced project model
+    /// (`.vlie/project.json`) deliberately named as such. Before this fix, a
+    /// call to a method a real annotation-processor-generated class declared
+    /// (vavr's `io.vavr.Patterns`, generated from `@Patterns`-annotated
+    /// classes into `target/generated-sources/annotations`) read as
+    /// unresolved even though the generated file genuinely existed on disk
+    /// and was correctly listed in `project.json` — the file was silently
+    /// dropped by `Vfs::populate_from_walk`'s exclusion check before ever
+    /// reaching the Salsa workspace.
+    #[test]
+    fn bootstrap_indexes_a_synced_source_root_under_a_build_output_directory_name() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("pom.xml"), "<project></project>").unwrap();
+        let generated = tmp
+            .path()
+            .join("target/generated-sources/annotations/io/vavr");
+        std::fs::create_dir_all(&generated).unwrap();
+        std::fs::write(
+            generated.join("Patterns.java"),
+            "package io.vavr; public final class Patterns {}",
+        )
+        .unwrap();
+
+        let config = vlie_project::ProjectConfig {
+            module_edges_complete: None,
+            included_builds: Vec::new(),
+            failed_builds: Vec::new(),
+            build_files: None,
+            jar_pool: Vec::new(),
+            working_set: Vec::new(),
+            version: 1,
+            synced_at: None,
+            build_system: Some("maven".to_string()),
+            modules: vec![vlie_project::ModuleConfig {
+                dependency_refs: Vec::new(),
+                id: ":".to_string(),
+                display_name: None,
+                path: None,
+                source_roots: vec![vlie_project::sync::SourceRootConfig {
+                    path: "target/generated-sources/annotations".to_string(),
+                    kind: "source".to_string(),
+                    language: Some("java".to_string()),
+                    generated: true,
+                    package_prefix: None,
+                    excludes: Vec::new(),
+                }],
+                dependencies: Vec::new(),
+                module_deps: Vec::new(),
+                compiler: None,
+                compilations: Vec::new(),
+                java_module: None,
+                declared_java_module: None,
+                coordinates: None,
+                exported_classpath: Vec::new(),
+                unresolved_dependencies: Vec::new(),
+            }],
+        };
+        vlie_project::write_project_config(tmp.path(), &config).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        let java_contents: Vec<String> = report
+            .files_indexed
+            .iter()
+            .filter(|&&id| vfs.language(id) == FileLanguage::Java)
+            .map(|&id| db.lookup_file(id).unwrap().content(&db).to_string())
+            .collect();
+        assert_eq!(
+            java_contents,
+            vec!["package io.vavr; public final class Patterns {}".to_string()],
+            "a synced source root under a target/ directory must still be indexed"
+        );
+        let source = db.lookup_file(report.files_indexed[0]).unwrap();
+        assert!(db.module_assignments().unwrap().is_generated(&db, source));
+    }
+
+    /// Regression test: a *partial* sync — a large multi-module reactor
+    /// where most submodules failed dependency resolution and the synced
+    /// project model names only the few that succeeded — must not *lose*
+    /// source coverage the convention heuristic would still have found by
+    /// simply walking the directory tree. Preferring the synced model
+    /// wholesale (rather than union-ing it with convention detection) once
+    /// dropped the vast majority of a real multi-module Maven project's own
+    /// submodules this way, since only two of dozens had resolved.
+    #[test]
+    fn bootstrap_unions_a_partial_sync_with_convention_detected_modules() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("pom.xml"), "<project></project>").unwrap();
+
+        // The module a partial sync *did* resolve.
+        let synced_module = tmp.path().join("module-a");
+        std::fs::create_dir_all(synced_module.join("src/main/java")).unwrap();
+        std::fs::write(synced_module.join("src/main/java/A.java"), "class A {}").unwrap();
+
+        // A sibling module the sync never resolved at all (absent from
+        // project.json), but which convention detection can still find via
+        // its own `pom.xml` + standard layout.
+        let unsynced_module = tmp.path().join("module-b");
+        std::fs::create_dir_all(unsynced_module.join("src/main/java")).unwrap();
+        std::fs::write(unsynced_module.join("pom.xml"), "<project></project>").unwrap();
+        std::fs::write(unsynced_module.join("src/main/java/B.java"), "class B {}").unwrap();
+
+        let config = vlie_project::ProjectConfig {
+            module_edges_complete: None,
+            included_builds: Vec::new(),
+            failed_builds: Vec::new(),
+            build_files: None,
+            jar_pool: Vec::new(),
+            working_set: Vec::new(),
+            version: 1,
+            synced_at: None,
+            build_system: Some("maven".to_string()),
+            modules: vec![vlie_project::ModuleConfig {
+                dependency_refs: Vec::new(),
+                id: "module-a".to_string(),
+                display_name: None,
+                path: Some("module-a".to_string()),
+                source_roots: vec![vlie_project::sync::SourceRootConfig {
+                    path: "module-a/src/main/java".to_string(),
+                    kind: "source".to_string(),
+                    language: Some("java".to_string()),
+                    generated: false,
+                    package_prefix: None,
+                    excludes: Vec::new(),
+                }],
+                dependencies: Vec::new(),
+                module_deps: Vec::new(),
+                compiler: None,
+                compilations: Vec::new(),
+                java_module: None,
+                declared_java_module: None,
+                coordinates: None,
+                exported_classpath: Vec::new(),
+                unresolved_dependencies: Vec::new(),
+            }],
+        };
+        vlie_project::write_project_config(tmp.path(), &config).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        let contents: FxHashSet<String> = report
+            .files_indexed
+            .iter()
+            .map(|&id| db.lookup_file(id).unwrap().content(&db).to_string())
+            .collect();
+        assert_eq!(
+            contents,
+            ["class A {}".to_string(), "class B {}".to_string()]
+                .into_iter()
+                .collect::<FxHashSet<_>>(),
+            "both the synced module and the convention-only module must be indexed"
+        );
+    }
+
+    #[test]
+    fn bootstrap_resolves_per_module_java_version_in_multi_module_workspace() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("build.gradle"), "").unwrap();
+        std::fs::write(tmp.path().join("settings.gradle"), "").unwrap();
+        let root_src = tmp.path().join("src/main/java");
+        std::fs::create_dir_all(&root_src).unwrap();
+        std::fs::write(root_src.join("Root.java"), "class Root {}").unwrap();
+
+        let submodule = tmp.path().join("submodule");
+        std::fs::create_dir_all(&submodule).unwrap();
+        std::fs::write(
+            submodule.join("build.gradle"),
+            "sourceCompatibility = \"11\"\n",
+        )
+        .unwrap();
+        let sub_src = submodule.join("src/main/java");
+        std::fs::create_dir_all(&sub_src).unwrap();
+        std::fs::write(sub_src.join("Sub.java"), "class Sub {}").unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        let root_file = report
+            .files_indexed
+            .iter()
+            .copied()
+            .find(|&id| vfs.file_path(id).file_name().unwrap() == "Root.java")
+            .unwrap();
+        let sub_file = report
+            .files_indexed
+            .iter()
+            .copied()
+            .find(|&id| vfs.file_path(id).file_name().unwrap() == "Sub.java")
+            .unwrap();
+
+        let language_versions = db.language_versions().expect("versions should be set");
+        // The root module declared no sourceCompatibility, so it falls back to latest.
+        assert_eq!(
+            language_versions.resolve(&db, root_file).java,
+            vlie_common::JavaVersion::default()
+        );
+        // The submodule's own sourceCompatibility must win for its own files.
+        assert_eq!(
+            language_versions.resolve(&db, sub_file).java,
+            vlie_common::JavaVersion(11)
+        );
+    }
+
+    #[test]
+    fn bootstrap_resolves_per_module_kotlin_version_in_multi_module_workspace() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("build.gradle"), "").unwrap();
+        std::fs::write(tmp.path().join("settings.gradle"), "").unwrap();
+        let root_src = tmp.path().join("src/main/kotlin");
+        std::fs::create_dir_all(&root_src).unwrap();
+        std::fs::write(root_src.join("Root.kt"), "class Root").unwrap();
+
+        let submodule = tmp.path().join("submodule");
+        std::fs::create_dir_all(&submodule).unwrap();
+        std::fs::write(
+            submodule.join("build.gradle"),
+            "kotlinOptions {\n    languageVersion = \"1.9\"\n}\n",
+        )
+        .unwrap();
+        let sub_src = submodule.join("src/main/kotlin");
+        std::fs::create_dir_all(&sub_src).unwrap();
+        std::fs::write(sub_src.join("Sub.kt"), "class Sub").unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        let root_file = report
+            .files_indexed
+            .iter()
+            .copied()
+            .find(|&id| vfs.file_path(id).file_name().unwrap() == "Root.kt")
+            .unwrap();
+        let sub_file = report
+            .files_indexed
+            .iter()
+            .copied()
+            .find(|&id| vfs.file_path(id).file_name().unwrap() == "Sub.kt")
+            .unwrap();
+
+        let language_versions = db.language_versions().expect("versions should be set");
+        // The root module declared no languageVersion, so it falls back to latest.
+        assert_eq!(
+            language_versions.resolve(&db, root_file).kotlin,
+            vlie_common::KotlinVersion::default()
+        );
+        // The submodule's own languageVersion must win for its own files.
+        assert_eq!(
+            language_versions.resolve(&db, sub_file).kotlin,
+            vlie_common::KotlinVersion::new(1, 9)
+        );
+    }
+
+    #[test]
+    fn bootstrap_resolves_maven_module_java_and_kotlin_version() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(
+            tmp.path().join("pom.xml"),
+            "<project><properties>\
+             <maven.compiler.release>17</maven.compiler.release>\
+             <kotlin.compiler.languageVersion>1.9</kotlin.compiler.languageVersion>\
+             </properties></project>",
+        )
+        .unwrap();
+        let src = tmp.path().join("src/main/kotlin");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("Foo.kt"), "class Foo").unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        assert_eq!(report.files_indexed.len(), 1);
+
+        let language_versions = db.language_versions().expect("versions should be set");
+        let target = language_versions.resolve(&db, report.files_indexed[0]);
+        assert_eq!(target.java, vlie_common::JavaVersion(17));
+        assert_eq!(target.kotlin, vlie_common::KotlinVersion::new(1, 9));
+    }
+
+    #[test]
+    fn bootstrap_excludes_build_output_directories() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("Foo.java"), "class Foo {}").unwrap();
+        // Compiled output, not source. `build/generated` is deliberately *not*
+        // used here — see the test below.
+        let build_dir = tmp.path().join("build/classes/java/main");
+        std::fs::create_dir_all(&build_dir).unwrap();
+        std::fs::write(build_dir.join("Stale.java"), "class Stale {}").unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        assert_eq!(report.files_indexed.len(), 1);
+    }
+
+    /// Generated *source* under a build-output root is indexed.
+    ///
+    /// `build/` and `target/` are excluded as build output, but
+    /// `build/generated/` and `target/generated-sources/` hold source, not
+    /// artifacts. A project using JavaCC, ANTLR, protobuf, JOOQ, or an
+    /// annotation processor keeps a large part of its API there, and excluding
+    /// it silently breaks completion, go-to-definition, and resolution against
+    /// that code.
+    #[test]
+    fn bootstrap_includes_generated_sources_under_build_output() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("Foo.java"), "class Foo {}").unwrap();
+        let generated = tmp
+            .path()
+            .join("build/generated/sources/annotationProcessor");
+        std::fs::create_dir_all(&generated).unwrap();
+        std::fs::write(generated.join("Generated.java"), "class Generated {}").unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        assert_eq!(
+            report.files_indexed.len(),
+            2,
+            "generated source under build/generated must be indexed"
+        );
+    }
+
+    /// Confirms `bootstrap_classpath` adds a `kotlin-stdlib*.jar` entry when one is
+    /// discoverable on this host. Skips locally, and fails on CI, when no stdlib
+    /// is found.
+    #[test]
+    fn bootstrap_classpath_includes_kotlin_stdlib_when_available() {
+        let Some(stdlib_path) = vlie_stubs::detect_kotlin_stdlib() else {
+            vlie_common::testing::lacks("the Kotlin standard library jar", false);
+            return;
+        };
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let mut db = VlieDatabase::new();
+        let warnings = bootstrap_classpath(&mut db, tmp.path());
+        assert!(warnings.is_empty(), "{warnings:?}");
+
+        let classpath = db.classpath().expect("classpath should be set");
+        assert!(
+            classpath
+                .jars(&db)
+                .iter()
+                .any(|jar| jar.path == stdlib_path),
+            "expected classpath to include the detected kotlin-stdlib jar at {stdlib_path:?}"
+        );
+        assert_eq!(
+            db.availability(),
+            vlie_salsa::AvailabilityLevel::FullSemantic
+        );
+    }
+
+    /// ADR-0570: a file on the module's `-sourcepath` that no compiled root
+    /// holds joins the workspace after the compiled files, in the module and
+    /// in no compilation, and is recorded as a source path file; a file both
+    /// hold stays compiled.
+    #[test]
+    fn a_source_path_file_joins_the_module_and_no_compilation() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let compiled = tmp.path().join("app/src/main/java");
+        let source_path = tmp.path().join("app/sp/p");
+        std::fs::create_dir_all(&compiled).unwrap();
+        std::fs::create_dir_all(&source_path).unwrap();
+        std::fs::write(compiled.join("Main.java"), "class Main { p.A a; }").unwrap();
+        std::fs::write(source_path.join("A.java"), "package p; public class A {}").unwrap();
+        let mut module = java_module("app", None, None);
+        if let Some(compiler) = module.compiler.as_mut() {
+            compiler.java_compiler_args = vec!["-sourcepath".into(), "sp".into()];
+        }
+        vlie_project::write_project_config(tmp.path(), &project(vec![module])).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let id_of = |name: &str| {
+            report
+                .files_indexed
+                .iter()
+                .copied()
+                .find(|&id| vfs.file_path(id).ends_with(name))
+                .unwrap()
+        };
+        let (main, a) = (id_of("Main.java"), id_of("A.java"));
+        let paths = db.source_paths().expect("the source paths are recorded");
+        assert!(paths.files(&db).contains(&a));
+        assert!(!paths.files(&db).contains(&main));
+        assert_eq!(paths.entries_of(&db, main).map(|e| e.len()), Some(1));
+        let assignments = db.module_assignments().unwrap();
+        assert_eq!(assignments.module_of(&db, a).as_deref(), Some("app"));
+        let compilations = db.file_compilations().unwrap();
+        assert!(compilations.compilation_of(&db, a).is_none());
+        assert!(compilations.compilation_of(&db, main).is_some());
+        let files = db.workspace().unwrap().files(&db).to_vec();
+        let position = |id| files.iter().position(|&f| f == id).unwrap();
+        assert!(position(main) < position(a));
+    }
+
+    /// ADR-0615: a file compiles with its compilation's own javac options
+    /// where the model records them, so a test task that passes no
+    /// `--module-path` gives its files none though `main`'s, which the module
+    /// carries, passes one.
+    #[test]
+    fn a_file_compiles_with_its_compilations_own_options() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for (dir, file) in [("main", "Main.java"), ("test", "MainTest.java")] {
+            let root = tmp.path().join(format!("app/src/{dir}/java"));
+            std::fs::create_dir_all(&root).unwrap();
+            std::fs::write(root.join(file), format!("class {dir} {{}}")).unwrap();
+        }
+        let main_args = vec!["--module-path".to_string(), "m.jar".to_string()];
+        let mut module = java_module("app", None, None);
+        let mut test_root = module.source_roots[0].clone();
+        test_root.path = "app/src/test/java".into();
+        test_root.kind = "test".into();
+        module.source_roots.push(test_root);
+        if let Some(compiler) = module.compiler.as_mut() {
+            compiler.java_compiler_args.clone_from(&main_args);
+        }
+        let compilation = |name: &str, args: Vec<String>| vlie_project::CompilationConfig {
+            name: name.into(),
+            source_roots: vec![format!("app/src/{name}/java")],
+            scopes: vec![name.into()],
+            depends_on: Vec::new(),
+            target_platform: Default::default(),
+            kmp_depends_on: Vec::new(),
+            friend_compilations: Vec::new(),
+            kotlin_compiler_args: None,
+            java_release: None,
+            java_source: None,
+            java_compiler_args: Some(args),
+            java_compiler_command_line: false,
+            java_home: None,
+            java_output: None,
+            other_outputs: Vec::new(),
+            classpath: Vec::new(),
+        };
+        // `test` alone runs processors, from a processor path the build
+        // names relative to the module, where javac runs.
+        let processors = tmp.path().join("app/procs");
+        std::fs::create_dir_all(&processors).unwrap();
+        let test_args = vec!["-processorpath".to_string(), "procs".to_string()];
+        module.compilations = vec![
+            compilation("main", main_args),
+            compilation("test", test_args),
+        ];
+        vlie_project::write_project_config(tmp.path(), &project(vec![module])).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let id_of = |name: &str| {
+            report
+                .files_indexed
+                .iter()
+                .copied()
+                .find(|&id| vfs.file_path(id).ends_with(name))
+                .unwrap()
+        };
+        let module_path = |name: &str| {
+            vlie_salsa::javac_options_of(&db, id_of(name))
+                .module_path
+                .clone()
+        };
+        assert_eq!(module_path("Main.java"), [PathBuf::from("m.jar")]);
+        assert!(module_path("MainTest.java").is_empty());
+        let processor_path = |name: &str| {
+            vlie_salsa::javac_options_of(&db, id_of(name))
+                .processor_path
+                .clone()
+        };
+        assert_eq!(processor_path("Main.java"), None);
+        assert_eq!(
+            processor_path("MainTest.java"),
+            Some(vec![processors.clone()])
+        );
+        let options = db.compiler_options().unwrap();
+        let archives: Vec<&Path> = options
+            .processor_archives(&db)
+            .iter()
+            .map(|a| a.path.as_path())
+            .collect();
+        assert_eq!(archives, [processors.as_path()]);
+    }
+
+    fn java_module(
+        id: &str,
+        release: Option<u8>,
+        source: Option<u8>,
+    ) -> vlie_project::ModuleConfig {
+        vlie_project::ModuleConfig {
+            dependency_refs: Vec::new(),
+            id: id.to_string(),
+            display_name: None,
+            path: Some(id.to_string()),
+            source_roots: vec![vlie_project::sync::SourceRootConfig {
+                path: format!("{id}/src/main/java"),
+                kind: "source".to_string(),
+                language: Some("java".to_string()),
+                generated: false,
+                package_prefix: None,
+                excludes: Vec::new(),
+            }],
+            dependencies: Vec::new(),
+            module_deps: Vec::new(),
+            compiler: Some(vlie_project::sync::CompilerConfig {
+                java_release: release,
+                java_source: source,
+                java_target: None,
+                kotlin_version: None,
+                kotlin_api_version: None,
+                kotlin_language_version: None,
+                kotlin_plugin_ids: Vec::new(),
+                annotation_processors: Vec::new(),
+                java_compiler_args: Vec::new(),
+                java_compiler_command_line: false,
+                kotlin_compiler_args: Vec::new(),
+            }),
+            compilations: Vec::new(),
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+        }
+    }
+
+    fn project(modules: Vec<vlie_project::ModuleConfig>) -> vlie_project::ProjectConfig {
+        vlie_project::ProjectConfig {
+            module_edges_complete: None,
+            included_builds: Vec::new(),
+            failed_builds: Vec::new(),
+            build_files: None,
+            jar_pool: Vec::new(),
+            version: vlie_project::sync::PROJECT_CONFIG_VERSION,
+            synced_at: None,
+            build_system: Some("maven".to_string()),
+            working_set: Vec::new(),
+            modules,
+        }
+    }
+
+    /// The JDK is read at a release only when every Java module compiles with
+    /// `--release`, at the highest of them, because one classpath serves all.
+    #[test]
+    fn jdk_view_release_needs_a_release_on_every_java_module() {
+        let both = project(vec![
+            java_module("a", Some(11), None),
+            java_module("b", Some(17), Some(17)),
+        ]);
+        assert_eq!(jdk_view_release(&both), Some(17));
+
+        let one_source_only = project(vec![
+            java_module("a", Some(17), None),
+            java_module("b", None, Some(17)),
+        ]);
+        assert_eq!(jdk_view_release(&one_source_only), None);
+
+        assert_eq!(jdk_view_release(&project(Vec::new())), None);
+    }
+
+    #[test]
+    fn multi_release_dependencies_follow_each_compiler_and_share_plain_jars() {
+        use std::io::Write;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let mut modules = Vec::new();
+        let mut deps = Vec::new();
+        for (name, mr) in [("socket.jar", true), ("plain.jar", false)] {
+            let path = root.join(name);
+            let mut jar = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            let opts = zip::write::SimpleFileOptions::default();
+            jar.start_file("META-INF/MANIFEST.MF", opts).unwrap();
+            writeln!(jar, "Manifest-Version: 1.0\nMulti-Release: {mr}\n").unwrap();
+            for (prefix, major) in [
+                ("", 51),
+                ("META-INF/versions/16/", 60),
+                ("META-INF/versions/26/", 70),
+            ] {
+                jar.start_file(format!("{prefix}p/Socket.class"), opts)
+                    .unwrap();
+                jar.write_all(&[0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, major])
+                    .unwrap();
+            }
+            jar.finish().unwrap();
+            deps.push(vlie_project::sync::DependencyConfig {
+                id: name.into(),
+                group: "g".into(),
+                artifact: name.into(),
+                version: "1".into(),
+                path: path.to_string_lossy().into_owned(),
+                scope: "compile".into(),
+                classifier: None,
+                source_path: None,
+                direct: true,
+            });
+        }
+        for (name, release, feature) in [
+            ("legacy", None, 8),
+            ("modern", Some(17), 25),
+            ("current", None, 25),
+            ("shared", Some(17), 17),
+        ] {
+            let mut module = java_module(name, release, Some(8));
+            let home = root.join(name);
+            std::fs::create_dir_all(home.join("src/main/java")).unwrap();
+            std::fs::write(home.join("release"), format!("JAVA_VERSION=\"{feature}\"")).unwrap();
+            module.dependencies.clone_from(&deps);
+            module.compilations = module.effective_compilations();
+            module.compilations[0].java_home = Some(home.to_string_lossy().into_owned());
+            modules.push(module);
+        }
+        vlie_project::write_project_config(root, &project(modules)).unwrap();
+        let scan = scan_classpath(&[root.to_path_buf()]);
+        let releases = |name: &str| {
+            scan.0
+                .iter()
+                .filter(|j| j.path == root.join(name))
+                .map(|j| j.release)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(releases("socket.jar"), [Some(8), Some(17), Some(25)]);
+        assert_eq!(releases("plain.jar"), [None]);
+        let mut db = VlieDatabase::new();
+        bootstrap_workspace(&mut db, &mut Vfs::new(), root);
+        let fc = db.file_compilations().unwrap();
+        assert_eq!(fc.compilations(&db).len(), 4);
+        for (id, compilation) in fc.compilations(&db) {
+            assert!(
+                compilation
+                    .archives
+                    .as_ref()
+                    .unwrap()
+                    .contains(&root.join("socket.jar"))
+            );
+            let release = fc.jar_releases(&db)[id];
+            let mut reader = vlie_stubs::JarReader::from_path(&root.join("socket.jar")).unwrap();
+            let entry = &reader.class_entries(Some(release)).unwrap()[0];
+            let bytes = reader.read_class_bytes(&entry.1).unwrap();
+            assert_eq!(bytes[7], if id.module == "legacy" { 51 } else { 60 });
+        }
+    }
+
+    /// javac 8 reads the whole boot class path before the class path, so the
+    /// archives beside `rt.jar` come before every dependency, and one that a
+    /// dependency list names as well keeps its boot position.
+    #[test]
+    fn jdk_8_boot_companions_come_before_the_class_path() {
+        let jce = PathBuf::from("/jdk8/jre/lib/jce.jar");
+        let jsse = PathBuf::from("/jdk8/jre/lib/jsse.jar");
+        let dep = PathBuf::from("/m2/crypto.jar");
+        let ordered = after_boot_companions(
+            vec![jce.clone(), jsse.clone()],
+            vec![dep.clone(), jce.clone()],
+        );
+        assert_eq!(ordered, [jce, jsse, dep]);
+    }
+
+    /// A synced module whose source directory is `src/main` itself, as
+    /// `<sourceDirectory>src/main/</sourceDirectory>` makes it, compiles the
+    /// packages directly below it, so the walk keeps them; the workspace
+    /// root's catch-all walk still prunes a resource tree below its own
+    /// `src/main`.
+    #[test]
+    fn bootstrap_walks_a_synced_root_that_is_src_main_itself() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("pom.xml"), "<project/>").unwrap();
+        let package = tmp.path().join("src/main/org/example");
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(
+            package.join("Main.java"),
+            "package org.example; class Main {}",
+        )
+        .unwrap();
+        let mut module = java_module(":", None, None);
+        module.path = None;
+        module.source_roots[0].path = "src/main/".to_string();
+        vlie_project::write_project_config(tmp.path(), &project(vec![module])).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        let java_contents: Vec<String> = report
+            .files_indexed
+            .iter()
+            .filter(|&&id| vfs.language(id) == FileLanguage::Java)
+            .map(|&id| db.lookup_file(id).unwrap().content(&db).to_string())
+            .collect();
+        assert_eq!(
+            java_contents,
+            ["package org.example; class Main {}".to_string()]
+        );
+
+        let resources = tmp.path().join("src/test/resources");
+        std::fs::create_dir_all(&resources).unwrap();
+        std::fs::write(resources.join("Fixture.java"), "class Fixture {}").unwrap();
+        let walked: Vec<PathBuf> = walk_source_files(tmp.path(), &mut Vec::new())
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect();
+        assert!(!walked.iter().any(|p| p.ends_with("Fixture.java")));
+        let from_main: Vec<PathBuf> =
+            walk_source_files(&tmp.path().join("src/main"), &mut Vec::new())
+                .into_iter()
+                .map(|(path, _)| path)
+                .collect();
+        assert!(from_main.iter().any(|p| p.ends_with("Main.java")));
+    }
+
+    #[test]
+    fn shared_physical_source_root_across_modules_gives_each_module_a_view() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let shared = tmp.path().join("shared/p");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::write(
+            shared.join("Shared.java"),
+            "package p; public class Shared {}",
+        )
+        .unwrap();
+        let plugin_src = tmp.path().join("plugin/p");
+        std::fs::create_dir_all(&plugin_src).unwrap();
+        std::fs::write(
+            plugin_src.join("Plugin.java"),
+            "package p; class Plugin { Shared s; }",
+        )
+        .unwrap();
+
+        let mk_module = |id: &str, roots: &[&str], deps: &[&str]| vlie_project::ModuleConfig {
+            dependency_refs: Vec::new(),
+            id: id.to_string(),
+            display_name: None,
+            path: None,
+            source_roots: roots
+                .iter()
+                .map(|r| vlie_project::sync::SourceRootConfig {
+                    path: (*r).to_string(),
+                    kind: "source".to_string(),
+                    language: Some("java".to_string()),
+                    generated: false,
+                    package_prefix: None,
+                    excludes: Vec::new(),
+                })
+                .collect(),
+            dependencies: Vec::new(),
+            module_deps: deps
+                .iter()
+                .map(|d| vlie_project::sync::ModuleDepConfig {
+                    id: (*d).to_string(),
+                    scope: "compile".to_string(),
+                    exported: false,
+                    compilation: None,
+                })
+                .collect(),
+            compiler: None,
+            compilations: Vec::new(),
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+        };
+
+        let mut config = project(vec![
+            mk_module(":gen", &["shared"], &[]),
+            mk_module(":core", &["shared"], &[]),
+            mk_module(":plugin", &["plugin"], &[":core"]),
+        ]);
+        config.module_edges_complete = Some(true);
+        vlie_project::write_project_config(tmp.path(), &config).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        let assignments = db.module_assignments().unwrap();
+        let shared_modules: Vec<String> = report
+            .files_indexed
+            .iter()
+            .copied()
+            .filter(|&id| vfs.file_path(id).ends_with("Shared.java"))
+            .filter_map(|id| assignments.module_of(&db, id).map(|m| m.to_string()))
+            .collect();
+        assert_eq!(
+            shared_modules,
+            vec![":gen", ":core"],
+            "each module compiling a shared physical source root must get its own view"
+        );
+
+        let compilations = db.file_compilations().unwrap();
+        let shared_compilations: Vec<(String, String)> = report
+            .files_indexed
+            .iter()
+            .copied()
+            .filter(|&id| vfs.file_path(id).ends_with("Shared.java"))
+            .filter_map(|id| {
+                compilations
+                    .compilation_of(&db, id)
+                    .map(|c| (c.module.to_string(), c.name.to_string()))
+            })
+            .collect();
+        assert_eq!(
+            shared_compilations,
+            vec![
+                (":gen".to_string(), "main".to_string()),
+                (":core".to_string(), "main".to_string()),
+            ],
+            "each module's view must carry its own CompilationId"
+        );
+    }
+
+    #[test]
+    fn identical_source_not_shared_across_test_only_edge_or_hidden_from_dependents() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for dir in ["j5/main", "j6/main", "j6/arch", "j6-engine/main"] {
+            let p = tmp.path().join(dir).join("p");
+            std::fs::create_dir_all(&p).unwrap();
+        }
+        std::fs::write(
+            tmp.path().join("j5/main/p/AnalyzeClasses.java"),
+            "package p; public @interface AnalyzeClasses {}",
+        )
+        .unwrap();
+        std::fs::write(
+            tmp.path().join("j6/main/p/AnalyzeClasses.java"),
+            "package p; public @interface AnalyzeClasses {}",
+        )
+        .unwrap();
+        std::fs::write(
+            tmp.path().join("j6/arch/p/ArchRule.java"),
+            "package p; class ArchRule {}",
+        )
+        .unwrap();
+        std::fs::write(
+            tmp.path().join("j6-engine/main/p/Engine.java"),
+            "package p; class Engine {}",
+        )
+        .unwrap();
+
+        let mk_comp = |name: &str, root: &str, scopes: &[&str], depends_on: &[&str]| {
+            vlie_project::sync::CompilationConfig {
+                name: name.to_string(),
+                source_roots: vec![root.to_string()],
+                scopes: scopes.iter().map(|s| (*s).to_string()).collect(),
+                depends_on: depends_on.iter().map(|s| (*s).to_string()).collect(),
+                target_platform: Default::default(),
+                kmp_depends_on: Vec::new(),
+                friend_compilations: Vec::new(),
+                kotlin_compiler_args: None,
+                java_release: None,
+                java_source: None,
+                java_compiler_args: None,
+                java_compiler_command_line: false,
+                java_home: None,
+                java_output: None,
+                other_outputs: Vec::new(),
+                classpath: Vec::new(),
+            }
+        };
+        let mk_root = |path: &str, kind: &str| vlie_project::sync::SourceRootConfig {
+            path: path.to_string(),
+            kind: kind.to_string(),
+            language: Some("java".to_string()),
+            generated: false,
+            package_prefix: None,
+            excludes: Vec::new(),
+        };
+
+        let j5 = vlie_project::ModuleConfig {
+            dependency_refs: Vec::new(),
+            id: ":junit5-api".to_string(),
+            display_name: None,
+            path: None,
+            source_roots: vec![mk_root("j5/main", "source")],
+            dependencies: Vec::new(),
+            module_deps: Vec::new(),
+            compiler: None,
+            compilations: vec![mk_comp("main", "j5/main", &["compile"], &[])],
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+        };
+        let j6 = vlie_project::ModuleConfig {
+            dependency_refs: Vec::new(),
+            id: ":junit6-api".to_string(),
+            display_name: None,
+            path: None,
+            source_roots: vec![mk_root("j6/main", "source"), mk_root("j6/arch", "test")],
+            dependencies: Vec::new(),
+            // Only `archTest` depends on `:junit5-api`, NOT `main`.
+            module_deps: vec![vlie_project::sync::ModuleDepConfig {
+                id: ":junit5-api".to_string(),
+                scope: "archTest".to_string(),
+                exported: false,
+                compilation: None,
+            }],
+            compiler: None,
+            compilations: vec![
+                mk_comp("main", "j6/main", &["compile"], &[]),
+                mk_comp("archTest", "j6/arch", &["compile", "archTest"], &["main"]),
+            ],
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+        };
+        let engine = vlie_project::ModuleConfig {
+            dependency_refs: Vec::new(),
+            id: ":junit6-engine".to_string(),
+            display_name: None,
+            path: None,
+            source_roots: vec![mk_root("j6-engine/main", "source")],
+            dependencies: Vec::new(),
+            module_deps: vec![vlie_project::sync::ModuleDepConfig {
+                id: ":junit6-api".to_string(),
+                scope: "compile".to_string(),
+                exported: false,
+                compilation: None,
+            }],
+            compiler: None,
+            compilations: vec![mk_comp("main", "j6-engine/main", &["compile"], &[])],
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+        };
+
+        let mut config = project(vec![j5, j6, engine]);
+        config.module_edges_complete = Some(true);
+        vlie_project::write_project_config(tmp.path(), &config).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        let kept: Vec<String> = report
+            .files_indexed
+            .iter()
+            .map(|&id| vfs.file_path(id).to_string_lossy().into_owned())
+            .filter(|p| p.ends_with("AnalyzeClasses.java"))
+            .collect();
+        assert_eq!(
+            kept.len(),
+            2,
+            "an archTest-only edge must not deduplicate :junit6-api's main copy onto :junit5-api: {kept:?}"
+        );
+
+        let assignments = db.module_assignments().unwrap();
+        let kept_modules: Vec<String> = report
+            .files_indexed
+            .iter()
+            .copied()
+            .filter(|&id| vfs.file_path(id).ends_with("AnalyzeClasses.java"))
+            .filter_map(|id| assignments.module_of(&db, id).map(|m| m.to_string()))
+            .collect();
+        assert_eq!(
+            kept_modules,
+            vec![":junit5-api", ":junit6-api"],
+            ":junit6-api must own its own AnalyzeClasses.java so :junit6-engine sees it"
+        );
+    }
+
+    #[test]
+    fn scan_classpath_deduplicates_missing_archives_preserving_first_seen_order() {
+        let root_a = tempfile::TempDir::new().unwrap();
+        let root_b = tempfile::TempDir::new().unwrap();
+        let dep = |path: PathBuf| vlie_project::sync::DependencyConfig {
+            id: path.to_string_lossy().into_owned(),
+            group: "g".into(),
+            artifact: "a".into(),
+            version: "1".into(),
+            classifier: None,
+            path: path.to_string_lossy().into_owned(),
+            source_path: None,
+            scope: "compile".into(),
+            direct: true,
+        };
+        let shared = root_a.path().join("shared-missing.jar");
+        let first = root_a.path().join("first-missing.jar");
+        let third = root_b.path().join("third-missing.jar");
+
+        let mod_with_deps = |id: &str, deps: Vec<vlie_project::sync::DependencyConfig>| {
+            vlie_project::ModuleConfig {
+                exported_classpath: Vec::new(),
+                unresolved_dependencies: Vec::new(),
+                dependency_refs: Vec::new(),
+                id: id.to_string(),
+                display_name: None,
+                path: None,
+                source_roots: Vec::new(),
+                dependencies: deps,
+                module_deps: Vec::new(),
+                compiler: None,
+                compilations: Vec::new(),
+                java_module: None,
+                declared_java_module: None,
+                coordinates: None,
+            }
+        };
+        vlie_project::write_project_config(
+            root_a.path(),
+            &project(vec![mod_with_deps(
+                ":a",
+                vec![dep(first.clone()), dep(shared.clone())],
+            )]),
+        )
+        .unwrap();
+        vlie_project::write_project_config(
+            root_b.path(),
+            &project(vec![mod_with_deps(
+                ":b",
+                vec![dep(shared.clone()), dep(third.clone()), dep(first.clone())],
+            )]),
+        )
+        .unwrap();
+
+        let scan = scan_classpath(&[root_a.path().to_path_buf(), root_b.path().to_path_buf()]);
+        let unresolved: Vec<PathBuf> = scan
+            .1
+            .into_iter()
+            .filter_map(|w| match w {
+                ClasspathWarning::UnresolvedArchive(
+                    vlie_project::UnresolvedArchive::NotFound { path },
+                ) => Some(path),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(unresolved, vec![first, shared, third]);
+    }
+}

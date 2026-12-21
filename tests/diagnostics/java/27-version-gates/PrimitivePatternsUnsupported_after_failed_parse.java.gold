@@ -1,0 +1,17 @@
+## Source
+//! release: 21
+//! tests: J27013 after-failed-parse
+//! verdict: javac 25.0.5 reject h=952776ed13bcbe21 compiler.err.preview.feature.disabled.plural(compiler.misc.feature.primitive.patterns,-)@7:47 compiler.err.illegal.start.of.expr@9:17
+// javac checks a primitive pattern while it attributes, which it never does
+// once the parse failed.
+class T {
+    boolean f(Object o) { return o instanceof int i; }
+//~^ J27013
+    int x = 1 + ;
+//~^ J01008
+}
+
+## Diagnostics
+  (count: 2)
+J27013    JPrimitivePatternsUnsupported        primitive types in patterns are a preview feature of Java 23 to 25 and are not final in any release  7:47..7:52    "int i"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  9:17..9:18    ";"

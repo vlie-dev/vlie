@@ -1,0 +1,24 @@
+## Source
+//! tests: J25021 package-only-opened
+//! xlint: exports
+//! verdict: javac 25.0.5 accept h=84cbf42a6a77c563 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@17:22
+// ===== file: m/module-info.java =====
+module m {
+    exports m.api;
+    opens m.internal;
+}
+// ===== file: m/m/internal/I.java =====
+package m.internal;
+
+public class I {}
+// ===== file: m/m/api/A.java =====
+package m.api;
+
+public class A {
+    public m.internal.I get() { return null; }
+    //~^ J25021 package-only-opened
+}
+
+## Diagnostics
+  (count: 1)
+J25021    ExportedApiTypeNotExported           class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  17:22..17:24  ".I"

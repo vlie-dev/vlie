@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=049822d9a2c5b5cb compiler.err.cant.resolve(-,kindname.class)@2:2 compiler.err.annotation.value.must.be.name.value@2:13 compiler.err.expected@2:14
+@Foo(a = 1, b 2) class Bar {}
+          // ^ J01025 element-pair-without-equals
+//~^^ J06007 unresolved-annotation-type
+
+## Diagnostics
+  (count: 2)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Foo'. Import it, add the dependency, or correct the name.  2:2..2:5      "Foo"
+J01025    JExpectedEq                          An '=' is required here (e.g. in a variable declaration or annotation element). Add '='.  2:14..2:14    ""

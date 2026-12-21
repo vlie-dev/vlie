@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=ebc61648286fae46 compiler.err.extraneous.semicolon@4:1
+// ===== file: shapes/Square.java =====
+package shapes;
+;
+//~^ J01083 semicolon-before-an-import
+import java.util.List;
+
+class Square {
+    List<String> names;
+}
+
+## Diagnostics
+  (count: 1)
+J01083    JExtraneousSemicolon                 A semicolon cannot come before an import declaration. Remove it.  4:1..4:2      ";"

@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+class C
+
+operator fun C.compareTo(o: C) = 0
+
+## Diagnostics
+  (count: 0)

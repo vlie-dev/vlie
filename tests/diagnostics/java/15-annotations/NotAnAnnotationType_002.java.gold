@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3c746f3e4a776591 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@2:19
+interface Bar {} @Bar class C {}
+              // ^^^^ J15005 source-interface
+
+## Diagnostics
+  (count: 1)
+J15005    NotAnAnnotationType                  'Bar' is not an annotation interface. Use an '@interface' type.  2:18..2:22    "@Bar"

@@ -1,0 +1,10 @@
+# Bare-CR/CRLF fixtures and their golds must keep exact bytes — mark binary so
+# git never normalizes line endings (which would change tokenization).
+tests/diagnostics/java/00-lexical/IllegalLineEndInCharLit_cr.java binary
+tests/diagnostics/java/00-lexical/IllegalLineEndInCharLit_cr.java.gold binary
+# Fixtures holding bytes their encoding can't map (ADR-0546), whose exact bytes
+# are the test, with their golds.
+tests/diagnostics/java/00-lexical/IllegalCharForEncoding*.java binary
+tests/diagnostics/java/00-lexical/IllegalCharForEncoding*.java.gold binary
+
+crates/vlie-stubs/tests/fixtures/*.jar binary

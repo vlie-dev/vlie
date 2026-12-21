@@ -1,0 +1,74 @@
+## Source
+typealias T = @A() (@A Int)
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_TYPEALIAS_KW              9  "typealias"
+WHITESPACE                   1  " "
+IDENT                        1  "T"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+AT                           1  "@"
+IDENT                        1  "A"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+AT                           1  "@"
+IDENT                        1  "A"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_TYPEALIAS_DECL
+    KT_TYPEALIAS_KW "typealias"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "T"
+    WHITESPACE " "
+    EQ "="
+    KT_PAREN_TYPE
+      KT_MODIFIER_LIST
+        KT_ANNOTATION
+          WHITESPACE " "
+          AT "@"
+          IDENT "A"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            R_PAREN ")"
+      WHITESPACE " "
+      L_PAREN "("
+      KT_MODIFIER_LIST
+        KT_ANNOTATION
+          AT "@"
+          IDENT "A"
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "Int"
+      R_PAREN ")"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

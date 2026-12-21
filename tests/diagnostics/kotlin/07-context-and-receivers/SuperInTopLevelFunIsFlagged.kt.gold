@@ -1,0 +1,7 @@
+## Source
+fun f() = super.toString()
+       // ^^^^^ K07002
+
+## Diagnostics
+  (count: 1)
+K07002    KSuperNotAvailable                   No supertypes are accessible in this context. 'super' is only valid inside a class member that has a supertype.  1:11..1:16    "super"

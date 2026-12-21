@@ -1,0 +1,32 @@
+[package]
+name = "vlie-hir"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "HIR data model — Body, Expr, Pat, Stmt arenas, DefId, BodySourceMap for the Vlie platform"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-salsa = { path = "../vlie-salsa" }
+vlie-common = { path = "../vlie-common" }
+vlie-def = { path = "../vlie-def" }
+vlie-parser = { path = "../vlie-parser" }
+vlie-types = { path = "../vlie-types" }
+rowan = "0.17"
+la-arena = "0.3"
+rustc-hash = { workspace = true }
+smallvec = "1"
+smol_str = { workspace = true }
+text-size = { workspace = true }
+salsa = "0.28"
+
+[dev-dependencies]
+expect-test = "1"
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

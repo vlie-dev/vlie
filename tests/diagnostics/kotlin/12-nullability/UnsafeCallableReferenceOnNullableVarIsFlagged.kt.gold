@@ -1,0 +1,10 @@
+## Source
+fun f(s: String?) {
+    var t: String? = s
+    val ref = t::length
+           // ^ K12011
+}
+
+## Diagnostics
+  (count: 1)
+K12011    KUnsafeCallableReference             Bound callable reference on a nullable receiver of type 'String?'. Assert non-null, or guard before '::'.  3:15..3:16    "t"

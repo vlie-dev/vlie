@@ -1,0 +1,117 @@
+---
+id: SPC-0440
+artifact: spec
+status: live
+revised: 2026-12-19
+states:
+  [
+    REQ-0402,
+    REQ-1740,
+    REQ-1741,
+    REQ-1742,
+    REQ-1743,
+    REQ-1744,
+    REQ-1745,
+    REQ-1746,
+    REQ-1755,
+    REQ-7600,
+    REQ-7601,
+    REQ-8067,
+    REQ-8071,
+    REQ-8087,
+    REQ-8088,
+    REQ-8124,
+    REQ-8125,
+    REQ-8168,
+    REQ-8174,
+    REQ-8392,
+    REQ-8398,
+    REQ-8407,
+    REQ-9010,
+  ]
+---
+
+# Parser error recovery
+
+## Status
+
+| Aspect         | Current state                                                                                                                                                                                                                                       |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Lossless `ERROR`-node recovery, fuel/error/depth budgets, Java `ErrorFrontier` and `ResyncStops`, Java open-body recovery in `ParseMode::Full` (`REQ-9010`), Kotlin context/dedup recovery, and the lex/parse/HIR corpus panic gate are implemented |
+| Owning crates  | `vlie-parser` (`crates/vlie-parser/src/parser/core.rs`, `java/recovery.rs`, `java/statements/01_public_api.rs`), `vlie-common` (`depth.rs`), `vlie-corpus`                                                                                          |
+| Related specs  | `SPC-0190` (lossless CST invariants), `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0450` (TreeSink and lossless CST)                                                                                                                    |
+| Open issues    | #1010 (Java open-body recovery at access modifiers), #1057 (fuel, skip, and error budgets), #1069 (Kotlin per-position context error codes), #619 (Kotlin glued numeric literal recovery), #705 (cross-layer resilient error recovery and metrics)  |
+
+## Scope
+
+This specification defines how the Java and Kotlin parsers recover from malformed input: the recovery hierarchy, loop and diagnostic budgets, duplicate suppression, recovery diagnostics, and the corpus recovery gate. Grammar rules belong to `SPC-0430`, and converting `Event::Error` into ranged `Diagnostic` values belongs to `SPC-0450`.
+
+## Boundary
+
+Recovery surfaces in the parse result as `SyntaxKind::ERROR` CST nodes and `Event::Error` diagnostics. The parser never inserts synthetic tokens (`REQ-1740`): missing syntax emits an `Event::Error` (`REQ-1741`), and unparseable tokens are wrapped in `ERROR` nodes (`REQ-1742`). Avoiding synthetic tokens preserves the lossless round-trip invariant (`SPC-0190`) and prevents editors, formatters, and refactorings from observing nonexistent tokens; the trade-off is that every typed-AST accessor and downstream stage (lowering, inference, analysis) must handle structurally incomplete nodes with absent (`None`) children. Recovery is deterministic: identical malformed input always produces identical green trees and diagnostics (`REQ-0402`). Every parser diagnostic code carries a clear, actionable message (`REQ-8088`).
+
+## Behaviour
+
+### Recovery hierarchy
+
+| Level      | Strategy                                                                                     |
+| ---------- | -------------------------------------------------------------------------------------------- |
+| File       | Skip to the next top-level declaration start or `EOF`                                        |
+| Member     | Skip to the next member start, `}`, or `EOF` (`REQ-8067`)                                    |
+| Statement  | Skip to `;`, `}`, or a statement start without destroying surrounding structure (`REQ-8071`) |
+| Expression | Pratt loop stops cleanly; a missing operand emits one error (`REQ-1755`)                     |
+
+- **Java**: `parse_java`, `parse_java_module`, and `parse_java_raw` enable `ErrorFrontier` on `Parser` so one fault emits one diagnostic without cascading into unrelated code (`REQ-8087`). Loops call `java::recovery::resync_after_fault(p, stops)` (`crates/vlie-parser/src/parser/java/recovery.rs`) whenever `p.inside_fault` holds, skipping tokens without reporting further errors until a token in `ResyncStops::{TYPE_DECLARATIONS, BODY_OPEN, MEMBERS, STATEMENTS}` (or past `;`), and wrapping skipped tokens in one `ERROR` node. Inside a Java method, constructor, or initializer body parsed in `ParseMode::Full` (`java/statements/01_public_api.rs::parse_body`, `member_body = true`), a missing `}` terminates the body at `public`, `protected`, or `private`, reports `JExpectedRBrace` at that modifier, and lets the enclosing class body parse the following member (`REQ-9010`, #1010); `final`, `abstract`, and `static` do not terminate a body because they can start local declarations or have dedicated rules, nested blocks inside a method (`parse_block`, `member_body = false`) intentionally do not break at access modifiers, and `ParseMode::Diet` (`core.rs::diet_skip_block`) skips matched braces without breaking at access modifiers. Reconsider the stop set if `javac` reports a different construct for the same input on the corpus.
+- **Kotlin**: grammar rules set and restore `p.context_error_code`, emit single-token recovery via `error_and_bump_context_diagnostic`, or use local loop-skip helpers (for example, in lambda parameters and destructuring patterns). `Parser::context_kind` (`crates/vlie-parser/src/parser/core.rs:296-299`) calls `.expect(...)` on `self.context_error_code`, so invoking `kt_expect` without a context code panics. Recovery respects newline boundaries so malformed syntax does not swallow valid code across a line break (`REQ-8125`). Speculative backtracking over soft keywords through `checkpoint` and `rollback` discards speculative events and restores error bookkeeping so it leaves no recovery diagnostic (`REQ-8124`).
+- **New syntax error codes (`REQ-8168`)**: each syntax error pairs with `ERROR`-node wrapping and/or context-appropriate synchronization (newline-aware in Kotlin); Vlie never inserts synthetic tokens (`REQ-1740`).
+- **Unused `Parser::recover` primitive**: `Parser::recover(recovery_set)` (`core.rs:969-980`) implements bounded token skipping up to `MAX_RECOVERY_TOKENS = 50` using `TokenSet`, and `Parser::should_stop_recovery` (`core.rs:957-959`) checks the error cap. Both are unit-tested, marked `expect(dead_code)` outside tests, and unused by grammar rules.
+
+### Budgets and safety guards
+
+| Budget / guard  | Value                                                  | Enforcement point                                                                                                                                                                                     |
+| --------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fuel            | `DEFAULT_FUEL = 256` calls to `current` without `bump` | `Parser::current` returns `EOF` at zero fuel (`REQ-1744`); `bump` / `refuel` reset it                                                                                                                 |
+| Errors per file | `MAX_ERRORS_PER_FILE = 100`                            | Checked directly in every `Parser` error emitter; parsing completes without further errors (`REQ-1745`)                                                                                               |
+| Recursion depth | `vlie_common::depth::MAX_DEPTH = 2_000`                | Thread-local `depth::enter` guard shared across parser, HIR lowering, and CFG; `Parser::depth_exceeded` emits `JInternalLimit` / `KInternalLimit` and wraps up to `;` or closing delimiter in `ERROR` |
+| Recovery skip   | `MAX_RECOVERY_TOKENS = 50`                             | Implemented in unused `Parser::recover` (`REQ-1743`); not enforced in `resync_after_fault`                                                                                                            |
+
+After `parse_compilation_unit` or `parse_module_file` finishes, `parse_java` and `parse_java_module` check `p.has_remaining_tokens`, call `p.refuel`, and wrap any leftover tokens in `ERROR` nodes so fuel exhaustion never drops input bytes.
+
+### Duplicate suppression
+
+- **`last_error_offset`**: `push_error_event` and `error_and_bump_found_at` suppress additional diagnostics at the same token byte offset so repeated `kt_expect` failures on one token report once (`REQ-1746`).
+- **`premature_eof_emitted`**: limits `JPrematureEOF` (and Kotlin EOF block-close errors) to at most once per file (`REQ-4153`).
+- **Java `ErrorFrontier`**: records the furthest fault anchor, `error_end`, and sorted lexer faults (`LexerFault`), suppressing downstream parser errors anchored at or before the frontier or inside lexer-faulted tokens.
+
+### Core recovery diagnostics
+
+| Code   | Name                             | Trigger                                                    | Req      |
+| ------ | -------------------------------- | ---------------------------------------------------------- | -------- |
+| J01053 | `JPrematureEOF`                  | EOF while more tokens were expected; at most once per file | REQ-4153 |
+| J01027 | `JUnexpectedInDeclaration`       | Token cannot start a declaration at file scope             | REQ-4127 |
+| J01033 | `JUnexpectedInClassBody`         | Token cannot start a class member                          | REQ-4133 |
+| J01028 | `JUnexpectedInStatement`         | Token cannot start a statement                             | REQ-4128 |
+| J01029 | `JUnexpectedInExpression`        | Token cannot start an expression                           | REQ-4129 |
+| K01020 | `KUnexpectedInDeclaration`       | Token cannot start a Kotlin declaration                    | REQ-5570 |
+| K01045 | `KUnexpectedInPrimaryExpression` | Token cannot start a Kotlin primary expression             | REQ-5595 |
+| K01003 | `KExpectedRBrace`                | Expected `}` to close a block                              | REQ-5553 |
+
+### Corpus recovery gate
+
+`cargo xtask corpus check` (`mise run corpus-check`) fails whenever any corpus file panics, a check unit fails, a file cannot be read, or HIR lowering panics, breaks an arena invariant, or produces an unexpected `Expr::Missing` not mapped to a CST `ERROR` node (`crates/vlie-corpus/src/corpus/check/mod.rs:151-170`, `REQ-8392`).
+
+Upstream repositories fetched by `cargo xtask corpus download` (`crates/vlie-corpus/src/corpus/mod.rs:85-138`):
+
+| Language | Repository                  | Pinned ref                                 | Paths                                                                                                                |
+| -------- | --------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| Java     | openjdk/jdk                 | `db008b3396628199168463ea44de5402b936736e` | `test/langtools/tools/javac`, `test/langtools/jdk`, `test/jdk/java`, `test/jdk/sun`, `test/jdk/com`, `test/lib-test` |
+| Java     | junit-team/junit5           | `r5.11.0`                                  | `jupiter-tests/src/test/java`, `documentation/src/test/java`                                                         |
+| Java     | google/guava                | `v33.2.0`                                  | `guava-tests/test`                                                                                                   |
+| Java     | spring-projects/spring-boot | `v3.3.0`                                   | `spring-boot-project/spring-boot/src/test/java`, `spring-boot-project/spring-boot-autoconfigure/src/test/java`       |
+| Kotlin   | Upstream Kotlin compiler    | `v2.4.0`                                   | `compiler/testData`                                                                                                  |
+
+The real-world projects under `tests/check-corpus/` run through `vlie check` against per-project baselines as a separate false-positive gate, outside this recovery gate. In `vlie-corpus`, `catch_unwind` wraps lexing, parsing, and HIR `function_body` lowering (`crates/vlie-corpus/src/corpus/check/hir.rs:62`).
+
+## Failure paths
+
+Malformed or incomplete source tokens produce error nodes and recovery diagnostics without panicking; deeply nested syntax respects parser recursion limits and emits structured diagnostics rather than exhausting the stack. Salsa cancellation unwinds cleanly out of parse queries without corrupting cached syntax trees.

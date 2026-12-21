@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=9e7eaa4eef47fbed compiler.err.expected@2:31
+class Foo { String s = "hello" }
+                           // ^ J01001 field-declaration
+
+## Diagnostics
+  (count: 1)
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  2:31..2:31    ""

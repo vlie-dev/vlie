@@ -1,0 +1,885 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! A check that configuration turns off never runs (REQ-3915).
+//!
+//! For every configurable diagnostic in the descriptor table, a small fixture
+//! that exercises its check is analyzed twice: once with the diagnostic on,
+//! which must count at least one execution so the second run can't pass by
+//! analyzing nothing, and once with it off, which must count none and report
+//! none. A configurable diagnostic with no fixture here fails the test, so a
+//! new one can't skip the gate.
+//!
+//! The counters are process-wide, so this file holds a single test and runs
+//! as its own binary, where no other test can raise them meanwhile. The
+//! fixtures declare every type they use, so the result doesn't depend on the
+//! JDK or Kotlin standard library a machine has.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use vlie_common::counters::check_executions;
+use vlie_common::{DiagnosticKind, JavaVersion, Language, Severity, TargetVersions};
+use vlie_salsa::{DiagnosticsConfig, LanguageVersions, TestDb};
+
+/// Files, as `(path, language, text)`, that run the check for `kind`.
+fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static str)] {
+    match kind {
+        DiagnosticKind::UnusedImport => &[
+            (
+                "test/Helper.java",
+                Language::Java,
+                "package test;\n\npublic class Helper {}\n",
+            ),
+            (
+                "app/User.java",
+                Language::Java,
+                "package app;\n\nimport test.Helper;\n\nclass User {}\n",
+            ),
+        ],
+        DiagnosticKind::KNullableTypeMultiple => &[(
+            "test/nullable.kt",
+            Language::Kotlin,
+            "package test\n\nclass A\n\nfun f(a: A??) {}\n",
+        )],
+        DiagnosticKind::KDuplicateLabel => &[(
+            "test/labels.kt",
+            Language::Kotlin,
+            "package test\n\nfun f() {\n    a@ while (true) {\n        a@ while (true) {\n            break@a\n        }\n    }\n}\n",
+        )],
+        DiagnosticKind::KWrappedLhsInAssignment => &[(
+            "test/wrapped.kt",
+            Language::Kotlin,
+            "package test\n\nfun f() {\n    var x = 1\n    (x) = 2\n}\n",
+        )],
+        DiagnosticKind::KOperatorRenamedOnImport => &[
+            (
+                "a/b/lib.kt",
+                Language::Kotlin,
+                "package a.b\n\nobject Obj {\n    fun plus() {}\n}\n",
+            ),
+            (
+                "test/main.kt",
+                Language::Kotlin,
+                "package test\n\nimport a.b.Obj.plus as minus\n",
+            ),
+        ],
+        DiagnosticKind::KTailRecursionInTry => &[(
+            "test/tailrec.kt",
+            Language::Kotlin,
+            "package test\n\ntailrec fun f(n: Int): Int {\n    try {\n        return f(n - 1)\n    } finally {\n    }\n}\n",
+        )],
+        DiagnosticKind::UnusedLocalVariable => &[(
+            "test/Unused.java",
+            Language::Java,
+            "package test;\n\nclass Unused {\n    void f() {\n        int x = 1;\n    }\n}\n",
+        )],
+        DiagnosticKind::DeadStore => &[(
+            "test/Dead.java",
+            Language::Java,
+            "package test;\n\nclass Dead {\n    int f() {\n        int x = 1;\n        x = 2;\n        return x;\n    }\n}\n",
+        )],
+        DiagnosticKind::KUnusedVariable => &[(
+            "test/unused.kt",
+            Language::Kotlin,
+            "package test\n\nfun f() {\n    val x = 1\n}\n",
+        )],
+        DiagnosticKind::KVariableNeverRead => &[(
+            "test/neverread.kt",
+            Language::Kotlin,
+            "package test\n\nfun f() {\n    var x = 1\n    x = 2\n}\n",
+        )],
+        DiagnosticKind::KAssignedValueIsNeverRead => &[(
+            "test/assigned.kt",
+            Language::Kotlin,
+            "package test\n\nfun f(): Int {\n    var x = 1\n    x = 2\n    x = 3\n    return x\n}\n",
+        )],
+        DiagnosticKind::KVariableInitializerIsRedundant => &[(
+            "test/initializer.kt",
+            Language::Kotlin,
+            "package test\n\nfun f(): Int {\n    var x = 1\n    x = 2\n    return x\n}\n",
+        )],
+        DiagnosticKind::KUnreachableCode => &[(
+            "test/unreachable.kt",
+            Language::Kotlin,
+            "package test\n\nfun f(): Int {\n    return 1\n    val y = 2\n}\n",
+        )],
+        DiagnosticKind::UnreachableStatement => &[(
+            "test/Unreachable.java",
+            Language::Java,
+            "package test; class Unreachable { int f() { return 1; return 2; } }",
+        )],
+        DiagnosticKind::KRedundantProjection => &[(
+            "test/projection.kt",
+            Language::Kotlin,
+            "package test\n\nclass A\n\nclass Producer<out T>(val value: T)\n\nfun f(p: Producer<out A>) {}\n",
+        )],
+        DiagnosticKind::KPlatformTypeCoercion => &[
+            (
+                "test/Box.java",
+                Language::Java,
+                "package test;\n\npublic class Box {\n    public Box next() {\n        return this;\n    }\n}\n",
+            ),
+            (
+                "test/consumer.kt",
+                Language::Kotlin,
+                "package test\n\nfun f(box: Box): Box {\n    val b: Box = box.next()\n    box.next().next()\n    return box.next()\n}\n",
+            ),
+        ],
+        DiagnosticKind::UncheckedOverrideThrows => &[
+            (
+                "java/lang/Throwable.java",
+                Language::Java,
+                "package java.lang;\n\npublic class Throwable {}\n",
+            ),
+            (
+                "java/lang/Exception.java",
+                Language::Java,
+                "package java.lang;\n\npublic class Exception extends Throwable {}\n",
+            ),
+            (
+                "java/lang/RuntimeException.java",
+                Language::Java,
+                "package java.lang;\n\npublic class RuntimeException extends Exception {}\n",
+            ),
+            (
+                "test/Override.java",
+                Language::Java,
+                "package test;\n\nclass Base {\n    <T extends Exception> void run() throws T {}\n}\n\nclass Plain extends Base {\n    void run() throws Exception {}\n}\n",
+            ),
+        ],
+        DiagnosticKind::InexactVarargsArgument => &[
+            (
+                "java/lang/Object.java",
+                Language::Java,
+                "package java.lang;\n\npublic class Object {}\n",
+            ),
+            (
+                "test/Log.java",
+                Language::Java,
+                "package test;\n\nclass Log {\n    void print(Object... values) {}\n\n    void run() {\n        print(null);\n    }\n}\n",
+            ),
+        ],
+        DiagnosticKind::ModuleNameTerminalDigits => &[(
+            "app2/module-info.java",
+            Language::Java,
+            "module app2 {\n}\n",
+        )],
+        DiagnosticKind::EmptyOrMissingOpenedPackage => &[
+            (
+                "app/module-info.java",
+                Language::Java,
+                "module app {\n    opens com.missing;\n}\n",
+            ),
+            (
+                "app/com/app/A.java",
+                Language::Java,
+                "package com.app;\n\npublic class A {}\n",
+            ),
+        ],
+        DiagnosticKind::ProvidedServiceNotExportedOrUsed => &[
+            (
+                "app/module-info.java",
+                Language::Java,
+                "module app {\n    provides com.app.Codec with com.app.Plain;\n}\n",
+            ),
+            (
+                "app/com/app/Codec.java",
+                Language::Java,
+                "package com.app;\n\npublic interface Codec {}\n",
+            ),
+            (
+                "app/com/app/Plain.java",
+                Language::Java,
+                "package com.app;\n\npublic class Plain implements Codec {}\n",
+            ),
+        ],
+        DiagnosticKind::QualifiedTargetModuleNotFound => &[
+            (
+                "app/module-info.java",
+                Language::Java,
+                "module app {\n    exports com.app to nope;\n}\n",
+            ),
+            (
+                "app/com/app/A.java",
+                Language::Java,
+                "package com.app;\n\npublic class A {}\n",
+            ),
+        ],
+        DiagnosticKind::RequiresDeprecatedModule => &[
+            (
+                "old/module-info.java",
+                Language::Java,
+                "@Deprecated\nmodule old {}\n",
+            ),
+            (
+                "app/module-info.java",
+                Language::Java,
+                "module app {\n    requires old;\n}\n",
+            ),
+        ],
+        DiagnosticKind::RequiresModuleDeprecatedForRemoval => &[
+            (
+                "old/module-info.java",
+                Language::Java,
+                "@Deprecated(forRemoval = true)\nmodule old {}\n",
+            ),
+            (
+                "app/module-info.java",
+                Language::Java,
+                "module app {\n    requires old;\n}\n",
+            ),
+        ],
+        DiagnosticKind::RequiresAutomaticModule => &[(
+            "app/module-info.java",
+            Language::Java,
+            "module app {\n    requires auto;\n}\n",
+        )],
+        DiagnosticKind::RequiresTransitiveAutomaticModule => &[(
+            "app/module-info.java",
+            Language::Java,
+            "module app {\n    requires transitive auto;\n}\n",
+        )],
+        DiagnosticKind::JExtraneousSemicolonBeforeImport => &[(
+            "test/Imports.java",
+            Language::Java,
+            "package test;\n\nimport java.util.List;;\nimport java.util.Map;\n\nclass Imports {}\n",
+        )],
+        DiagnosticKind::RestrictedTypeNameBelowRelease => &[(
+            "test/Names.java",
+            Language::Java,
+            "package test;\n\nclass Names {\n    class var {}\n}\n",
+        )],
+        DiagnosticKind::RestrictedTypeReference => &[(
+            "test/Names.java",
+            Language::Java,
+            "package test;\n\nclass Names {\n    yield make() { return null; }\n}\n",
+        )],
+        DiagnosticKind::FutureRestrictedTypeName => &[(
+            "test/Names.java",
+            Language::Java,
+            "package test;\n\nclass Names {\n    class sealed {}\n}\n",
+        )],
+        DiagnosticKind::FutureYieldStatement => &[(
+            "test/Steps.java",
+            Language::Java,
+            "package test;\n\nclass Steps {\n    void yield(int step) {}\n\n    void run() {\n        yield(1);\n    }\n}\n",
+        )],
+        DiagnosticKind::UnderscoreIdentifierBelowRelease9 => &[(
+            "test/Names.java",
+            Language::Java,
+            "package test;\n\nclass Names {\n    int _ = 1;\n}\n",
+        )],
+        DiagnosticKind::ForRemovalApiUse => &[(
+            "test/Workers.java",
+            Language::Java,
+            "package test;\n\nclass Workers {\n    void run() {}\n\n    void go() {\n        run();\n    }\n}\n",
+        )],
+        DiagnosticKind::DuplicatePackageInfo => {
+            &[("test/package-info.java", Language::Java, "package test;\n")]
+        }
+        DiagnosticKind::RestrictedMethodUse => &[(
+            "test/Workers.java",
+            Language::Java,
+            "package test;\n\nclass Workers {\n    void run() {}\n\n    void go() {\n        run();\n    }\n}\n",
+        )],
+        DiagnosticKind::PreviewApiReflectiveUse => &[(
+            "test/Holder.java",
+            Language::Java,
+            "package test;\n\nclass Other {}\n\nclass Holder {\n    Other other;\n}\n",
+        )],
+        DiagnosticKind::InternalProprietaryApiUse => &[(
+            "test/Holder.java",
+            Language::Java,
+            "package test;\n\nclass Other {}\n\nclass Holder {\n    Other other;\n}\n",
+        )],
+        DiagnosticKind::TryResourceCloseMayBeInterrupted => &[(
+            "test/Res.java",
+            Language::Java,
+            "package test;\n\nclass Res {\n    public void close() {}\n}\n",
+        )],
+        DiagnosticKind::DeprecatedApiUse => &[(
+            "test/Workers.java",
+            Language::Java,
+            "package test;\n\nclass Workers {\n    void run() {}\n\n    void go() {\n        run();\n    }\n}\n",
+        )],
+        DiagnosticKind::SynchronizedOnValueBasedClass => &[(
+            "test/Locks.java",
+            Language::Java,
+            "package test;\n\nclass Locks {\n    void run(Locks lock) {\n        synchronized (lock) {\n        }\n    }\n}\n",
+        )],
+        DiagnosticKind::ValueBasedWhereIdentityExpected => &[(
+            "test/Refs.java",
+            Language::Java,
+            "package test;\n\nclass Refs {\n    Refs field;\n\n    void run(Refs other) {\n        var copy = other;\n        run(copy);\n    }\n}\n",
+        )],
+        DiagnosticKind::RawTypeUse
+        | DiagnosticKind::UncheckedAssignment
+        | DiagnosticKind::UncheckedCast
+        | DiagnosticKind::UncheckedCallOnRawType => &[(
+            "test/Box.java",
+            Language::Java,
+            "package test;\n\nclass Box<T> {\n    void put(T value) {}\n\n    void run(Box raw, Object o) {\n        Box<String> typed = raw;\n        Box<String> cast = (Box<String>) o;\n        raw.put(o);\n    }\n}\n",
+        )],
+        DiagnosticKind::UncheckedGenericArrayCreation
+        | DiagnosticKind::UncheckedMethodInvocation => &[(
+            "test/Calls.java",
+            Language::Java,
+            "package test;\n\nclass Box<T> {}\n\nclass Calls {\n    static <T> void take(T... ts) {}\n    static void plain(Box<Box<?>> b) {}\n\n    void run(Box<Box<?>> typed, Box raw) {\n        take(typed, typed);\n        plain(raw);\n    }\n}\n",
+        )],
+        DiagnosticKind::UncheckedAssignToField => &[(
+            "test/Boxes.java",
+            Language::Java,
+            "package test;\n\nclass Box<T> {\n    T value;\n}\n\nclass Boxes {\n    void run(Box raw) {\n        raw.value = \"x\";\n    }\n}\n",
+        )],
+        DiagnosticKind::RedundantDiamondArguments
+        | DiagnosticKind::RedundantLocalType
+        | DiagnosticKind::RedundantMethodTypeArguments => &[(
+            "test/Finds.java",
+            Language::Java,
+            "package test;\n\nclass Finds<X> {\n    Finds<String> field = new Finds<String>();\n\n    <Z> Z same(Z z) {\n        return z;\n    }\n\n    void run() {\n        String name = \"\";\n        Object s = this.<String>same(\"\");\n    }\n}\n",
+        )],
+        DiagnosticKind::AccessToMemberFromSerializableLambda
+        | DiagnosticKind::AccessToMemberFromSerializableElement => &[
+            (
+                "java/io/Serializable.java",
+                Language::Java,
+                "package java.io;\n\npublic interface Serializable {}\n",
+            ),
+            (
+                "test/Tasks.java",
+                Language::Java,
+                "package test;\n\nclass Tasks {\n    interface Task extends Runnable, java.io.Serializable {}\n\n    String field;\n\n    Task task() {\n        return () -> field.length();\n    }\n}\n",
+            ),
+        ],
+        DiagnosticKind::AnonymousClassCouldBeLambda => &[(
+            "test/Tasks.java",
+            Language::Java,
+            "package test;\n\ninterface Task {\n    void run();\n}\n\nclass Tasks {\n    Task task = new Task() {\n        public void run() {}\n    };\n}\n",
+        )],
+        DiagnosticKind::StaticAccessThroughInstance => &[(
+            "test/Counter.java",
+            Language::Java,
+            "package test;\n\nclass Counter {\n    static int total;\n\n    void run(Counter other) {\n        other.total = 1;\n    }\n}\n",
+        )],
+        DiagnosticKind::StaticMemberOfUnnamedClassThroughInstance => &[(
+            "test/Registry.java",
+            Language::Java,
+            "package test;\n\nclass Registry {\n    void run() {\n        var helper = new Object() {\n            static void reset() {}\n        };\n        helper.reset();\n    }\n}\n",
+        )],
+        DiagnosticKind::QualifiedForwardReference => &[(
+            "test/Settings.java",
+            Language::Java,
+            "package test;\n\nclass Settings {\n    static int first = Settings.second;\n    static int second;\n}\n",
+        )],
+        DiagnosticKind::CompoundAssignmentNarrowing => &[(
+            "test/Sums.java",
+            Language::Java,
+            "package test;\n\nclass Sums {\n    void run(int k) {\n        k += 2L;\n    }\n}\n",
+        )],
+        DiagnosticKind::RedundantCast => &[(
+            "test/Casts.java",
+            Language::Java,
+            "package test;\n\nclass Casts {\n    int run(int k) {\n        return (int) k;\n    }\n}\n",
+        )],
+        DiagnosticKind::EqualsWithoutHashCode => &[(
+            "test/Point.java",
+            Language::Java,
+            "package test;\n\nclass Point {\n    public boolean equals(Object other) {\n        return false;\n    }\n}\n",
+        )],
+        DiagnosticKind::TrailingWhitespaceInTextBlock
+        | DiagnosticKind::InconsistentTextBlockIndentation => &[(
+            "test/Blocks.java",
+            Language::Java,
+            "package test;\n\nclass Blocks {\n    String s = \"\"\"\n            spaces  \n\t\t\ttabs\n            \"\"\";\n}\n",
+        )],
+        DiagnosticKind::MissingExplicitConstructor => &[
+            (
+                "m/module-info.java",
+                Language::Java,
+                "module m {\n    exports q;\n}\n",
+            ),
+            (
+                "m/q/Out.java",
+                Language::Java,
+                "package q;\n\npublic class Out {}\n",
+            ),
+        ],
+        DiagnosticKind::ExportedApiTypeNotAccessible
+        | DiagnosticKind::ExportedApiTypeNotExported
+        | DiagnosticKind::ExportedApiTypeQualifiedExport
+        | DiagnosticKind::ExportedApiTypeNotRequiredTransitive => &[
+            (
+                "lib/module-info.java",
+                Language::Java,
+                "module lib {\n    exports lib.a;\n}\n",
+            ),
+            (
+                "lib/lib/a/LA.java",
+                Language::Java,
+                "package lib.a;\n\npublic class LA {}\n",
+            ),
+            (
+                "m/module-info.java",
+                Language::Java,
+                "module m {\n    requires lib;\n    exports q;\n    exports r to lib;\n}\n",
+            ),
+            (
+                "m/r/R.java",
+                Language::Java,
+                "package r;\n\npublic class R {}\n",
+            ),
+            (
+                "m/s/S.java",
+                Language::Java,
+                "package s;\n\npublic class S {}\n",
+            ),
+            (
+                "m/q/Api.java",
+                Language::Java,
+                "package q;\n\npublic class Api {\n    public Hidden hidden;\n    public s.S unexported;\n    public r.R qualified;\n    public lib.a.LA other;\n}\n\nclass Hidden {}\n",
+            ),
+        ],
+        DiagnosticKind::PossibleThisEscape => &[(
+            "test/Widget.java",
+            Language::Java,
+            "package test;\n\npublic class Widget {\n    public Widget() {\n        init();\n    }\n\n    public void init() {}\n}\n",
+        )],
+        DiagnosticKind::AuxiliaryClassUse => &[
+            (
+                "test/Y.java",
+                Language::Java,
+                "package test;\n\npublic class Y {}\n\nclass Helper {\n    static int v;\n}\n",
+            ),
+            (
+                "test/U.java",
+                Language::Java,
+                "package test;\n\nclass U {\n    Helper h;\n    int k() {\n        return Helper.v;\n    }\n}\n",
+            ),
+        ],
+        DiagnosticKind::DanglingDocComment => &[(
+            "test/Docs.java",
+            Language::Java,
+            "package test;\n\n/** one */\n/** two */\nclass Docs {}\n",
+        )],
+        DiagnosticKind::OverrideVarargsMismatch => &[(
+            "test/Sub.java",
+            Language::Java,
+            "package test;\n\nclass Base {\n    void v(int... a) {}\n}\n\nclass Sub extends Base {\n    void v(int[] a) {}\n}\n",
+        )],
+        DiagnosticKind::PotentiallyAmbiguousOverload => &[(
+            "test/Overloads.java",
+            Language::Java,
+            "package test;\n\ninterface Take {\n    void take(int value);\n}\n\ninterface Keep {\n    void keep(int value);\n}\n\nclass Overloads {\n    void m(Take t) {}\n    void m(Keep k) {}\n}\n",
+        )],
+        DiagnosticKind::UncheckedOverrideReturn => &[(
+            "test/Raw.java",
+            Language::Java,
+            "package test;\n\nclass Item {}\n\nclass Box<T> {}\n\nclass Base {\n    Box<Item> box() { return null; }\n}\n\nclass Raw extends Base {\n    Box box() { return null; }\n}\n",
+        )],
+        DiagnosticKind::IneffectiveDeprecatedAnnotation => &[(
+            "test/Holder.java",
+            Language::Java,
+            "package test;\n\nclass Holder {\n    void run(@Deprecated int p) {}\n}\n",
+        )],
+        DiagnosticKind::RedundantSafeVarargs
+        | DiagnosticKind::UnsafeVarargsParameterUse
+        | DiagnosticKind::PossibleHeapPollutionVarargs => &[(
+            "test/Holder.java",
+            Language::Java,
+            "package test;\n\nclass Holder {\n    @SafeVarargs\n    static void ints(int... xs) {}\n    @SafeVarargs\n    static <T> T[] back(T... ys) {\n        return ys;\n    }\n    static <T> void typed(T... zs) {}\n}\n",
+        )],
+        DiagnosticKind::ExplicitCloseOfTryResource | DiagnosticKind::UnusedTryResource => &[(
+            "test/Files.java",
+            Language::Java,
+            "package test;\n\nclass Res implements AutoCloseable {\n    public void close() {}\n}\n\nclass Files {\n    void run() {\n        try (Res res = new Res()) {\n            res.close();\n        }\n        try (Res idle = new Res()) {\n        }\n    }\n}\n",
+        )],
+        DiagnosticKind::CaseFallThrough => &[(
+            "test/Steps.java",
+            Language::Java,
+            "package test;\n\nclass Steps {\n    void run(int x) {\n        switch (x) {\n            case 1:\n                x++;\n            default:\n                x--;\n        }\n    }\n}\n",
+        )],
+        DiagnosticKind::FinallyCannotComplete => &[(
+            "test/Cleanup.java",
+            Language::Java,
+            "package test;\n\nclass Cleanup {\n    void run() {\n        try {\n        } finally {\n            return;\n        }\n    }\n}\n",
+        )],
+        DiagnosticKind::EmptyIfBody => &[(
+            "test/Checks.java",
+            Language::Java,
+            "package test;\n\nclass Checks {\n    void run(int x) {\n        if (x > 1) ;\n    }\n}\n",
+        )],
+        DiagnosticKind::DivisionByConstantZero => &[(
+            "test/Maths.java",
+            Language::Java,
+            "package test;\n\nclass Maths {\n    int run(int x) {\n        return x / 0;\n    }\n}\n",
+        )],
+        DiagnosticKind::MissingSerialVersionUid | DiagnosticKind::InvalidSerialVersionUid => &[
+            (
+                "java/io/Serializable.java",
+                Language::Java,
+                "package java.io;\n\npublic interface Serializable {}\n",
+            ),
+            (
+                "test/Plain.java",
+                Language::Java,
+                "package test;\n\nclass Plain implements java.io.Serializable {\n    static long serialVersionUID = 1L;\n}\n\nclass Bare implements java.io.Serializable {}\n",
+            ),
+        ],
+        DiagnosticKind::SerialMethodNotPrivate
+        | DiagnosticKind::SerialMethodNotInstance
+        | DiagnosticKind::SerialMethodReturnType
+        | DiagnosticKind::SerialMethodParameters
+        | DiagnosticKind::IneffectiveSerialPersistentFields
+        | DiagnosticKind::IneffectiveSerialMember
+        | DiagnosticKind::SerialMethodUnexpectedException
+        | DiagnosticKind::SerializableWithInaccessibleSuperConstructor
+        | DiagnosticKind::ExternalizableWithoutPublicNoArgConstructor
+        | DiagnosticKind::NonPrivateSerialMethodInInterface
+        | DiagnosticKind::IneffectiveSerialDefaultMethod => &[
+            (
+                "java/io/Serializable.java",
+                Language::Java,
+                "package java.io;\n\npublic interface Serializable {}\n",
+            ),
+            (
+                "test/Stream.java",
+                Language::Java,
+                "package test;\n\nclass Stream implements java.io.Serializable {\n    public static int writeObject() { return 0; }\n    static Object serialPersistentFields = null;\n}\n\nenum Kind {\n    A;\n    private void readObject() {}\n}\n",
+            ),
+        ],
+        DiagnosticKind::NonSerializableInstanceField => &[
+            (
+                "java/io/Serializable.java",
+                Language::Java,
+                "package java.io;\n\npublic interface Serializable {}\n",
+            ),
+            (
+                "test/Holder.java",
+                Language::Java,
+                "package test;\n\nclass Other {}\n\nclass Holder implements java.io.Serializable {\n    Other other;\n}\n",
+            ),
+        ],
+        DiagnosticKind::JRedundantStrictfp => &[(
+            "test/Calc.java",
+            Language::Java,
+            "package test;\n\nstrictfp class Calc {}\n",
+        )],
+        DiagnosticKind::JMissingDeprecatedAnnotation => &[(
+            "test/Old.java",
+            Language::Java,
+            "package test;\n\n/** @deprecated */\nclass Old {}\n",
+        )],
+        DiagnosticKind::UnreachableCatch => &[
+            (
+                "java/lang/Throwable.java",
+                Language::Java,
+                "package java.lang;\n\npublic class Throwable {}\n",
+            ),
+            (
+                "java/lang/Exception.java",
+                Language::Java,
+                "package java.lang;\n\npublic class Exception extends Throwable {}\n",
+            ),
+            (
+                "java/lang/RuntimeException.java",
+                Language::Java,
+                "package java.lang;\n\npublic class RuntimeException extends Exception {}\n",
+            ),
+            (
+                "java/lang/Error.java",
+                Language::Java,
+                "package java.lang;\n\npublic class Error extends Throwable {}\n",
+            ),
+            (
+                "test/Reader.java",
+                Language::Java,
+                "package test;\n\nclass Broad extends Exception {}\n\nclass Narrow extends Broad {}\n\nclass Reader {\n    void open() throws Narrow {}\n\n    void read() {\n        try {\n            open();\n        } catch (Narrow e) {\n        } catch (Broad e) {\n        }\n    }\n}\n",
+            ),
+        ],
+        DiagnosticKind::ObsoleteSourceLevel
+        | DiagnosticKind::ObsoleteTargetLevel
+        | DiagnosticKind::ObsoleteLevelSuppression
+        | DiagnosticKind::SourceLevelWithoutBootClassPath
+        | DiagnosticKind::SourceLevelWithoutSystemModules
+        | DiagnosticKind::AddOpensIgnored
+        | DiagnosticKind::PathElementNotFound
+        | DiagnosticKind::BadNameForOptionIgnored
+        | DiagnosticKind::ModuleForOptionNotFound
+        | DiagnosticKind::ProcessorWarning
+        | DiagnosticKind::ProcessorFileInLastRound
+        | DiagnosticKind::ProcessorFileReopening
+        | DiagnosticKind::ProcessorIllegalFileName
+        | DiagnosticKind::ProcessorSuspiciousClassName
+        | DiagnosticKind::ProcessorTypeRecreate
+        | DiagnosticKind::ProcessorUnclosedTypeFiles
+        | DiagnosticKind::ProcessorDuplicateOptionName
+        | DiagnosticKind::ProcessorDuplicateSupportedAnnotation
+        | DiagnosticKind::ProcessorUseImplicit
+        | DiagnosticKind::ProcOnlyWithoutProcessors
+        | DiagnosticKind::ProcessorIncompatibleSourceVersion
+        | DiagnosticKind::ProcessorRedundantTypesWithWildcard
+        | DiagnosticKind::ProcessorMalformedSupportedString
+        | DiagnosticKind::ProcessorUnmatchedOptions
+        | DiagnosticKind::ProcessorAnnotationsWithoutProcessors
+        | DiagnosticKind::ProcPackageDoesNotExist => &[(
+            "test/Old.java",
+            Language::Java,
+            "package test;\n\nclass Old {}\n",
+        )],
+        DiagnosticKind::PreviewFeatureUse => &[(
+            "test/Flags.java",
+            Language::Java,
+            "package test;\n\nclass Flags {\n    boolean test(Object o) {\n        return o instanceof int i;\n    }\n}\n",
+        )],
+        DiagnosticKind::DocBadEntity
+        | DiagnosticKind::DocBadInlineTag
+        | DiagnosticKind::DocGtExpected
+        | DiagnosticKind::DocIdentifierExpected
+        | DiagnosticKind::DocInvalidHtml
+        | DiagnosticKind::DocMalformedHtml
+        | DiagnosticKind::DocMissingSemicolon
+        | DiagnosticKind::DocNoContent
+        | DiagnosticKind::DocNoTagName
+        | DiagnosticKind::DocNoTitle
+        | DiagnosticKind::DocNoUrl
+        | DiagnosticKind::DocRefAnnotationsNotAllowed
+        | DiagnosticKind::DocRefBadParens
+        | DiagnosticKind::DocRefSyntaxError
+        | DiagnosticKind::DocRefUnexpectedInput
+        | DiagnosticKind::DocUnexpectedContent
+        | DiagnosticKind::DocUnterminatedInlineTag
+        | DiagnosticKind::DocUnterminatedSignature
+        | DiagnosticKind::DocMissingComment
+        | DiagnosticKind::DocDefaultConstructor
+        | DiagnosticKind::DocEmptyMainDescription
+        | DiagnosticKind::DocMissingParam => &[(
+            "test/Doc.java",
+            Language::Java,
+            "package test;\n\n/** Fish & chips.\n * @param x */\nclass Doc {\n    void run(int y) {}\n}\n",
+        )],
+        // The class files a compilation reads are checked once per
+        // compilation, whatever file it compiles (ADR-0581).
+        DiagnosticKind::ClassFileBigMajorVersion
+        | DiagnosticKind::ClassFileFutureAttribute
+        | DiagnosticKind::ClassFileInvalidUtf8
+        | DiagnosticKind::PreviewClassFileUse
+        | DiagnosticKind::UnknownEnumConstantReason
+        | DiagnosticKind::UnknownEnumConstant
+        // What the processor plugins record is read once per Java file
+        // (ADR-0686, ADR-0687).
+        | DiagnosticKind::ExtensionFailed
+        | DiagnosticKind::ExtensionError
+        | DiagnosticKind::ExtensionWarning => &[(
+            "test/Reader.java",
+            Language::Java,
+            "package test;\n\nclass Reader {\n    String name;\n}\n",
+        )],
+        other => panic!(
+            "{} {} is configurable but has no fixture here; add one that runs its check",
+            other.code(),
+            other.name()
+        ),
+    }
+}
+
+/// The Java release `kind`'s fixture targets, for a check that runs only
+/// below the latest one.
+fn java_release(kind: DiagnosticKind) -> Option<JavaVersion> {
+    match kind {
+        DiagnosticKind::JExtraneousSemicolonBeforeImport
+        | DiagnosticKind::SourceLevelWithoutSystemModules => Some(JavaVersion::V17),
+        DiagnosticKind::RestrictedTypeNameBelowRelease
+        | DiagnosticKind::RestrictedTypeReference
+        | DiagnosticKind::FutureRestrictedTypeName
+        | DiagnosticKind::UnderscoreIdentifierBelowRelease9
+        | DiagnosticKind::FutureYieldStatement
+        | DiagnosticKind::ObsoleteSourceLevel
+        | DiagnosticKind::ObsoleteTargetLevel
+        | DiagnosticKind::ObsoleteLevelSuppression
+        | DiagnosticKind::SourceLevelWithoutBootClassPath => Some(JavaVersion(8)),
+        _ => None,
+    }
+}
+
+/// How a run configures `kind`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Setting {
+    /// Nothing configured: every diagnostic at its default level.
+    Default,
+    /// `[lint.rules] "<code>"` set to the diagnostic's own level, which turns
+    /// on a javac warning javac keeps off by default (ADR-0394).
+    RuleOn,
+    /// `[lint.rules] "<code>" = "off"`.
+    RuleOff,
+    /// `--min-severity error`, which drops every level below error.
+    ErrorsOnly,
+    /// Promote just this warning to meet the error-only reporting threshold.
+    Promoted,
+}
+
+/// Analyze `kind`'s fixture under `setting`, returning how many times its
+/// check ran and how many of its diagnostics came out.
+fn run(kind: DiagnosticKind, setting: Setting) -> (u64, usize) {
+    let mut db = TestDb::new();
+    let files: Vec<_> = fixture(kind)
+        .iter()
+        .map(|&(path, language, text)| db.add_file_at(path, text, language).0)
+        .collect();
+    db.seal_workspace();
+    // A preview-only warning arises only in a module that enables preview.
+    let preview = matches!(
+        kind,
+        DiagnosticKind::PreviewFeatureUse | DiagnosticKind::PreviewClassFileUse
+    );
+    if let Some(release) = java_release(kind).or(preview.then_some(JavaVersion::LATEST)) {
+        let versions = TargetVersions {
+            java: release,
+            java_preview: preview,
+            ..TargetVersions::default()
+        };
+        let versions = LanguageVersions::new(db.db(), BTreeMap::new(), versions);
+        db.db_mut().set_language_versions(versions);
+    }
+
+    let mut disabled_rules = BTreeSet::new();
+    let mut severity_overrides = BTreeMap::new();
+    let mut min_severity = None;
+    match setting {
+        Setting::Default => {}
+        Setting::RuleOn => {
+            severity_overrides.insert(kind.code().to_string(), kind.default_severity());
+        }
+        Setting::RuleOff => {
+            disabled_rules.insert(kind.code().to_string());
+        }
+        Setting::ErrorsOnly => min_severity = Some(Severity::Error),
+        Setting::Promoted => {
+            min_severity = Some(Severity::Error);
+            severity_overrides.insert(kind.code().to_string(), Severity::Error);
+        }
+    }
+    let inner = db.db_mut();
+    let config = DiagnosticsConfig::new(
+        inner,
+        disabled_rules,
+        BTreeSet::new(),
+        severity_overrides,
+        BTreeMap::new(),
+        true,
+        None,
+        min_severity,
+    );
+    inner.set_diagnostics_config(config);
+
+    let before = check_executions(kind);
+    let reported: usize = files
+        .iter()
+        .map(|&file| {
+            vlie_analysis::all_diagnostics(db.db(), file)
+                .iter()
+                .filter(|d| d.kind == kind)
+                .count()
+        })
+        .sum();
+    // A compilation-level code reports for the compilation, not a file
+    // (ADR-0545).
+    let compilation = vlie_analysis::compilation_diagnostics(db.db())
+        .iter()
+        .chain(vlie_analysis::class_file_diagnostics(db.db()).iter())
+        .filter(|c| c.diagnostic.kind == kind)
+        .count();
+    (check_executions(kind) - before, reported + compilation)
+}
+
+const FLOW_WARNINGS: [DiagnosticKind; 7] = [
+    DiagnosticKind::UnusedLocalVariable,
+    DiagnosticKind::DeadStore,
+    DiagnosticKind::KUnusedVariable,
+    DiagnosticKind::KVariableNeverRead,
+    DiagnosticKind::KAssignedValueIsNeverRead,
+    DiagnosticKind::KVariableInitializerIsRedundant,
+    DiagnosticKind::KUnreachableCode,
+];
+
+/// Only the promoted warning meets the severity threshold. Its check runs as
+/// often as it does when enabled at its own level, once per body it
+/// inspects, and the other checks stay idle even when they share its solver
+/// (REQ-8587).
+fn assert_flow_override(kind: DiagnosticKind, enabled_executions: u64) {
+    let before = FLOW_WARNINGS.map(check_executions);
+    let (_, reported) = run(kind, Setting::Promoted);
+    assert_eq!(reported, 1, "{} promoted to error", kind.code());
+    for (other, count) in FLOW_WARNINGS.into_iter().zip(before) {
+        let expected = if other == kind { enabled_executions } else { 0 };
+        assert_eq!(
+            check_executions(other) - count,
+            expected,
+            "{} executions with only {} promoted",
+            other.code(),
+            kind.code()
+        );
+    }
+}
+
+#[test]
+fn a_configurable_check_that_is_off_runs_zero_times() {
+    let (_, reported) = run(DiagnosticKind::UnreachableStatement, Setting::RuleOff);
+    assert_eq!(reported, 1, "J20001 is a fixed Java error");
+
+    let configurable: Vec<DiagnosticKind> = DiagnosticKind::ALL
+        .iter()
+        .copied()
+        .filter(|kind| kind.configurable())
+        .collect();
+    assert!(
+        !configurable.is_empty(),
+        "the descriptor table has no configurable diagnostic, so nothing was tested"
+    );
+
+    for kind in configurable {
+        // A javac warning javac keeps off by default runs only once its code
+        // is turned on, and its check costs nothing with no configuration.
+        let on = if kind.enabled_by_default() {
+            Setting::Default
+        } else {
+            let (executions, reported) = run(kind, Setting::Default);
+            assert_eq!(
+                (executions, reported),
+                (0, 0),
+                "{} is off by default but its check ran {executions} time(s) and reported \
+                 {reported}",
+                kind.code()
+            );
+            Setting::RuleOn
+        };
+        let (executions, reported) = run(kind, on);
+        if FLOW_WARNINGS.contains(&kind) {
+            assert_eq!(reported, 1, "{} enabled in isolation", kind.code());
+            assert_flow_override(kind, executions);
+        }
+        assert!(
+            executions > 0,
+            "{}'s fixture never ran its check with the diagnostic on, so a zero below proves nothing",
+            kind.code()
+        );
+
+        let (executions, reported) = run(kind, Setting::RuleOff);
+        assert_eq!(
+            (executions, reported),
+            (0, 0),
+            "{} was turned off but its check ran {executions} time(s) and reported {reported}",
+            kind.code()
+        );
+
+        if kind.default_severity() > Severity::Error {
+            let (executions, reported) = run(kind, Setting::ErrorsOnly);
+            assert_eq!(
+                (executions, reported),
+                (0, 0),
+                "{} is below --min-severity error but its check ran {executions} time(s) \
+                 and reported {reported}",
+                kind.code()
+            );
+        }
+    }
+}

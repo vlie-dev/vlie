@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=2c6800c036878996 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:41
+class A { class B { Object f() { return Nope.this; } } }
+                                     // ^^^^ J07003
+
+## Diagnostics
+  (count: 1)
+J07003    NotAnEnclosingClass                  'Nope' is not an enclosing class here. Use the name of a class that lexically encloses this expression.  2:41..2:50    "Nope.this"

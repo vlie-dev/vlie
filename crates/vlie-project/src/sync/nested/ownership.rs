@@ -1,0 +1,554 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Nested-build model merging, outer compilation ownership checks, distinct
+//! compilation view preservation (`REQ-9906`), and multi-owner redirection.
+
+use std::path::Path;
+
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use super::super::config::{
+    ClasspathItem, CompilationConfig, FailedBuild, ModuleConfig, ModuleDepConfig, ProjectConfig,
+};
+
+pub(super) fn normalize_rel_path(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in path.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                if parts.last().is_some_and(|p| *p != "..") {
+                    parts.pop();
+                } else {
+                    parts.push("..");
+                }
+            }
+            other => parts.push(other),
+        }
+    }
+    parts.join("/")
+}
+
+fn relativize_to_root(path: &str, root: &Path, canon_root: &Path) -> String {
+    let p = Path::new(path);
+    let rel = if p.is_absolute() {
+        p.strip_prefix(canon_root)
+            .or_else(|_| p.strip_prefix(root))
+            .map(|r| r.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|_| path.replace('\\', "/"))
+    } else {
+        path.replace('\\', "/")
+    };
+    normalize_rel_path(&rel)
+}
+
+fn path_is_within(path: &str, dir: &str) -> bool {
+    path == dir
+        || path
+            .strip_prefix(dir)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+#[derive(Clone, Debug)]
+struct OuterOwnedRoot {
+    norm_path: String,
+    language: String,
+    excludes: Vec<String>,
+    module_id: String,
+    compilation_name: String,
+    archive_paths: Vec<String>,
+    release: Option<u8>,
+    source: Option<u8>,
+    compiler_args: Vec<String>,
+    platform_home: Option<String>,
+}
+
+impl OuterOwnedRoot {
+    fn owns(
+        &self,
+        nested_norm: &str,
+        nested_lang: Option<&str>,
+        nested_excludes: &[String],
+    ) -> bool {
+        if nested_lang != Some(self.language.as_str()) {
+            return false;
+        }
+        if !path_is_within(nested_norm, &self.norm_path) {
+            return false;
+        }
+        let rel_inside = nested_norm
+            .strip_prefix(&self.norm_path)
+            .unwrap_or("")
+            .trim_start_matches('/');
+        let is_single_source_file = nested_norm.ends_with(".java") || nested_norm.ends_with(".kt");
+        if is_single_source_file {
+            return !super::super::config::excluded_by(&self.excludes, Path::new(rel_inside));
+        }
+        // Patterns are relative to the owning root. For a subtree, even the
+        // same pattern on each side may select different files. Keep the
+        // nested view unless the outer compilation covers the whole subtree.
+        self.excludes.iter().all(|pattern| {
+            if rel_inside.is_empty() {
+                return nested_excludes.contains(pattern);
+            }
+            let prefix = pattern.split(['*', '?']).next().unwrap_or("");
+            let dir = prefix.rsplit_once('/').map_or("", |(dir, _)| dir);
+            !dir.is_empty() && !path_is_within(dir, rel_inside) && !path_is_within(rel_inside, dir)
+        })
+    }
+}
+
+/// Whether `nested_comp` in `nested_mod` defines a distinct compilation view
+/// from `owner` (`REQ-9906`).
+fn is_distinct_compilation_view(
+    outer_config: &ProjectConfig,
+    nested_mod: &ModuleConfig,
+    nested_comp: &CompilationConfig,
+    owner: &OuterOwnedRoot,
+) -> bool {
+    let nested_archives: Vec<String> = nested_mod
+        .compilation_archives(outer_config, nested_comp)
+        .into_iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    let has_other_module_deps = if !nested_comp.classpath.is_empty() {
+        nested_comp.classpath.iter().any(|item| match item {
+            ClasspathItem::Compilation {
+                module,
+                compilation,
+            } => {
+                !(module == &nested_mod.id && compilation == &nested_comp.name)
+                    && !(module == &owner.module_id && compilation == &owner.compilation_name)
+            }
+            ClasspathItem::Archive { .. } => false,
+        })
+    } else {
+        nested_mod.module_deps.iter().any(|d| {
+            nested_comp.scopes.contains(&d.scope)
+                && !(d.id == owner.module_id
+                    && d.compilation.as_deref().unwrap_or("main") == owner.compilation_name)
+        })
+    };
+    let nested_release = nested_mod.release_of(nested_comp);
+    let nested_source = nested_mod.source_of(nested_comp);
+    let nested_args: &[String] = nested_comp
+        .java_compiler_args
+        .as_deref()
+        .unwrap_or_else(|| {
+            nested_mod
+                .compiler
+                .as_ref()
+                .map_or(&[], |c| c.java_compiler_args.as_slice())
+        });
+    let nested_home = nested_mod.platform_home(nested_comp);
+
+    has_other_module_deps
+        || !nested_comp.depends_on.is_empty()
+        || !nested_comp.other_outputs.is_empty()
+        || nested_archives != owner.archive_paths
+        || nested_release != owner.release
+        || (nested_release.is_none() && nested_source != owner.source)
+        || nested_args != owner.compiler_args.as_slice()
+        || nested_home != owner.platform_home.as_deref()
+}
+
+/// Merge `nested`, the model of the build in `rel`, into `outer`.
+pub(in crate::sync) fn merge_build(
+    root: &Path,
+    outer: &mut ProjectConfig,
+    nested: ProjectConfig,
+    rel: &str,
+) {
+    let canon_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let prefix = format!(":{}", rel.trim_matches('/').replace('/', ":"));
+    let remap_id = |id: &str| -> String {
+        match id {
+            ":" | ":root" | "" => prefix.clone(),
+            id if id.starts_with(':') => format!("{prefix}{id}"),
+            id => format!("{prefix}:{id}"),
+        }
+    };
+    let rebase = |path: &str| -> String {
+        if Path::new(path).is_absolute() {
+            path.to_string()
+        } else if path.is_empty() || path == "." {
+            rel.to_string()
+        } else {
+            format!("{rel}/{path}")
+        }
+    };
+    let owned_by_nested_dir = |path: &Option<String>| -> bool {
+        path.as_deref().is_some_and(|p| {
+            let p = p.trim_end_matches('/');
+            p == rel || p.starts_with(&format!("{rel}/"))
+        })
+    };
+    outer.modules.retain(|m| !owned_by_nested_dir(&m.path));
+
+    // Index only source roots actually compiled by an outer compilation, with
+    // their language, Ant excludes, and effective compilation view.
+    let mut outer_owned_roots: Vec<OuterOwnedRoot> = Vec::new();
+    for module in &outer.modules {
+        let module_args: &[String] = module
+            .compiler
+            .as_ref()
+            .map_or(&[], |c| c.java_compiler_args.as_slice());
+        for compilation in module.effective_compilations() {
+            // A cross-build compilation has its own module identities.
+            // Archive equality alone cannot establish equivalence in this case.
+            if !compilation.depends_on.is_empty()
+                || !compilation.other_outputs.is_empty()
+                || compilation
+                    .classpath
+                    .iter()
+                    .any(|item| matches!(item, ClasspathItem::Compilation { .. }))
+                || module
+                    .module_deps
+                    .iter()
+                    .any(|d| compilation.scopes.contains(&d.scope))
+            {
+                continue;
+            }
+            let archive_paths: Vec<String> = module
+                .compilation_archives(outer, &compilation)
+                .into_iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
+            let release = module.release_of(&compilation);
+            let source = module.source_of(&compilation);
+            let compiler_args = compilation
+                .java_compiler_args
+                .clone()
+                .unwrap_or_else(|| module_args.to_vec());
+            let platform_home = module.platform_home(&compilation).map(str::to_string);
+            for comp_root in &compilation.source_roots {
+                let norm_comp = relativize_to_root(comp_root, root, &canon_root);
+                if norm_comp.is_empty() {
+                    continue;
+                }
+                for sr in &module.source_roots {
+                    let Some(lang) = sr.language.as_deref() else {
+                        continue;
+                    };
+                    if matches!(sr.kind.as_str(), "resource" | "test-resource") {
+                        continue;
+                    }
+                    if relativize_to_root(&sr.path, root, &canon_root) == norm_comp {
+                        outer_owned_roots.push(OuterOwnedRoot {
+                            norm_path: norm_comp.clone(),
+                            language: lang.to_string(),
+                            excludes: sr.excludes.clone(),
+                            module_id: module.id.clone(),
+                            compilation_name: compilation.name.clone(),
+                            archive_paths: archive_paths.clone(),
+                            release,
+                            source,
+                            compiler_args: compiler_args.clone(),
+                            platform_home: platform_home.clone(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    outer_owned_roots.sort_by(|a, b| {
+        b.norm_path
+            .len()
+            .cmp(&a.norm_path.len())
+            .then_with(|| a.norm_path.cmp(&b.norm_path))
+    });
+
+    let rel_norm = normalize_rel_path(rel);
+    let find_outer_owner =
+        |norm: &str, lang: Option<&str>, excludes: &[String]| -> Option<&OuterOwnedRoot> {
+            let inside_nested = !rel_norm.is_empty() && path_is_within(norm, &rel_norm);
+            if inside_nested {
+                return None;
+            }
+            outer_owned_roots
+                .iter()
+                .find(|o| o.owns(norm, lang, excludes))
+        };
+
+    let mut replaced: FxHashMap<(String, String), Vec<(String, String)>> = FxHashMap::default();
+    let complete = outer.module_deps_complete() && nested.module_deps_complete();
+    let jar_offset = outer.jar_pool.len();
+    outer.jar_pool.extend(nested.jar_pool);
+    outer
+        .failed_builds
+        .extend(nested.failed_builds.into_iter().map(|failed| FailedBuild {
+            path: rebase(&failed.path),
+            ..failed
+        }));
+
+    let nested_count = nested.modules.len();
+    for mut module in nested.modules {
+        module.id = remap_id(&module.id);
+        module.path = Some(rebase(module.path.as_deref().unwrap_or("")));
+        for sr in &mut module.source_roots {
+            sr.path = rebase(&sr.path);
+        }
+        for dep in &mut module.dependency_refs {
+            dep.index += jar_offset;
+        }
+        for dep in &mut module.module_deps {
+            dep.id = remap_id(&dep.id);
+        }
+        for item in &mut module.exported_classpath {
+            match item {
+                ClasspathItem::Archive { index } => *index += jar_offset,
+                ClasspathItem::Compilation { module, .. } => *module = remap_id(module),
+            }
+        }
+        for compilation in &mut module.compilations {
+            for src_root in &mut compilation.source_roots {
+                *src_root = rebase(src_root);
+            }
+            for item in &mut compilation.classpath {
+                match item {
+                    ClasspathItem::Archive { index } => *index += jar_offset,
+                    ClasspathItem::Compilation { module, .. } => *module = remap_id(module),
+                }
+            }
+        }
+
+        // Meta lookup for each rebased `module.source_roots` entry.
+        let root_meta: FxHashMap<String, (Option<String>, Vec<String>)> = module
+            .source_roots
+            .iter()
+            .map(|sr| {
+                (
+                    relativize_to_root(&sr.path, root, &canon_root),
+                    (sr.language.clone(), sr.excludes.clone()),
+                )
+            })
+            .collect();
+
+        // Materialize implicit main/test edges before dropping any borrowed
+        // roots, so a derived test also inherits all owners of an emptied main.
+        let mut compilations = if module.compilations.is_empty() {
+            module.effective_compilations()
+        } else {
+            std::mem::take(&mut module.compilations)
+        };
+
+        let mut emptied: FxHashSet<String> = FxHashSet::default();
+        let mut borrowed_outer_deps: Vec<(String, String, String)> = Vec::new();
+        let mut kept_by_any_compilation: FxHashSet<String> = FxHashSet::default();
+        let mut dropped_by_some_compilation: FxHashSet<String> = FxHashSet::default();
+
+        for compilation in &mut compilations {
+            let mut roots = std::mem::take(&mut compilation.source_roots);
+            let mut stripped_outer_comps: Vec<(String, String)> = Vec::new();
+            let mut had_owned_elsewhere = false;
+
+            roots.retain(|src_root| {
+                let norm = relativize_to_root(src_root, root, &canon_root);
+                if let Some((language, excludes)) = root_meta.get(&norm)
+                    && let Some(owner) = find_outer_owner(&norm, language.as_deref(), excludes)
+                    && !is_distinct_compilation_view(outer, &module, compilation, owner)
+                {
+                    had_owned_elsewhere = true;
+                    dropped_by_some_compilation.insert(norm);
+                    let pair = (owner.module_id.clone(), owner.compilation_name.clone());
+                    if !stripped_outer_comps.contains(&pair) {
+                        stripped_outer_comps.push(pair);
+                    }
+                    false
+                } else {
+                    kept_by_any_compilation.insert(norm);
+                    true
+                }
+            });
+
+            compilation.source_roots = roots;
+            if had_owned_elsewhere && compilation.source_roots.is_empty() {
+                emptied.insert(compilation.name.clone());
+                replaced.insert(
+                    (module.id.clone(), compilation.name.clone()),
+                    stripped_outer_comps,
+                );
+            } else if !stripped_outer_comps.is_empty() {
+                let scope = compilation
+                    .scopes
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "compile".into());
+                let has_explicit_classpath = !compilation.classpath.is_empty();
+                for (outer_mod, outer_comp) in stripped_outer_comps {
+                    borrowed_outer_deps.push((
+                        outer_mod.clone(),
+                        outer_comp.clone(),
+                        scope.clone(),
+                    ));
+                    if has_explicit_classpath {
+                        let item = ClasspathItem::Compilation {
+                            module: outer_mod,
+                            compilation: outer_comp,
+                        };
+                        if !compilation.classpath.contains(&item) {
+                            compilation.classpath.push(item);
+                        }
+                    }
+                }
+            }
+        }
+
+        module.source_roots.retain(|sr| {
+            let norm = relativize_to_root(&sr.path, root, &canon_root);
+            kept_by_any_compilation.contains(&norm) || !dropped_by_some_compilation.contains(&norm)
+        });
+        compilations.retain(|c| !emptied.contains(&c.name));
+        module.compilations = compilations;
+        for (outer_mod, outer_comp, scope) in borrowed_outer_deps {
+            let comp_opt = (outer_comp != "main").then_some(outer_comp);
+            if !module
+                .module_deps
+                .iter()
+                .any(|d| d.id == outer_mod && d.compilation == comp_opt)
+            {
+                module.module_deps.push(ModuleDepConfig {
+                    id: outer_mod,
+                    scope,
+                    exported: false,
+                    compilation: comp_opt,
+                });
+            }
+        }
+        outer.modules.push(module);
+    }
+
+    if !replaced.is_empty() {
+        let first_nested = outer.modules.len() - nested_count;
+        redirect_replaced_compilations(&mut outer.modules[first_nested..], &replaced);
+    }
+    outer.module_edges_complete = Some(complete);
+}
+
+/// Expand every reference in `modules` (`module_deps`, `depends_on`, and
+/// `classpath`) to an emptied nested compilation into **all** outer owning
+/// compilations in order (`REQ-9759`).
+fn redirect_replaced_compilations(
+    modules: &mut [ModuleConfig],
+    replaced: &FxHashMap<(String, String), Vec<(String, String)>>,
+) {
+    for module in modules {
+        let module_id = &module.id;
+        let deps = std::mem::take(&mut module.module_deps);
+        for dep in deps {
+            let named = dep.compilation.clone().unwrap_or_else(|| "main".into());
+            match replaced.get(&(dep.id.clone(), named)) {
+                None => {
+                    if !module
+                        .module_deps
+                        .iter()
+                        .any(|d| d.id == dep.id && d.compilation == dep.compilation)
+                    {
+                        module.module_deps.push(dep);
+                    }
+                }
+                Some(owners) => {
+                    for (to_module, to_compilation) in owners {
+                        let comp_opt = (to_compilation != "main").then(|| to_compilation.clone());
+                        if !module
+                            .module_deps
+                            .iter()
+                            .any(|d| d.id == *to_module && d.compilation == comp_opt)
+                        {
+                            module.module_deps.push(ModuleDepConfig {
+                                id: to_module.clone(),
+                                scope: dep.scope.clone(),
+                                exported: dep.exported,
+                                compilation: comp_opt,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        redirect_classpath(&mut module.exported_classpath, replaced);
+        let mut extra_module_deps: Vec<(String, String, String)> = Vec::new();
+        for compilation in &mut module.compilations {
+            let scope = compilation
+                .scopes
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "compile".into());
+            let mut redirected_from_depends_on: Vec<ClasspathItem> = Vec::new();
+            compilation.depends_on.retain(|name| {
+                match replaced.get(&(module_id.clone(), name.clone())) {
+                    None => true,
+                    Some(owners) => {
+                        for (to_module, to_compilation) in owners {
+                            extra_module_deps.push((
+                                to_module.clone(),
+                                to_compilation.clone(),
+                                scope.clone(),
+                            ));
+                            redirected_from_depends_on.push(ClasspathItem::Compilation {
+                                module: to_module.clone(),
+                                compilation: to_compilation.clone(),
+                            });
+                        }
+                        false
+                    }
+                }
+            });
+
+            redirect_classpath(&mut compilation.classpath, replaced);
+            for item in redirected_from_depends_on {
+                if !compilation.classpath.contains(&item) {
+                    compilation.classpath.push(item);
+                }
+            }
+        }
+
+        for (to_module, to_compilation, scope) in extra_module_deps {
+            let comp_opt = (to_compilation != "main").then_some(to_compilation);
+            if !module
+                .module_deps
+                .iter()
+                .any(|d| d.id == to_module && d.compilation == comp_opt)
+            {
+                module.module_deps.push(ModuleDepConfig {
+                    id: to_module,
+                    scope,
+                    exported: false,
+                    compilation: comp_opt,
+                });
+            }
+        }
+    }
+}
+
+fn redirect_classpath(
+    path: &mut Vec<ClasspathItem>,
+    replaced: &FxHashMap<(String, String), Vec<(String, String)>>,
+) {
+    for entry in std::mem::take(path) {
+        if let ClasspathItem::Compilation {
+            module,
+            compilation,
+        } = &entry
+            && let Some(owners) = replaced.get(&(module.clone(), compilation.clone()))
+        {
+            for (id, name) in owners {
+                let expanded = ClasspathItem::Compilation {
+                    module: id.clone(),
+                    compilation: name.clone(),
+                };
+                if !path.contains(&expanded) {
+                    path.push(expanded);
+                }
+            }
+        } else if !path.contains(&entry) {
+            path.push(entry);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "ownership_tests.rs"]
+mod tests;

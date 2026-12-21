@@ -1,0 +1,35 @@
+## Source
+//! tests: J06007 element-of-array-type-as-value
+//! verdict: javac 25.0.5 reject h=40fb3e2ae5007cb6 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@5:20 compiler.err.unexpected.type@5:24 compiler.err.dot.class.expected@5:27 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@9:20 compiler.err.unexpected.type@9:21 compiler.err.dot.class.expected@9:24 compiler.err.unexpected.type@13:26 compiler.err.dot.class.expected@13:29
+class AR {
+    void m() {
+        Object o = Nope[] + 1;
+//~^ J06007 element-of-array-type-as-value
+//~^^ J01089
+//~^^^ J08006
+        Object p = a[] + 1;
+//~^ J06007 element-of-array-type-as-value
+//~^^ J01089
+//~^^^ J08006
+        Object q = String[] + 3;
+//~^ J01089
+//~^^ J08006
+    }
+}
+
+## Diagnostics
+  (count: 8)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Nope'. Import it, add the dependency, or correct the name.  5:20..5:24    "Nope"
+J01089    JDotClassExpected                    A type here needs '.class' to form a class literal. Add '.class', or use a value.  5:20..5:26    "Nope[]"
+          reported  5:27
+J08006    UnexpectedType                       Unexpected type: 'Nope[]' is a type, but a value is required here. Reference a static member, or use '.class'.  5:20..5:26    "Nope[]"
+          reported  5:24
+J06007    UnresolvedTypeRef                    Cannot resolve type 'a'. Import it, add the dependency, or correct the name.  9:20..9:21    "a"
+J01089    JDotClassExpected                    A type here needs '.class' to form a class literal. Add '.class', or use a value.  9:20..9:23    "a[]"
+          reported  9:24
+J08006    UnexpectedType                       Unexpected type: 'a[]' is a type, but a value is required here. Reference a static member, or use '.class'.  9:20..9:23    "a[]"
+          reported  9:21
+J01089    JDotClassExpected                    A type here needs '.class' to form a class literal. Add '.class', or use a value.  13:20..13:28  "String[]"
+          reported  13:29
+J08006    UnexpectedType                       Unexpected type: 'String[]' is a type, but a value is required here. Reference a static member, or use '.class'.  13:20..13:28  "String[]"
+          reported  13:26

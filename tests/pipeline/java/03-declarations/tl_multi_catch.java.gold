@@ -1,0 +1,357 @@
+## Source
+class F { void f() { try { x(); } catch (IOException | SQLException e) { y(); } } void x() throws IOException, SQLException {} void y() {} static class IOException extends Exception {} static class SQLException extends Exception {} }
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "F"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+TRY_KW                       3  "try"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+CATCH_KW                     5  "catch"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                       11  "IOException"
+WHITESPACE                   1  " "
+PIPE                         1  "|"
+WHITESPACE                   1  " "
+IDENT                       12  "SQLException"
+WHITESPACE                   1  " "
+IDENT                        1  "e"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+THROWS_KW                    6  "throws"
+WHITESPACE                   1  " "
+IDENT                       11  "IOException"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                       12  "SQLException"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+STATIC_KW                    6  "static"
+WHITESPACE                   1  " "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       11  "IOException"
+WHITESPACE                   1  " "
+EXTENDS_KW                   7  "extends"
+WHITESPACE                   1  " "
+IDENT                        9  "Exception"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+STATIC_KW                    6  "static"
+WHITESPACE                   1  " "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       12  "SQLException"
+WHITESPACE                   1  " "
+EXTENDS_KW                   7  "extends"
+WHITESPACE                   1  " "
+IDENT                        9  "Exception"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "F"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "f"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          TRY_STMT
+            WHITESPACE " "
+            TRY_KW "try"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              EXPR_STMT
+                CALL_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "x"
+                  ARG_LIST
+                    L_PAREN "("
+                    R_PAREN ")"
+                SEMICOLON ";"
+              WHITESPACE " "
+              R_BRACE "}"
+            CATCH_CLAUSE
+              WHITESPACE " "
+              CATCH_KW "catch"
+              WHITESPACE " "
+              L_PAREN "("
+              MODIFIER_LIST
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "IOException"
+              WHITESPACE " "
+              PIPE "|"
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "SQLException"
+              NAME
+                WHITESPACE " "
+                IDENT "e"
+              R_PAREN ")"
+              BLOCK
+                WHITESPACE " "
+                L_BRACE "{"
+                EXPR_STMT
+                  CALL_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "y"
+                    ARG_LIST
+                      L_PAREN "("
+                      R_PAREN ")"
+                  SEMICOLON ";"
+                WHITESPACE " "
+                R_BRACE "}"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "x"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        WHITESPACE " "
+        THROWS_KW "throws"
+        THROWS_LIST
+          CLASS_TYPE
+            NAME_REF
+              WHITESPACE " "
+              IDENT "IOException"
+          COMMA ","
+          CLASS_TYPE
+            NAME_REF
+              WHITESPACE " "
+              IDENT "SQLException"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "y"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      CLASS_DECL
+        MODIFIER_LIST
+          WHITESPACE " "
+          STATIC_KW "static"
+        WHITESPACE " "
+        CLASS_KW "class"
+        NAME
+          WHITESPACE " "
+          IDENT "IOException"
+        WHITESPACE " "
+        EXTENDS_KW "extends"
+        SUPER_CLASS
+          CLASS_TYPE
+            NAME_REF
+              WHITESPACE " "
+              IDENT "Exception"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      CLASS_DECL
+        MODIFIER_LIST
+          WHITESPACE " "
+          STATIC_KW "static"
+        WHITESPACE " "
+        CLASS_KW "class"
+        NAME
+          WHITESPACE " "
+          IDENT "SQLException"
+        WHITESPACE " "
+        EXTENDS_KW "extends"
+        SUPER_CLASS
+          CLASS_TYPE
+            NAME_REF
+              WHITESPACE " "
+              IDENT "Exception"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (F.f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "e" @Some(CstPtr { range: 67..69, kind: NAME })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 26..31, kind: EXPR_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 72..77, kind: EXPR_STMT })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 20..79, kind: TRY_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Call(method: "x", args: [], type_args: []) @Some(CstPtr { range: 26..30, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 24..33, kind: BLOCK })
+    Idx::<Expr<'_>>(2) = Expr::Call(method: "y", args: [], type_args: []) @Some(CstPtr { range: 72..76, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 70..79, kind: BLOCK })
+    Idx::<Expr<'_>>(4) = Expr::Try(Idx::<Expr<'_>>(1), [CatchClause { binding: Idx::<Binding<'_>>(0), exception_types: [Named { qualifier: [], name: Name("IOException"), type_args: [], qualifier_args: [], nullable: Unknown }, Named { qualifier: [], name: Name("SQLException"), type_args: [], qualifier_args: [], nullable: Unknown }], body: Idx::<Expr<'_>>(3) }], None) @Some(CstPtr { range: 20..79, kind: TRY_STMT })
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 18..81, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(5))
+}
+
+## Scopes (F.f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(3) = Catch (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(4) = Block (parent: Idx::<ScopeData<'_>>(3), bindings: [])
+}
+
+## HIR (F.x)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 123..126, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (F.x)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (F.y)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 135..138, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (F.y)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: F.f
+  26..30      " x()"                Call                Unit
+  24..33      " { x(); }"           Block               Unit
+  72..76      " y()"                Call                Unit
+  70..79      " { y(); }"           Block               Unit
+  20..79      " try { x(); } catch (IOException | SQLException e) { y(); }"  Try                 Unit
+  18..81      " { try { x(); } catch (IOException | SQLException e) { y(); } }"  Block               Unit
+
+## Inference: F.x
+  123..126    " {}"                 Block               Unit
+
+## Inference: F.y
+  135..138    " {}"                 Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

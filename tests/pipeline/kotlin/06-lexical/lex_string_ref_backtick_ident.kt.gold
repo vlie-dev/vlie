@@ -1,0 +1,40 @@
+## Source
+"$`_`"
+
+## Diagnostics
+  (count: 3)
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:1..1:2      """
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:2..1:6      "$`_`"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:6..1:7      """
+
+## Lexer
+STRING_TEMPLATE_START        1  """
+STRING_REF                   4  "$`_`"
+STRING_TEMPLATE_END          1  """
+
+## CST
+KT_SOURCE_FILE
+  ERROR
+    STRING_TEMPLATE_START "\""
+  ERROR
+    STRING_REF "$`_`"
+  ERROR
+    STRING_TEMPLATE_END "\""
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

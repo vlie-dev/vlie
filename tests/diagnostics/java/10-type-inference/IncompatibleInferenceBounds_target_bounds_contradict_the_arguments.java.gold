@@ -1,0 +1,37 @@
+## Source
+//! tests: J10002 target-bounds-contradict-the-arguments
+//! verdict: javac 25.0.5 reject h=489836070148adf6 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@14:30 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@17:19 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@21:27 compiler.err.prob.found.req(compiler.misc.infer.no.conforming.instance.exists,-)@22:33 compiler.err.prob.found.req(compiler.misc.infer.no.conforming.instance.exists,-)@23:30
+// A generic invocation whose target's constraint reduces, but whose bounds
+// then contradict the arguments', fails its inference at the invocation,
+// once; a return type that can't fit the target at all is the assignment's
+// mismatch instead.
+import java.util.List;
+import java.util.Set;
+
+class TargetBounds {
+    static <T> List<T> one(T t) { return null; }
+    static <T> T id(T t) { return t; }
+
+    List<Integer> field = one("x"); //~ J10002 target-bounds-contradict-the-arguments
+
+    List<Integer> returned() {
+        return one("x"); //~ J10002 target-bounds-contradict-the-arguments
+    }
+
+    void use() {
+        Integer boxed = id("x"); //~ J10002 target-bounds-contradict-the-arguments
+        Set<Integer> other = one(1); //~ J08001
+        String text = List.of(1); //~ J08001
+    }
+}
+
+## Diagnostics
+  (count: 5)
+J10002    IncompatibleInferenceBounds          Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  14:27..14:35  "one("x")"
+          reported  14:30
+J10002    IncompatibleInferenceBounds          Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  17:16..17:24  "one("x")"
+          reported  17:19
+J10002    IncompatibleInferenceBounds          Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  21:25..21:32  "id("x")"
+          reported  21:27
+J08001    TypeMismatch                         Incompatible types: 'List<Integer>' cannot be converted to 'Set<Integer>'. Convert the value, or change the declared type.  22:30..22:36  "one(1)"
+J08001    TypeMismatch                         Incompatible types: 'List<Integer>' cannot be converted to 'String'. Convert the value, or change the declared type.  23:23..23:33  "List.of(1)"

@@ -1,0 +1,559 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The store across processes: a writer killed mid-transaction, two
+//! writers at once, and a process whose peer grows the map (REQ-9898,
+//! REQ-9899, REQ-8250).
+//!
+//! Each test re-executes this test binary as a child running one of the
+//! `child_*` entry points, selected by environment variables. An entry point
+//! returns at once when its variable is unset, so in a normal run it is an
+//! empty test.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "test code: a failed unwrap fails the test"
+)]
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use vlie_store::{Store, Table};
+
+/// Keys the writer cycles through.
+const KEYS: u32 = 4_000;
+/// Puts per write transaction.
+const BATCH: u32 = 64;
+
+const MODE: &str = "VLIE_STORE_TEST_MODE";
+const DIR: &str = "VLIE_STORE_TEST_DIR";
+const FIRST: &str = "VLIE_STORE_TEST_FIRST";
+
+/// The value stored under `key`: the key itself and a hash of it, so a value
+/// filed under the wrong key is detected.
+fn value_for(key: u32) -> (u32, u64) {
+    (key, xxhash(key))
+}
+
+fn xxhash(key: u32) -> u64 {
+    // A cheap, fixed mix; the test needs determinism, not quality.
+    let mut x = u64::from(key) ^ 0x9E37_79B9_7F4A_7C15;
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^ (x >> 31)
+}
+
+fn child(mode: &str, dir: &Path, first: u32) -> Command {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    let entry = match mode {
+        "unrelated" => "child_unrelated_mapping",
+        "truncate" => "child_truncate",
+        "verify" => "child_verify",
+        "peer" => "child_peer",
+        _ => "child_write",
+    };
+    command
+        .args([entry, "--exact", "--nocapture", "--test-threads", "1"])
+        .env(MODE, mode)
+        .env(DIR, dir)
+        .env(FIRST, first.to_string())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    command
+}
+
+/// Writes batches forever (`loop`), or the keys from `FIRST` once
+/// (`once`), then exits.
+#[test]
+fn child_write() {
+    let Ok(mode) = std::env::var(MODE) else {
+        return;
+    };
+    let dir = std::env::var(DIR).unwrap();
+    let first: u32 = std::env::var(FIRST).unwrap().parse().unwrap();
+    let store = Store::shared(Path::new(&dir)).unwrap();
+    let mut next = first;
+    let mut written = 0;
+    loop {
+        store
+            .write(|w| {
+                for i in 0..BATCH {
+                    let key = (next + i) % KEYS;
+                    w.put(Table::ItemTree, &key.to_be_bytes(), &value_for(key))?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        next = (next + BATCH) % KEYS;
+        written += BATCH;
+        // Two writers starting half the key space apart cover all of it.
+        if mode == "once" && written >= KEYS / 2 {
+            return;
+        }
+    }
+}
+
+/// Opens the store and checks every key holds nothing or its own value.
+#[test]
+fn child_verify() {
+    if std::env::var(MODE).is_err() {
+        return;
+    }
+    let dir = std::env::var(DIR).unwrap();
+    let store = Store::shared(Path::new(&dir)).unwrap();
+    for key in 0..KEYS {
+        if let Some(value) = store.get::<(u32, u64)>(Table::ItemTree, &key.to_be_bytes()) {
+            assert_eq!(value, value_for(key), "key {key} holds another key's value");
+        }
+    }
+    assert!(!store.is_corrupt(), "a committed value failed its checksum");
+}
+
+/// REQ-9898, REQ-8250: killing a writer at any point, 1,000 times, never
+/// leaves a store that fails to open or returns a value for the wrong key.
+#[test]
+fn a_killed_writer_never_corrupts_the_store() {
+    if std::env::var(MODE).is_ok() {
+        return;
+    }
+    let runs: u32 = std::env::var("VLIE_STORE_CRASH_RUNS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1_000);
+    let dir = tempfile::tempdir().unwrap();
+    let mut seed: u64 = 0x2545_F491_4F6C_DD1D;
+    for run in 0..runs {
+        let mut writer = child("loop", dir.path(), (run * BATCH) % KEYS)
+            .spawn()
+            .unwrap();
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        std::thread::sleep(Duration::from_micros(2_000 + seed % 20_000));
+        writer.kill().unwrap();
+        writer.wait().unwrap();
+
+        let verified = child("verify", dir.path(), 0).status().unwrap();
+        assert!(
+            verified.success(),
+            "run {run}: the store failed verification"
+        );
+    }
+}
+
+/// REQ-9899: two processes writing at once both commit every write.
+#[test]
+fn two_writers_at_once_both_commit() {
+    if std::env::var(MODE).is_ok() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = child("once", dir.path(), 0).spawn().unwrap();
+    let mut b = child("once", dir.path(), KEYS / 2).spawn().unwrap();
+    assert!(a.wait().unwrap().success());
+    assert!(b.wait().unwrap().success());
+
+    let store = Store::shared(dir.path()).unwrap();
+    for key in 0..KEYS {
+        assert_eq!(
+            store.get::<(u32, u64)>(Table::ItemTree, &key.to_be_bytes()),
+            Some(value_for(key)),
+            "key {key} is missing"
+        );
+    }
+}
+
+/// Bytes of one large value, so a handful of them outgrow a small map.
+const BIG: usize = 256 * 1024;
+/// The map every peer opens with: 1 MiB, so a few large values grow it.
+const SMALL_MAP: usize = 1 << 20;
+
+/// The large value stored under `key`.
+fn big_value(key: u32) -> Vec<u8> {
+    vec![(key % 251) as u8 + 1; BIG]
+}
+
+/// Whether the store holds `key`'s large value, read through `get_with` and
+/// through `present_masks`.
+fn holds(store: &Store, key: u32) -> bool {
+    let want = big_value(key);
+    let read = store.get_with(Table::Stubs, &key.to_be_bytes(), |payload| payload == want);
+    let masks = store.present_masks(&[key.to_be_bytes().to_vec()], &[Table::Stubs]);
+    read == Some(true) && masks == [Table::Stubs.bit()]
+}
+
+/// A peer process driven line by line over stdin: each command runs against
+/// a shared store opened with a 1 MiB map, and the peer answers `ok` on
+/// stdout when it has run, so the parent orders the peers without a sleep.
+///
+/// Commands: `write <first> <count>` puts `count` large values from `first`,
+/// and `read <first> <count>` fails unless every one reads back.
+#[test]
+fn child_peer() {
+    if std::env::var(MODE).as_deref() != Ok("peer") {
+        return;
+    }
+    let dir = std::env::var(DIR).unwrap();
+    let store = Store::shared_with_map_size_for_test(Path::new(&dir), SMALL_MAP).unwrap();
+    println!("ok");
+    for line in std::io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let mut words = line.split(' ');
+        let command = words.next().unwrap();
+        let first: u32 = words.next().unwrap().parse().unwrap();
+        let count: u32 = words.next().unwrap().parse().unwrap();
+        match command {
+            "write" => {
+                for key in first..first + count {
+                    store
+                        .write(|w| w.put_raw(Table::Stubs, &key.to_be_bytes(), &big_value(key)))
+                        .unwrap();
+                }
+            }
+            "read" => {
+                for key in first..first + count {
+                    assert!(holds(&store, key), "key {key} reads as a miss");
+                }
+            }
+            other => panic!("unknown command {other}"),
+        }
+        println!("ok");
+    }
+}
+
+/// One peer process and the pipes the parent drives it through.
+struct Peer {
+    process: std::process::Child,
+    stdin: std::process::ChildStdin,
+    stdout: BufReader<std::process::ChildStdout>,
+}
+
+impl Peer {
+    fn spawn(dir: &Path) -> Peer {
+        let mut command = child("peer", dir, 0);
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit());
+        let mut process = command.spawn().unwrap();
+        let stdin = process.stdin.take().unwrap();
+        let stdout = BufReader::new(process.stdout.take().unwrap());
+        let mut peer = Peer {
+            process,
+            stdin,
+            stdout,
+        };
+        peer.expect_ok("open");
+        peer
+    }
+
+    /// The test harness may print its own lines before the peer's `ok`, so
+    /// skip to the next `ok`; end of output means the peer died.
+    fn expect_ok(&mut self, what: &str) {
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let read = self.stdout.read_line(&mut line).unwrap();
+            assert!(read > 0, "the peer failed during `{what}`");
+            if line.trim_end().ends_with("ok") {
+                return;
+            }
+        }
+    }
+
+    fn run(&mut self, command: &str) {
+        writeln!(self.stdin, "{command}").unwrap();
+        self.stdin.flush().unwrap();
+        self.expect_ok(command);
+    }
+
+    fn finish(self) {
+        let Peer {
+            mut process, stdin, ..
+        } = self;
+        drop(stdin);
+        assert!(process.wait().unwrap().success());
+    }
+}
+
+/// REQ-9899: a process keeps reading and writing correct values after a peer
+/// grows the map past the size this process mapped, with both still open.
+#[test]
+fn a_process_adopts_the_map_size_another_process_grew() {
+    if std::env::var(MODE).is_ok() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = Peer::spawn(dir.path());
+    a.run("write 0 1");
+    let mut b = Peer::spawn(dir.path());
+
+    // B grows the map past 1 MiB, then A reads through its stale map.
+    b.run("write 100 6");
+    a.run("read 0 1");
+    a.run("read 100 6");
+
+    // B grows it again, and A's next transaction is a write.
+    b.run("write 200 12");
+    a.run("write 1 1");
+    a.run("read 0 2");
+    a.run("read 100 6");
+    a.run("read 200 12");
+
+    // B sees A's write, and A sees B's write after that.
+    b.run("read 1 1");
+    b.run("write 300 1");
+    a.run("read 300 1");
+
+    a.finish();
+    b.finish();
+
+    let store = Store::shared(dir.path()).unwrap();
+    for key in [0, 1, 100, 105, 200, 211, 300] {
+        assert!(holds(&store, key), "key {key} is missing");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn child_unrelated_mapping() {
+    if std::env::var(MODE).as_deref() != Ok("unrelated") {
+        return;
+    }
+    use std::os::fd::AsRawFd;
+
+    extern "C" fn previous(_: libc::c_int) {
+        // SAFETY: _exit is async-signal-safe and terminates only this subprocess.
+        unsafe { libc::_exit(42) }
+    }
+    // SAFETY: this child installs the handler before opening its only store.
+    unsafe { libc::signal(libc::SIGBUS, previous as *const () as libc::sighandler_t) };
+    let dir = std::env::var_os(DIR).unwrap();
+    let store = Store::shared(Path::new(&dir)).unwrap();
+    store.write(|w| w.put(Table::Stubs, b"key", &1u32)).unwrap();
+    let empty = tempfile::tempfile().unwrap();
+    store.get_with(Table::Stubs, b"key", |_| {
+        // SAFETY: the read is within this child's read-only mapping. The
+        // backing file is empty so the kernel delivers SIGBUS to the handler.
+        unsafe {
+            let page = libc::mmap(
+                std::ptr::null_mut(),
+                4096,
+                libc::PROT_READ,
+                libc::MAP_SHARED,
+                empty.as_raw_fd(),
+                0,
+            );
+            assert_ne!(page, libc::MAP_FAILED);
+            page.cast::<u8>().read_volatile();
+        }
+    });
+    panic!("a fault outside the store did not reach the previous handler");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fault_in_an_unrelated_mapping_chains_to_the_previous_handler() {
+    let dir = tempfile::tempdir().unwrap();
+    let status = child("unrelated", dir.path(), 0)
+        .stderr(Stdio::inherit())
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(42));
+}
+
+#[cfg(unix)]
+#[test]
+fn child_truncate() {
+    if std::env::var(MODE).as_deref() != Ok("truncate") {
+        return;
+    }
+    let dir = std::env::var_os(DIR).unwrap();
+    let store = Store::shared(Path::new(&dir)).unwrap();
+    store
+        .write(|w| w.put(Table::Stubs, b"key", &42u32))
+        .unwrap();
+    let data = std::fs::OpenOptions::new()
+        .write(true)
+        .open(store.path().join("data.mdb"))
+        .unwrap();
+    let mode = std::env::var(FIRST).unwrap();
+    if mode == "2" {
+        // Every page of the value is touched only after the file lost it,
+        // so each touch faults inside the read.
+        store
+            .write(|w| w.put_raw(Table::Stubs, b"big", &big_value(7)))
+            .unwrap();
+        let value = store.get_with(Table::Stubs, b"big", |bytes| {
+            data.set_len(0).unwrap();
+            bytes.iter().map(|&b| u64::from(b)).sum::<u64>()
+        });
+        assert_eq!(value, None);
+    } else if mode == "3" {
+        // Truncate from another thread while this one reads in a loop, so
+        // faults land wherever LMDB happens to be, B-tree pages included.
+        store
+            .write(|w| {
+                for key in 0..KEYS {
+                    w.put(Table::Stubs, &key.to_be_bytes(), &value_for(key))?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(20));
+                data.set_len(0).unwrap();
+            });
+            let keys: Vec<Vec<u8>> = (0..KEYS).map(|k| k.to_be_bytes().to_vec()).collect();
+            while !store.is_corrupt() {
+                for key in 0..KEYS {
+                    if let Some(value) = store.get::<(u32, u64)>(Table::Stubs, &key.to_be_bytes()) {
+                        assert_eq!(value, value_for(key));
+                    }
+                }
+                store.present_masks(&keys, &[Table::Stubs]);
+            }
+        });
+    } else if mode == "1" {
+        // The reader's own last committed page remains readable, but the
+        // latest root page belongs to a peer and is now beyond EOF.
+        let len = data.metadata().unwrap().len();
+        let mut writer = Peer::spawn(Path::new(&dir));
+        writer.run("write 100 6");
+        writer.finish();
+        assert!(data.metadata().unwrap().len() > len);
+        data.set_len(len).unwrap();
+        assert_eq!(
+            store.present_masks(&[100u32.to_be_bytes().to_vec()], &[Table::Stubs]),
+            [0]
+        );
+    } else {
+        data.set_len(0).unwrap();
+    }
+    assert_eq!(store.get::<u32>(Table::Stubs, b"key"), None);
+    assert!(store.is_corrupt());
+    assert!(store.path().join("corrupt").exists());
+    assert!(store.write(|w| w.put(Table::Stubs, b"key", &1u32)).is_err());
+}
+
+/// REQ-8632: pages lost after the read passed its extent check fault inside
+/// the read, which the process survives, discards and quarantines.
+#[cfg(unix)]
+#[test]
+fn truncation_during_a_read_discards_the_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let status = child("truncate", dir.path(), 2)
+        .stderr(Stdio::inherit())
+        .status()
+        .unwrap();
+    assert!(status.success(), "reader exited with {status}");
+    assert!(
+        Store::shared(dir.path())
+            .unwrap()
+            .get::<u32>(Table::Stubs, b"key")
+            .is_none()
+    );
+}
+
+/// REQ-8632: a truncation racing reads in another thread never kills the
+/// process, whatever page LMDB was reading.
+#[cfg(unix)]
+#[test]
+fn truncation_racing_reads_never_crashes() {
+    let dir = tempfile::tempdir().unwrap();
+    let status = child("truncate", dir.path(), 3)
+        .stderr(Stdio::inherit())
+        .status()
+        .unwrap();
+    assert!(status.success(), "reader exited with {status}");
+}
+
+#[cfg(unix)]
+#[test]
+fn presence_scan_survives_truncation_of_a_peers_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let status = child("truncate", dir.path(), 1)
+        .stderr(Stdio::inherit())
+        .status()
+        .unwrap();
+    assert!(status.success(), "reader exited with {status}");
+}
+
+/// A damaged header can prevent LMDB itself from opening the environment.
+#[test]
+fn a_truncated_header_is_marked_for_recovery_on_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let format = dir
+        .path()
+        .join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
+    std::fs::create_dir(&format).unwrap();
+    std::fs::write(format.join("data.mdb"), [0]).unwrap();
+    assert!(Store::shared(dir.path()).is_err());
+    assert!(format.join("corrupt").exists());
+    let store = Store::shared(dir.path()).unwrap();
+    assert!(!format.join("corrupt").exists());
+    assert!(!store.is_corrupt());
+}
+
+/// Intact metadata with a missing committed page must leave no live
+/// environment behind when the same process reopens the store.
+#[cfg(unix)]
+#[test]
+fn a_truncated_commit_is_rebuilt_in_the_process_that_detected_it() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(child("once", dir.path(), 0).status().unwrap().success());
+    let format = dir
+        .path()
+        .join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
+    let data = std::fs::OpenOptions::new()
+        .write(true)
+        .open(format.join("data.mdb"))
+        .unwrap();
+    data.set_len(data.metadata().unwrap().len() - 1).unwrap();
+    drop(data);
+    assert!(matches!(
+        Store::shared(dir.path()),
+        Err(vlie_store::StoreError::Corrupt { table: "data.mdb" })
+    ));
+    assert!(format.join("corrupt").exists());
+    let store = Store::shared(dir.path()).unwrap();
+    assert_eq!(
+        store.get::<(u32, u64)>(Table::ItemTree, &0u32.to_be_bytes()),
+        None
+    );
+    store
+        .write(|w| w.put(Table::ItemTree, b"key", &1u32))
+        .unwrap();
+    assert_eq!(store.get::<u32>(Table::ItemTree, b"key"), Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn truncated_mapping_is_quarantined_then_rebuilt() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(
+        child("truncate", dir.path(), 0)
+            .stderr(Stdio::inherit())
+            .status()
+            .unwrap()
+            .success()
+    );
+    let format = dir
+        .path()
+        .join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
+    let peer = std::fs::File::open(format.join("recovery.lock")).unwrap();
+    peer.try_lock_shared().unwrap();
+    assert!(Store::shared(dir.path()).is_err());
+    assert!(format.join("corrupt").exists());
+    drop(peer);
+    let store = Store::shared(dir.path()).unwrap();
+    assert!(!store.is_corrupt());
+    assert_eq!(store.get::<u32>(Table::Stubs, b"key"), None);
+    store
+        .write(|w| w.put(Table::Stubs, b"key", &43u32))
+        .unwrap();
+    assert_eq!(store.get::<u32>(Table::Stubs, b"key"), Some(43));
+}

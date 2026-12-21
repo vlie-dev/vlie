@@ -1,0 +1,9 @@
+## Source
+fun c() {
+    sel@ when (1) { else -> while (true) break@sel }
+                                           // ^^^^ K19005
+}
+
+## Diagnostics
+  (count: 1)
+K19005    KNotALoopLabel                       This label does not name a loop. Label the loop you intend to break or continue, or remove the label.  2:47..2:51    "@sel"

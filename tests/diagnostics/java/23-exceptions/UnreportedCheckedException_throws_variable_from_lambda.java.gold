@@ -1,0 +1,30 @@
+## Source
+//! tests: J23001 throws-variable-from-a-lambda-body
+//! verdict: javac 25.0.5 reject h=d7e8e58e462d9dd0 compiler.err.unreported.exception.need.to.catch.or.throw@13:13 compiler.err.unreported.exception.need.to.catch.or.throw@17:13 compiler.err.unreported.exception.need.to.catch.or.throw@21:13
+import java.io.IOException;
+
+class T {
+    interface Body<R, E extends Exception> { R run() throws E; }
+
+    static <R, E extends Exception> R call(Body<R, E> b) throws E { return b.run(); }
+
+    static String io() throws IOException { return ""; }
+
+    void thrown() {
+        call(() -> { throw new IOException(); }); //~ J23001 throws-variable-from-a-lambda-body
+    }
+
+    void called() {
+        call(() -> io()); //~ J23001 throws-variable-from-a-lambda-body
+    }
+
+    void referenced() {
+        call(T::io); //~ J23001 throws-variable-from-a-lambda-body
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J23001    UnreportedCheckedException           Unreported exception 'IOException' must be caught or declared. Add it to the method's 'throws' clause, or wrap the call in try/catch.  13:9..13:49   "call(() -> { throw new IOException(); })"
+J23001    UnreportedCheckedException           Unreported exception 'IOException' must be caught or declared. Add it to the method's 'throws' clause, or wrap the call in try/catch.  17:9..17:25   "call(() -> io())"
+J23001    UnreportedCheckedException           Unreported exception 'IOException' must be caught or declared. Add it to the method's 'throws' clause, or wrap the call in try/catch.  21:9..21:20   "call(T::io)"

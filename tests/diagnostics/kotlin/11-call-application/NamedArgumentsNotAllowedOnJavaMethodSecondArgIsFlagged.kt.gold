@@ -1,0 +1,18 @@
+## Source
+// ===== file: Calc.java =====
+package a;
+public interface Calc {
+    default int add(int x, int y) { return x + y; }
+}
+// ===== file: main.kt =====
+package a
+class Adder : Calc {
+    fun g(): Int {
+        return add(1, y = 2)
+                       // ^ K11006
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K11006    KNamedArgumentsNotAllowed            Named arguments are not allowed here: 'add' has no accessible Kotlin parameter names. Use positional arguments instead.  10:27..10:28  "2"

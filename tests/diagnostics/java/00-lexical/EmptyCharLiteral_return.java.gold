@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=98d2ecb99d55f28f compiler.err.empty.char.lit@2:29
+class A { char m() { return ''; } }
+                         // ^^ J00008 adjacent-quotes
+
+## Diagnostics
+  (count: 1)
+J00008    JEmptyCharLiteral                    A character literal cannot be empty. Put one character between the quotes, e.g. 'a'.  2:29..2:31    "''"

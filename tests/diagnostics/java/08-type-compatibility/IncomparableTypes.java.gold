@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=1670e99283ff61db compiler.err.incomparable.types@2:64
+class A {} class B {} class T { boolean f(A a, B b) { return a == b; } }
+                                                          // ^^^^^^ J08005 unrelated-classes
+
+## Diagnostics
+  (count: 1)
+J08005    IncomparableTypes                    Incomparable types: 'A' and 'B' can never be equal with '=='. Use '.equals(...)', or compare compatible types.  2:62..2:68    "a == b"

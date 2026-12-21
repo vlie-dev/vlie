@@ -1,0 +1,32 @@
+## Source
+1.5
+
+## Diagnostics
+  (count: 1)
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:1..1:4      "1.5"
+
+## Lexer
+DOUBLE_LITERAL               3  "1.5"
+
+## CST
+KT_SOURCE_FILE
+  ERROR
+    DOUBLE_LITERAL "1.5"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

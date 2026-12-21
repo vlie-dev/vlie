@@ -1,0 +1,21 @@
+## Source
+//! tests: J02017 strictfp-on-method
+//! verdict: javac 25.0.5 accept h=5f65899496776681 compiler.warn.strictfp@4:21 compiler.warn.strictfp@10:33
+class Calc {
+    strictfp double half(double x) {
+    //~^ J02017 strictfp-on-method
+        return x / 2;
+    }
+
+    interface Shape {
+        strictfp default double area() {
+        //~^ J02017 strictfp-on-method
+            return 0;
+        }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J02017    JRedundantStrictfp                   'strictfp' has no effect: from Java 17 on, every floating-point expression is evaluated strictly. Remove it.  4:21..4:25    "half"
+J02017    JRedundantStrictfp                   'strictfp' has no effect: from Java 17 on, every floating-point expression is evaluated strictly. Remove it.  10:33..10:37  "area"

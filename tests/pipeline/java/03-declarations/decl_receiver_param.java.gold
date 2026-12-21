@@ -1,0 +1,162 @@
+## Source
+class ReceiverParam {
+    void method(ReceiverParam this) {}
+    class Inner {
+        Inner(ReceiverParam ReceiverParam.this) {}
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       13  "ReceiverParam"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        6  "method"
+L_PAREN                      1  "("
+IDENT                       13  "ReceiverParam"
+WHITESPACE                   1  " "
+THIS_KW                      4  "this"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        5  "Inner"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        5  "Inner"
+L_PAREN                      1  "("
+IDENT                       13  "ReceiverParam"
+WHITESPACE                   1  " "
+IDENT                       13  "ReceiverParam"
+DOT                          1  "."
+THIS_KW                      4  "this"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "ReceiverParam"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "method"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "ReceiverParam"
+            WHITESPACE " "
+            THIS_KW "this"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      CLASS_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        CLASS_KW "class"
+        NAME
+          WHITESPACE " "
+          IDENT "Inner"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          CONSTRUCTOR_DECL
+            MODIFIER_LIST
+            NAME
+              NEWLINE "\n"
+              WHITESPACE "        "
+              IDENT "Inner"
+            PARAM_LIST
+              L_PAREN "("
+              PARAM
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "ReceiverParam"
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "ReceiverParam"
+                DOT "."
+                THIS_KW "this"
+              R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (ReceiverParam.method)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "_" @Some(CstPtr { range: 38..56, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 38..56, kind: PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 57..60, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (ReceiverParam.method)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: ReceiverParam.method
+  57..60      " {}"                 Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

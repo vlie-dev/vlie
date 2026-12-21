@@ -1,0 +1,206 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! `cargo xtask check-jobs` — assert that `vlie check` reports the same
+//! diagnostics at every worker count.
+//!
+//! Concurrency bugs in an incremental compiler mostly surface as *wrong output*,
+//! not slow output, and a benchmark cannot see that by construction. The
+//! in-process suite covers the sharp cases — mutual recursion, cross-file
+//! cycles — on hand-built inputs; this covers whole real projects, where the
+//! interactions are ones nobody thought to write a fixture for.
+//!
+//! Three job counts rather than two. A 1-versus-N comparison can hide an
+//! ordering bug that only appears with a specific degree of interleaving:
+//! `--jobs 1` is a genuinely different code path from a pool, and two workers is
+//! the smallest pool that can interleave at all.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result, bail};
+use clap::Args;
+
+/// Worker counts compared against each other.
+///
+/// `"1"` appears twice on purpose, and it is the control. A difference between
+/// two runs at the *same* worker count is not a concurrency bug — it is
+/// pre-existing nondeterminism, and without this the harness would blame the
+/// pool for it. That is not hypothetical: the first run of this check reported
+/// nine projects differing across job counts, and `--jobs 1` differed from
+/// `--jobs 1` on the same project.
+const JOB_COUNTS: [&str; 4] = ["1", "1", "2", "0"];
+
+#[derive(Args)]
+pub struct CheckJobsArgs {
+    /// Only check one project, by name (e.g. `vavr`).
+    #[arg(long)]
+    project: Option<String>,
+    /// Path to the `vlie` binary to test (defaults to `target/release/vlie`).
+    #[arg(long)]
+    binary: Option<PathBuf>,
+}
+
+pub fn run(args: CheckJobsArgs) -> Result<()> {
+    let root = workspace_root()?;
+    let binary = match args.binary {
+        Some(path) if path.is_absolute() => path,
+        Some(path) => root.join(path),
+        None => root.join("target/release/vlie"),
+    };
+    if !binary.exists() {
+        bail!(
+            "{} not found — build `vlie` first or pass `--binary <path>`",
+            binary.display()
+        );
+    }
+
+    let corpus = root.join("tests/.cache/check-corpus");
+    let projects = discover_projects(&corpus, args.project.as_deref())?;
+    if projects.is_empty() {
+        bail!(
+            "no corpus projects under {} — run `mise run corpus-download` first",
+            corpus.display()
+        );
+    }
+
+    let mut failures = Vec::new();
+    let mut nondeterministic = Vec::new();
+    for project in &projects {
+        let name = project
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        print!("checking {name} at jobs {} ... ", JOB_COUNTS.join(", "));
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+
+        let mut baseline: Option<String> = None;
+        let mut verdict = "same";
+        for (index, jobs) in JOB_COUNTS.iter().enumerate() {
+            let output = run_check(&binary, project, jobs)?;
+            let Some(base_output) = &baseline else {
+                baseline = Some(output);
+                continue;
+            };
+            if *base_output == output {
+                continue;
+            }
+            // Index 1 is the second run at one worker — the control. A
+            // difference there means the analysis is nondeterministic on its
+            // own, so nothing later in this loop can be attributed to the pool.
+            if index == 1 {
+                verdict = "NONDETERMINISTIC";
+                nondeterministic.push(describe_difference(
+                    &name,
+                    "1 (first run)",
+                    base_output,
+                    "1 (second run)",
+                    &output,
+                ));
+                break;
+            }
+            verdict = "DIFFERS";
+            failures.push(describe_difference(&name, "1", base_output, jobs, &output));
+        }
+        println!("{verdict}");
+    }
+
+    for report in nondeterministic.iter().chain(&failures) {
+        eprintln!("\n{report}");
+    }
+    if !nondeterministic.is_empty() {
+        bail!(
+            "{} project(s) are nondeterministic at a fixed worker count — \
+             a concurrency verdict is not available for them until that is fixed",
+            nondeterministic.len()
+        );
+    }
+    if !failures.is_empty() {
+        bail!(
+            "{} project(s) produced different diagnostics at different worker counts",
+            failures.len()
+        );
+    }
+
+    println!(
+        "\n{} project(s) identical across {} runs each.",
+        projects.len(),
+        JOB_COUNTS.len()
+    );
+    Ok(())
+}
+
+/// Run `vlie check` and return its diagnostics, with timing lines removed.
+///
+/// Only the diagnostics are compared. The timing lines legitimately differ
+/// between runs — that is the whole point of the pool — and the reported job
+/// count differs by construction, so leaving them in would make every comparison
+/// fail for reasons that are not bugs.
+fn run_check(binary: &Path, project: &Path, jobs: &str) -> Result<String> {
+    let output = Command::new(binary)
+        .arg("check")
+        .arg("--jobs")
+        .arg(jobs)
+        .arg(project)
+        .output()
+        .with_context(|| format!("running {} on {}", binary.display(), project.display()))?;
+
+    // Diagnostics go to stdout; the timing report goes to stderr. Comparing
+    // stdout alone drops the timing lines without having to filter them.
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// A first-difference report, rather than a whole-file diff.
+///
+/// A run over a real project can produce thousands of diagnostics, and dumping
+/// two of them side by side buries the one line that matters.
+fn describe_difference(
+    project: &str,
+    base_jobs: &str,
+    base: &str,
+    jobs: &str,
+    other: &str,
+) -> String {
+    let base_lines: Vec<&str> = base.lines().collect();
+    let other_lines: Vec<&str> = other.lines().collect();
+    let mut report = format!(
+        "{project}: --jobs {base_jobs} produced {} diagnostic line(s), --jobs {jobs} produced {}",
+        base_lines.len(),
+        other_lines.len()
+    );
+    if let Some((index, (a, b))) = base_lines
+        .iter()
+        .zip(&other_lines)
+        .enumerate()
+        .find(|(_, (a, b))| a != b)
+    {
+        report.push_str(&format!(
+            "\n  first difference at line {}:\n    --jobs {base_jobs}: {a}\n    --jobs {jobs}: {b}",
+            index + 1
+        ));
+    }
+    report
+}
+
+fn discover_projects(corpus: &Path, only: Option<&str>) -> Result<Vec<PathBuf>> {
+    let mut projects: Vec<PathBuf> = std::fs::read_dir(corpus)
+        .with_context(|| format!("reading {}", corpus.display()))?
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .filter(|path| {
+            only.is_none_or(|name| {
+                path.file_name()
+                    .is_some_and(|n| n.to_string_lossy() == name)
+            })
+        })
+        .collect();
+    // Deterministic order, so a failure names the same project on a re-run.
+    projects.sort();
+    Ok(projects)
+}
+
+fn workspace_root() -> Result<PathBuf> {
+    crate::workspace::workspace_root()
+}

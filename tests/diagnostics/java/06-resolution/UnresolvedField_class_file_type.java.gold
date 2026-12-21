@@ -1,0 +1,19 @@
+## Source
+//! tests: J06006 field-missing-from-class-file-type
+//! verdict: javac 25.0.5 reject h=440e6409acb46e6d compiler.err.cant.resolve.location(compiler.misc.location.1,kindname.variable)@8:26 compiler.err.cant.resolve.location(compiler.misc.location.1,kindname.variable)@10:24
+class Reader {
+    Object source = null;
+    String name = "";
+
+    void read() {
+        Object a = source.offset;
+//~^ J06006 field-missing-from-class-file-type
+        Object b = name.size;
+//~^ J06006 field-missing-from-class-file-type
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J06006    UnresolvedField                      Cannot resolve field 'offset' on type 'Object'. Check the spelling or the receiver's type.  8:20..8:33    "source.offset"
+J06006    UnresolvedField                      Cannot resolve field 'size' on type 'String'. Check the spelling or the receiver's type.  10:20..10:29  "name.size"

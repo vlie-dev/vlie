@@ -1,0 +1,18 @@
+## Source
+//! tests: J33004 files-of-two-patched-modules
+//! compilation: J33004
+//! verdict: javac 25.0.5 reject h=053ff5e5c09299e1 compiler.err.too.many.patched.modules@0:0
+// ===== file: patchmodule/java.compiler/p/C.java =====
+package p;
+
+class C {}
+// ===== file: patchmodule/jdk.compiler/p/D.java =====
+package p;
+
+class D {}
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33004 This module's compilation holds files patched into several modules, java.compiler, jdk.compiler, and without a module source path javac compiles one module. Compile each patched module apart, or use a module source path.

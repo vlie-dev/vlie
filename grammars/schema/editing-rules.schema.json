@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/vlie-dev/vlie/grammars/schema/editing-rules.schema.json",
+  "title": "Vlie editing rules",
+  "description": "The editor-neutral editing rules each Vlie plugin maps onto its editor's format (vlie ADR-0471, ADR-0472). Every value is a short literal token, so the file can hold no regular expression and no indentation rule: indentation is the server's, through textDocument/onTypeFormatting.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["languages"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "languages": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["java", "kotlin"],
+      "properties": {
+        "java": { "$ref": "#/$defs/language" },
+        "kotlin": { "$ref": "#/$defs/language" }
+      }
+    }
+  },
+  "$defs": {
+    "token": {
+      "description": "A literal character sequence, at most three characters, as typed.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 3
+    },
+    "pair": {
+      "description": "An opening and a closing token.",
+      "type": "array",
+      "prefixItems": [{ "$ref": "#/$defs/token" }, { "$ref": "#/$defs/token" }],
+      "items": false,
+      "minItems": 2
+    },
+    "pairs": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/pair" },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "language": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "comments",
+        "brackets",
+        "autoClosingPairs",
+        "surroundingPairs",
+        "indentTriggers"
+      ],
+      "properties": {
+        "comments": {
+          "description": "The comment tokens.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["line", "block"],
+          "properties": {
+            "line": { "$ref": "#/$defs/token" },
+            "block": { "$ref": "#/$defs/pair" }
+          }
+        },
+        "brackets": {
+          "description": "The bracket pairs an editor matches and highlights.",
+          "$ref": "#/$defs/pairs"
+        },
+        "autoClosingPairs": {
+          "description": "The pairs whose closing token an editor inserts when the opening one is typed.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["open", "close"],
+            "properties": {
+              "open": { "$ref": "#/$defs/token" },
+              "close": { "$ref": "#/$defs/token" },
+              "notIn": {
+                "description": "The contexts where the pair doesn't close.",
+                "type": "array",
+                "items": { "enum": ["string", "comment"] },
+                "minItems": 1,
+                "uniqueItems": true
+              }
+            }
+          }
+        },
+        "surroundingPairs": {
+          "description": "The pairs that wrap a selection when the opening token is typed over it.",
+          "$ref": "#/$defs/pairs"
+        },
+        "indentTriggers": {
+          "description": "The characters after which the server re-indents the line, the triggers it advertises in documentOnTypeFormattingProvider (vlie REQ-9972).",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 1 },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      }
+    }
+  }
+}

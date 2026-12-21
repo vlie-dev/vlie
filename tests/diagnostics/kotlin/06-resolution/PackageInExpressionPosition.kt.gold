@@ -1,0 +1,14 @@
+## Source
+// ===== file: lib.kt =====
+package com.example
+
+class Thing
+// ===== file: main.kt =====
+fun f() {
+    val x = com.example
+         // ^^^^^^^^^^^ K06010
+}
+
+## Diagnostics
+  (count: 1)
+K06010    KExpressionExpectedPackageFound      Expression expected, but a package name was found. Append a member, e.g. 'com.example.Date'.  7:13..7:24    "com.example"

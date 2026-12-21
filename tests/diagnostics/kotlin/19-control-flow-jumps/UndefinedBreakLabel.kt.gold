@@ -1,0 +1,9 @@
+## Source
+fun f() {
+    while (true) { break@missing }
+                     // ^^^^^^^^ K19004
+}
+
+## Diagnostics
+  (count: 1)
+K19004    KUndefinedLabel                      The label is not defined in any enclosing scope. Add a matching 'label@' before the enclosing loop, or remove the label from the jump.  2:25..2:33    "@missing"

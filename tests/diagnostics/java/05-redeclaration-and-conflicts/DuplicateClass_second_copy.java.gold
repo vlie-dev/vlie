@@ -1,0 +1,20 @@
+## Source
+//! tests: J05001 second-copy-in-compile-order
+//! compilation: J33004
+//! verdict: javac 25.0.5 reject h=c25328a421943784 compiler.err.too.many.patched.modules@0:0 compiler.err.duplicate.class@11:1
+// ===== file: patchmodule/java.compiler/p/C.java =====
+package p;
+
+class C {}
+// ===== file: patchmodule/jdk.compiler/p/C.java =====
+package p;
+
+class C {}
+//~^ J05001 second-copy-in-compile-order
+
+## Diagnostics
+  (count: 1)
+J05001    DuplicateClass                       Duplicate class. A public type must be the only top-level type with that name; rename the type or move it to its own file.  11:1..11:8    "class C"
+
+## Compilation diagnostics
+J33004 This module's compilation holds files patched into several modules, java.compiler, jdk.compiler, and without a module source path javac compiles one module. Compile each patched module apart, or use a module source path.

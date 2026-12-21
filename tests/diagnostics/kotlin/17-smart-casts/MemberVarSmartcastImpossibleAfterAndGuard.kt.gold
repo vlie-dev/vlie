@@ -1,0 +1,15 @@
+## Source
+class C {
+    var x: String? = null
+    fun f(other: Boolean): Int {
+        if (x != null && other) {
+            return x.length
+                // ^ K17001
+        }
+        return 0
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'x' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  5:20..5:21    "x"

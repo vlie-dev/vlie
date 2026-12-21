@@ -1,0 +1,15 @@
+## Source
+fun f(t: Triple?) {
+    val (x, y, z) = t
+                 // ^ K12010
+}
+
+class Triple(val a: Int, val b: Int, val c: Int) {
+    operator fun component1(): Int = a
+    operator fun component2(): Int = b
+    operator fun component3(): Int = c
+}
+
+## Diagnostics
+  (count: 1)
+K12010    KComponentFunctionOnNullable         Cannot destructure a nullable value. Guard with a null check before destructuring.  2:21..2:22    "t"

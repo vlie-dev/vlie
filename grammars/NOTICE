@@ -1,0 +1,38 @@
+Vlie grammars, the grammars/ directory of Vlie
+Copyright 2026 Vlie Development Team
+
+This directory is licensed under the Apache License, Version 2.0 (LICENSE),
+except where a file states otherwise.
+
+textmate/java.tmLanguage.json is derived from atom/language-java
+(https://github.com/atom/language-java), commit
+047fd33bd12f4926bc5dbc0c930cd9d5fa280602, and is distributed under its MIT
+licence, in third-party/atom-language-java/LICENSE.md:
+  Copyright (c) 2014 GitHub Inc.
+  That grammar was in turn derived from the TextMate bundle
+  https://github.com/textmate/java.tmbundle, whose permission notice the same
+  file reproduces.
+
+textmate/kotlin.tmLanguage.json is derived from nishtahir/language-kotlin
+(https://github.com/nishtahir/language-kotlin), commit
+a4c6c66097906c84fe33f3648ae3f242c6510430, and is distributed under the Apache
+License, Version 2.0, in third-party/language-kotlin/LICENSE, with that
+project's NOTICE, in third-party/language-kotlin/NOTICE:
+  This product includes software developed as part of:
+  Kotlin Sublime Text 2 Package (https://github.com/vkostyukov/kotlin-sublime-package).
+  This product includes software developed as part of:
+  VSCode Kotlin project (https://github.com/mathiasfrohlich/vscode-kotlin).
+  Copyright for portions of project `language-kotlin` are held by
+  1. Vladimir Kostyukov, 2017 as part of project `vkostyukov/kotlin-sublime-package`
+  2. Mathias Frøhlich, 2018 as part of project `mathiasfrohlich/vscode-kotlin`
+  All other copyright for project `language-kotlin` are held by Nish Tahir 2018.
+
+Both derived grammars are modified; textmate/sources.toml lists each change,
+and scripts/derive-textmate.mjs makes them.
+
+tree-sitter/pins.toml names two Tree-sitter grammars this repository doesn't
+copy: grammar-orchard/tree-sitter-java-orchard, a fork of
+tree-sitter/tree-sitter-java, Copyright (c) 2017 Ayman Nadeem, and
+fwcd/tree-sitter-kotlin, Copyright (c) 2019 fwcd, both under the MIT licence in
+third-party/tree-sitter-java-orchard/LICENSE and
+third-party/tree-sitter-kotlin/LICENSE.

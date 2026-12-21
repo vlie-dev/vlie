@@ -1,0 +1,53 @@
+[package]
+name = "vlie-lsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "The Language Server Protocol 3.18 server for Vlie"
+
+[lints]
+workspace = true
+
+[dependencies]
+async-lsp = { version = "0.2.4", default-features = false, features = ["client-monitor", "stdio", "tokio", "tracing"] }
+futures = "0.3"
+gen-lsp-types = "0.11.0"
+rowan = "0.17"
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
+tower = { version = "0.5", features = ["util"] }
+tracing = { workspace = true }
+vlie-analysis = { path = "../vlie-analysis" }
+vlie-common = { path = "../vlie-common" }
+vlie-def = { path = "../vlie-def" }
+vlie-parser = { path = "../vlie-parser" }
+vlie-project = { path = "../vlie-project" }
+xxhash-rust = { workspace = true }
+vlie-salsa = { path = "../vlie-salsa" }
+vlie-service = { path = "../vlie-service" }
+vlie-store = { path = "../vlie-store" }
+vlie-stubs = { path = "../vlie-stubs" }
+vlie-vfs = { path = "../vlie-vfs" }
+vlie-workspace = { path = "../vlie-workspace" }
+salsa = "0.28"
+tracing-subscriber = { workspace = true }
+
+[target.'cfg(not(unix))'.dependencies]
+tokio-util = { version = "0.7", features = ["compat"] }
+
+[dev-dependencies]
+smol_str = { workspace = true }
+tokio-util = { version = "0.7", features = ["compat"] }
+vlie-hir = { path = "../vlie-hir" }
+zip = { workspace = true }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

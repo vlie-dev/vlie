@@ -1,0 +1,9 @@
+## Source
+object O {
+    constructor()
+ // ^^^^^^^^^^^ K14005
+}
+
+## Diagnostics
+  (count: 1)
+K14005    KConstructorInObjectOrInterface      An 'object' or 'interface' cannot declare a constructor. Remove the constructor.  2:5..2:16     "constructor"

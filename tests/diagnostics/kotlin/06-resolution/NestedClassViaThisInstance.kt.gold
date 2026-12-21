@@ -1,0 +1,13 @@
+## Source
+class Outer {
+    class Nested
+
+    fun make(): Any {
+        return this.Nested
+            // ^^^^^^^^^^^ K06006
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K06006    KNestedClassViaInstance              Nested class 'Nested' accessed via an instance reference. Qualify it with the class name: 'Outer.Nested'.  5:16..5:27    "this.Nested"

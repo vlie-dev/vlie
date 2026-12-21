@@ -1,0 +1,15 @@
+## Source
+// ===== file: J.java =====
+package a;
+public class J {
+    public static String getStat() { return ""; }
+}
+// ===== file: main.kt =====
+package a
+// A static getter gives the class no property: only an instance getter does.
+fun read(): String = J.stat
+                  // ^^^^^^ K06004
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'stat'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  9:22..9:28    "J.stat"

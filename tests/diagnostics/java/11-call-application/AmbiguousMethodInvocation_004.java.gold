@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7d35a7ec766ee380 compiler.err.ref.ambiguous@4:28
+class U {
+    void f() {
+        new StringBuilder().append(null);
+//                         ^^^^^^^^^^^^^ J11006 null-to-classpath-overloads
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J11006    AmbiguousMethodInvocation            Reference to 'append' is ambiguous: two overloads match. Add a cast to select one.  4:28..4:41    ".append(null)"

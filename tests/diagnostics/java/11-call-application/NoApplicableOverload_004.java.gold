@@ -1,0 +1,22 @@
+## Source
+//! verdict: javac 25.0.5 reject h=24cdc67ac38a9504 compiler.err.cant.apply.symbols(-,kindname.constructor)@4:11 compiler.err.cant.apply.symbols(-,kindname.method)@7:13 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@9:26 compiler.err.cant.apply.symbols(-,kindname.method)@11:13
+class U {
+    U(int a) {}
+    U() { this(1, 2); }
+//        ^^^^^^^^^^ J11002 constructor-delegation-rejects-arguments
+    void f() {
+        Math.max(1);
+//      ^^^^^^^^^^^ J11002 classpath-overloads-reject-arity
+        Integer.parseInt(1);
+//                       ^ J11003 only-overload-of-the-arity
+        Math.abs("x");
+//      ^^^^^^^^^^^^^ J11002 classpath-overloads-reject-argument
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J11002    NoApplicableOverload                 No suitable method 'U' found for 'U(int, int)'. Adjust the argument types, or add a matching overload.  4:11..4:21    "this(1, 2)"
+J11002    NoApplicableOverload                 No suitable method 'max' found for 'max(int)'. Adjust the argument types, or add a matching overload.  7:9..7:20     "Math.max(1)"
+J11003    ArgumentTypeMismatch                 Argument 1 of 'parseInt' requires 'String' but 'int' was passed. Convert the argument, or pick a matching overload.  9:26..9:27    "1"
+J11002    NoApplicableOverload                 No suitable method 'abs' found for 'abs(String)'. Adjust the argument types, or add a matching overload.  11:9..11:22   "Math.abs("x")"

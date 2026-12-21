@@ -1,0 +1,12 @@
+# The compiler version each recorded `//! verdict:` line is captured with
+# (ADR-0401). `cargo xtask verdict` refuses another version, and the
+# diagnostics harness fails a fixture whose verdict names another one.
+[javac]
+version = "25.0.5"
+
+# The processor each bundled extension stands in for, by extension id, as
+# the Maven coordinate of the archive a fixture's `//! processors:` puts on
+# the verdict's processor path (ADR-0686). The verdict reads it from the
+# local Maven repository or Gradle's module cache.
+[processors]
+lombok = "org.projectlombok:lombok:1.18.46"

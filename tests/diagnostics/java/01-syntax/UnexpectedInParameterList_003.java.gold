@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e2e98a9b601799fd compiler.err.illegal.start.of.type@2:29
+class Foo { void foo(int x, ++) { } }
+                         // ^^ J01045 operator-as-parameter
+
+## Diagnostics
+  (count: 1)
+J01045    JUnexpectedInParameterList           This token cannot appear in a parameter list. Provide valid parameter declarations.  2:29..2:31    "++"

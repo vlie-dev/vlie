@@ -1,0 +1,15 @@
+## Source
+@RequiresOptIn(level = RequiresOptIn.Level.ERROR)
+annotation class Unstable
+
+class Api {
+    @Unstable
+    val unstableProperty: Int = 1
+
+    fun caller(): Int = unstableProperty
+                     // ^^^^^^^^^^^^^^^^ K15001
+}
+
+## Diagnostics
+  (count: 1)
+K15001    KOptInUsageError                     'unstableProperty' is experimental and requires opt-in. Add '@OptIn(Unstable::class)' to the use site, or propagate '@Unstable' to the caller.  8:25..8:41    "unstableProperty"

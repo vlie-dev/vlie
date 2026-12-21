@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=a8da2bcc046eec56 compiler.err.invalid.accessor.method.in.record(compiler.misc.accessor.method.must.not.be.static,-)@4:23 compiler.err.invalid.accessor.method.in.record(compiler.misc.accessor.method.must.not.be.generic,-)@6:20
+record Point(int x, int y) {
+    static final int Z = 0;
+    public static int x() { return Z; }
+    //~^ J14013 static-accessor
+    public <T> int y() { return y; }
+    //~^ J14013 generic-accessor
+}
+
+## Diagnostics
+  (count: 2)
+J14013    InvalidRecordAccessor                Invalid accessor 'x': its return type must match the component type, and it must be public, neither static nor generic, and declare no 'throws'.  4:23..4:24    "x"
+J14013    InvalidRecordAccessor                Invalid accessor 'y': its return type must match the component type, and it must be public, neither static nor generic, and declare no 'throws'.  6:20..6:21    "y"

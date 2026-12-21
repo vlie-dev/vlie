@@ -1,0 +1,202 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The service layer (SPC-0220): Vlie's IDE features as protocol-agnostic
+//! functions over the Salsa database.
+//!
+//! Every function takes a database snapshot and file and offset types the
+//! core uses, and returns plain structs with byte ranges, never protocol
+//! types (REQ-1225), so the LSP server, the MCP server and tests adapt the
+//! same answers (REQ-1229). A function reads queries and never changes the
+//! database (REQ-1230).
+
+mod access;
+mod add_override;
+pub mod colors;
+pub mod completion;
+mod cursor_scope;
+pub mod declarations;
+pub mod document;
+pub mod file_moves;
+pub mod fixes;
+pub mod formatting;
+pub mod hierarchy;
+pub mod hover;
+pub mod implementation;
+mod importable;
+pub mod imports;
+pub mod inlay_hints;
+pub mod inline_values;
+pub mod lenses;
+pub mod library;
+pub mod moniker;
+pub mod navigation;
+pub mod on_type;
+pub mod references;
+pub mod rename;
+pub mod scope;
+pub mod semantic_tokens;
+pub mod signature;
+pub mod spelling;
+pub mod structure;
+pub mod symbol;
+pub mod text_search;
+pub mod transaction;
+pub mod usages;
+pub mod word_filter;
+pub mod workspace_symbols;
+
+/// Whether `db` is at `FullSemantic`, where expression inference, the
+/// reference indexes and the classpath answer. An entry point that needs
+/// them answers its empty value below it, a success with nothing in it
+/// (REQ-1227), so no caller runs inference on a database that can't answer
+/// it yet. It reads the untracked level, so only untracked entry points
+/// call it, never a tracked query.
+pub(crate) fn semantic(db: &dyn vlie_salsa::Db) -> bool {
+    db.availability() >= vlie_salsa::AvailabilityLevel::FullSemantic
+}
+
+/// Every per-file index the workspace store holds (ADR-0452), which `vlie
+/// check` and the language server both load on start and write back, so a
+/// warm start of either reads what the other wrote.
+pub fn workspace_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 7] {
+    let [a, b, c, d, e, f] = content_indexes();
+    [
+        a,
+        b,
+        c,
+        d,
+        e,
+        f,
+        vlie_def::persist::erased::<usages::UsageIndex>(),
+    ]
+}
+
+/// Size this crate's memo capacities for `budget`, as
+/// `vlie_analysis::set_memo_capacity` sizes the analysis crates'.
+pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_common::MemoBudget) {
+    if let Some(cap) = budget.capacity(128, 8) {
+        cursor_scope::set_memo_capacity(db, cap);
+        inlay_hints::set_memo_capacity(db, cap);
+        references::set_memo_capacity(db, cap);
+    }
+    if let Some(cap) = budget.capacity(32, 2) {
+        workspace_symbols::set_memo_capacity(db, cap);
+    }
+}
+
+/// The per-file indexes that depend on a file's content alone, which any
+/// front end that has parsed the workspace writes cheaply. The usage lists
+/// need inference over every file, so the language server's background
+/// collection writes them (ADR-0452).
+pub fn content_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 6] {
+    [
+        vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>(),
+        vlie_def::persist::erased::<vlie_def::persist::TypeIndexPersist>(),
+        vlie_def::persist::erased::<word_filter::WordFilterIndex>(),
+        vlie_def::persist::erased::<text_search::TrigramIndex>(),
+        vlie_def::persist::erased::<workspace_symbols::OutlineIndex>(),
+        vlie_def::persist::erased::<declarations::DeclarationHashIndex>(),
+    ]
+}
+
+pub use declarations::{DeclarationHash, file_declaration_hash, workspace_declaration_fingerprint};
+pub use rename::{RenameError, prepare_rename, rename};
+pub use scope::SearchScope;
+pub use semantic_tokens::{
+    SemanticToken, TOKEN_MODIFIERS, TOKEN_TYPES, TokenType, semantic_tokens,
+};
+pub use signature::{Signature, SignatureHelp, signature_help};
+pub use workspace_symbols::{
+    FileSymbol, FileSymbols, FoundSymbol, LibrarySymbol, file_symbols, workspace_symbols,
+};
+
+pub use completion::{
+    CompletionItem, CompletionKind, Completions, InlineSuggestion, completion, inline_completion,
+};
+pub use formatting::{
+    FormatOptions, IndentStyle, TextEdit as FormatTextEdit, format, format_range,
+};
+pub use hierarchy::{
+    Call, HierarchyItem, anonymous_at, callable_at, callable_item, declaration, incoming_calls,
+    outgoing_calls, subtypes, supertypes, type_at, type_item,
+};
+pub use hover::{HoverResult, doc_to_markdown, hover};
+pub use implementation::{
+    implementation, implementations, overridden, overriders, type_definition,
+};
+pub use imports::import_transaction;
+pub use moniker::{MONIKER_SCHEME, Moniker, MonikerKind, MonikerUnique, moniker};
+pub use navigation::{Destination, NavTarget, definition, name_at, symbol_at};
+pub use references::{
+    FileReferences, Reference, ReferenceKind, file_references, find_references,
+    find_references_by_file,
+};
+pub use text_search::{TextMatch, TextSearch, TextSearchError, text_search};
+/// The symbol a name declares or names, which the request families start
+/// from.
+pub use vlie_hir::DefKind;
+pub use word_filter::{WordFilter, file_word_filter};
+
+pub use structure::{
+    FoldKind, FoldingRange, LinkTarget, Symbol, SymbolKind, document_links, document_symbols,
+    folding_ranges, highlights, linked_label_ranges, selection_ranges,
+};
+
+#[cfg(test)]
+mod tests {
+    use parking_lot::Mutex;
+    use std::sync::Arc;
+
+    use rowan::{TextRange, TextSize};
+    use vlie_salsa::{AvailabilityLevel, TestDb};
+
+    use super::*;
+
+    /// REQ-1227: below `FullSemantic` an entry point that needs inference,
+    /// called directly as any front end calls it, answers its empty value
+    /// and runs no inference, in Java and Kotlin; at `FullSemantic` the
+    /// same calls answer.
+    #[test]
+    fn semantic_entry_points_answer_empty_before_full_semantics() {
+        let java =
+            "class B {}\nclass A { void f() { var b = new B(); b.hashCode(); g(); } void g() {} }";
+        let kotlin = "class B\nclass A { fun f() { val b = B(); b.hashCode(); g() }\n fun g() {} }";
+        for (text, kotlin_file) in [(java, false), (kotlin, true)] {
+            let logs = Arc::new(Mutex::new(None));
+            let mut db = TestDb::with_logs_at(logs.clone(), AvailabilityLevel::FullyParsed);
+            let (file, _) = if kotlin_file {
+                db.add_kotlin(text)
+            } else {
+                db.add_java(text)
+            };
+            db.seal_workspace();
+            let at = |needle: &str, nth: usize| {
+                TextSize::from(text.match_indices(needle).nth(nth).unwrap().0 as u32)
+            };
+            let all = TextRange::up_to(TextSize::of(text));
+            *logs.lock() = Some(Vec::new());
+            let answers = |db: &TestDb| {
+                let g = symbol_at(db.db(), file, at("g()", 1)).expect("a declaration resolves");
+                let f = symbol_at(db.db(), file, at("f()", 0)).expect("a declaration resolves");
+                (
+                    type_definition(db.db(), file, at("b.", 0)).len(),
+                    inlay_hints::inlay_hints(db.db(), file, all, Default::default()).len(),
+                    find_references(db.db(), &g, true).len(),
+                    lenses::code_lenses(db.db(), file).len(),
+                    hierarchy::outgoing_calls(db.db(), &f).len(),
+                    rename(db.db(), file, at("g()", 1), "h").is_ok(),
+                )
+            };
+            assert_eq!(answers(&db), (0, 0, 0, 0, 0, false), "{text}");
+            let queries = logs.lock().take().unwrap().join("\n");
+            assert!(!queries.contains("inference("), "{text}:\n{queries}");
+            db.set_availability(AvailabilityLevel::FullSemantic);
+            let (types, _, references, _, calls, renamed) = answers(&db);
+            assert!(
+                types > 0 && references == 2 && calls > 0 && renamed,
+                "{text}"
+            );
+        }
+    }
+}

@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3336af483af95e99 compiler.err.class.not.allowed@2:25
+class T { void f() { do class C {} while (true); } }
+//                      ^^^^^^^^^^ J01075 class-as-do-body
+
+## Diagnostics
+  (count: 1)
+J01075    JStatementNotExpected                A type declaration is not allowed as the body of a control-flow statement. Wrap it in a block '{ ... }', or move it out.  2:25..2:35    "class C {}"

@@ -1,0 +1,83 @@
+# Apache NetBeans' Java language server, nbcode, as the Apache NetBeans
+# extension for VS Code ships it (https://github.com/apache/netbeans,
+# `java/java.lsp.server`). The VSIX is the Apache release from
+# archive.apache.org; its SHA-512 matches the `.sha512` published beside it.
+name = "Apache NetBeans nbcode"
+version = "31.0.1"
+license = "Apache-2.0"
+jvm = true
+diagnostics_delay = """\
+java.lsp.server's TextDocumentServiceImpl.java at tag 31: didOpen and \
+didChange (re)schedule the document's diagnostic task DELAY = 500 ms ahead; \
+the task publishes the errors, then computes the hints DELAY = 500 ms later \
+and publishes those. No diagnostics run until the projects have opened."""
+
+[install]
+kind = "vsix"
+url = "https://archive.apache.org/dist/netbeans/netbeans-vscode-ext/31.0.1/apache-netbeans-java-31.0.1.vsix"
+sha256 = "f33aabeb795404eaf730d1582cb2f46fa1c7f78b7bb9a3efc4430479791fddf4"
+entry = "extension/nbcode/bin/nbcode"
+
+# `LspArgsProcessor` parses `--start-java-language-server=<spec>`, and
+# `ConnectionSpec.parse` reads `stdio`, `listen:<port>` or `connect:<port>`.
+# The arguments are those the extension's `nbcode.js` and `extension.js`
+# pass, with the shared JDK, heap and collector; `etc/nbcode.conf` selects
+# the parallel collector, which the launch turns off before it selects the
+# shared one.
+[launch]
+args = [
+  "{entry}",
+  "--jdkhome",
+  "{jdk}",
+  "--userdir",
+  "{state}/userdir",
+  "-J-Xmx{heap}",
+  "-J-XX:-UseParallelGC",
+  "-J{collector}",
+  "--modules",
+  "-J-XX:PerfMaxStringConstLength=10240",
+  "--direct-disable",
+  "org.netbeans.modules.nbcode.integration.java",
+  "--start-java-language-server=stdio",
+]
+
+[transport]
+kind = "stdio"
+
+[settings.initialization_options.nbcodeCapabilities]
+statusBarMessageSupport = false
+testResultsSupport = false
+showHtmlPageSupport = false
+wantsJavaSupport = true
+wantsGroovySupport = false
+
+[settings.configuration.netbeans]
+javaSupport = { enabled = true }
+groovySupport = { enabled = false }
+java = { onSave = { organizeImports = false } }
+
+# The NetBeans user directory: its caches and indexes.
+[state]
+persists = true
+paths = ["{state}"]
+
+[import]
+kind = "self"
+
+# On 2026-11-28 a Maven project's startup sent `$/progress` "Collecting
+# workspace projects..." (begin and end), then a progress through the JDK's
+# modules and the project's sources framed by `telemetry/event`
+# `SCAN_START_EVT` and `SCAN_END_EVT`, then `window/showMessage` "Indexing
+# completed.". The first progress end comes before indexing, so no
+# `$/progress` end marks it. nbcode sends `telemetry/event` to the client
+# only; the extension's settings have no switch for it.
+[readiness]
+diagnostics = [{ method = "textDocument/publishDiagnostics" }]
+indexed = [
+  { method = "telemetry/event", pointer = "/name", equals = "SCAN_END_EVT" },
+  { method = "window/showMessage", pointer = "/message", equals = "Indexing completed." },
+]
+settled = [
+  { method = "telemetry/event", pointer = "/name", equals = "SCAN_END_EVT" },
+  { method = "window/showMessage", pointer = "/message", equals = "Indexing completed." },
+]

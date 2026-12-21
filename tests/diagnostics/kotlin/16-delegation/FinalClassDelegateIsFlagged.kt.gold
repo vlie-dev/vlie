@@ -1,0 +1,11 @@
+## Source
+class Service {
+    fun run() {}
+}
+
+class Wrapper(s: Service) : Service by s
+                         // ^^^^^^^ K16001
+
+## Diagnostics
+  (count: 1)
+K16001    KDelegationNotToInterface            Only an interface can be delegated to with 'by'. 'Service' is a class — delegate to an interface it implements, or drop the 'by' clause.  5:29..5:36    "Service"

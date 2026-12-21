@@ -1,0 +1,21 @@
+## Source
+//! tests: J13008 enum-constant-body
+//! verdict: javac 25.0.5 reject h=001714916d03a6cb compiler.err.does.not.override.abstract@6:5
+// A constant's class body is an anonymous class extending its enum, which
+// javac reports at the constant's name.
+enum Operation {
+    PLUS {
+    },
+//~^^ J13008 enum-constant-body
+    MINUS {
+        int apply(int a) {
+            return -a;
+        }
+    };
+
+    abstract int apply(int a);
+}
+
+## Diagnostics
+  (count: 1)
+J13008    AbstractMethodNotImplemented         '<anonymous Operation>' is not abstract and does not override abstract method 'apply' in 'Operation'. Implement 'apply', or declare '<anonymous Operation>' abstract.  6:5..6:9      "PLUS"

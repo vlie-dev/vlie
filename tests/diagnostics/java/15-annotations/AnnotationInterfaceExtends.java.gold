@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=79843f9a73961094 compiler.err.cant.extend.intf.annotation@3:28
+@interface Base { }
+@interface Derived extends Base { }
+//~^ J15036 extends-clause
+
+## Diagnostics
+  (count: 1)
+J15036    AnnotationInterfaceExtends           An annotation interface cannot extend another interface. Remove the 'extends' clause.  3:28..3:32    "Base"

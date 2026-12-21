@@ -1,0 +1,11 @@
+## Source
+class Container<T> {
+    companion object Factory {
+        fun T.extFun() {}
+         // ^ K09015
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K09015    KCompanionExtensionReceiverIsTypeParameter  A companion object's extension receiver cannot be the outer class's type parameter 'T'. Use a concrete type.  3:13..3:14    "T"

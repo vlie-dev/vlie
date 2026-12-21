@@ -1,0 +1,22 @@
+## Source
+//! tests: J11008 null-for-the-most-specific-varargs-overload
+//! verdict: javac 25.0.5 accept h=25968ace59652dc6 compiler.warn.inexact.non-varargs.call@14:28
+// `varargs(null)` applies to both overloads by fixed arity, and javac checks
+// the most specific, `varargs(String...)`; mockito's JLS_15_12_2_5Test is
+// the shape.
+class MostSpecificOverload {
+    interface Two {
+        String varargs(Object... args);
+
+        String varargs(String... args);
+    }
+
+    String run(Two two) {
+        return two.varargs(null);
+        //~^ J11008 null-for-the-most-specific-varargs-overload
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J11008    InexactVarargsArgument               This argument could be the whole varargs array or one element of it. Cast it to 'String' to pass one element, or to 'String[]' to pass the array.  14:28..14:32  "null"

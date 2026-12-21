@@ -1,0 +1,10 @@
+## Source
+abstract class Base
+
+@JvmInline
+value class V(val x: Int) : Base()
+                         // ^^^^ K14026
+
+## Diagnostics
+  (count: 1)
+K14026    KValueClassIllegalSupertype          A 'value' class cannot extend a class 'Base'. Value classes may only implement interfaces.  4:29..4:33    "Base"

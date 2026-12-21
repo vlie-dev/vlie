@@ -1,0 +1,22 @@
+## Source
+//! verdict: javac 25.0.5 reject h=d43387f4e1a8bdec compiler.err.cant.resolve.args(-,kindname.constructor)@12:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:19
+class Shape {
+    Shape(int side) {
+    }
+
+    Shape(int width, int height) {
+    }
+}
+
+class Canvas {
+    void draw() {
+        new Shape("wide") {};
+//      ^ J11015 only-overload-of-the-arity
+//                ^ J11003
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J11015    AnonymousClassConstructorNotFound    The anonymous class has no constructor taking (String), because the constructor of 'Shape' it would call rejects an argument. Fix that argument.  12:9..12:26   "new Shape("wide")"
+J11003    ArgumentTypeMismatch                 Argument 1 of 'Shape' requires 'int' but 'String' was passed. Convert the argument, or pick a matching overload.  12:19..12:25  ""wide""

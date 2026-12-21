@@ -1,0 +1,13 @@
+## Source
+//! source: 25
+//! verdict: javac 25.0.5 reject h=ca06b7cda252eb99 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read.from.unnamed,-)@3:21
+import jdk.incubator.vector.IntVector;
+//~^ J04009 incubator-module-not-read
+
+class PackageNotReadFromUnnamed_incubator {
+    IntVector v;
+}
+
+## Diagnostics
+  (count: 1)
+J04009    PackageNotReadFromUnnamed            Package 'jdk.incubator.vector' is not visible: it belongs to module 'jdk.incubator.vector' on the module path, which the unnamed module doesn't read. Pass '--add-modules jdk.incubator.vector' to the compiler.  3:1..3:39     "import jdk.incubator.vector.IntVector;"

@@ -1,0 +1,37 @@
+---
+artifact: requirements
+topic: kotlin-diagnostics-redeclaration
+revised: 2026-12-19
+---
+
+# Kotlin Diagnostics Redeclaration requirements
+
+## REQ-5801
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration.kt, tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_002.kt, tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_003.kt]
+
+When two Kotlin callable or property declarations in one scope share a name, the semantic analysis MUST report K05001 Redeclaration at every colliding site.
+
+## REQ-5802
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration.kt, tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_002.kt, tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_003.kt]
+
+When two Kotlin classifiers among classes, objects, and typealiases share a name in one scope, the semantic analysis MUST report K05002 ClassifierRedeclaration.
+
+## REQ-5803
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsGenericAndNullable.kt, tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsInClass.kt, tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsSameParams.kt]
+
+When two Kotlin functions in one scope share a name and a fully resolved parameter-type and receiver signature, the semantic analysis MUST report K05003 ConflictingOverloads at each declaration after the first.

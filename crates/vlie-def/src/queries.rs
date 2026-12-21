@@ -1,0 +1,1035 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Salsa tracked query for ItemTree extraction.
+//!
+//! Provides [`item_tree`] and the [`DefDb`] trait for ergonomic access.
+
+use std::sync::Arc;
+
+use vlie_parser::queries::{ParseDb, expanded_cst};
+use vlie_salsa::{Db, SourceFile};
+
+use crate::{FileHeader, ImportSpan, ItemTree, extract_import_spans, extract_item_tree};
+
+/// Salsa tracked query that extracts the ItemTree from a source file.
+///
+/// Returns a reference into Salsa's memo storage (`returns(ref)`) to avoid
+/// cloning the `Arc<ItemTree>` on every call. Callers needing ownership call `.clone()`.
+///
+/// This serves as the invalidation barrier: body edits leave the ItemTree
+/// unchanged, preventing unnecessary downstream re-computation.
+///
+/// A tree the persistent store held for the file's current content hash is
+/// returned as it is, without parsing the file (REQ-9895). Any other content
+/// misses it and extracts the tree from the parse.
+#[salsa::tracked(returns(ref))]
+pub fn item_tree(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {
+    let tree = unversioned_item_tree(db, file);
+    if file.language(db) == vlie_common::Language::Java
+        || vlie_salsa::resolve_target_versions(db, file.file_id(db)).kotlin
+            >= vlie_common::KotlinVersion::V1_9
+    {
+        return Arc::clone(tree);
+    }
+    let mut tree = tree.as_ref().clone();
+    let mut classes: Vec<_> = tree
+        .items
+        .iter_mut()
+        .filter_map(|item| match item {
+            crate::Item::Class(class) => Some(class),
+            _ => None,
+        })
+        .collect();
+    while let Some(class) = classes.pop() {
+        let class = Arc::make_mut(class);
+        if class.kind == crate::ClassKind::Enum {
+            let mut members = std::mem::take(&mut class.members).into_vec();
+            members.retain(|member| {
+                !(member.is_generated() && matches!(member, crate::MemberItem::Property(_)))
+            });
+            class.members = members.into_boxed_slice();
+        }
+        classes.extend(class.members.iter_mut().filter_map(|member| match member {
+            crate::MemberItem::Nested(class) => Some(class),
+            _ => None,
+        }));
+    }
+    Arc::new(tree)
+}
+
+/// The content-addressed store is shared by all language levels.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn unversioned_item_tree(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {
+    use vlie_common::counters::AnalysisPhase;
+    if let Some(tree) = crate::persist::stored::<crate::persist::ItemTreeIndex>(db, file) {
+        return tree;
+    }
+    vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::ItemTree, || {
+        vlie_common::phase_spans::phase_span(AnalysisPhase::ItemTree, || {
+            let expanded = expanded_cst(db, file);
+            let file_id = file.file_id(db);
+            let language = file.language(db);
+            let mut tree = extract_item_tree(file_id, &expanded.cst(), language);
+            if language == vlie_common::Language::Java {
+                name_implicit_class(&mut tree, &expanded.cst(), file.path(db).as_str());
+            }
+            crate::counters::ITEM_TREES.incr();
+            crate::counters::TOP_LEVEL_ITEMS.add(tree.items.len() as u64);
+            crate::counters::IMPORTS.add(tree.imports.len() as u64);
+            Arc::new(tree)
+        })
+    })
+}
+
+/// Where each import of `file` is written, index for index with its
+/// [`ItemTree::imports`].
+///
+/// It reads the parse, so it changes with any edit that moves an import,
+/// while [`item_tree`] stays equal; a query that reads it reruns only when
+/// an import moves. Read it through [`crate::LazyImportSpans`] where only a
+/// reported diagnostic needs a span, so a file whose item tree the
+/// persistent store holds stays unparsed (REQ-9895).
+#[salsa::tracked(lru = 128, returns(clone))]
+pub fn import_spans(db: &dyn Db, file: SourceFile) -> Arc<[ImportSpan]> {
+    let expanded = expanded_cst(db, file);
+    Arc::from(extract_import_spans(&expanded.cst(), file.language(db)))
+}
+
+/// Size this crate's memo capacities for `budget`.
+pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
+    let Some(cap) = budget.capacity(128, 8) else {
+        return;
+    };
+    import_spans::set_lru_capacity(db, cap);
+}
+
+/// The package and imports of `file`, which every declaration of the file
+/// resolves its type names through. It compares equal across an edit that
+/// leaves them alone, so a declaration holding it backdates (ADR-0862).
+#[salsa::tracked(returns(clone))]
+pub fn file_header(db: &dyn Db, file: SourceFile) -> Arc<FileHeader> {
+    let tree = item_tree(db, file);
+    Arc::new(FileHeader {
+        file: tree.file,
+        package: tree.package.clone(),
+        imports: tree.imports.clone(),
+    })
+}
+
+/// JLS 7.3, 8.1.8: a compact compilation unit declares one implicitly
+/// declared final top-level class, named after its file, holding its
+/// top-level methods and fields. The parser shapes it as a `CLASS_DECL` with
+/// no `class` keyword and no name; the file's path supplies the name, which
+/// the collector, reading the tree alone, can't.
+fn name_implicit_class(tree: &mut crate::ItemTree, root: &vlie_parser::SyntaxNode, path: &str) {
+    let implicit = root.children().any(|c| {
+        c.kind() == vlie_common::SyntaxKind::CLASS_DECL
+            && !c
+                .children_with_tokens()
+                .any(|t| t.kind() == vlie_common::SyntaxKind::CLASS_KW)
+    });
+    if !implicit {
+        return;
+    }
+    let stem = path
+        .rsplit('/')
+        .next()
+        .and_then(|file| file.strip_suffix(".java"))
+        .unwrap_or("Main");
+    let items = std::mem::take(&mut tree.items).into_vec();
+    let mut updated: Vec<crate::Item> = items
+        .into_iter()
+        .map(|item| match item {
+            crate::Item::Class(mut class)
+                if class.name.is_none() && class.kind == crate::ClassKind::Class =>
+            {
+                let named = Arc::make_mut(&mut class);
+                named.name = Some(crate::Name::new(stem));
+                named.modifiers |= crate::Modifiers::FINAL | crate::Modifiers::IMPLICIT;
+                crate::Item::Class(class)
+            }
+            other => other,
+        })
+        .collect();
+    // Re-run implicit permits now that the implicit enclosing class carries its
+    // file-stem name, so sealed member types without a `permits` clause record
+    // qualified `TypeRef::named(&[stem], subtype)` entries (JLS 7.3, 8.1.6).
+    crate::collector::java::fill_implicit_permits(&mut updated);
+    tree.items = updated.into_boxed_slice();
+}
+
+/// Ergonomic trait extending [`ParseDb`] with name-resolution queries.
+///
+/// Automatically implemented for any type implementing [`ParseDb`].
+pub trait DefDb: ParseDb {
+    fn item_tree(&self, file: SourceFile) -> Arc<ItemTree>;
+}
+
+impl<T> DefDb for T
+where
+    T: ParseDb,
+{
+    fn item_tree(&self, file: SourceFile) -> Arc<ItemTree> {
+        item_tree(self, file).clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use salsa::Setter;
+    use std::sync::Arc;
+    use vlie_common::ContentHash;
+    use vlie_salsa::{AvailabilityLevel, Language, SourceFile, VlieDatabase};
+
+    fn setup_db() -> VlieDatabase {
+        let mut db = VlieDatabase::new();
+        db.set_availability(AvailabilityLevel::FullyParsed);
+        db
+    }
+
+    /// REQ-3001: the tree locates a declaration by its `FileAstId` alone. A
+    /// syntax node can't cross a query boundary, and a source offset moves
+    /// with every edit above it, which would break the tree's equality
+    /// across a body edit (REQ-3003).
+    #[test]
+    fn item_tree_names_no_syntax_node_and_no_source_offset() {
+        let source = include_str!("item_tree.rs");
+        for forbidden in [
+            "SyntaxNode",
+            "SyntaxToken",
+            "TextRange",
+            "TextSize",
+            "text_size",
+            "rowan",
+        ] {
+            assert!(
+                !source.contains(forbidden),
+                "the item tree model names `{forbidden}`"
+            );
+        }
+    }
+
+    #[test]
+    fn enum_entries_follow_the_compilation_language_version() {
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(0);
+        let source = "enum class Color { RED }";
+        let file = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from(source),
+            ContentHash::of(source),
+            Language::Kotlin,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, file);
+        let versions = vlie_salsa::LanguageVersions::new(
+            &db,
+            Default::default(),
+            vlie_common::TargetVersions {
+                kotlin: vlie_common::KotlinVersion::V1_8,
+                ..Default::default()
+            },
+        );
+        db.set_language_versions(versions);
+        let has_entries = |tree: &ItemTree| {
+            let crate::Item::Class(class) = &tree.items[0] else {
+                panic!("enum")
+            };
+            class
+                .members
+                .iter()
+                .any(|m| matches!(m,crate::MemberItem::Property(p) if p.name.as_str()=="entries"))
+        };
+        assert!(!has_entries(item_tree(&db, file)));
+        assert!(has_entries(unversioned_item_tree(&db, file)));
+    }
+
+    #[test]
+    fn item_tree_extracts_declarations() {
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(5);
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from("package com.example; public class Foo {}"),
+            ContentHash::of("package com.example; public class Foo {}"),
+            Language::Java,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+
+        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
+        assert_eq!(tree.file, file_id);
+        assert_eq!(tree.items.len(), 1);
+    }
+
+    #[test]
+    fn java_nullability_three_state_method_field_and_param() {
+        use crate::item_tree::{Item, MemberItem, TypeRef};
+        use vlie_types::Nullability;
+
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(7);
+        let src = r#"
+            package test;
+            class Box {
+                String unannotated;
+                @Nullable String nullable;
+                @NonNull String nonNull;
+
+                String getUnannotated() { return unannotated; }
+                @Nullable String getNullable() { return nullable; }
+                @NonNull String getNonNull() { return nonNull; }
+
+                void m(String p, @Nullable String pn, @NonNull String pnn) {}
+            }
+        "#;
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from(src),
+            ContentHash::of(src),
+            Language::Java,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+
+        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
+        let Item::Class(class) = &tree.items[0] else {
+            panic!("expected a class item");
+        };
+
+        fn nullability_of(t: &TypeRef) -> Nullability {
+            match t {
+                TypeRef::Named { nullable, .. } => *nullable,
+                other => panic!("expected TypeRef::Named, got {other:?}"),
+            }
+        }
+
+        for member in class.members.iter() {
+            match member {
+                MemberItem::Field(f) => {
+                    let expected = match f.name.as_str() {
+                        "unannotated" => Nullability::Unknown,
+                        "nullable" => Nullability::Nullable,
+                        "nonNull" => Nullability::NotNull,
+                        other => panic!("unexpected field {other}"),
+                    };
+                    assert_eq!(
+                        nullability_of(&f.type_ref),
+                        expected,
+                        "field {}",
+                        f.name.as_str()
+                    );
+                }
+                MemberItem::Method(fun) => {
+                    let expected = match fun.name.as_str() {
+                        "getUnannotated" => Nullability::Unknown,
+                        "getNullable" => Nullability::Nullable,
+                        "getNonNull" => Nullability::NotNull,
+                        "m" => {
+                            assert_eq!(fun.params.len(), 3);
+                            assert_eq!(
+                                nullability_of(&fun.params[0].type_ref),
+                                Nullability::Unknown,
+                                "param p"
+                            );
+                            assert_eq!(
+                                nullability_of(&fun.params[1].type_ref),
+                                Nullability::Nullable,
+                                "param pn"
+                            );
+                            assert_eq!(
+                                nullability_of(&fun.params[2].type_ref),
+                                Nullability::NotNull,
+                                "param pnn"
+                            );
+                            continue;
+                        }
+                        other => panic!("unexpected method {other}"),
+                    };
+                    let Some(return_type) = &fun.return_type else {
+                        panic!("expected a return type for {}", fun.name.as_str());
+                    };
+                    assert_eq!(
+                        nullability_of(return_type),
+                        expected,
+                        "method {}",
+                        fun.name.as_str()
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn java_method_type_param_list_names_every_param_not_just_the_first() {
+        // Regression: a TYPE_PARAM past the first in a list (`<A, B>`'s `B`)
+        // carries the separating whitespace as its own NAME node's leading
+        // trivia, so naively taking the NAME node's first token (instead of
+        // searching it for the IDENT) read `B`'s name as empty — every type
+        // parameter after the first in any multi-param method or class list
+        // silently lost its name, which then failed to match a bare reference
+        // to it and fell through to `Error`.
+        use crate::item_tree::{Item, MemberItem};
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(11);
+        let src = r#"
+            package test;
+            class T {
+                <A, B, C> void g(A a, B b, C c) {}
+            }
+        "#;
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from(src),
+            ContentHash::of(src),
+            Language::Java,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+
+        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
+        let Item::Class(class) = &tree.items[0] else {
+            panic!("expected a class item");
+        };
+        let Some(MemberItem::Method(g)) = class.members.first() else {
+            panic!("expected method g");
+        };
+        let names: Vec<&str> = g.type_params.iter().map(|tp| tp.name.as_str()).collect();
+        assert_eq!(names, ["A", "B", "C"]);
+    }
+
+    #[test]
+    fn java_param_type_arguments_are_preserved() {
+        // Regression: a generic parameter type `Box<U>` must retain its type
+        // arguments through ItemTree extraction. The `TYPE_ARG_LIST`'s children
+        // are `TYPE_ARG` wrapper nodes, not bare type nodes, so extraction must
+        // descend one level. Without this, `Box<U>` erased to raw `Box`, which
+        // starved the inference bound-set solver of invariant constraints.
+        use crate::item_tree::{Item, MemberItem, TypeRef};
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(99);
+        let src = r#"
+            package test;
+            class Box {}
+            class A {}
+            class C {
+                <U> void g(Box<U> x, Box<A> y) {}
+            }
+        "#;
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from(src),
+            ContentHash::of(src),
+            Language::Java,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
+
+        let Item::Class(cls) = tree
+            .items
+            .iter()
+            .find(|it| matches!(it, Item::Class(c) if c.name.as_ref().map(|n| n.as_str()) == Some("C")))
+            .expect("class C")
+        else {
+            unreachable!()
+        };
+        let MemberItem::Method(g) = cls
+            .members
+            .iter()
+            .find(|m| matches!(m, MemberItem::Method(m) if m.name.as_str() == "g"))
+            .expect("method g")
+        else {
+            unreachable!()
+        };
+
+        fn single_arg_name(t: &TypeRef) -> &str {
+            let TypeRef::Named { type_args, .. } = t else {
+                panic!("expected Named, got {t:?}");
+            };
+            assert_eq!(type_args.len(), 1, "expected exactly one type argument");
+            let TypeRef::Named { name, .. } = &type_args[0] else {
+                panic!("expected Named type argument");
+            };
+            name.as_str()
+        }
+
+        assert_eq!(single_arg_name(&g.params[0].type_ref), "U");
+        assert_eq!(single_arg_name(&g.params[1].type_ref), "A");
+    }
+
+    #[test]
+    fn compact_constructor_tracks_components_but_backdates_body_edits() {
+        use crate::item_tree::{Item, MemberItem, Modifiers};
+
+        let mut db = setup_db();
+        let file = vlie_common::FileId::new(1);
+        let source: Arc<str> = "record R(int... xs) { R { int n = 1; } }".into();
+        let sf = SourceFile::new(
+            &db,
+            file,
+            source.clone(),
+            ContentHash::of(&source),
+            Language::Java,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file, sf);
+
+        let check = |tree: &ItemTree| {
+            let Item::Class(record) = &tree.items[0] else {
+                panic!("expected a record");
+            };
+            let mut constructors = record.members.iter().filter_map(|member| match member {
+                MemberItem::Constructor(ctor) => Some(ctor),
+                _ => None,
+            });
+            let ctor = constructors.next().unwrap();
+            assert_ne!(ctor.ast_id, record.ast_id);
+            assert_eq!(ctor.params, record.record_components);
+            assert!(ctor.params[0].modifiers.contains(Modifiers::VARARG));
+            assert!(constructors.next().is_none());
+        };
+        let original = item_tree(&db, sf).clone();
+        check(&original);
+        let header = file_header(&db, sf);
+
+        let edited: Arc<str> = source.replace("1;", "2;").into();
+        sf.set_content(&mut db).to(edited.clone());
+        sf.set_content_hash(&mut db).to(ContentHash::of(&edited));
+        assert_eq!(&original, item_tree(&db, sf));
+        // A backdated tree keeps its dependent query's memoized allocation.
+        assert!(Arc::ptr_eq(&header, &file_header(&db, sf)));
+
+        let changed: Arc<str> = edited.replace("int...", "long...").into();
+        sf.set_content(&mut db).to(changed.clone());
+        sf.set_content_hash(&mut db).to(ContentHash::of(&changed));
+        let updated = item_tree(&db, sf);
+        assert_ne!(&original, updated);
+        check(updated);
+    }
+
+    /// Adds `text` as file `id` of `language` and returns its item tree and
+    /// import spans.
+    fn add(
+        db: &mut VlieDatabase,
+        id: u32,
+        language: Language,
+        text: &str,
+    ) -> (Arc<ItemTree>, Arc<[ImportSpan]>) {
+        let file_id = vlie_common::FileId::new(id);
+        let sf = SourceFile::new(
+            &*db,
+            file_id,
+            Arc::from(text),
+            ContentHash::of(text),
+            language,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+        (item_tree(&*db, sf).clone(), import_spans(&*db, sf))
+    }
+
+    /// Replaces file `id`'s text with `text` through the input setters, as
+    /// an edit does, and returns its item tree and import spans.
+    fn edit(db: &mut VlieDatabase, id: u32, text: &str) -> (Arc<ItemTree>, Arc<[ImportSpan]>) {
+        let sf = db.lookup_file(vlie_common::FileId::new(id)).unwrap();
+        sf.set_content(db).to(Arc::from(text));
+        sf.set_content_hash(db).to(ContentHash::of(text));
+        (item_tree(&*db, sf).clone(), import_spans(&*db, sf))
+    }
+
+    /// A Java file whose first method's body is `body`, ahead of the
+    /// annotated members, a defaulted annotation element, enum constants
+    /// with arguments and a sibling class whose positions the body shifts.
+    fn java_file(header: &str, body: &str) -> String {
+        format!(
+            "{header}package com.example;\n\
+             import java.util.List;\n\
+             import static java.lang.Math.max;\n\
+             public class Foo {{\n\
+             \x20 void first() {{ {body} }}\n\
+             \x20 @Deprecated(since = \"9\") int second(@SuppressWarnings(\"x\") int p) {{ return p; }}\n\
+             \x20 @SuppressWarnings({{\"a\", \"b\"}}) List<String> names;\n\
+             }}\n\
+             @interface Ann {{ Mode mode() default Mode.ON; }}\n\
+             enum Mode {{ ON(1), OFF(2) {{ void f() {{}} }}; Mode(int v) {{}} void f() {{}} }}\n\
+             interface Shape {{ double area(); default double twice() {{ return 2 * area(); }} }}\n"
+        )
+    }
+
+    #[test]
+    fn recovered_declarations_match_in_diet_and_full_parses() {
+        // The class is still missing its closing brace in both documents.
+        for (language, text) in [
+            (
+                Language::Java,
+                "class C { void f() { int n = 1; } @Deprecated int g() { return 1; }",
+            ),
+            (
+                Language::Kotlin,
+                "class C { fun f() { val n = 1 }\n @Deprecated(\"old\") fun g(i: Int = 1) = i",
+            ),
+        ] {
+            let mut db = setup_db();
+            let (diet, _) = add(&mut db, 1, language, text);
+            let file = db.lookup_file(diet.file).unwrap();
+            let full = vlie_parser::queries::full_cst(&db, file);
+            assert!(!full.errors.is_empty(), "expected recovery in {text}");
+            let tree = extract_item_tree(diet.file, &full.cst(), language);
+            assert_eq!(tree, *diet, "{text}");
+            let [crate::Item::Class(class)] = &tree.items[..] else {
+                panic!("expected a class in {text}");
+            };
+            assert_eq!(class.members.len(), 2, "{text}");
+        }
+    }
+
+    #[test]
+    fn item_tree_body_edit_no_change() {
+        let mut db = setup_db();
+        let (tree1, spans1) = add(&mut db, 6, Language::Java, &java_file("", "int x = 1;"));
+        // The edit changes the first body's length, so every declaration
+        // after it moves.
+        let (tree2, spans2) = edit(
+            &mut db,
+            6,
+            &java_file(
+                "",
+                "int x = 1;\n    String longer = \"a body twice as long\"; x++;",
+            ),
+        );
+        assert_eq!(
+            tree1, tree2,
+            "a length-changing body edit leaves the item tree equal"
+        );
+        assert_eq!(spans1, spans2, "imports above the body stay where they are");
+    }
+
+    #[test]
+    fn item_tree_trivia_edit_before_declarations_no_change() {
+        let mut db = setup_db();
+        let (tree1, spans1) = add(&mut db, 14, Language::Java, &java_file("", "int x = 1;"));
+        // A comment above the package shifts every offset in the file,
+        // imports included.
+        let (tree2, spans2) = edit(
+            &mut db,
+            14,
+            &java_file("/* a license header */\n\n", "int x = 1;"),
+        );
+        assert_eq!(tree1, tree2, "a trivia edit leaves the item tree equal");
+        assert_ne!(
+            spans1, spans2,
+            "the imports moved, which only their spans record"
+        );
+        let shift = text_size::TextSize::of("/* a license header */\n\n");
+        for (before, after) in spans1.iter().zip(spans2.iter()) {
+            assert_eq!(after.span, before.span + shift);
+            assert_eq!(after.selected_at, before.selected_at + shift);
+        }
+    }
+
+    #[test]
+    fn import_spans_pair_with_the_item_tree_imports() {
+        let mut db = setup_db();
+        let text = "package p;\n\
+                    import a.b.C;\n\
+                    import a.b.*;\n\
+                    import foo.;\n\
+                    import static a.b.C.m;\n\
+                    import static a.b.C.*;\n\
+                    import module java.base;\n";
+        let (tree, spans) = add(&mut db, 15, Language::Java, text);
+        // `import foo.;` names nothing, so neither holds it.
+        assert_eq!(tree.imports.len(), 5);
+        assert_eq!(spans.len(), tree.imports.len());
+        let written: Vec<&str> = spans
+            .iter()
+            .map(|s| text[usize::from(s.span.start())..usize::from(s.span.end())].trim_start())
+            .collect();
+        assert_eq!(
+            written,
+            [
+                "import a.b.C;",
+                "import a.b.*;",
+                "import static a.b.C.m;",
+                "import static a.b.C.*;",
+                "import module java.base;",
+            ]
+        );
+        // javac reports at the `.` before a single-type import's last name.
+        assert_eq!(&text[usize::from(spans[0].selected_at)..][..2], ".C");
+        assert_eq!(spans[1].selected_at, spans[1].span.start());
+
+        let kotlin = "package p\nimport a.b.C as D\nimport a.b.*\n";
+        let (tree, spans) = add(&mut db, 16, Language::Kotlin, kotlin);
+        assert_eq!(spans.len(), tree.imports.len());
+        assert_eq!(spans.len(), 2);
+        assert_eq!(
+            kotlin[usize::from(spans[0].span.start())..usize::from(spans[0].span.end())]
+                .trim_start(),
+            "import a.b.C as D"
+        );
+    }
+
+    #[test]
+    fn item_tree_structural_edit_changes() {
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(7);
+        let content1: Arc<str> = Arc::from("package com.example; public class Foo { int x; }");
+
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            content1.clone(),
+            ContentHash::of(&content1),
+            Language::Java,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+
+        let tree1 = item_tree(&db, db.lookup_file(file_id).unwrap()).clone();
+        assert_eq!(tree1.items.len(), 1);
+
+        let content2: Arc<str> =
+            Arc::from("package com.example; public class Foo { int x; int y; }");
+        let sf = db.lookup_file(file_id).unwrap();
+        sf.set_content(&mut db).to(content2.clone());
+        sf.set_content_hash(&mut db).to(ContentHash::of(&content2));
+
+        let tree2 = item_tree(&db, db.lookup_file(file_id).unwrap()).clone();
+
+        assert_ne!(tree1, tree2, "ItemTree should differ after structural edit");
+    }
+
+    /// A Kotlin file whose first function's body is `body` and whose second
+    /// function's expression body is `expression`, ahead of annotated and
+    /// defaulted declarations, a delegated and a `const` property, enum
+    /// entries with arguments and a sibling class.
+    fn kotlin_file(body: &str, expression: &str) -> String {
+        format!(
+            "package com.example\n\
+             import kotlin.math.max\n\
+             class Foo(@field:Deprecated(\"old\") val a: Int = 1, var b: String = \"b\") {{\n\
+             \x20 fun first() {{ {body} }}\n\
+             \x20 fun second() = {expression}\n\
+             \x20 @Deprecated(\"use other\") fun third(x: Int = 2, y: Int) {{}}\n\
+             \x20 val lazyValue by lazy {{ 1 }}\n\
+             }}\n\
+             const val LIMIT = 10\n\
+             annotation class Ann(val mode: Mode = Mode.ON)\n\
+             enum class Mode(val v: Int) {{ ON(1), OFF(2) {{ fun f() {{}} }} }}\n\
+             interface Shape {{ fun area(): Double; fun twice() = 2 * area() }}\n"
+        )
+    }
+
+    #[test]
+    fn item_tree_kotlin_body_edit_no_change() {
+        let mut db = setup_db();
+        let (tree1, spans1) = add(&mut db, 8, Language::Kotlin, &kotlin_file("val x = 1", "1"));
+        // Both a block body and an expression body change length, so every
+        // declaration after them moves.
+        let (tree2, spans2) = edit(
+            &mut db,
+            8,
+            &kotlin_file(
+                "val x = 1\n    val longer = \"a body twice as long\"\n    println(x)",
+                "listOf(1, 2, 3).sum()",
+            ),
+        );
+        assert_eq!(
+            tree1, tree2,
+            "a length-changing Kotlin body edit leaves the item tree equal"
+        );
+        assert_eq!(spans1, spans2, "imports above the body stay where they are");
+    }
+
+    #[test]
+    fn kotlin_function_context_params_are_collected() {
+        use crate::item_tree::Item;
+
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(9);
+        let src = "context(logger: Logger, other: Registry) fun f() {}";
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from(src),
+            ContentHash::of(src),
+            Language::Kotlin,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+
+        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
+        let Item::Function(f) = &tree.items[0] else {
+            panic!("expected a function item");
+        };
+        assert_eq!(f.context_params.len(), 2);
+        assert_eq!(f.context_params[0].name.as_str(), "logger");
+        assert_eq!(f.context_params[1].name.as_str(), "other");
+        assert_eq!(
+            f.params.len(),
+            0,
+            "context params must not leak into params"
+        );
+    }
+
+    #[test]
+    fn kotlin_property_context_params_are_collected() {
+        use crate::item_tree::Item;
+
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(10);
+        let src = "context(logger: Logger) val x: Int = 1";
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from(src),
+            ContentHash::of(src),
+            Language::Kotlin,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+
+        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
+        let Item::Property(p) = &tree.items[0] else {
+            panic!("expected a property item");
+        };
+        assert_eq!(p.context_params.len(), 1);
+        assert_eq!(p.context_params[0].name.as_str(), "logger");
+    }
+
+    #[test]
+    fn kotlin_function_without_context_clause_has_no_context_params() {
+        use crate::item_tree::Item;
+
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(11);
+        let src = "fun f(x: Int) {}";
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from(src),
+            ContentHash::of(src),
+            Language::Kotlin,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+
+        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
+        let Item::Function(f) = &tree.items[0] else {
+            panic!("expected a function item");
+        };
+        assert!(f.context_params.is_empty());
+        assert_eq!(f.params.len(), 1);
+    }
+
+    #[test]
+    fn kotlin_legacy_unnamed_context_receiver_is_not_collected_as_a_bogus_param() {
+        use crate::item_tree::Item;
+
+        // `context(Logger)` (no `name:`) is the legacy, never-stabilized
+        // context-receiver syntax, not a stable Kotlin 2.4+ context
+        // parameter. It must not be lowered into a `ParamItem` named
+        // "Logger" with `TypeRef::Error` — it must be skipped entirely.
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(12);
+        let src = "context(Logger) fun f() {}";
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from(src),
+            ContentHash::of(src),
+            Language::Kotlin,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+
+        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
+        let Item::Function(f) = &tree.items[0] else {
+            panic!("expected a function item");
+        };
+        assert!(
+            f.context_params.is_empty(),
+            "legacy unnamed context receivers must be skipped, not modeled as a bogus param"
+        );
+    }
+
+    #[test]
+    fn kotlin_mixed_legacy_and_stable_context_receivers_keep_only_the_stable_one() {
+        use crate::item_tree::Item;
+
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(13);
+        let src = "context(Logger, other: Registry) fun f() {}";
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from(src),
+            ContentHash::of(src),
+            Language::Kotlin,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file_id, sf);
+
+        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
+        let Item::Function(f) = &tree.items[0] else {
+            panic!("expected a function item");
+        };
+        assert_eq!(f.context_params.len(), 1);
+        assert_eq!(f.context_params[0].name.as_str(), "other");
+    }
+
+    #[test]
+    fn compact_unit_collects_member_types_and_implicit_permits() {
+        use crate::item_tree::{Item, MemberItem, TypeRef};
+
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(14);
+        let src = r#"
+            record Point(int x, int y) {}
+            sealed interface Shape {}
+            final class Circle implements Shape {}
+            void main() {}
+            class Helper {}
+        "#;
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from(src),
+            ContentHash::of(src),
+            Language::Java,
+            smol_str::SmolStr::new("/w/Script.java"),
+        );
+        db.insert_file(file_id, sf);
+
+        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
+        assert_eq!(tree.items.len(), 1, "one implicit class wraps all members");
+        let Item::Class(implicit) = &tree.items[0] else {
+            panic!("expected implicit Item::Class");
+        };
+        assert_eq!(implicit.name.as_ref().map(|n| n.as_str()), Some("Script"));
+
+        let nested_names: Vec<&str> = implicit
+            .members
+            .iter()
+            .filter_map(|m| match m {
+                MemberItem::Nested(c) => c.name.as_ref().map(|n| n.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(nested_names, ["Point", "Shape", "Circle", "Helper"]);
+
+        let shape = implicit
+            .members
+            .iter()
+            .find_map(|m| match m {
+                MemberItem::Nested(c) if c.name.as_ref().map(|n| n.as_str()) == Some("Shape") => {
+                    Some(c)
+                }
+                _ => None,
+            })
+            .expect("nested Shape");
+        assert_eq!(shape.permits.len(), 1);
+        let TypeRef::Named {
+            qualifier, name, ..
+        } = &shape.permits[0]
+        else {
+            panic!("expected Named permit, got {:?}", shape.permits[0]);
+        };
+        assert_eq!(
+            qualifier.iter().map(|n| n.as_str()).collect::<Vec<_>>(),
+            ["Script"]
+        );
+        assert_eq!(name.as_str(), "Circle");
+    }
+
+    #[test]
+    fn module_info_collects_all_directives() {
+        use crate::item_tree::{Item, Modifiers, PackageName, TypeRef};
+
+        let dot_pkg =
+            |p: &PackageName| p.0.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(".");
+        let dot_ref = |t: &TypeRef| match t {
+            TypeRef::Named {
+                qualifier, name, ..
+            } => qualifier
+                .iter()
+                .map(|n| n.as_str())
+                .chain(std::iter::once(name.as_str()))
+                .collect::<Vec<_>>()
+                .join("."),
+            other => panic!("expected Named TypeRef, got {other:?}"),
+        };
+
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(15);
+        let src = r#"
+            open module com.example.app {
+                requires java.sql;
+                requires static transitive com.example.api;
+                exports com.example.pub;
+                exports com.example.internal to com.example.friend, com.example.test;
+                opens com.example.model to com.example.orm;
+                uses com.example.spi.Service;
+                provides com.example.spi.Service with com.example.impl.DefaultService;
+            }
+        "#;
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            Arc::from(src),
+            ContentHash::of(src),
+            Language::Java,
+            smol_str::SmolStr::new("/w/module-info.java"),
+        );
+        db.insert_file(file_id, sf);
+
+        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
+        let Item::Module(m) = &tree.items[0] else {
+            panic!("expected Item::Module");
+        };
+        assert_eq!(m.name.as_str(), "com.example.app");
+        assert_eq!(m.requires.len(), 2);
+        assert_eq!(dot_pkg(&m.requires[0].module_name), "java.sql");
+        assert!(!m.requires[0].modifiers.contains(Modifiers::TRANSITIVE));
+        assert!(!m.requires[0].modifiers.contains(Modifiers::STATIC));
+        assert_eq!(dot_pkg(&m.requires[1].module_name), "com.example.api");
+        assert!(m.requires[1].modifiers.contains(Modifiers::TRANSITIVE));
+        assert!(m.requires[1].modifiers.contains(Modifiers::STATIC));
+
+        assert_eq!(m.exports.len(), 2);
+        assert_eq!(dot_pkg(&m.exports[0].package), "com.example.pub");
+        assert!(m.exports[0].to.is_empty());
+        assert_eq!(dot_pkg(&m.exports[1].package), "com.example.internal");
+        assert_eq!(
+            m.exports[1].to.iter().map(dot_pkg).collect::<Vec<_>>(),
+            ["com.example.friend", "com.example.test"]
+        );
+
+        assert_eq!(m.opens.len(), 1);
+        assert_eq!(dot_pkg(&m.opens[0].package), "com.example.model");
+        assert_eq!(
+            m.opens[0].to.iter().map(dot_pkg).collect::<Vec<_>>(),
+            ["com.example.orm"]
+        );
+
+        assert_eq!(m.uses.len(), 1);
+        assert_eq!(dot_ref(&m.uses[0]), "com.example.spi.Service");
+
+        assert_eq!(m.provides.len(), 1);
+        assert_eq!(dot_ref(&m.provides[0].service), "com.example.spi.Service");
+        assert_eq!(
+            m.provides[0].impls.iter().map(dot_ref).collect::<Vec<_>>(),
+            ["com.example.impl.DefaultService"]
+        );
+    }
+}

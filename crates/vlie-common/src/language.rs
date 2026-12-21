@@ -1,0 +1,32 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Language {
+    #[default]
+    Unknown,
+    Java,
+    Kotlin,
+    KotlinScript,
+    Groovy,
+    Scala,
+    Clojure,
+}
+
+impl Language {
+    pub fn from_extension(ext: &str) -> Self {
+        match ext {
+            "java" => Self::Java,
+            "kt" => Self::Kotlin,
+            "kts" => Self::KotlinScript,
+            "groovy" | "gradle" => Self::Groovy,
+            "scala" => Self::Scala,
+            "clj" | "cljc" | "cljs" => Self::Clojure,
+            _ => Self::Unknown,
+        }
+    }
+
+    pub fn is_string_template_language(self) -> bool {
+        matches!(self, Self::Kotlin | Self::KotlinScript | Self::Groovy)
+    }
+}

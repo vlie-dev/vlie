@@ -1,0 +1,135 @@
+---
+id: SPC-0310
+artifact: spec
+status: live
+revised: 2026-12-20
+states:
+  [
+    REQ-1365,
+    REQ-1366,
+    REQ-1367,
+    REQ-1368,
+    REQ-1369,
+    REQ-1370,
+    REQ-1372,
+    REQ-8490,
+    REQ-8766,
+    REQ-8767,
+    REQ-8768,
+    REQ-8769,
+    REQ-8777,
+    REQ-8778,
+    REQ-9878,
+    REQ-9945,
+    REQ-1342,
+  ]
+---
+
+# Hover and signature help
+
+## Status
+
+| Field                   | Value                                                                                                                                                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                 |
+| Owning crates / modules | `crates/vlie-service/src/hover.rs`, `crates/vlie-service/src/signature.rs`, `crates/vlie-service/src/library.rs`, `crates/vlie-lsp/src/assist.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-lsp/src/capabilities.rs` |
+
+Hover and signature help return partial source information during startup and use inference and library types at `FullSemantic`.
+
+## Scope
+
+This specification defines `textDocument/hover` and `textDocument/signatureHelp` across workspace Java/Kotlin files and read-only `vlie-lib:` library documents, including declaration header formatting, local type display, Javadoc/KDoc Markdown conversion, overload selection, and LSP encoding.
+
+LSP transport and capability filtering belong to `SPC-0260` and `SPC-0262`, symbol resolution belongs to `SPC-0280`, and inlay hints belong to `SPC-0860`.
+
+## Boundary
+
+`vlie-service` exposes plain (non-Salsa) entry points returning byte-offset data that `crates/vlie-lsp/src/assist.rs` converts to LSP responses:
+
+- `hover(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<HoverResult>` (`crates/vlie-service/src/hover.rs`)
+- `library_hover(db: &dyn Db, document: &LibraryDocument, offset: TextSize) -> Option<HoverResult>` (`crates/vlie-service/src/library.rs`)
+- `symbol_documentation(db: &dyn Db, view: ClassViewKey<'_>, symbol: &DefKind<'_>, hovered: Language) -> Option<String>` (reused by `completionItem/resolve` in `SPC-0300`)
+- `doc_to_markdown(raw: &str) -> String`
+- `signature_help(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<SignatureHelp>` (`crates/vlie-service/src/signature.rs`)
+
+Workspace `hover` and `signature_help` read library declarations through the requesting file's `ClassViewKey` (`symbol_view` / `view_of`), while `library_hover` reads `ClassViewKey::POOL`.
+
+Both `textDocument/hover` and `textDocument/signatureHelp` register dynamically at `AvailabilityLevel::OpenFilesParsed` (`crates/vlie-lsp/src/registration.rs`). `CapabilityFilter::apply` downgrades Markdown `MarkupContent` to plain text when the client omits `"markdown"` from `textDocument.hover.contentFormat` or `textDocument.signatureHelp.signatureInformation.documentationFormat`.
+
+## Behaviour
+
+### Startup
+
+Both services return `None` at `Lexical`. At `OpenFilesParsed`, hover shows a declaration's own header and documentation when the cursor names that declaration. At `FullyParsed`, it adds workspace declarations, header references and written local types, including each Java declarator's array dimensions. Unresolved expressions and inferred local types have no early hover.
+
+At `OpenFilesParsed`, signature help searches the file's item tree for constructors, top-level functions and methods of enclosing or explicitly named classes, including Kotlin companion methods. `this` selects the innermost class. At `FullyParsed`, a call with no local match also searches workspace files visible by package or import, once per source path. A receiver that needs expression inference gets no speculative overloads. The active Kotlin argument name restricts eligible overloads and identifies the parameter. Among candidates, signature help prefers a matching arity and falls back to one that accepts all arguments. The full behavior below applies at `FullSemantic`.
+
+### Hover
+
+1. **Resolution and hover range**:
+
+- In workspace files, `hover` locates the identifier token at `offset` (`identifier_at`) and resolves it via `symbol_at(db, file, offset)` (`SPC-0280`, including annotation element values).
+- In read-only library documents (`Document::Library`), `library_hover` resolves declared names and type references in headers or imports through `library_symbol_at` (`crates/vlie-service/src/library.rs`) and renders via `declaration_hover` against `ClassViewKey::POOL`.
+- Both `hover` and `library_symbol_at` always set `HoverResult.range` to the single hovered identifier token's range (`REQ-1368`) — never `None` and never the enclosing qualified expression. Clients highlight `Hover.range`: omitting it forces client heuristics, while highlighting an entire qualified chain such as `a.b.c` misleads readers when only `c` is described. The trade-off is that receiver and qualifier context is not highlighted.
+
+1. **Supported symbol kinds and signature formatting**:
+
+- **`DefKind::Local`** renders the binding’s declared or inferred type from `inference.binding_types` (`REQ-1342`). At a narrowed Kotlin reference, hover shows the subtype inferred for that use. Java capture conversion preserves the declaration’s wildcard spelling. `TypePrinter` displays `val name: Type` or `var name: Type` in Kotlin and `Type name` in Java.
+- **Source declarations (`Type`, `Function`, `Field`, `Property`, `Constructor`)**: loads the declaration node from `vlie_parser::queries::expanded_cst` and extracts `header_text` verbatim in the declaration file's own language — keeping modifiers, type, name, and parameters while stripping annotations and comments, collapsing whitespace, and stopping at the body or a non-parameter `=`.
+- **Library declarations (`Type`, `Function`, `Field`, `Property`, `Constructor`)**: synthesizes a signature from `TypeDecl` and the active `ClassViewKey` in the hovered file's language (`library_signature` and `type_ref_text`):
+- Types render as `<keyword> <SimpleName>` (`class`, `interface`, `enum` / `enum class`, `object`, `@interface` / `annotation class`, `record`).
+- Constructors render as `<SimpleName>(<params>)`.
+- Methods render as `fun <name>(<params>): <Ret>` in Kotlin or `<Ret> <name>(<params>)` in Java with parameter names when the library records them.
+- Fields and properties render as `val <name>: <Type>` in Kotlin or `<Type> <name>` in Java.
+- In Kotlin rendering, `type_ref_text` appends `?` for `Nullability::Nullable`, renders `Nullability::Platform` without `!`, and renders array types as `Array<Element>`.
+- Library declarations return `None` for documentation.
+- **`DefKind::Package`** renders `package` and the qualified name. **`DefKind::TypeParam`** shows the type parameter declaration, including written bounds, or the recorded name when source is unavailable.
+
+1. **Markdown layout (`rendered`)**:
+
+- A fenced code block (`java` or `kotlin`) containing the signature.
+- An italicized container line (`*<qualified container>*`) showing the declaring type for a member or the enclosing package/outer class for a type.
+- When a source declaration has a doc comment, a horizontal rule (`---`) followed by the CommonMark output of `doc_to_markdown`.
+
+### Doc comment conversion (`doc_to_markdown`)
+
+`doc_comment` runs on demand over `expanded_cst` without Salsa query memoization, looking for the last `DOC_COMMENT` (`/** ... */`) token in a declaration node's leading trivia or immediately preceding its first token (`///` Markdown doc comments are not extracted). `doc_to_markdown` strips `/**`, `*/`, and leading `*` markers and converts Javadoc/KDoc to CommonMark (`REQ-8768`):
+
+| Input                                                    | CommonMark output                                                            |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `{@code x}`, `{@literal x}`                              | `` `x` `` (balancing nested braces)                                          |
+| `{@link Ref label}`, `{@linkplain Ref label}`            | `` `label` `` (or `` `Ref` `` with `#` replaced by `.`)                      |
+| `<p>`, `<br>`                                            | Paragraph break (`\n\n`)                                                     |
+| `<pre>...</pre>`                                         | Fenced code block                                                            |
+| `<code>`, `<tt>`, `<b>`/`<strong>`, `<i>`/`<em>`, `<li>` | Inline code, bold, italic, or list item (`- `); other HTML tags are stripped |
+| `@receiver desc`                                         | `**Receiver** desc`                                                          |
+| `@param name desc` / KDoc `@param [name] desc`           | `**Parameters**` bulleted entry ``- `name` desc``                            |
+| `@return desc` / `@returns desc`                         | `**Returns** desc`                                                           |
+| `@throws Type desc` / `@exception Type desc`             | `**Throws**` bulleted entry ``- `Type` desc``                                |
+| `@see Ref`                                               | `**See also**` bulleted entry `- Ref`                                        |
+
+Unrecognized block tags (such as `@sample`, `@property`, `@constructor`, `@suppress`, `@since`, `@deprecated`) are omitted.
+
+### Signature help
+
+- **Registration and triggers**: registered at `AvailabilityLevel::OpenFilesParsed` with `triggerCharacters: ["(", ","]` and `retriggerCharacters: [","]` (`REQ-1370`). Library documents return `null`.
+- **Call and parameter detection**:
+- Finds the innermost `ARG_LIST` or `KT_VALUE_ARG_LIST` whose `(` ends at or before `offset` and whose `)` (if present) starts at or after `offset`, so in `outer(inner(|))` the active call is `inner`.
+- Counts top-level commas in that argument list before `offset` for the positional `active_parameter`, and uses `active_parameter.max(commas.len)` as `last_argument` to include arguments after the cursor.
+- **Overload lookup and active signature**:
+- Resolves the enclosing call expression via `inference.call_resolutions` or `inference.constructor_resolution`. If unresolved and the expression is a Java `Expr::New`, falls back to all constructors of `created_type`.
+- The receiver class and its supertypes supply accessible methods of the same name. Signature help substitutes inherited type arguments before comparing erased signatures and keeps the closest override. Kotlin calls include extensions from the same package and imports whose receiver types accept the call receiver. An import alias selects the extension by its declared name.
+- Constructor calls list only accessible constructors of the constructed class. When Kotlin inference supplies only the constructed type, the unique constructor matching the argument count supplies the active declaration.
+- Returns every overload rather than only the best match or a top-N subset, because LSP supports `activeSignature` cycling and hiding non-matching overloads fails when the user intends another overload. Overload list ordering is unspecified (declaration order, not ranked by match score). Rendering every overload per keystroke trades extra work on heavily overloaded methods (such as `String.valueOf` or AssertJ `assertThat`) for full overload navigation; this design holds unless profiling shows overload rendering exceeding the 50 ms signature-help latency budget (`REQ-1366`) or target editors drop `activeSignature` navigation.
+- Selects the resolved overload if it accepts `last_argument`. Otherwise it prefers an exact argument count or a compatible variadic signature, then the first overload that accepts `last_argument`, then index `0` (`REQ-1369`).
+- **Kotlin named arguments**: after choosing `active_signature`, `argument_name` checks whether the active `KT_VALUE_ARG` begins with `IDENT =`; if so, `active_parameter` switches to the matching parameter index on the active signature (`REQ-8777`).
+- **LSP encoding (`crates/vlie-lsp/src/assist.rs`)**:
+- Renders each overload as `<name>(<params>)` using `Type name` in Java and `name: Type` in Kotlin, with documentation from the corresponding method or constructor. The resolved parameter modifiers or bytecode vararg flag determine `Signature.variadic`.
+- Emits parameter labels as `(start, end)` offsets in the negotiated encoding (`Utf8`, `Utf16`, or `Utf32`) when `labelOffsetSupport` is negotiated, or substrings otherwise.
+- Leaves top-level `SignatureHelp.active_parameter` as `None` and populates per-signature `SignatureInformation.active_parameter`. When `active_parameter >= parameters.len` and `!signature.variadic`, emits `ActiveParameter::Null` if the client declares `noActiveParameterSupport`, or omits `active_parameter` otherwise (`REQ-9878`).
+
+## Failure paths
+
+- Target latency budgets are 100 ms for hover (`REQ-1365`) and 50 ms for signature help (`REQ-1366`).
+- Unresolvable offsets, unsupported `DefKind` variants, or non-call positions return `None` (`null` in LSP).
+- Missing doc comments omit the documentation section without error.

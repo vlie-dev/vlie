@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=cf51890184c2ba1b compiler.err.no.switch.expression@2:41
+class Foo { void baz(int x) { for(;;) { yield x; } } }
+                                     // ^^^^^^^^ J19005 no-enclosing-switch-expression
+
+## Diagnostics
+  (count: 1)
+J19005    JYieldOutsideSwitchExpr              'yield' outside switch expression                   2:41..2:49    "yield x;"

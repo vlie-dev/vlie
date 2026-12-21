@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=4b85cbf4b013b685 compiler.err.illegal.start.of.type@2:19
+class Foo extends { }
+               // ^ J01011 empty-class-extends
+
+## Diagnostics
+  (count: 1)
+J01011    JExpectedExtendsImplements           The keyword 'extends' or 'implements' is required here after the class/interface name. Add the appropriate keyword and a type.  2:19..2:20    "{"

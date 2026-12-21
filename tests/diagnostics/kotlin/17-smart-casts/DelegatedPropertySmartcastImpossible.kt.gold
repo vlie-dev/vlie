@@ -1,0 +1,20 @@
+## Source
+class Delegate {
+    operator fun getValue(thisRef: Any?, property: Any?): String? = null
+    operator fun setValue(thisRef: Any?, property: Any?, value: String?) {}
+}
+
+class C {
+    val x: String? by Delegate()
+    fun f(): Int {
+        if (x != null) {
+            return x.length
+                // ^ K17003
+        }
+        return 0
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K17003    KDelegatedPropertySmartcastImpossible  Smart cast to 'String' is impossible because 'x' is a delegated property. Copy it to a local 'val' first, then use that.  10:20..10:21  "x"

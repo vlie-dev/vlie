@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=2da81b4d92df502a compiler.err.cant.deref@2:45
+class T { void f() { int n = 5; String s = n.toString(); } }
+                                        // ^^^^^^^^^^^^ J08003 primitive-receiver
+
+## Diagnostics
+  (count: 1)
+J08003    CannotDereference                    'int' cannot be dereferenced. Use a wrapper type, or a static helper.  2:44..2:56    "n.toString()"

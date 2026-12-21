@@ -1,0 +1,288 @@
+## Source
+import java.util.List;
+import java.util.stream.Collectors;
+
+class C {
+    void m(List<Integer> list) {
+        list.stream().filter(x -> x > 0).collect(Collectors.toList());
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IMPORT_KW                    6  "import"
+WHITESPACE                   1  " "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        4  "List"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+IMPORT_KW                    6  "import"
+WHITESPACE                   1  " "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "util"
+DOT                          1  "."
+IDENT                        6  "stream"
+DOT                          1  "."
+IDENT                       10  "Collectors"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "C"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "m"
+L_PAREN                      1  "("
+IDENT                        4  "List"
+LT                           1  "<"
+IDENT                        7  "Integer"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        4  "list"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        4  "list"
+DOT                          1  "."
+IDENT                        6  "stream"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+DOT                          1  "."
+IDENT                        6  "filter"
+L_PAREN                      1  "("
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+GT                           1  ">"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+R_PAREN                      1  ")"
+DOT                          1  "."
+IDENT                        7  "collect"
+L_PAREN                      1  "("
+IDENT                       10  "Collectors"
+DOT                          1  "."
+IDENT                        6  "toList"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "util"
+    DOT "."
+    NAME_REF
+      IDENT "List"
+    SEMICOLON ";"
+  IMPORT_DECL
+    NEWLINE "\n"
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "util"
+    DOT "."
+    NAME_REF
+      IDENT "stream"
+    DOT "."
+    NAME_REF
+      IDENT "Collectors"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "List"
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "Integer"
+                GT ">"
+            NAME
+              WHITESPACE " "
+              IDENT "list"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            CALL_EXPR
+              FIELD_ACCESS_EXPR
+                CALL_EXPR
+                  FIELD_ACCESS_EXPR
+                    CALL_EXPR
+                      FIELD_ACCESS_EXPR
+                        NAME_EXPR
+                          NAME_REF
+                            NEWLINE "\n"
+                            WHITESPACE "        "
+                            IDENT "list"
+                        DOT "."
+                        NAME_REF
+                          IDENT "stream"
+                      ARG_LIST
+                        L_PAREN "("
+                        R_PAREN ")"
+                    DOT "."
+                    NAME_REF
+                      IDENT "filter"
+                  ARG_LIST
+                    L_PAREN "("
+                    LAMBDA_EXPR
+                      PARAM_LIST
+                        PARAM
+                          NAME
+                            IDENT "x"
+                      WHITESPACE " "
+                      ARROW "->"
+                      BINARY_EXPR
+                        NAME_EXPR
+                          NAME_REF
+                            WHITESPACE " "
+                            IDENT "x"
+                        WHITESPACE " "
+                        GT ">"
+                        LITERAL_EXPR
+                          WHITESPACE " "
+                          INT_LITERAL "0"
+                    R_PAREN ")"
+                DOT "."
+                NAME_REF
+                  IDENT "collect"
+              ARG_LIST
+                L_PAREN "("
+                CALL_EXPR
+                  FIELD_ACCESS_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        IDENT "Collectors"
+                    DOT "."
+                    NAME_REF
+                      IDENT "toList"
+                  ARG_LIST
+                    L_PAREN "("
+                    R_PAREN ")"
+                R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (C.m)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "list" @Some(CstPtr { range: 81..99, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "x" @Some(CstPtr { range: 132..133, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 81..99, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 132..133, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 102..173, kind: EXPR_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["list"] }) @Some(CstPtr { range: 102..115, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "stream", args: [], type_args: []) @Some(CstPtr { range: 102..124, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 136..138, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 140..142, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::BinaryOp(Idx::<Expr<'_>>(2), Gt, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 136..142, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Lambda(params: [Idx::<Pat<'_>>(1)], param_types: [None], return_type: None, body: Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 132..142, kind: LAMBDA_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Call(recv: Idx::<Expr<'_>>(1), method: "filter", args: [Idx::<Expr<'_>>(5)], type_args: []) @Some(CstPtr { range: 102..143, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Path(Path { segments: ["Collectors"] }) @Some(CstPtr { range: 152..162, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Call(recv: Idx::<Expr<'_>>(7), method: "toList", args: [], type_args: []) @Some(CstPtr { range: 152..171, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Call(recv: Idx::<Expr<'_>>(6), method: "collect", args: [Idx::<Expr<'_>>(8)], type_args: []) @Some(CstPtr { range: 102..172, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 100..179, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(10))
+}
+
+## Scopes (C.m)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
+}
+
+## Inference: C.m
+  102..115    ""                    Path                List<Integer!>!
+  102..124    ""                    Call                Stream<Integer!>!
+  136..138    " x"                  Path                Integer!
+  140..142    " 0"                  Literal             Int
+  136..142    " x > 0"              BinaryOp            Boolean
+  132..142    "x -> x > 0"          Lambda              Predicate<in Integer!>!
+  102..143    ""                    Call                Stream<Integer!>!
+  152..162    "Collectors"          Path                Collectors
+  152..171    "Collectors.toList()"  Call                Collector<Integer!, capture of Object!!, List<Integer!>!>!
+  102..172    ""                    Call                List<Integer!>!
+  100..179    " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+  Collectors -> Type(<resolved>)
+  List -> Type(<resolved>)
+
+on_demand:
+  Package(java.lang)

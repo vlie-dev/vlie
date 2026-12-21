@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=05241bf222901c58 compiler.err.illegal.char@2:11 compiler.err.premature.eof@4:1
+class A {  }
+//        ^ J00002 delete-between-tokens
+
+## Diagnostics
+  (count: 1)
+J00002    JIllegalChar                         An illegal control character was found outside a string literal. Only space, tab, form feed, and line terminators are valid Java whitespace (JLS §3.6). Remove it.  2:11..2:12    ""

@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=c4a95d9d10c59058 compiler.err.doesnt.exist@2:24
+import org.doesnotexist.library.*;
+//~^ J03002 missing-package
+class C {}
+
+## Diagnostics
+  (count: 1)
+J03002    PackageDoesNotExist                  Package 'org.doesnotexist.library' does not exist. Add the dependency that provides it, or correct the package name.  2:1..2:35     "import org.doesnotexist.library.*;"

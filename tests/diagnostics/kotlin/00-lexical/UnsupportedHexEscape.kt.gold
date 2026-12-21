@@ -1,0 +1,7 @@
+## Source
+val s = "hex \x41 escape"
+          // ^^^^ K00024
+
+## Diagnostics
+  (count: 1)
+K00024    KUnsupportedHexEscape                unsupported hex escape sequence                     1:14..1:18    "\x41"

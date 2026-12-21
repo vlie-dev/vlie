@@ -1,0 +1,4207 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Salsa tracked queries for the declaration layer.
+//!
+//! Implements `workspace_type_index` and `type_decl`, which together provide the
+//! package → TypeId lookup backbone consumed by `vlie-resolve`'s `FileImportMap`.
+
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use rustc_hash::{FxHashMap, FxHashSet};
+use salsa::plumbing::AsId;
+use smallvec::SmallVec;
+use smol_str::SmolStr;
+use vlie_salsa::{Db, DeclOrigin, FileId, FqName, JarId, TypeId};
+
+use crate::decl_provider::{ItemLoc, TypeDecl};
+use crate::item_tree::Item;
+use crate::persist::{TypeIndexPersist, with_archived};
+use crate::queries::item_tree;
+
+/// Source names needed by the workspace index, independent of process-local IDs.
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+pub struct FileTypes {
+    /// Dot-separated package.
+    pub package: SmolStr,
+    /// Named top-level classes in declaration order.
+    pub classes: Box<[SmolStr]>,
+    /// JVM facade of a Kotlin source file, if any.
+    pub kotlin_facade: Option<SmolStr>,
+}
+
+impl FileTypes {
+    fn package(tree: &crate::ItemTree) -> SmolStr {
+        tree.package
+            .as_ref()
+            .map(|p| {
+                SmolStr::from(
+                    p.segments()
+                        .iter()
+                        .map(|s| s.as_str())
+                        .collect::<Vec<_>>()
+                        .join("."),
+                )
+            })
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn collect(db: &dyn Db, file: vlie_salsa::SourceFile) -> Self {
+        let tree = item_tree(db, file);
+        let package = Self::package(tree);
+        let classes = tree
+            .items
+            .iter()
+            .filter_map(|item| {
+                let Item::Class(class) = item else {
+                    return None;
+                };
+                Some(SmolStr::new(class.name.as_ref()?.as_str()))
+            })
+            .collect();
+        Self {
+            package,
+            classes,
+            kotlin_facade: source_facade_name(db, file),
+        }
+    }
+}
+
+// ── TypeIndex ──────────────────────────────────────────────────────────────────
+
+/// Cross-file package/type lookup table built from all source files in the workspace.
+///
+/// Keyed by `(package_dot_joined, simple_name)` — both as `SmolStr` for cheap
+/// comparison without `PackageName` allocation per lookup.
+///
+/// Also assigns each indexed `TypeId` a stable (within this revision) `u32`
+/// ordinal, recorded in `ordinals`/`by_ordinal`. This is the numbering scheme
+/// `DeclProvider::superclass()`/`interfaces()` use to report supertype
+/// references as plain `u32`s without requiring `TypeId` in their signature.
+///
+/// `PartialEq` is the comparison Salsa backdates on: when a rebuild produces an
+/// index equal to the previous revision's, dependents are not re-run. It must
+/// therefore be a real structural comparison. An earlier version compared only
+/// `by_package_name.len()` as a proxy, which was inert while a hand-written
+/// `salsa::Update` impl unconditionally forced an update, and would have become
+/// a silent correctness bug the moment that impl went away: any edit changing
+/// the index's contents without changing its entry count — renaming a type, the
+/// common case — would compare equal and skip every downstream query.
+///
+/// `SalsaValue` marks the index safe to retain across revisions: it owns all its
+/// data, and `TypeId<'db>` is an interned handle rather than a reference into
+/// storage a later revision could replace.
+#[derive(PartialEq, Eq, salsa::SalsaValue)]
+pub struct TypeIndex<'db> {
+    // SAFETY: the derive's structural check cannot clear this field because
+    // `SmolStr` is a foreign type that does not implement `SalsaValue`, and the
+    // orphan rule means neither this crate nor Salsa can implement it. The
+    // requirement nonetheless holds: `SmolStr` is `'static` and owns its bytes
+    // inline or behind its own refcount, so a key produced in an older revision
+    // stays valid — including for `PartialEq::eq` — in a newer one. The only
+    // database-lifetime data here is `TypeId<'db>`, an interned handle, which
+    // the derive does check.
+    #[salsa_value(unsafe(prove_safe_to_retain_manually))]
+    by_package_name: FxHashMap<SmolStr, FxHashMap<SmolStr, SmallVec<[TypeId<'db>; 1]>>>,
+    // SAFETY: same as `by_package_name` — `SmolStr` is `'static` and owns its
+    // bytes, and `TypeId<'db>` is an interned handle valid for `'db`.
+    #[salsa_value(unsafe(prove_safe_to_retain_manually))]
+    by_package: FxHashMap<SmolStr, Vec<(SmolStr, TypeId<'db>)>>,
+    // SAFETY: `SmolStr` is `'static` and owns its bytes; holds no database-lifetime data.
+    #[salsa_value(unsafe(prove_safe_to_retain_manually))]
+    package_prefixes: FxHashSet<SmolStr>,
+    pub(super) by_ordinal: Vec<TypeId<'db>>,
+    ordinals: FxHashMap<TypeId<'db>, u32>,
+}
+
+impl<'db> TypeIndex<'db> {
+    /// Returns all `TypeId`s whose package and simple name match the given strings.
+    ///
+    /// Returns an empty slice when no match is found. Never panics.
+    pub fn lookup(&self, package: &str, name: &str) -> &[TypeId<'db>] {
+        self.by_package_name
+            .get(package)
+            .and_then(|names| names.get(name))
+            .map(|v| v.as_slice())
+            .unwrap_or(&[])
+    }
+
+    /// An empty index (returned when no workspace is set).
+    pub fn empty() -> Self {
+        Self {
+            by_package_name: FxHashMap::default(),
+            by_package: FxHashMap::default(),
+            package_prefixes: FxHashSet::default(),
+            by_ordinal: Vec::new(),
+            ordinals: FxHashMap::default(),
+        }
+    }
+
+    /// Returns the `TypeId` assigned to ordinal `index`, or `None` if out of range.
+    pub fn type_id_at(&self, index: u32) -> Option<TypeId<'db>> {
+        self.by_ordinal.get(index as usize).copied()
+    }
+
+    /// Returns the stable ordinal assigned to `type_id`, or `None` if `type_id`
+    /// was not produced by this index (e.g. it is a bytecode or error origin).
+    pub fn ordinal_of(&self, type_id: TypeId<'db>) -> Option<u32> {
+        self.ordinals.get(&type_id).copied()
+    }
+
+    /// Returns all `(simple_name, TypeId)` pairs whose package matches `package`.
+    pub fn types_in_package(&self, package: &str) -> &[(SmolStr, TypeId<'db>)] {
+        self.by_package.get(package).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether any indexed source type lives in `package` or a subpackage.
+    pub fn has_package_prefix(&self, package: &str) -> bool {
+        self.package_prefixes.contains(package)
+    }
+
+    fn insert(&mut self, package: SmolStr, name: SmolStr, type_id: TypeId<'db>) {
+        let pkg_entry = self.by_package.entry(package.clone()).or_default();
+        if pkg_entry.is_empty() {
+            if package.is_empty() {
+                self.package_prefixes.insert(SmolStr::new_static(""));
+            } else {
+                self.package_prefixes.insert(package.clone());
+                for (i, &b) in package.as_bytes().iter().enumerate() {
+                    if b == b'.' && !self.package_prefixes.contains(&package[..i]) {
+                        self.package_prefixes.insert(SmolStr::new(&package[..i]));
+                    }
+                }
+            }
+        }
+        pkg_entry.push((name.clone(), type_id));
+        self.by_package_name
+            .entry(package)
+            .or_default()
+            .entry(name)
+            .or_default()
+            .push(type_id);
+        if !self.ordinals.contains_key(&type_id) {
+            let ordinal = self.by_ordinal.len() as u32;
+            self.by_ordinal.push(type_id);
+            self.ordinals.insert(type_id, ordinal);
+        }
+    }
+}
+
+// ── Queries ────────────────────────────────────────────────────────────────────
+
+/// Build a cross-file type index from all source files registered in the workspace.
+///
+/// Scans `item_tree(file)` for every `FileId` in `db.workspace().files` and
+/// indexes top-level `Item::Class` entries by `(package, simple_name)`.
+///
+/// Returns an empty `TypeIndex` when no workspace input has been set.
+#[salsa::tracked(returns(clone))]
+pub fn workspace_type_index(db: &dyn Db) -> Arc<TypeIndex<'_>> {
+    let Some(workspace) = db.workspace() else {
+        return Arc::new(TypeIndex::empty());
+    };
+
+    let files = workspace.files(db).clone();
+    let mut index = TypeIndex::empty();
+
+    // Two passes, not one: a file discovered only via `bootstrap_workspace`'s
+    // workspace-root catch-all (see `ClasspathCompleteness`) can be test
+    // fixture data rather than real source — javaparser's own corpus ships a
+    // `src/test/test_sourcecode/` fixture tree containing a full copy of a
+    // real production class (`PrettyPrintVisitor`) as literal parser-test
+    // input, sharing the exact same package+class name as the real one.
+    // `Workspace.files` is in discovery order, but a later bootstrap appends
+    // its files after the ones already listed, so that order alone doesn't
+    // put every real module ahead of the catch-all. Indexing every
+    // non-catch-all file first, then only adding a catch-all file's class
+    // when no real module has already claimed that slot, makes a real
+    // module's declaration always win.
+    let completeness = db.classpath_completeness();
+    let is_catch_all_only =
+        |file_id: FileId| completeness.is_some_and(|cc| cc.is_incomplete(db, file_id));
+
+    for pass_catch_all_only in [false, true] {
+        for &file_id in files.iter() {
+            if is_catch_all_only(file_id) != pass_catch_all_only {
+                continue;
+            }
+            let Some(source_file) = db.lookup_file(file_id) else {
+                continue;
+            };
+            let (package_str, classes) =
+                with_archived::<TypeIndexPersist, _>(db, source_file, |v| {
+                    (
+                        SmolStr::new(v.package.as_str()),
+                        v.classes
+                            .iter()
+                            .map(|name| SmolStr::new(name.as_str()))
+                            .collect::<Box<[_]>>(),
+                    )
+                })
+                .unwrap_or_else(|| {
+                    let types = FileTypes::collect(db, source_file);
+                    (types.package, types.classes)
+                });
+            for name in classes {
+                if pass_catch_all_only && !index.lookup(&package_str, name.as_str()).is_empty() {
+                    // A non-catch-all file already claimed this slot in the
+                    // first pass — keep it.
+                    continue;
+                }
+                let fqn = FqName::new(package_str.clone(), Box::new([name.clone()]));
+                let origin = DeclOrigin::Source(file_id);
+                let type_id = TypeId::new(db, origin, fqn);
+                index.insert(package_str.clone(), name, type_id);
+            }
+        }
+    }
+
+    // A Kotlin file's top-level declarations are a class to Java, its file's
+    // facade (SPC-0600), listed once per facade class under its first part.
+    // A class of the same name keeps the slot wherever its file sits in the
+    // workspace, as kotlinc refuses the clash, so every class is indexed
+    // before any facade.
+    let facades: Vec<(SmolStr, SmolStr, TypeId<'_>)> = source_facade_classes(db)
+        .iter()
+        .filter(|class| index.lookup(&class.package, &class.name).is_empty())
+        .filter_map(|class| {
+            let first = db.lookup_file(*class.files.first()?)?;
+            Some((
+                class.package.clone(),
+                class.name.clone(),
+                source_facade(db, first)?,
+            ))
+        })
+        .collect();
+    for (package, name, facade) in facades {
+        index.insert(package, name, facade);
+    }
+
+    // Classpath (JDK / dependency-JAR) types are NOT registered here. A runtime
+    // image holds ~30k classes; eagerly interning all of them into every
+    // database's index is prohibitively expensive (the index is a per-database
+    // Salsa query). They are resolved lazily instead — see `classpath_type_id`
+    // and `resolve_type_id`, consulted by name resolution on an index miss.
+
+    Arc::new(index)
+}
+
+/// The modules each module sees (ADR-0387): for every module whose edges the
+/// project model states, its own module ranked 0, then the modules of its
+/// dependency closure, ranked breadth-first in the order the edges are listed.
+#[derive(PartialEq, Eq, salsa::SalsaValue)]
+pub struct ModuleVisibility {
+    // SAFETY: `SmolStr` is a foreign `'static` type that owns its bytes, so a
+    // key from an older revision stays valid in a newer one; the derive can't
+    // see that through the orphan rule, as for `TypeIndex::by_package_name`.
+    #[salsa_value(unsafe(prove_safe_to_retain_manually))]
+    ranks: FxHashMap<SmolStr, FxHashMap<SmolStr, u32>>,
+}
+
+/// Each module's visible modules, memoized per [`vlie_salsa::ModuleAssignments`]
+/// revision so a lookup costs one probe per candidate.
+#[salsa::tracked(returns(clone))]
+pub fn module_visibility(
+    db: &dyn Db,
+    assignments: vlie_salsa::ModuleAssignments,
+) -> Arc<ModuleVisibility> {
+    // A module sees itself and the modules its edges list, in their order,
+    // and no module further: the project model lists each compilation's
+    // whole class path, which Maven's `build-classpath` and Gradle's
+    // resolved configurations already close over what the build passes on,
+    // so a dependency's own `implementation` edge stays out of reach as it
+    // does for javac (ADR-0387).
+    let edges = assignments.dependencies(db);
+    let ranks = edges
+        .iter()
+        .map(|(module, deps)| {
+            let mut seen: FxHashMap<SmolStr, u32> = FxHashMap::default();
+            for next in std::iter::once(module).chain(deps.iter()) {
+                let rank = seen.len() as u32;
+                seen.entry(next.clone()).or_insert(rank);
+            }
+            (module.clone(), seen)
+        })
+        .collect();
+    Arc::new(ModuleVisibility { ranks })
+}
+
+/// The candidates for one qualified name that a file in `from` sees, best
+/// first (ADR-0387): its own module's declaration, then its dependencies' in
+/// the order they are listed, then a declaration in a module whose edges are
+/// unknown, which every module sees. A file whose own module has unknown
+/// edges sees every candidate in index order, because nothing says what it
+/// is compiled against. A Kotlin file sees no Kotlin source facade class,
+/// which only Java names.
+pub fn visible_types<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    candidates: &[TypeId<'db>],
+) -> SmallVec<[TypeId<'db>; 1]> {
+    // A Kotlin source file's facade class is a name only Java sees, as
+    // kotlinc resolves no `BoxKt` from Kotlin (SPC-0600).
+    let named_by_kotlin: SmallVec<[TypeId<'db>; 1]>;
+    let candidates = if is_kotlin_file(db, from) {
+        named_by_kotlin = candidates
+            .iter()
+            .copied()
+            .filter(|&tid| !is_kotlin_source_facade(db, tid))
+            .filter(|&tid| match tid.origin(db) {
+                DeclOrigin::Source(owner) => {
+                    vlie_salsa::can_read_internal(db, from, owner)
+                        || type_decl(db, tid).visibility(db) != crate::Visibility::Internal
+                }
+                _ => true,
+            })
+            .collect();
+        &named_by_kotlin[..]
+    } else {
+        candidates
+    };
+    // ADR-0437: within one module, a file sees only its own compilation's
+    // declarations and those of the compilations it depends on, preferring
+    // its own file and closer compilations over dependencies (e.g., MR-JAR
+    // overlay classes in `compile-java11` over `main`). A file no
+    // compilation owns sees as the compilation its class view reads
+    // through, so a lookup and a view of one file agree.
+    let in_compilation: SmallVec<[TypeId<'db>; 1]>;
+    let candidates = match db.file_compilations().and_then(|compilations| {
+        Some((
+            compilations,
+            crate::canonical::compilation_of_file(db, from)?,
+        ))
+    }) {
+        Some((compilations, from_comp)) => {
+            let mut ranked: SmallVec<[((u32, u32), TypeId<'db>); 1]> = candidates
+                .iter()
+                .copied()
+                .filter_map(|tid| match tid.origin(db) {
+                    DeclOrigin::Source(file) => {
+                        let dist = compilation_id_distance(db, compilations, &from_comp, file)?;
+                        let file_rank = u32::from(file != from);
+                        Some(((dist, file_rank), tid))
+                    }
+                    _ => Some(((u32::MAX, 1), tid)),
+                })
+                .collect();
+            if ranked.len() > 1 {
+                ranked.sort_by_key(|(rank, _)| *rank);
+            }
+            in_compilation = ranked.into_iter().map(|(_, tid)| tid).collect();
+            &in_compilation[..]
+        }
+        None => candidates,
+    };
+    let Some(module) = db
+        .module_assignments()
+        .and_then(|assignments| assignments.module_of(db, from))
+    else {
+        return candidates.iter().copied().collect();
+    };
+    filter_module_visible(db, &module, candidates)
+}
+
+/// Filter and rank `candidates` by the workspace module visibility of `module`
+/// (ADR-0387).
+fn filter_module_visible<'db>(
+    db: &'db dyn Db,
+    module: &SmolStr,
+    candidates: &[TypeId<'db>],
+) -> SmallVec<[TypeId<'db>; 1]> {
+    let unrestricted = || candidates.iter().copied().collect();
+    let Some(assignments) = db.module_assignments() else {
+        return unrestricted();
+    };
+    if assignments.dependencies(db).is_empty() {
+        return unrestricted();
+    }
+    let visibility = module_visibility(db, assignments);
+    let Some(visible) = visibility.ranks.get(module) else {
+        return unrestricted();
+    };
+    let mut ranked: SmallVec<[(u32, TypeId<'db>); 1]> = candidates
+        .iter()
+        .filter_map(|&tid| {
+            let declaring_module = match tid.origin(db) {
+                DeclOrigin::Source(file) => assignments.module_of(db, file),
+                _ => None,
+            };
+            let rank = match declaring_module {
+                Some(m) if visibility.ranks.contains_key(&m) => *visible.get(&m)?,
+                _ => u32::MAX,
+            };
+            Some((rank, tid))
+        })
+        .collect();
+    // Stable, so candidates of one rank keep the index's order.
+    ranked.sort_by_key(|(rank, _)| *rank);
+    ranked.into_iter().map(|(_, tid)| tid).collect()
+}
+
+/// Whether `file` is Kotlin source, a script included.
+fn is_kotlin_file(db: &dyn Db, file: FileId) -> bool {
+    db.lookup_file(file).is_some_and(|sf| {
+        matches!(
+            sf.language(db),
+            vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript
+        )
+    })
+}
+
+/// Whether `tid` is the facade class of a Kotlin source file.
+fn is_kotlin_source_facade(db: &dyn Db, tid: TypeId<'_>) -> bool {
+    match tid.origin(db) {
+        DeclOrigin::Source(file) => {
+            is_kotlin_file(db, file) && type_decl(db, tid).is_kotlin_file_facade(db)
+        }
+        _ => false,
+    }
+}
+
+/// Whether a declaration in `declaring` is visible through the compilation
+/// graph from `from`. Unassigned files can see the entire workspace.
+pub fn compilation_sees(db: &dyn Db, from: FileId, declaring: FileId) -> bool {
+    let Some(table) = db.file_compilations() else {
+        return true;
+    };
+    let Some(id) = table.compilation_of(db, from) else {
+        return true;
+    };
+    compilation_id_distance(db, table, &id, declaring).is_some()
+}
+
+/// Compilation distance from `from` to `declaring`'s compilation (ADR-0437):
+/// `Some(0)` within the same compilation, `Some(depth)` along `depends_on`
+/// edges in BFS order within the same module, `Some(u32::MAX)` across modules
+/// (where [`filter_module_visible`] ranks), and `None` when `from` doesn't
+/// see it. Across modules, see [`sees_other_module`]. A file no compilation
+/// owns ranks `Some(u32::MAX - 1)`: after every compilation of the module
+/// that sees it and before another module's declaration, because nothing
+/// says which compilation it is in.
+fn compilation_id_distance(
+    db: &dyn Db,
+    compilations: vlie_salsa::FileCompilations,
+    from: &vlie_salsa::CompilationId,
+    declaring: FileId,
+) -> Option<u32> {
+    let Some(declaring) = compilations.compilation_of(db, declaring) else {
+        return Some(u32::MAX - 1);
+    };
+    if *from == declaring {
+        return Some(0);
+    }
+    let table = compilations.compilations(db);
+    if from.module != declaring.module {
+        return sees_other_module(db, compilations, from, &declaring).then_some(u32::MAX);
+    }
+    own_module_closure(table, from)
+        .into_iter()
+        .find(|(id, _)| **id == declaring)
+        .map(|(_, depth)| depth)
+}
+
+/// The compilations of `from`'s own module that `from` reads, itself at
+/// depth 0 and each other at its BFS depth along `depends_on`, as javac
+/// reads `main` from `test` directly and never through another module.
+fn own_module_closure<'t>(
+    table: &'t std::collections::BTreeMap<vlie_salsa::CompilationId, vlie_salsa::Compilation>,
+    from: &'t vlie_salsa::CompilationId,
+) -> Vec<(&'t vlie_salsa::CompilationId, u32)> {
+    let mut seen: Vec<(&vlie_salsa::CompilationId, u32)> = Vec::new();
+    let mut queue = std::collections::VecDeque::from([(from, 0)]);
+    while let Some((next, depth)) = queue.pop_front() {
+        if seen.iter().any(|(id, _)| *id == next) {
+            continue;
+        }
+        seen.push((next, depth));
+        if let Some(compilation) = table.get(next) {
+            for dep in compilation
+                .depends_on
+                .iter()
+                .chain(&compilation.kmp_depends_on)
+                .chain(&compilation.friend_compilations)
+                .filter(|d| d.module == from.module)
+            {
+                queue.push_back((dep, depth + 1));
+            }
+        }
+    }
+    seen
+}
+
+/// Whether `from` sees `declaring`, a compilation of another module.
+///
+/// Where the project model states both modules' edges, `from` sees it only
+/// through a classpath edge of its own or of a compilation of its module it
+/// reads, so `main` never sees a module only `test` reads. An edge to one
+/// of the other module's non-test compilations reads all of them, and an
+/// edge to a test compilation, as a test jar is, every test compilation,
+/// because the compilations of one kind share an output, as an extra
+/// `compile` execution writes into `target/classes`. An edge to a
+/// compilation the table doesn't hold reads the whole module. A module whose edges are unknown, which a
+/// convention-detected or unsynced module is, sees and is seen by every
+/// module, as [`filter_module_visible`] ranks it. Only direct edges count,
+/// as that ranking reads only a module's own dependencies.
+fn sees_other_module(
+    db: &dyn Db,
+    compilations: vlie_salsa::FileCompilations,
+    from: &vlie_salsa::CompilationId,
+    declaring: &vlie_salsa::CompilationId,
+) -> bool {
+    let table = compilations.compilations(db);
+    let stated = |module: &SmolStr| {
+        db.module_assignments()
+            .is_some_and(|assignments| assignments.dependencies(db).contains_key(module))
+    };
+    if !table.contains_key(from) || !stated(&from.module) || !stated(&declaring.module) {
+        return true;
+    }
+    let tests = compilations.tests(db);
+    own_module_closure(table, from)
+        .into_iter()
+        .filter_map(|(id, _)| table.get(id))
+        .flat_map(|compilation| &compilation.depends_on)
+        .filter(|edge| edge.module == declaring.module)
+        .any(|edge| {
+            edge == declaring
+                || !table.contains_key(edge)
+                || tests.contains(edge) == tests.contains(declaring)
+        })
+}
+
+/// Why javac can't read the class file of `tid` in the compilation of the
+/// file `from`, so a use reports `cant.access`, at the file's source level
+/// and with its compiling JDK's javac (see
+/// [`vlie_stubs::ClassStub::rejected_at`]). `None` for a class it reads.
+/// The class file is the copy `from`'s compilation reads (ADR-0571).
+pub fn class_file_unreadable(db: &dyn Db, tid: TypeId<'_>, from: FileId) -> Option<SmolStr> {
+    type_decl_from(db, from, tid).rejected_at(db, &vlie_salsa::resolve_target_versions(db, from))
+}
+
+/// Whether javac takes the class file type `tid`, used from the file `from`,
+/// as internal proprietary API (`sun.proprietary`), as
+/// `ClassFinder.getSupplementaryFlags` decides. A compilation without the
+/// module system, at a source level below 9 with no `--release`, reads the
+/// runtime image, and a class of it is proprietary when the compiler's
+/// `ct.properties` marks its package so, as `sun.security.jca`; otherwise a
+/// JDK class is when its package is one the `jdk.unsupported` module
+/// exports, as `sun.misc`. The archive is the one holding the copy `from`'s
+/// compilation reads (ADR-0571). A compilation with a `--system`, which
+/// reads another JDK's runtime image, a build toolchain's included, marks no
+/// class so, because javac's `JRTIndex` covers only its own image
+/// (`ClassFinder.getSupplementaryFlags` asks `isInJRT`).
+pub fn is_internal_proprietary(db: &dyn Db, tid: TypeId<'_>, from: FileId) -> bool {
+    if vlie_salsa::javac_options_of(db, from).system.is_some() {
+        return false;
+    }
+    let Some(copy) = class_copy_from(db, from, tid) else {
+        return false;
+    };
+    let jar_index = copy.jar_index;
+    let package = tid.fqn(db).package;
+    let from_image = db
+        .classpath()
+        .and_then(|classpath| {
+            classpath
+                .jars(db)
+                .get(jar_index as usize)
+                .map(|entry| entry.path.file_name().is_some_and(|n| n == "modules"))
+        })
+        .unwrap_or(false);
+    let without_modules =
+        vlie_salsa::resolve_target_versions(db, from).java < vlie_common::JavaVersion(9);
+    if from_image && without_modules {
+        return vlie_stubs::jdk_proprietary_packages(db).contains(package.as_str());
+    }
+    vlie_stubs::jdk_module_descriptors_for_file(db, from)
+        .iter()
+        .find(|d| d.name == "jdk.unsupported")
+        .is_some_and(|d| {
+            d.exports
+                .iter()
+                .any(|e| e.targets.is_empty() && e.package.as_str() == package.as_str())
+        })
+}
+
+/// The workspace type index as one file sees it (ADR-0387): every lookup
+/// returns only the declarations the file's module can see, best first.
+pub struct ScopedTypeIndex<'db> {
+    db: &'db dyn Db,
+    from: FileId,
+    index: Arc<TypeIndex<'db>>,
+}
+
+impl<'db> ScopedTypeIndex<'db> {
+    /// The index as seen from `from`.
+    pub fn new(db: &'db dyn Db, from: FileId) -> Self {
+        Self {
+            db,
+            from,
+            index: workspace_type_index(db),
+        }
+    }
+
+    /// The file this view serves.
+    pub fn from(&self) -> FileId {
+        self.from
+    }
+
+    /// The declarations of `package.name` the file sees, best first: the
+    /// platform class alone where the file's compilation reads the best one
+    /// from another compilation's output (see [`crate::canonical_in_view`]).
+    pub fn lookup(&self, package: &str, name: &str) -> SmallVec<[TypeId<'db>; 1]> {
+        let visible = visible_types(self.db, self.from, self.index.lookup(package, name));
+        if let Some(&first) = visible.first() {
+            let view = ClassViewKey::of_file(self.db, self.from);
+            let canonical = crate::canonical_in_view(self.db, view, first);
+            if canonical != first {
+                return SmallVec::from_buf([canonical]);
+            }
+        }
+        visible
+    }
+
+    /// Top-level types in the file's source and classpath view, with the
+    /// same precedence and release selection as a single type lookup.
+    pub fn types_in_package(&self, package: &str) -> Vec<(SmolStr, TypeId<'db>)> {
+        let mut names: Vec<SmolStr> = self
+            .index
+            .types_in_package(package)
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect();
+        if let Some(cp) = self.db.classpath() {
+            let index = vlie_stubs::classpath_class_index(self.db, cp);
+            names.extend(
+                index
+                    .classes_in_package(package)
+                    .into_iter()
+                    .filter(|simple| {
+                        !simple.contains('$') && !matches!(*simple, "package-info" | "module-info")
+                    })
+                    .map(SmolStr::new),
+            );
+        }
+        names.sort_unstable();
+        names.dedup();
+        names
+            .into_iter()
+            .filter_map(|name| {
+                let best = resolve_type_id_from(self.db, self.from, package, &name)?;
+                Some((name, best))
+            })
+            .collect()
+    }
+}
+
+/// Resolve `(package, simple_name)` as a file in `from` sees it: the workspace
+/// source declaration its module can see (see [`visible_types`]), then the
+/// classpath — except that a platform class takes precedence over a
+/// declaration the file's compilation reads from another compilation's
+/// output ([`crate::canonical_in_view`]).
+pub fn resolve_type_id_from<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    package: &str,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    ScopedTypeIndex::new(db, from)
+        .lookup(package, name)
+        .first()
+        .copied()
+        .or_else(|| classpath_type_id_from(db, from, package, name))
+}
+
+/// Resolve `(package, simple_name)` as seen through `view`: workspace source
+/// declarations visible to `view`'s compilation and module first, then the
+/// classpath copy `view` reads (BUG-1012). For [`ClassViewKey::POOL`] this
+/// matches [`resolve_type_id`].
+pub fn resolve_type_id_in_view<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    package: &str,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    let Some(comp) = view.compilation(db) else {
+        return resolve_type_id(db, package, name);
+    };
+    let index = workspace_type_index(db);
+    let candidates = index.lookup(package, name);
+    if !candidates.is_empty() {
+        let in_compilation: SmallVec<[TypeId<'db>; 1]>;
+        let filtered = match db.file_compilations() {
+            Some(compilations) => {
+                let mut ranked: SmallVec<[(u32, TypeId<'db>); 1]> = candidates
+                    .iter()
+                    .copied()
+                    .filter_map(|tid| match tid.origin(db) {
+                        DeclOrigin::Source(file) => {
+                            let dist = compilation_id_distance(db, compilations, comp, file)?;
+                            Some((dist, tid))
+                        }
+                        _ => Some((u32::MAX, tid)),
+                    })
+                    .collect();
+                if ranked.len() > 1 {
+                    ranked.sort_by_key(|(rank, _)| *rank);
+                }
+                in_compilation = ranked.into_iter().map(|(_, tid)| tid).collect();
+                &in_compilation[..]
+            }
+            None => candidates,
+        };
+        if let Some(&tid) = filter_module_visible(db, &comp.module, filtered).first() {
+            return Some(crate::canonical_in_view(db, view, tid));
+        }
+    }
+    classpath_type_id_in(db, view, package, name)
+}
+
+/// [`classpath_type_id`] as `view` reads it: the class's one identity when
+/// the view reads a copy of it (ADR-0571), and `None` when every archive
+/// holding it is one the view hides. A compilation at `--release N` reads
+/// its platform from `ct.sym` at `N`, so that archive alone decides which JDK
+/// classes, members and supertypes the view has.
+fn classpath_type_id_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    package: &str,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    let tid = classpath_type_id(db, package, name)?;
+    class_copy_in(db, view, tid)?;
+    Some(tid)
+}
+
+/// Whether a Java import declaration in `from_package` can bring in `tid`, a
+/// top-level type or a member type: an on-demand import brings in only the
+/// accessible ones (JLS 7.5.2, 7.5.4). An import is no part of a class body,
+/// so a protected or package-private type is accessible only from its own
+/// package, and a private one never (JLS 6.6.1, 6.6.2).
+pub fn is_importable_from(db: &dyn Db, tid: TypeId<'_>, from_package: &str) -> bool {
+    is_importable_from_in(db, ClassViewKey::POOL, tid, from_package)
+}
+
+/// [`is_importable_from`] reading `tid`'s visibility from the copy `view`
+/// selects (ADR-0571).
+pub fn is_importable_from_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+    from_package: &str,
+) -> bool {
+    match type_decl_in(db, view, tid).visibility(db) {
+        crate::Visibility::Public => true,
+        crate::Visibility::Internal => match tid.origin(db) {
+            DeclOrigin::Source(owner) => match (
+                view.compilation(db),
+                db.file_compilations()
+                    .and_then(|t| t.compilation_of(db, owner)),
+            ) {
+                (Some(from), Some(to)) => vlie_salsa::can_read_internal_from(db, from, &to),
+                _ => true,
+            },
+            DeclOrigin::Bytecode => is_friend_archive(db, view, tid),
+            _ => true,
+        },
+        crate::Visibility::Protected | crate::Visibility::PackagePrivate => {
+            tid.fqn(db).package.as_str() == from_package
+        }
+        crate::Visibility::Private => false,
+    }
+}
+
+/// [`classpath_type_id`] as a file in `from` sees it: the class's one
+/// identity when the file's compilation reads a copy of it (ADR-0571), and
+/// `None` when it reads none, because every archive holding it is one the
+/// compilation hides. A JDK class the file's own Java release doesn't have,
+/// by `ct.sym` at that release, is absent too (ADR-0405).
+pub fn classpath_type_id_from<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    package: &str,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    let tid = classpath_type_id(db, package, name)?;
+    let Some(classpath) = db.classpath() else {
+        return Some(tid);
+    };
+    let copy = class_copy_from(db, from, tid)?;
+    let Some(entry) = classpath.jars(db).get(copy.jar_index as usize) else {
+        return Some(tid);
+    };
+    let versions = vlie_salsa::resolve_target_versions(db, from);
+    if !versions.java_release {
+        return Some(tid);
+    }
+    let release = u16::from(versions.java.0);
+    let served = entry
+        .release
+        .unwrap_or(vlie_common::JavaVersion::LATEST.0 as u16);
+    if release >= served {
+        return Some(tid);
+    }
+    let fqn = if package.is_empty() {
+        name.to_string()
+    } else {
+        format!("{package}.{name}")
+    };
+    match vlie_stubs::jdk_has_class_at(entry, classpath.jars(db), release, &fqn) {
+        Some(false) => None,
+        _ => Some(tid),
+    }
+}
+
+/// One copy of a library class: the classpath position of the archive that
+/// holds it and the class file's path there (ADR-0571).
+pub type ClassCopy = vlie_stubs::ClassLocation;
+
+/// The archive search order for a compilation or a shared supertype walk
+/// (REQ-7912). A shared walk restricts only the archives in its selection.
+///
+/// javac's `ClassFinder` searches the platform classes, then the class
+/// path in order, and takes the first copy. A compilation therefore reads
+/// its own platform's copy first and never another compilation's platform,
+/// then the archives its classpath lists, in that order, and no other
+/// archive, as `main` reads no `test`-scoped jar (ADR-0437) and no archive
+/// only another module's build brings (ADR-0702). A compilation whose project
+/// model records no classpath has no list to follow, and reads every other
+/// archive of the pool next, in the pool's order.
+#[derive(Default, Debug, PartialEq, Eq, Hash)]
+pub struct ClassView {
+    /// One slot per pool archive. Explicit ranks precede unlisted archives,
+    /// which keep pool order. Hidden archives never participate in a lookup.
+    ranks: Box<[u32]>,
+}
+
+impl ClassView {
+    /// The highest visible rank puts pool-order ties after every explicit
+    /// choice. A lower value would leave fewer ranks for long classpaths.
+    const UNRANKED: u32 = u32::MAX - 1;
+    /// Reserve the last slot so exclusion cannot collide with a visible
+    /// rank. This costs one rank and avoids a separate visibility bitmap.
+    const HIDDEN: u32 = u32::MAX;
+
+    /// The copy this view reads among `copies`, given in the pool's order,
+    /// or `None` when it hides every one.
+    pub fn pick<'a>(&self, copies: impl Iterator<Item = &'a ClassCopy>) -> Option<&'a ClassCopy> {
+        copies
+            .filter(|copy| !self.hides(copy.jar_index))
+            .min_by_key(|copy| (self.search_rank(copy.jar_index), copy.jar_index))
+    }
+
+    /// Whether this view never reads the archive at `jar_index`.
+    pub fn hides(&self, jar_index: u32) -> bool {
+        self.search_rank(jar_index) == Self::HIDDEN
+    }
+
+    /// Where this view searches the archive at `jar_index`: its rank when
+    /// it reads it before the unlisted ones, and after every ranked archive
+    /// otherwise, the unlisted ones among themselves in the pool's order.
+    fn search_rank(&self, jar_index: u32) -> u32 {
+        self.ranks
+            .get(jar_index as usize)
+            .copied()
+            .unwrap_or(Self::UNRANKED)
+    }
+}
+
+/// The classpath positions of the archives `key` reads, in the order it
+/// searches them, as [`ClassView::pick`] ranks copies: the archives its
+/// `--patch-module` names, its platform, then
+/// its classpath's order, then the rest of the pool in the pool's order,
+/// leaving out the archives it hides. The pool's order for
+/// [`ClassViewKey::POOL`].
+pub fn archives_in(db: &dyn Db, key: ClassViewKey<'_>) -> Vec<u32> {
+    let Some(classpath) = db.classpath() else {
+        return Vec::new();
+    };
+    let count = classpath.jars(db).len() as u32;
+    let mut order: Vec<u32> = (0..count).collect();
+    if let Some(view) = class_view(db, key) {
+        order.retain(|index| !view.hides(*index));
+        order.sort_by_key(|&index| (view.search_rank(index), index));
+    }
+    order
+}
+
+/// The copy of the class with binary name `binary_name`, `p.Outer$Inner`,
+/// that `key` reads, or `None` when no archive it reads holds one.
+pub fn class_copy_named(
+    db: &dyn Db,
+    key: ClassViewKey<'_>,
+    binary_name: &str,
+) -> Option<ClassCopy> {
+    let classpath = db.classpath()?;
+    let index = vlie_stubs::classpath_class_index(db, classpath);
+    match class_view(db, key) {
+        Some(view) => view.pick(index.copies(binary_name)).cloned(),
+        None => index.location(binary_name).cloned(),
+    }
+}
+
+/// Every compilation's [`ClassView`], memoized per revision of the two inputs
+/// it reads.
+#[derive(Default, PartialEq, Eq, salsa::SalsaValue)]
+pub struct ClassViews {
+    // SAFETY: `CompilationId` holds only `SmolStr`s, foreign `'static`
+    // types that own their bytes, so a key from an older revision stays
+    // valid in a newer one, as for `ModuleVisibility::ranks`.
+    #[salsa_value(unsafe(prove_safe_to_retain_manually))]
+    by_compilation: FxHashMap<vlie_salsa::CompilationId, Arc<ClassView>>,
+}
+
+/// Every compilation's class view (ADR-0571).
+#[salsa::tracked(returns(clone))]
+pub fn class_views(
+    db: &dyn Db,
+    compilations: vlie_salsa::FileCompilations,
+    classpath: vlie_salsa::ClasspathInput,
+) -> Arc<ClassViews> {
+    // ct.sym and multi-release dependencies can share a path across views.
+    let index: FxHashMap<(&std::path::Path, Option<u16>), u32> = classpath
+        .jars(db)
+        .iter()
+        .enumerate()
+        .map(|(i, jar)| ((jar.path.as_path(), jar.release), i as u32))
+        .collect();
+    let platform_of = |compilation: &vlie_salsa::Compilation| {
+        let platform = compilation.platform.as_ref()?;
+        index
+            .get(&(platform.path.as_path(), platform.release))
+            .copied()
+    };
+    let table = compilations.compilations(db);
+    let releases = compilations.jar_releases(db);
+    let positions = |id: &vlie_salsa::CompilationId, archives: &[std::path::PathBuf]| -> Vec<u32> {
+        let release = releases.get(id).copied();
+        archives
+            .iter()
+            .filter_map(|path| {
+                index
+                    .get(&(path.as_path(), release))
+                    .or_else(|| index.get(&(path.as_path(), None)))
+                    .copied()
+            })
+            .collect()
+    };
+    let pool_len = classpath.jars(db).len();
+    // Every platform some compilation compiles against: a compilation reads
+    // its own alone, as javac reads one JDK's classes (REQ-9985).
+    let platforms: FxHashSet<u32> = table.values().filter_map(platform_of).collect();
+    // Every archive some compilation's `--patch-module` names, which javac
+    // reads before the platform for that compilation alone (ADR-0645).
+    let patch_positions = |id: &vlie_salsa::CompilationId,
+                           compilation: &vlie_salsa::Compilation| {
+        compilation
+            .patches
+            .iter()
+            .filter_map(|patch| {
+                let release = releases.get(id).copied();
+                index
+                    .get(&(patch.path.as_path(), release))
+                    .or_else(|| index.get(&(patch.path.as_path(), None)))
+                    .copied()
+            })
+            .collect::<Vec<_>>()
+    };
+    let patches: FxHashSet<u32> = table
+        .iter()
+        .flat_map(|(id, compilation)| patch_positions(id, compilation))
+        .collect();
+    let mut shared: FxHashSet<Arc<ClassView>> = FxHashSet::default();
+    let by_compilation = table
+        .iter()
+        .map(|(id, compilation)| {
+            let platform = platform_of(compilation);
+            let mut ranks = vec![ClassView::UNRANKED; pool_len].into_boxed_slice();
+            let mut next = 0;
+            let own_patches = patch_positions(id, compilation);
+            for &patch in &own_patches {
+                ranks[patch as usize] = next;
+                next += 1;
+            }
+            for &patch in &patches {
+                if ranks[patch as usize] == ClassView::UNRANKED {
+                    ranks[patch as usize] = ClassView::HIDDEN;
+                }
+            }
+            if let Some(own) = platform {
+                for &index in &platforms {
+                    let slot = &mut ranks[index as usize];
+                    if index != own {
+                        *slot = ClassView::HIDDEN;
+                    } else if *slot == ClassView::UNRANKED {
+                        *slot = next;
+                        next += 1;
+                    }
+                }
+            }
+            if let Some(archives) = compilation.archives.as_deref() {
+                for archive in positions(id, archives) {
+                    let slot = &mut ranks[archive as usize];
+                    if *slot == ClassView::UNRANKED {
+                        *slot = next;
+                        next += 1;
+                    }
+                }
+                // A recorded classpath hides unlisted libraries. A build
+                // without an explicit platform still reads the default JDK.
+                for (i, slot) in ranks.iter_mut().enumerate() {
+                    if *slot == ClassView::UNRANKED && !platforms.contains(&(i as u32)) {
+                        *slot = ClassView::HIDDEN;
+                    }
+                }
+            }
+            if !compilation.target_platform.uses_jvm() {
+                for (rank, jar) in ranks.iter_mut().zip(classpath.jars(db).iter()) {
+                    if jar.jdk_platform {
+                        *rank = ClassView::HIDDEN;
+                    }
+                }
+            }
+            let view = ClassView { ranks };
+            let view = shared.get(&view).cloned().unwrap_or_else(|| {
+                let view = Arc::new(view);
+                shared.insert(Arc::clone(&view));
+                view
+            });
+            (id.clone(), view)
+        })
+        .collect();
+    Arc::new(ClassViews { by_compilation })
+}
+
+/// A compilation, interned so its view can be a query of its own.
+#[salsa::interned(debug)]
+struct CompilationKey {
+    #[returns(ref)]
+    id: vlie_salsa::CompilationId,
+}
+
+/// One compilation's class view, a query of its own so that a change to
+/// another compilation's classpath backdates here and re-runs no analysis
+/// of this compilation's files.
+#[salsa::tracked(returns(clone))]
+fn compilation_class_view<'db>(
+    db: &'db dyn Db,
+    compilations: vlie_salsa::FileCompilations,
+    classpath: vlie_salsa::ClasspathInput,
+    key: CompilationKey<'db>,
+) -> Option<Arc<ClassView>> {
+    class_views(db, compilations, classpath)
+        .by_compilation
+        .get(key.id(db))
+        .cloned()
+}
+
+/// Which view of a Kotlin source file a read takes (ADR-0679).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
+pub enum SourceView {
+    /// Each source file as its own language declares it, as Kotlin reads
+    /// Kotlin.
+    Declared,
+    /// A Kotlin file as the Kotlin compiler's class files show it, as Java
+    /// reads it (ADR-0417).
+    Jvm,
+}
+
+/// The library copies a read can distinguish. A shared walk carries no
+/// compilation, so unrelated entries on a reader's classpath cannot affect it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
+enum LibraryView<'db> {
+    Pool,
+    Copies(ArchiveSelection<'db>),
+    Compilation(CompilationKey<'db>),
+}
+
+/// The library copies and Kotlin source declarations a read takes.
+///
+/// An analysis carries the key of the file it analyzes into every read of a
+/// class's shape, its kind, type parameters, supertypes and members, and a
+/// memoized query that reads one takes the key as an argument, so it
+/// depends on that reader's view alone.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
+pub struct ClassViewKey<'db> {
+    library: LibraryView<'db>,
+    source: SourceView,
+}
+
+impl<'db> ClassViewKey<'db> {
+    /// The pool's first copy of every class, with each source file as its
+    /// language declares it.
+    pub const POOL: Self = ClassViewKey {
+        library: LibraryView::Pool,
+        source: SourceView::Declared,
+    };
+
+    /// The key of the compilation `id`, with each source file as its
+    /// language declares it.
+    pub fn of_compilation(db: &'db dyn Db, id: vlie_salsa::CompilationId) -> Self {
+        ClassViewKey {
+            library: LibraryView::Compilation(CompilationKey::new(db, id)),
+            source: SourceView::Declared,
+        }
+    }
+
+    /// The key a read from `from` takes: its compilation's, else its
+    /// module's `main` where that stands for it, else the pool's (see
+    /// `compilation_of_file`, which [`visible_types`] shares), and the JVM
+    /// view of Kotlin source when `from` is a Java file.
+    pub fn of_file(db: &'db dyn Db, from: FileId) -> Self {
+        let compilation =
+            crate::canonical::compilation_of_file(db, from).map(|id| CompilationKey::new(db, id));
+        let source = match db.lookup_file(from).map(|file| file.language(db)) {
+            Some(vlie_salsa::Language::Java) => SourceView::Jvm,
+            _ => SourceView::Declared,
+        };
+        ClassViewKey {
+            library: compilation.map_or(LibraryView::Pool, LibraryView::Compilation),
+            source,
+        }
+    }
+
+    /// The reader's compilation, or `None` for pooled and copy-only walks.
+    pub fn compilation(self, db: &'db dyn Db) -> Option<&'db vlie_salsa::CompilationId> {
+        match self.library {
+            LibraryView::Compilation(key) => Some(key.id(db)),
+            LibraryView::Pool | LibraryView::Copies(_) => None,
+        }
+    }
+
+    /// The build target whose platform types and mappings this view uses.
+    pub fn target_platform(self, db: &'db dyn Db) -> vlie_common::TargetPlatform {
+        db.file_compilations()
+            .and_then(|table| {
+                table
+                    .compilations(db)
+                    .get(self.compilation(db)?)
+                    .map(|c| c.target_platform)
+            })
+            .unwrap_or_default()
+    }
+
+    /// The view of Kotlin source this key reads.
+    pub fn source_view(self) -> SourceView {
+        self.source
+    }
+
+    /// Read the pool's first library copies and keep the Kotlin source view.
+    pub fn pooled(self) -> Self {
+        Self {
+            library: LibraryView::Pool,
+            ..self
+        }
+    }
+
+    /// Keep only the library choices the walk observes, preserving the
+    /// caller's Kotlin source view.
+    pub fn for_walk(self, db: &'db dyn Db, dependence: ViewDependence<'db>) -> Self {
+        // A projected archive key has no compilation for resolving source
+        // supertypes through a platform that shadows their declarations.
+        if self.compilation(db).is_some() && crate::has_platform_shadowed_sources(db) {
+            return self;
+        }
+        match (dependence, self.library) {
+            (ViewDependence::None, _) => self.pooled(),
+            (ViewDependence::Copies(scope), LibraryView::Compilation(key)) => Self {
+                library: archive_selection(db, key, scope)
+                    .map_or(LibraryView::Pool, LibraryView::Copies),
+                ..self
+            },
+            (ViewDependence::Copies(_) | ViewDependence::Compilation, _) => self,
+        }
+    }
+
+    /// This key with each source file as its language declares it, and the
+    /// same library copies: the view a member [`declared_member`] maps is
+    /// read in.
+    pub fn declared(self) -> Self {
+        Self {
+            source: SourceView::Declared,
+            ..self
+        }
+    }
+}
+
+/// The item tree holding `file`'s declarations in the view `key` reads
+/// (ADR-0417, ADR-0679): the file's own tree in the declared view, and a
+/// Kotlin file's JVM projection in the JVM view. Every reader of a source
+/// origin's declarations reads them through it.
+pub fn declarations_in<'db>(
+    db: &'db dyn Db,
+    key: ClassViewKey<'db>,
+    file: vlie_salsa::SourceFile,
+) -> &'db Arc<crate::ItemTree> {
+    match key.source {
+        SourceView::Jvm if is_kotlin_source(db, file) => {
+            &crate::jvm_projection::jvm_projection(db, file).tree
+        }
+        _ => crate::extensions::source_declarations(db, file),
+    }
+}
+
+/// Where the declaration at `member_index` of the class at `loc` sits in
+/// `file`'s own item tree, when `key` read it there: a projected member's
+/// Kotlin declaration in the JVM view, as a function body is lowered from
+/// it, and the same place in any other (ADR-0679). A top-level Kotlin
+/// function is `(its item, 0)`, as [`source_method_type_param_owner`] names
+/// one.
+pub fn declared_member_loc(
+    db: &dyn Db,
+    key: ClassViewKey<'_>,
+    file: vlie_salsa::SourceFile,
+    loc: &ItemLoc,
+    member_index: u32,
+) -> (ItemLoc, u32) {
+    if key.source != SourceView::Jvm || !is_kotlin_source(db, file) {
+        return (loc.clone(), member_index);
+    }
+    let kotlin = crate::jvm_projection::jvm_projection(db, file).kotlin_decl(loc, member_index);
+    (kotlin.loc, kotlin.member_index.unwrap_or(0))
+}
+
+/// The declaration a member one view reads stands for, in the declared
+/// view (ADR-0679).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum DeclaredMember<'db> {
+    /// The member at `index` of `owner`, as `owner`'s language declares it.
+    /// A Kotlin file facade's member index is its top-level item's.
+    Member {
+        /// The class declaring it, or the file facade of a top-level
+        /// function or property.
+        owner: TypeId<'db>,
+        /// Its index among the declared view's members of `owner`.
+        index: u32,
+    },
+    /// The class a field kotlinc adds holds: an object's `INSTANCE` field
+    /// stands for the object, and a companion's field on its outer class
+    /// for the companion.
+    Type(TypeId<'db>),
+}
+
+/// The declaration in the declared view that the member at `member_index`
+/// of `owner`, as `key` reads it, comes from (ADR-0679). It is the member
+/// itself unless `key` reads a Kotlin class through its JVM projection:
+/// there a getter stands for its property, a setter, a static copy or an
+/// overload for the Kotlin member kotlinc made it from, a facade member for
+/// its top-level item, and an `INSTANCE` or companion field for its class.
+///
+/// A member index belongs to the view that produced it, so every reader
+/// that compares or shows members across views, as the editor features do
+/// with what a Java file resolved, maps them through this one function.
+pub fn declared_member<'db>(
+    db: &'db dyn Db,
+    key: ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> DeclaredMember<'db> {
+    let same = DeclaredMember::Member {
+        owner,
+        index: member_index,
+    };
+    if key.source != SourceView::Jvm {
+        return same;
+    }
+    let Some(file) = kotlin_source_file(db, owner) else {
+        return same;
+    };
+    let projection = crate::jvm_projection::jvm_projection(db, file);
+    let Some(loc) = locate_class_path(&projection.tree, &owner.fqn(db).class_path) else {
+        return same;
+    };
+    let kotlin = projection.kotlin_decl(&loc, member_index);
+    let tree = item_tree(db, file);
+    let file_id = file.file_id(db);
+    let class_at = |at: &ItemLoc| {
+        if *at == loc {
+            owner
+        } else {
+            TypeId::new(
+                db,
+                DeclOrigin::Source(file_id),
+                crate::compute_fqn(file_id, tree, at),
+            )
+        }
+    };
+    let Some(index) = kotlin.member_index else {
+        // A facade's member comes from a top-level function or property,
+        // which the declared view counts as the facade's member at its
+        // item's index; an `INSTANCE` field from its object.
+        return match tree.items.get(kotlin.loc.top_level as usize) {
+            Some(Item::Function(_) | Item::Property(_)) if kotlin.loc.nesting.is_empty() => {
+                DeclaredMember::Member {
+                    owner,
+                    index: kotlin.loc.top_level,
+                }
+            }
+            _ => DeclaredMember::Type(class_at(&kotlin.loc)),
+        };
+    };
+    let member =
+        crate::navigate_class_item(tree, &kotlin.loc).and_then(|c| c.members.get(index as usize));
+    match member {
+        // The field a companion object puts on its outer class.
+        Some(crate::MemberItem::Nested(_)) => {
+            DeclaredMember::Type(class_at(&kotlin.loc.clone().nested(index)))
+        }
+        _ => DeclaredMember::Member {
+            owner: class_at(&kotlin.loc),
+            index,
+        },
+    }
+}
+
+fn is_kotlin_source(db: &dyn Db, file: vlie_salsa::SourceFile) -> bool {
+    matches!(
+        file.language(db),
+        vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript
+    )
+}
+
+/// The Kotlin source file declaring `tid`, when one does.
+fn kotlin_source_file(db: &dyn Db, tid: TypeId<'_>) -> Option<vlie_salsa::SourceFile> {
+    let DeclOrigin::Source(file) = tid.origin(db) else {
+        return None;
+    };
+    db.lookup_file(file).filter(|sf| is_kotlin_source(db, *sf))
+}
+
+/// The declaration of `tid`, a class Kotlin source declares, as Java reads
+/// it: a class of its file's JVM projection (ADR-0417).
+#[salsa::tracked(returns(clone))]
+fn jvm_type_decl<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Arc<TypeDecl> {
+    let Some(source_file) = kotlin_source_file(db, tid) else {
+        return type_decl(db, tid);
+    };
+    let tree = &crate::jvm_projection::jvm_projection(db, source_file).tree;
+    match locate_class_path(tree, &tid.fqn(db).class_path) {
+        Some(loc) => Arc::new(TypeDecl::projected(
+            crate::queries::file_header(db, source_file),
+            tree,
+            loc,
+        )),
+        None => Arc::new(TypeDecl::error(0)),
+    }
+}
+
+/// The class view `key` reads through, or `None` for the pool's first copy
+/// of every class.
+pub fn class_view(db: &dyn Db, key: ClassViewKey<'_>) -> Option<Arc<ClassView>> {
+    match key.library {
+        LibraryView::Pool => None,
+        LibraryView::Copies(selection) => Some(selection_class_view(db, selection)),
+        LibraryView::Compilation(key) => {
+            compilation_class_view(db, db.file_compilations()?, db.classpath()?, key)
+        }
+    }
+}
+
+/// Whether a read of `tid`'s own declaration can differ between class
+/// views: it is a library class two or more archives hold, or a bytecode
+/// class whose supertypes/bounds/permitted subclasses name a type that also
+/// has a workspace source declaration (so modules that see that source
+/// resolve it to `DeclOrigin::Source` while unrelated modules resolve it to
+/// `DeclOrigin::Bytecode`), or a source declaration whose hierarchy or
+/// bounds can name a platform class ([`crate::canonical_in_view`]). A memoized
+/// read of it takes [`ClassViewKey::POOL`] and is shared by every
+/// compilation.
+pub fn copies_differ(db: &dyn Db, tid: TypeId<'_>) -> bool {
+    class_copies(db, tid).len() > 1
+        || bytecode_refs_shadowed_by_workspace(db, tid)
+        || (crate::has_platform_shadowed_sources(db)
+            && crate::source_refs_shadowed_by_platform(db, tid))
+}
+
+/// Whether `tid` is a bytecode class in a multi-compilation workspace whose
+/// supertypes, bounds, or permitted subclasses reference a type name that also
+/// exists in `workspace_type_index(db)`.
+#[salsa::tracked(returns(copy))]
+fn bytecode_refs_shadowed_by_workspace<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
+    if tid.origin(db) != DeclOrigin::Bytecode || db.file_compilations().is_none() {
+        return false;
+    }
+    let index = workspace_type_index(db);
+    type_decl(db, tid).references_workspace_type(&index)
+        || class_copies(db, tid)
+            .iter()
+            .skip(1)
+            .any(|copy| class_copy_decl_of(db, tid, copy).references_workspace_type(&index))
+}
+
+/// A set of classpath positions, in ascending order, interned so a memoized
+/// read can take it as an argument.
+#[salsa::interned(debug)]
+pub struct ArchiveSet {
+    #[returns(ref)]
+    archives: Box<[u32]>,
+}
+
+/// Which parts of the class view determine whether two readers can share
+/// a supertype walk (REQ-7912).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
+pub enum ViewDependence<'db> {
+    /// Nothing: every view walks the same supertypes, so one walk under
+    /// [`ClassViewKey::pooled`] serves them all.
+    None,
+    /// The copy a view reads of each library class whose archives hold
+    /// copies with different supertypes, from among the archives of the
+    /// set: two views that search those archives in the same order and hide
+    /// the same ones of them walk the same supertypes.
+    Copies(ArchiveSet<'db>),
+    /// The compilation itself: a class-file supertype names a type a
+    /// workspace source declares too, which each compilation resolves by the
+    /// modules it reads.
+    Compilation,
+}
+
+impl<'db> ViewDependence<'db> {
+    /// What a walk that reads both what `self` and what `other` depend on
+    /// depends on.
+    pub fn join(self, db: &'db dyn Db, other: Self) -> Self {
+        match (self, other) {
+            (Self::Compilation, _) | (_, Self::Compilation) => Self::Compilation,
+            (Self::None, dependence) | (dependence, Self::None) => dependence,
+            (Self::Copies(a), Self::Copies(b)) if a == b => self,
+            (Self::Copies(a), Self::Copies(b)) => {
+                let mut union: Vec<u32> = a
+                    .archives(db)
+                    .iter()
+                    .chain(b.archives(db))
+                    .copied()
+                    .collect();
+                union.sort_unstable();
+                union.dedup();
+                Self::Copies(ArchiveSet::new(db, union.into_boxed_slice()))
+            }
+        }
+    }
+}
+
+/// Whether class-file selection or workspace visibility can change this
+/// declaration's hierarchy. Member-only differences do not affect a walk.
+#[salsa::tracked(returns(copy))]
+pub fn hierarchy_copies_differ<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
+    if bytecode_refs_shadowed_by_workspace(db, tid) {
+        return true;
+    }
+    let copies = class_copies(db, tid);
+    if copies.len() < 2 {
+        return false;
+    }
+    let first = type_decl(db, tid);
+    copies
+        .iter()
+        .skip(1)
+        .any(|copy| !first.same_supertype_walk(db, &class_copy_decl_of(db, tid, copy)))
+}
+
+/// The part of a view needed for this declaration, before visiting ancestors.
+pub fn own_view_dependence<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> ViewDependence<'db> {
+    if !hierarchy_copies_differ(db, tid) {
+        return ViewDependence::None;
+    }
+    if bytecode_refs_shadowed_by_workspace(db, tid) {
+        return ViewDependence::Compilation;
+    }
+    let copies = class_copies(db, tid);
+    let mut archives: Vec<u32> = copies.iter().map(|copy| copy.jar_index).collect();
+    archives.sort_unstable();
+    archives.dedup();
+    ViewDependence::Copies(ArchiveSet::new(db, archives.into_boxed_slice()))
+}
+
+/// The supertypes the copies of the library class `tid` after the pool's
+/// first name, which a view reading one of them walks on to; empty for a
+/// class one archive holds.
+pub fn later_copy_supertypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
+    let copies = class_copies(db, tid);
+    let mut supertypes: Vec<TypeId<'db>> = Vec::new();
+    for copy in copies.iter().skip(1) {
+        let decl = class_copy_decl_of(db, tid, copy);
+        for sup in decl
+            .superclass(db)
+            .into_iter()
+            .chain(decl.interfaces(db).iter().copied())
+        {
+            if !supertypes.contains(&sup) {
+                supertypes.push(sup);
+            }
+        }
+    }
+    supertypes
+}
+
+/// Only archives in `scope` can change this walk. Keeping the scope in
+/// the key distinguishes a hidden archive from one outside the selection.
+#[salsa::interned(debug)]
+struct ArchiveSelection<'db> {
+    #[returns(copy)]
+    scope: ArchiveSet<'db>,
+    #[returns(ref)]
+    ordered_visible: Box<[u32]>,
+}
+
+/// Project one compilation's classpath onto the archives the walk reads.
+/// Unrelated classpath edits can backdate at this boundary.
+#[salsa::tracked(returns(copy))]
+fn archive_selection<'db>(
+    db: &'db dyn Db,
+    key: CompilationKey<'db>,
+    scope: ArchiveSet<'db>,
+) -> Option<ArchiveSelection<'db>> {
+    let view = compilation_class_view(db, db.file_compilations()?, db.classpath()?, key)?;
+    let mut order: Vec<_> = scope
+        .archives(db)
+        .iter()
+        .copied()
+        .filter(|&index| !view.hides(index))
+        .collect();
+    order.sort_by_key(|&index| (view.search_rank(index), index));
+    Some(ArchiveSelection::new(db, scope, order.into_boxed_slice()))
+}
+
+/// Share one rank table per selection. Unrelated archives stay readable
+/// in pool order, including those past the last slot in the sorted scope.
+#[salsa::tracked(returns(clone))]
+fn selection_class_view<'db>(db: &'db dyn Db, selection: ArchiveSelection<'db>) -> Arc<ClassView> {
+    let scope = selection.scope(db).archives(db);
+    let len = scope.last().map_or(0, |&last| last as usize + 1);
+    let mut ranks = vec![ClassView::UNRANKED; len].into_boxed_slice();
+    for &index in scope {
+        ranks[index as usize] = ClassView::HIDDEN;
+    }
+    for (rank, &index) in (0u32..).zip(selection.ordered_visible(db)) {
+        ranks[index as usize] = rank;
+    }
+    Arc::new(ClassView { ranks })
+}
+
+/// The binary name of the library class `tid`, `p.Outer$Inner`.
+pub(super) fn binary_name(fqn: &FqName) -> String {
+    let path = fqn.class_path.join("$");
+    if fqn.package.is_empty() {
+        path
+    } else {
+        format!("{}.{path}", fqn.package)
+    }
+}
+
+/// Every copy of the library class `tid` the pool holds, in the pool's
+/// order; empty for any other type or a class no archive holds.
+#[salsa::tracked(returns(clone))]
+pub fn class_copies<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Arc<[ClassCopy]> {
+    let (DeclOrigin::Bytecode, Some(classpath)) = (tid.origin(db), db.classpath()) else {
+        return Arc::from([]);
+    };
+    let index = vlie_stubs::classpath_class_index(db, classpath);
+    index.copies(&binary_name(&tid.fqn(db))).cloned().collect()
+}
+
+/// Whether the selected copy of this library class is a Kotlin friend output.
+pub fn is_friend_archive<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, tid: TypeId<'db>) -> bool {
+    let Some(options) = view
+        .compilation(db)
+        .and_then(|id| db.file_compilations()?.compilations(db).get(id))
+        .and_then(|compilation| compilation.kotlinc.as_ref())
+        .filter(|options| !options.friend_paths.is_empty())
+    else {
+        return false;
+    };
+    class_copy_in(db, view, tid)
+        .and_then(|copy| db.classpath()?.jars(db).get(copy.jar_index as usize))
+        .is_some_and(|entry| options.friend_paths.contains(&entry.path))
+}
+
+/// The copy of the library class `tid` that `from`'s compilation reads
+/// (ADR-0571): the pool's first for a file of no compilation, and `None`
+/// when the compilation hides every copy or `tid` is no library class.
+pub fn class_copy_from(db: &dyn Db, from: FileId, tid: TypeId<'_>) -> Option<ClassCopy> {
+    class_copy_in(db, ClassViewKey::of_file(db, from), tid)
+}
+
+/// The copy of the library class `tid` the view `key` reads, as
+/// [`class_copy_from`] gives a file's.
+pub fn class_copy_in(db: &dyn Db, key: ClassViewKey<'_>, tid: TypeId<'_>) -> Option<ClassCopy> {
+    let copies = class_copies(db, tid);
+    let first = copies.first()?;
+    match class_view(db, key) {
+        Some(view) if copies.len() > 1 || view.hides(first.jar_index) => {
+            view.pick(copies.iter()).cloned()
+        }
+        _ => Some(first.clone()),
+    }
+}
+
+/// The declaration of `tid` as the analysis of file `from` reads it: for a
+/// library class, from the copy `from`'s compilation reads (ADR-0571), and
+/// for any other type its one declaration. A class whose every copy the
+/// compilation hides is read from the pool's first, as a class-file
+/// reference to it is resolved by name.
+pub fn type_decl_from<'db>(db: &'db dyn Db, from: FileId, tid: TypeId<'db>) -> Arc<TypeDecl> {
+    if !copies_differ(db, tid)
+        && kotlin_source_file(db, tid).is_none()
+        && (!matches!(tid.origin(db), DeclOrigin::Bytecode)
+            || vlie_salsa::target_platform_of(db, from).uses_jvm())
+    {
+        return type_decl(db, tid);
+    }
+    type_decl_in(db, ClassViewKey::of_file(db, from), tid)
+}
+
+/// The declaration of `tid` as the view `key` reads it (ADR-0620), as
+/// [`type_decl_from`] gives a file's.
+pub fn type_decl_in<'db>(
+    db: &'db dyn Db,
+    key: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Arc<TypeDecl> {
+    let copies = class_copies(db, tid);
+    let base = if key.source == SourceView::Jvm && kotlin_source_file(db, tid).is_some() {
+        jvm_type_decl(db, tid)
+    } else if copies.len() < 2 {
+        type_decl(db, tid)
+    } else {
+        match class_view(db, key).and_then(|view| view.pick(copies.iter()).cloned()) {
+            Some(copy) if copy != copies[0] => class_copy_decl_of(db, tid, &copy),
+            _ => type_decl(db, tid),
+        }
+    };
+    match key.compilation(db) {
+        Some(_)
+            if matches!(
+                tid.origin(db),
+                DeclOrigin::Source(_) | DeclOrigin::MethodTypeParams { .. }
+            ) && !crate::has_platform_shadowed_sources(db) =>
+        {
+            base
+        }
+        Some(comp) => TypeDecl::with_compilation(&base, comp.clone()),
+        None => base,
+    }
+}
+
+/// The declaration one copy of the library class `tid` gives.
+pub fn class_copy_decl_of<'db>(
+    db: &'db dyn Db,
+    tid: TypeId<'db>,
+    copy: &ClassCopy,
+) -> Arc<TypeDecl> {
+    let Some(jar) = db
+        .classpath()
+        .and_then(|classpath| jar_id_at(db, classpath, copy.jar_index))
+    else {
+        return Arc::new(TypeDecl::error(0));
+    };
+    let path = vlie_salsa::InternedPath::new(db, copy.class_path.clone());
+    class_copy_decl(db, tid, jar, path)
+}
+
+/// The declaration of the copy of `tid` in archive `jar` at `path`, memoized
+/// per copy, so compilations that read the same copy share it.
+#[salsa::tracked(returns(clone))]
+fn class_copy_decl<'db>(
+    db: &'db dyn Db,
+    tid: TypeId<'db>,
+    jar: JarId<'db>,
+    path: vlie_salsa::InternedPath<'db>,
+) -> Arc<TypeDecl> {
+    let Some(classpath) = db.classpath() else {
+        return Arc::new(TypeDecl::error(0));
+    };
+    let Some(jar_index) = classpath
+        .jars(db)
+        .iter()
+        .position(|entry| entry.jar_id(db) == jar)
+    else {
+        return Arc::new(TypeDecl::error(0));
+    };
+    match vlie_stubs::lookup_class_stub(db, jar, path) {
+        Some(stub) => Arc::new(TypeDecl::bytecode(
+            stub,
+            tid.origin(db),
+            ClassCopy {
+                jar_index: jar_index as u32,
+                class_path: path.path(db),
+            },
+        )),
+        None => Arc::new(TypeDecl::error(0)),
+    }
+}
+
+/// Resolve `(package, simple_name)` to a `TypeId`, consulting workspace **source**
+/// types first (via [`workspace_type_index`]) and then the **classpath** (JDK /
+/// dependency JARs) lazily.
+///
+/// This is the single resolution entry point that keeps `workspace_type_index`
+/// cheap (source-only) while still resolving stdlib and dependency types on
+/// demand: only the handful of classpath types a given file actually names are
+/// ever interned.
+pub fn resolve_type_id<'db>(db: &'db dyn Db, package: &str, name: &str) -> Option<TypeId<'db>> {
+    if let Some(tid) = workspace_type_index(db).lookup(package, name).first() {
+        return Some(*tid);
+    }
+    classpath_type_id(db, package, name)
+}
+
+/// Whether a type is declared directly in `package`, in workspace source or on
+/// the classpath, never counting a subpackage's. This is the package javac
+/// finds to exist when it attributes a qualified type name before loading any
+/// subpackage of it, as in a module declaration's directives: javac marks a
+/// package as existing once it includes a class file or source of the
+/// package, and only then its enclosing packages (`ClassFinder.includeClassFile`).
+pub fn package_declares_types(db: &dyn Db, package: &str) -> bool {
+    if !workspace_type_index(db)
+        .types_in_package(package)
+        .is_empty()
+    {
+        return true;
+    }
+    let Some(classpath) = db.classpath() else {
+        return false;
+    };
+    !vlie_stubs::classpath_class_index(db, classpath)
+        .classes_in_package(package)
+        .is_empty()
+}
+
+/// Whether `package` physically exists — some type is declared in it or in a
+/// subpackage, in workspace **source** or on the **classpath** (JDK / dependency
+/// JARs). The default (empty) package always exists. This is the fact
+/// `import p.*` (J03002) and static-import-target classification (J03006) need to
+/// distinguish a real but empty-on-demand package from a misspelled one.
+pub fn package_exists(db: &dyn Db, package: &str) -> bool {
+    if package.is_empty() {
+        return true;
+    }
+    if workspace_type_index(db).has_package_prefix(package) {
+        return true;
+    }
+    let Some(classpath) = db.classpath() else {
+        return false;
+    };
+    // One hash lookup in the merged classpath map. The per-archive form scanned
+    // every FQN of every archive — `JarClassIndex::has_package` is a linear walk
+    // of its key set — once per archive, for every package ever asked about.
+    vlie_stubs::classpath_class_index(db, classpath).has_package(package)
+}
+
+/// Mint (or re-intern) the `TypeId` for a classpath class named `package.name`,
+/// scanning the registered JAR/jimage indexes. Returns `None` when no classpath
+/// is set or the class is absent. `TypeId::new` is interned, so repeated calls
+/// for the same class return the same id, whichever archives hold it
+/// (ADR-0571).
+pub fn classpath_type_id<'db>(db: &'db dyn Db, package: &str, name: &str) -> Option<TypeId<'db>> {
+    let classpath = db.classpath()?;
+    let fqn_str = if package.is_empty() {
+        name.to_string()
+    } else {
+        format!("{package}.{name}")
+    };
+    let index = vlie_stubs::classpath_class_index(db, classpath);
+    index.location(&fqn_str)?;
+    let fqn = FqName::new(SmolStr::new(package), Box::new([SmolStr::new(name)]));
+    Some(TypeId::new(db, DeclOrigin::Bytecode, fqn))
+}
+
+/// First public static declaration of `name` on a Kotlin facade or package part.
+pub fn classpath_package_member<'db>(
+    db: &'db dyn Db,
+    package: &str,
+    name: &str,
+) -> Option<(TypeId<'db>, u32)> {
+    classpath_package_members(db, ClassViewKey::POOL, package, name).next()
+}
+
+/// All facade overloads, in classpath order, for receiver-sensitive Kotlin lookup.
+pub fn classpath_package_members<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    package: &str,
+    name: &str,
+) -> impl Iterator<Item = (TypeId<'db>, u32)> + use<'db> {
+    let members =
+        classpath_facade_members(db, vlie_salsa::Name::new(db, SmolStr::new(package)), view);
+    let start = members.partition_point(|(member, ..)| &**member < name);
+    let rest = &members[start..];
+    let count = rest.partition_point(|(member, ..)| &**member == name);
+    rest[..count].iter().map(|(_, tid, index)| (*tid, *index))
+}
+
+/// Package membership can backdate independently of a change to an unrelated archive.
+#[salsa::tracked(returns(ref))]
+fn classpath_kotlin_facades<'db>(
+    db: &'db dyn Db,
+    package: vlie_salsa::Name<'db>,
+) -> Box<[SmolStr]> {
+    let Some(classpath) = db.classpath() else {
+        return Box::default();
+    };
+    let index = vlie_stubs::classpath_class_index(db, classpath);
+    index
+        .kotlin_facade_candidates(&package.text(db))
+        .into_iter()
+        .map(SmolStr::new)
+        .collect()
+}
+
+/// The public static members of the Kotlin file facades `package` holds on
+/// the classpath, stably sorted by name to keep overloads in declaration order.
+///
+/// Built once per package and compilation view, with binary search by name.
+/// The candidates are the classes the archives' `.kotlin_module` files name
+/// for the package, and the package's classes in archives without one, so
+/// a library with a module file costs no read of its other classes. A
+/// class the index lists but no type id resolves is skipped, and the
+/// facades after it in the package stay.
+#[salsa::tracked(returns(ref))]
+fn classpath_facade_members<'db>(
+    db: &'db dyn Db,
+    package: vlie_salsa::Name<'db>,
+    view: ClassViewKey<'db>,
+) -> Box<[(Box<str>, TypeId<'db>, u32)]> {
+    let candidates = classpath_kotlin_facades(db, package);
+    let mut members = Vec::new();
+    for fqn in candidates.iter() {
+        let (jvm_package, simple) = fqn.rsplit_once('.').unwrap_or(("", fqn.as_str()));
+        let Some(tid) = classpath_type_id(db, jvm_package, simple) else {
+            continue;
+        };
+        if class_copy_in(db, view, tid).is_none() {
+            continue;
+        }
+        let decl = type_decl_in(db, view, tid);
+        if !decl.is_kotlin_file_facade(db) {
+            continue;
+        }
+        for m in decl.members(db).iter() {
+            if (m.visibility == crate::Visibility::Public
+                || (m.visibility == crate::Visibility::Internal
+                    && is_friend_archive(db, view, tid)))
+                && m.modifiers.contains(crate::Modifiers::STATIC)
+            {
+                members.push((Box::<str>::from(m.name.as_str()), tid, m.member_index));
+            }
+        }
+    }
+    // A stable sort keeps the first facade's member first among equal names.
+    members.sort_by(|a, b| a.0.cmp(&b.0));
+    members.into_boxed_slice()
+}
+
+/// Whether the copy of the classpath class `tid` the file `from` reads is
+/// **present but unparseable** (corrupt or truncated) — the fact
+/// `CannotAccessClassFile` (J04005) needs. A compilation reads its own copy
+/// of a class, such as the base or a `META-INF/versions/N` entry of a
+/// multi-release archive (ADR-0571), so only that copy decides. Returns
+/// `false` when no classpath is set, `from` reads no copy, or it loads
+/// cleanly.
+pub fn classpath_class_corrupt(db: &dyn Db, from: FileId, tid: TypeId<'_>) -> bool {
+    let Some(classpath) = db.classpath() else {
+        return false;
+    };
+    let Some(copy) = class_copy_from(db, from, tid) else {
+        return false;
+    };
+    let Some(jar_id) = jar_id_at(db, classpath, copy.jar_index) else {
+        return false;
+    };
+    // The class is indexed on the classpath; if its stub nonetheless fails to
+    // load it is corrupt/truncated/unreadable — J04005. `lookup_class_stub` is
+    // salsa-memoized and disk-cached, so the common (loadable) case is not
+    // re-parsed on every import.
+    let interned = vlie_salsa::InternedPath::new(db, copy.class_path);
+    vlie_stubs::lookup_class_stub(db, jar_id, interned).is_none()
+}
+
+/// The `JarId` for the archive at `jar_index` on `classpath`.
+///
+/// The merged index names an archive by its classpath position; a stub read
+/// needs the interned identity. Re-minting it here keeps the merged map free of
+/// database-lifetime handles, so it stays a plain derived value.
+fn jar_id_at<'db>(
+    db: &'db dyn Db,
+    classpath: vlie_salsa::ClasspathInput,
+    jar_index: u32,
+) -> Option<JarId<'db>> {
+    Some(classpath.jars(db).get(jar_index as usize)?.jar_id(db))
+}
+
+/// Whether the copy of the classpath class `tid` the file `from` reads
+/// declares a superclass or an interface naming a transitive dependency type
+/// absent everywhere (source and classpath) — the fact
+/// `MissingDependencyClass` (K06014) needs. Returns the first such missing
+/// dependency's dotted FQN (superclass checked before interfaces, in
+/// declaration order), or `None` when no classpath is set, `from` reads no
+/// copy, the copy is corrupt, or every declared supertype resolves.
+///
+/// Checks only the class's own **immediate** supertypes — one hop into the
+/// bytecode dependency graph. A deeper transitive gap (a supertype-of-a-
+/// supertype) has no source-file span to attach a diagnostic to and is left
+/// unflagged; it still surfaces indirectly once something in the workspace
+/// references that deeper type directly.
+pub fn classpath_class_missing_dependency(
+    db: &dyn Db,
+    from: FileId,
+    tid: TypeId<'_>,
+) -> Option<SmolStr> {
+    let classpath = db.classpath()?;
+    let copy = class_copy_from(db, from, tid)?;
+    let jar_id = jar_id_at(db, classpath, copy.jar_index)?;
+    let interned = vlie_salsa::InternedPath::new(db, copy.class_path);
+    let stub = vlie_stubs::lookup_class_stub(db, jar_id, interned)?;
+    stub.superclass
+        .iter()
+        .chain(stub.interfaces.iter())
+        .find_map(|type_ref| {
+            let vlie_stubs::TypeRef::Single(dep_fqn) = type_ref else {
+                return None;
+            };
+            let (dep_package, dep_name) = crate::decl_provider::split_stub_fqn(dep_fqn);
+            if resolve_type_id(db, dep_package, dep_name).is_some() {
+                None
+            } else {
+                Some(dep_fqn.clone())
+            }
+        })
+}
+
+/// Resolve a `TypeId` back to the declaration it names.
+///
+/// For `DeclOrigin::Source`, re-walks the owning file's `item_tree` to locate
+/// the `ClassItem` matching the FQN's simple name, then returns a
+/// `TypeDecl::source(...)` for it.
+///
+/// For `DeclOrigin::Bytecode`, loads the `ClassStub` from the classpath JAR and
+/// returns a `TypeDecl` backed by `BytecodeTypeDecl`.
+///
+/// For any other unrecognized origin, returns `TypeDecl::error(0)`.
+/// The stub of the classfile at `class_path` in the classpath's
+/// `jar_index`-th jar, if the classpath has it.
+fn bytecode_class_stub(
+    db: &dyn Db,
+    jar_index: u32,
+    class_path: &SmolStr,
+) -> Option<Arc<vlie_stubs::ClassStub>> {
+    let classpath = db.classpath()?;
+    let jars = classpath.jars(db);
+    let jar_id = jars.get(jar_index as usize)?.jar_id(db);
+    let interned_path = vlie_salsa::InternedPath::new(db, SmolStr::clone(class_path));
+    vlie_stubs::lookup_class_stub(db, jar_id, interned_path)
+}
+
+/// The owner of the type parameters of the method at `member_index` of
+/// `class`, as the analysis of file `from` lists `class`'s members — the
+/// `TypeId` every `TypeKind::TypeParam` standing for one of them carries
+/// (`SPC-0580`, "Owners of method type parameters").
+///
+/// Location-keyed, so [`type_decl`] reads the method's declared bounds: a
+/// source method's owner is `DeclOrigin::MethodTypeParams`, a classfile
+/// method's `DeclOrigin::BytecodeMethodTypeParams`, on the copy of the class
+/// `from`'s compilation reads, whose members `member_index` counts
+/// (ADR-0571). A method of a local or anonymous class's owner is
+/// `DeclOrigin::InnerMethodTypeParams`, keyed by the class's origin, whose
+/// bounds the body that declares the class gives (ADR-0651). Any other class
+/// keeps an `Error`-origin owner, named by class and method, whose bounds are
+/// unreadable.
+pub fn method_type_param_owner<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    class: TypeId<'db>,
+    member_index: u32,
+    method_name: &str,
+) -> TypeId<'db> {
+    let origin = match class.origin(db) {
+        DeclOrigin::Source(file) => db.lookup_file(file).and_then(|sf| {
+            let view = ClassViewKey::of_file(db, from);
+            let loc = locate_class_path(declarations_in(db, view, sf), &class.fqn(db).class_path)?;
+            // A method's type parameters are always its Kotlin
+            // declaration's, so a projected member names the Kotlin
+            // function it comes from (ADR-0679).
+            let (loc, member_index) = if view.source == SourceView::Jvm && is_kotlin_source(db, sf)
+            {
+                let kotlin =
+                    crate::jvm_projection::jvm_projection(db, sf).kotlin_decl(&loc, member_index);
+                match kotlin.member_index {
+                    Some(index) => (kotlin.loc, index),
+                    // A top-level function, as a member of no class.
+                    None => (kotlin.loc, 0),
+                }
+            } else {
+                (loc, member_index)
+            };
+            Some(DeclOrigin::MethodTypeParams {
+                file,
+                top_level: loc.top_level,
+                nesting: loc.nesting,
+                member_index,
+            })
+        }),
+        DeclOrigin::Bytecode => class_copy_from(db, from, class)
+            .or_else(|| class_copies(db, class).first().cloned())
+            .map(|copy| DeclOrigin::BytecodeMethodTypeParams {
+                jar_index: copy.jar_index,
+                class_path: copy.class_path,
+                member_index,
+            }),
+        origin @ (DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }) => {
+            Some(DeclOrigin::InnerMethodTypeParams {
+                class_origin: Box::new(origin),
+                member_index,
+            })
+        }
+        _ => None,
+    };
+    match origin {
+        Some(origin) => TypeId::new(
+            db,
+            origin,
+            FqName::from_segments("<method-type-param>", &[method_name]),
+        ),
+        None => TypeId::new(
+            db,
+            DeclOrigin::Error,
+            FqName::from_segments(
+                "<method-type-param>",
+                &[class.fqn(db).display().as_str(), method_name],
+            ),
+        ),
+    }
+}
+
+/// [`method_type_param_owner`] for a source function known by location: a
+/// method at `member_index` of the class at `loc`, or — with `loc` a
+/// top-level item and `member_index` 0 — a top-level function.
+pub fn source_method_type_param_owner<'db>(
+    db: &'db dyn Db,
+    file: FileId,
+    loc: &ItemLoc,
+    member_index: u32,
+    method_name: &str,
+) -> TypeId<'db> {
+    TypeId::new(
+        db,
+        DeclOrigin::MethodTypeParams {
+            file,
+            top_level: loc.top_level,
+            nesting: loc.nesting.clone(),
+            member_index,
+        },
+        FqName::from_segments("<method-type-param>", &[method_name]),
+    )
+}
+
+/// The source file declaring `type_id` when it is an auxiliary class: a
+/// top-level Java class whose name isn't its file's, which javac's
+/// `auxiliaryclass` lint asks no other file to use, because a compiler
+/// looking for the class by name can't find its file.
+pub fn auxiliary_class_file(db: &dyn Db, type_id: TypeId<'_>) -> Option<FileId> {
+    let DeclOrigin::Source(file) = type_id.origin(db) else {
+        return None;
+    };
+    let fqn = type_id.fqn(db);
+    let [name] = &fqn.class_path[..] else {
+        return None;
+    };
+    let source = db.lookup_file(file)?;
+    let path = source.path(db);
+    let file_name = path.rsplit(['/', '\\']).next()?;
+    let stem = file_name.strip_suffix(".java")?;
+    (stem != name.as_str()).then_some(file)
+}
+
+#[salsa::tracked(returns(clone))]
+pub fn type_decl<'db>(db: &'db dyn Db, type_id: TypeId<'db>) -> Arc<TypeDecl> {
+    let origin = type_id.origin(db);
+
+    // Kotlin builtin types (`kotlin.Int`, `kotlin.String`, …) get a synthetic decl
+    // so their subtype chain resolves without a stdlib JAR. They are interned with
+    // `DeclOrigin::Error` in the `kotlin` package.
+    if matches!(origin, DeclOrigin::Error) {
+        let fqn = type_id.fqn(db);
+        if fqn.package.as_str() == "kotlin"
+            && let Some(name) = fqn.class_path.last()
+            && crate::decl_provider::is_kotlin_builtin(name.as_str())
+        {
+            return Arc::new(TypeDecl::kotlin_builtin(name.clone()));
+        }
+    }
+
+    // A library class without a file that looks: the pool's first copy
+    // (ADR-0571); `type_decl_from` reads the looking compilation's.
+    if let DeclOrigin::Bytecode = origin {
+        return match class_copies(db, type_id).first() {
+            Some(copy) => class_copy_decl_of(db, type_id, copy),
+            None => Arc::new(TypeDecl::error(0)),
+        };
+    }
+
+    // A classfile method's own type parameters: their declaration is the
+    // method's generic signature in the stub of the copy that listed it.
+    if let DeclOrigin::BytecodeMethodTypeParams {
+        jar_index,
+        ref class_path,
+        member_index,
+    } = origin
+    {
+        return match bytecode_class_stub(db, jar_index, class_path) {
+            Some(stub) => Arc::new(TypeDecl::bytecode_method_type_params(
+                stub,
+                ClassCopy {
+                    jar_index,
+                    class_path: class_path.clone(),
+                },
+                member_index,
+                origin.clone(),
+            )),
+            None => Arc::new(TypeDecl::error(0)),
+        };
+    }
+
+    // A function's own type parameters: their declaration is the function in
+    // its file's item tree (`MethodTypeParamsDecl`).
+    if let DeclOrigin::MethodTypeParams {
+        file,
+        top_level,
+        ref nesting,
+        member_index,
+    } = origin
+    {
+        let Some(source_file) = db.lookup_file(file) else {
+            return Arc::new(TypeDecl::error(0));
+        };
+        // A plugin's generic method, `builder()`, indexes the extended tree.
+        let tree = crate::extensions::source_declarations(db, source_file);
+        let loc = ItemLoc {
+            top_level,
+            nesting: nesting.clone(),
+        };
+        return Arc::new(TypeDecl::method_type_params(
+            crate::queries::file_header(db, source_file),
+            tree,
+            &loc,
+            member_index,
+            origin.clone(),
+        ));
+    }
+
+    let DeclOrigin::Source(file_id) = origin else {
+        return Arc::new(TypeDecl::error(0));
+    };
+
+    let Some(source_file) = db.lookup_file(file_id) else {
+        return Arc::new(TypeDecl::error(0));
+    };
+
+    let tree = crate::extensions::source_declarations(db, source_file);
+    let fqn = type_id.fqn(db);
+
+    match locate_class_path(tree, &fqn.class_path) {
+        Some(loc) => Arc::new(TypeDecl::source(
+            crate::queries::file_header(db, source_file),
+            tree,
+            loc,
+        )),
+        None if matches!(&fqn.class_path[..], [name] if source_facade_name(db, source_file).as_ref() == Some(name)) => {
+            Arc::new(TypeDecl::source_facade(file_id, tree, fqn))
+        }
+        None => Arc::new(TypeDecl::error(0)),
+    }
+}
+
+/// The name of the facade class a Kotlin source file's top-level functions
+/// and properties compile into, `BoxKt` for `Box.kt` or the name
+/// `@file:JvmName` gives, or `None` for a Java file or a Kotlin file without
+/// top-level members (SPC-0600, REQ-9913).
+pub fn source_facade_name(db: &dyn Db, file: vlie_salsa::SourceFile) -> Option<SmolStr> {
+    if !matches!(file.language(db), vlie_salsa::Language::Kotlin) {
+        return None;
+    }
+    if let Some(name) = with_archived::<TypeIndexPersist, _>(db, file, |v| {
+        v.kotlin_facade
+            .as_ref()
+            .map(|name| SmolStr::new(name.as_str()))
+    }) {
+        return name;
+    }
+    let path = file.path(db);
+    let file_name = path.rsplit(['/', '\\']).next().unwrap_or(path.as_str());
+    crate::jvm_names::facade_class(item_tree(db, file), file_name).map(|jvm| jvm.name)
+}
+
+/// A top-level function or property declared in Kotlin source, as a member
+/// of its file's facade class (ADR-0453).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct SourceTopLevel<'db> {
+    /// The facade class of the declaring file.
+    pub facade: TypeId<'db>,
+    /// The declaring file.
+    pub file: FileId,
+    /// The declaration's index among the file's top-level items, which is
+    /// its member index on the facade.
+    pub item_index: u32,
+    /// A function, as opposed to a property.
+    pub is_function: bool,
+    /// Visible only in its own file (REQ-2527).
+    pub is_private: bool,
+}
+
+/// One facade class Java sees, with the Kotlin source files kotlinc compiles
+/// into it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SourceFacadeClass {
+    package: SmolStr,
+    name: SmolStr,
+    /// The build module of its files, `None` where it isn't known.
+    module: Option<SmolStr>,
+    /// Its parts, one file, or every file of a multi-file class, in path
+    /// order.
+    files: Box<[FileId]>,
+}
+
+/// The facade classes of the workspace's Kotlin files. The files of one
+/// module whose facades share a package and a name are one class, as kotlinc
+/// merges the files of a `@file:JvmMultifileClass` (and refuses two files
+/// that clash without one). Sorted by package, name, module and path, so no
+/// lookup depends on the order the workspace lists its files in.
+#[salsa::tracked(returns(clone))]
+fn source_facade_classes(db: &dyn Db) -> Arc<[SourceFacadeClass]> {
+    let Some(workspace) = db.workspace() else {
+        return Arc::from([]);
+    };
+    let assignments = db.module_assignments();
+    let mut parts: Vec<_> = workspace
+        .files(db)
+        .iter()
+        .filter_map(|&file| {
+            let source = db.lookup_file(file)?;
+            let fqn = source_facade(db, source)?.fqn(db);
+            let module = assignments.and_then(|a| a.module_of(db, file));
+            Some((
+                fqn.package.clone(),
+                fqn.class_path.first()?.clone(),
+                module,
+                db.file_compilations()
+                    .and_then(|t| t.compilation_of(db, file))
+                    .map(|id| id.name),
+                item_tree(db, source)
+                    .file_annotations
+                    .iter()
+                    .any(|a| a.simple_name_is("JvmMultifileClass")),
+                source.path(db).to_string(),
+                file,
+            ))
+        })
+        .collect();
+    parts.sort();
+    let mut classes: Vec<SourceFacadeClass> = Vec::new();
+    let mut previous = None;
+    for (package, name, module, compilation, multifile, _, file) in parts {
+        let merge = multifile && previous.as_ref() == Some(&compilation);
+        previous = multifile.then_some(compilation);
+        match classes.last_mut() {
+            Some(class)
+                if merge
+                    && class.package == package
+                    && class.name == name
+                    && class.module == module =>
+            {
+                let mut files = std::mem::take(&mut class.files).into_vec();
+                files.push(file);
+                class.files = files.into_boxed_slice();
+            }
+            _ => classes.push(SourceFacadeClass {
+                package,
+                name,
+                module,
+                files: Box::new([file]),
+            }),
+        }
+    }
+    Arc::from(classes)
+}
+
+/// The parts of the facade class `facade` belongs to, each the facade of one
+/// of its files, in path order: `facade` alone for a single-file class, and
+/// every file's facade for a `@file:JvmMultifileClass` (ADR-0453). Java sees
+/// one class, so a Java lookup on it searches every part, and each member
+/// stays the member of its own file's facade. Any other type is its own
+/// only part.
+pub fn source_facade_parts<'db>(db: &'db dyn Db, facade: TypeId<'db>) -> Vec<TypeId<'db>> {
+    let DeclOrigin::Source(file) = facade.origin(db) else {
+        return vec![facade];
+    };
+    let fqn = facade.fqn(db);
+    let [name] = &fqn.class_path[..] else {
+        return vec![facade];
+    };
+    if !type_decl(db, facade).is_kotlin_file_facade(db) {
+        return vec![facade];
+    }
+    let classes = source_facade_classes(db);
+    let key = (fqn.package.as_str(), name.as_str());
+    let start = classes.partition_point(|c| (c.package.as_str(), c.name.as_str()) < key);
+    let Some(class) = classes[start..]
+        .iter()
+        .take_while(|c| (c.package.as_str(), c.name.as_str()) == key)
+        .find(|c| c.files.contains(&file))
+    else {
+        return vec![facade];
+    };
+    class
+        .files
+        .iter()
+        .filter_map(|&part| source_facade(db, db.lookup_file(part)?))
+        .collect()
+}
+
+/// The top-level functions and properties named `name` that Kotlin source
+/// declares in `package`, each a member of its file's facade (ADR-0453).
+/// Extension functions and properties keep their own resolution step, so
+/// they're left out.
+pub fn source_package_member<'db>(
+    db: &'db dyn Db,
+    package: &str,
+    name: &str,
+) -> Vec<SourceTopLevel<'db>> {
+    source_top_level_index(db)
+        .by_package_name
+        .get(&(SmolStr::new(package), SmolStr::new(name), false))
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Top-level Kotlin extension functions by source package and name.
+/// The caller checks imports, visibility and receiver compatibility.
+pub fn source_extensions<'db>(
+    db: &'db dyn Db,
+    package: &str,
+    name: &str,
+) -> Vec<SourceTopLevel<'db>> {
+    source_top_level_index(db)
+        .by_package_name
+        .get(&(SmolStr::new(package), SmolStr::new(name), true))
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// The workspace's Kotlin source top-level declarations by package and
+/// name, so a lookup costs one probe and not a scan of the package's files.
+#[derive(PartialEq, Eq, salsa::SalsaValue)]
+struct SourceTopLevelIndex<'db> {
+    // SAFETY: `SmolStr` is a foreign `'static` type that owns its bytes, so a
+    // key from an older revision stays valid in a newer one, as for
+    // `TypeIndex::by_package_name`; a `SourceTopLevel` holds only an interned
+    // `TypeId`, a `FileId` and plain values.
+    #[salsa_value(unsafe(prove_safe_to_retain_manually))]
+    by_package_name: FxHashMap<(SmolStr, SmolStr, bool), Vec<SourceTopLevel<'db>>>,
+}
+
+/// Every Kotlin source file's top-level functions and properties, keyed by
+/// package and name, in the order [`source_facade_classes`] lists the
+/// files.
+#[salsa::tracked(returns(clone))]
+fn source_top_level_index(db: &dyn Db) -> Arc<SourceTopLevelIndex<'_>> {
+    let mut by_package_name: FxHashMap<(SmolStr, SmolStr, bool), Vec<SourceTopLevel<'_>>> =
+        FxHashMap::default();
+    for class in source_facade_classes(db).iter() {
+        for file in class.files.iter() {
+            let Some(source) = db.lookup_file(*file) else {
+                continue;
+            };
+            let Some(facade) = source_facade(db, source) else {
+                continue;
+            };
+            for (index, item) in item_tree(db, source).items.iter().enumerate() {
+                let (name, is_function, visibility, extension) = match item {
+                    Item::Function(f) => (&f.name, true, f.visibility, f.receiver_type.is_some()),
+                    Item::Property(p) if p.receiver_type.is_none() => {
+                        (&p.name, false, p.visibility, false)
+                    }
+                    _ => continue,
+                };
+                by_package_name
+                    .entry((
+                        class.package.clone(),
+                        SmolStr::new(name.as_str()),
+                        extension,
+                    ))
+                    .or_default()
+                    .push(SourceTopLevel {
+                        facade,
+                        file: *file,
+                        item_index: index as u32,
+                        is_function,
+                        is_private: visibility == crate::item_tree::Visibility::Private,
+                    });
+            }
+        }
+    }
+    Arc::new(SourceTopLevelIndex { by_package_name })
+}
+
+/// The facade class of a Kotlin source file, as Java names it, or `None`
+/// where the file has none (see [`source_facade_name`]).
+pub fn source_facade<'db>(db: &'db dyn Db, file: vlie_salsa::SourceFile) -> Option<TypeId<'db>> {
+    if !matches!(file.language(db), vlie_salsa::Language::Kotlin) {
+        return None;
+    }
+    let (package, name) = with_archived::<TypeIndexPersist, _>(db, file, |v| {
+        Some((
+            SmolStr::new(v.package.as_str()),
+            SmolStr::new(v.kotlin_facade.as_ref()?.as_str()),
+        ))
+    })
+    .unwrap_or_else(|| {
+        let name = source_facade_name(db, file)?;
+        Some((FileTypes::package(item_tree(db, file)), name))
+    })?;
+    let fqn = FqName::new(package, Box::new([name]));
+    Some(TypeId::new(db, DeclOrigin::Source(file.file_id(db)), fqn))
+}
+
+/// Resolve a `class_path` (top-level name, then nested names) to the [`ItemLoc`]
+/// of the [`crate::item_tree::ClassItem`] it names within `tree`.
+///
+/// The first segment matches a top-level `Item::Class`; each subsequent segment
+/// matches a `MemberItem::Nested` by name, and its **raw member index** is
+/// recorded in the returned `ItemLoc::nesting`. Returns `None` if any segment
+/// fails to match.
+pub fn locate_class_path(tree: &crate::ItemTree, class_path: &[SmolStr]) -> Option<ItemLoc> {
+    let (first, rest) = class_path.split_first()?;
+
+    let (top_idx, mut class) = tree.items.iter().enumerate().find_map(|(i, item)| {
+        let Item::Class(c) = item else { return None };
+        (c.name.as_ref().map(|n| n.as_str()) == Some(first.as_str())).then_some((i as u32, c))
+    })?;
+
+    let mut loc = ItemLoc::top_level(top_idx);
+    for seg in rest {
+        let (member_idx, child) = class
+            .members
+            .iter()
+            .enumerate()
+            .find_map(|(i, m)| match m {
+                crate::item_tree::MemberItem::Nested(c)
+                    if c.name.as_ref().map(|n| n.as_str()) == Some(seg.as_str()) =>
+                {
+                    Some((i as u32, c))
+                }
+                _ => None,
+            })?;
+        loc = loc.nested(member_idx);
+        class = child;
+    }
+    Some(loc)
+}
+
+/// The [`crate::item_tree::ClassItem`] named by `fqn` within `tree` (`tree`
+/// must be `fqn`'s own file's item tree) — the full-nesting-aware
+/// counterpart of matching `fqn.class_path` against only `tree.items`'
+/// top-level entries, which silently misses (or, worse, matches a same-named
+/// *different* top-level class than) any nested type.
+pub fn class_item_for_fqn<'a>(
+    tree: &'a crate::ItemTree,
+    fqn: &FqName,
+) -> Option<&'a crate::item_tree::ClassItem> {
+    let loc = locate_class_path(tree, &fqn.class_path)?;
+    crate::decl_provider::navigate_class_item(tree, &loc)
+}
+
+// ── Nested-type resolution ───────────────────────────────────────────────────
+
+/// The outcome of looking a nested type up *through* an enclosing type.
+///
+/// The distinction between [`NestedLookup::Declared`] and
+/// [`NestedLookup::Inherited`] is exactly the canonical-vs-non-canonical name
+/// question `import a.b.Outer.Inner` (J03005) turns on: a nested type named
+/// through the type that *declares* it is canonical; named through a subtype
+/// that merely *inherits* it, it is not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NestedLookup<'db> {
+    /// The nested type is declared directly in the queried type.
+    Declared(TypeId<'db>),
+    /// The nested type is inherited; `declaring` is the supertype that declares
+    /// it, and `type_id` is rooted there (its canonical name).
+    Inherited {
+        type_id: TypeId<'db>,
+        declaring: TypeId<'db>,
+    },
+    /// No nested type of that name is reachable from the queried type.
+    Absent,
+}
+
+impl<'db> NestedLookup<'db> {
+    /// The resolved nested `TypeId`, if any (declared or inherited).
+    pub fn type_id(self) -> Option<TypeId<'db>> {
+        match self {
+            NestedLookup::Declared(t) => Some(t),
+            NestedLookup::Inherited { type_id, .. } => Some(type_id),
+            NestedLookup::Absent => None,
+        }
+    }
+}
+
+/// Resolve a nested type named `name` *declared directly* within `parent`.
+///
+/// Inheritance-blind: it returns the child `TypeId` — `parent`'s class-path
+/// extended by `name` — only when `parent`'s own body declares a nested type of
+/// that name. Supports source parents (via the item tree) and, best-effort,
+/// bytecode parents (via the JAR index's `Outer$Inner` binary name).
+pub fn declared_nested_type_id<'db>(
+    db: &'db dyn Db,
+    parent: TypeId<'db>,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    declared_nested_type_id_in(db, ClassViewKey::POOL, parent, name)
+}
+
+/// [`declared_nested_type_id`] as the view `view` sees the classpath
+/// (ADR-0571, ADR-0702): a bytecode nested type resolves only when an archive
+/// `view` reads holds `Outer$Inner`.
+pub fn declared_nested_type_id_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    parent: TypeId<'db>,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    let fqn = parent.fqn(db);
+    match parent.origin(db) {
+        DeclOrigin::Source(file_id) => {
+            let source_file = db.lookup_file(file_id)?;
+            let tree = crate::extensions::source_declarations(db, source_file);
+            let loc = locate_class_path(tree, &fqn.class_path)?;
+            let class = crate::decl_provider::navigate_class_item(tree, &loc)?;
+            let declares = class.members.iter().any(|m| {
+                matches!(m,
+                    crate::item_tree::MemberItem::Nested(c)
+                        if c.name.as_ref().map(|n| n.as_str()) == Some(name))
+            });
+            if !declares {
+                return None;
+            }
+            let mut segs: Vec<SmolStr> = fqn.class_path.to_vec();
+            segs.push(SmolStr::new(name));
+            let child = FqName::new(fqn.package, segs.into_boxed_slice());
+            Some(TypeId::new(db, DeclOrigin::Source(file_id), child))
+        }
+        DeclOrigin::Bytecode => {
+            // Binary nested name: `pkg.Outer$Inner`, one identity whichever
+            // archive holds it (ADR-0571), checked against `view` so hidden
+            // archives cannot leak removed nested types (ADR-0702).
+            let binary = format!("{}${name}", binary_name(&fqn));
+            class_copy_named(db, view, &binary)?;
+            let mut segs: Vec<SmolStr> = fqn.class_path.to_vec();
+            segs.push(SmolStr::new(name));
+            let child = FqName::new(fqn.package, segs.into_boxed_slice());
+            Some(TypeId::new(db, DeclOrigin::Bytecode, child))
+        }
+        _ => None,
+    }
+}
+
+/// The class that declares the member type `tid`, the inverse of
+/// [`declared_nested_type_id`]: `p.Outer` for `p.Outer.Inner`, read from the
+/// same file for a source class and the same JAR for a class file. `None`
+/// for a top-level type.
+pub fn enclosing_class_type_id<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<TypeId<'db>> {
+    let fqn = tid.fqn(db);
+    let (_, enclosing_path) = fqn.class_path.split_last()?;
+    if enclosing_path.is_empty() {
+        return None;
+    }
+    let enclosing = FqName::new(fqn.package, enclosing_path.into());
+    match tid.origin(db) {
+        DeclOrigin::Source(file_id) => {
+            Some(TypeId::new(db, DeclOrigin::Source(file_id), enclosing))
+        }
+        DeclOrigin::Bytecode => {
+            let classpath = db.classpath()?;
+            vlie_stubs::classpath_class_index(db, classpath).location(&binary_name(&enclosing))?;
+            Some(TypeId::new(db, DeclOrigin::Bytecode, enclosing))
+        }
+        _ => None,
+    }
+}
+
+/// The class whose instance encloses every instance of the inner class
+/// `tid` (JLS 8.1.3): its [`enclosing_class_type_id`] when `tid` is an inner
+/// class, and `None` for any other type.
+pub fn enclosing_instance_class<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<TypeId<'db>> {
+    if !type_decl(db, tid).is_inner_class(db) {
+        return None;
+    }
+    enclosing_class_type_id(db, tid)
+}
+
+/// The companion object `tid` declares, as a `TypeId`.
+///
+/// Kotlin makes a companion's members reachable through the *containing
+/// class's* name (`Result.success(x)` means `Result.Companion.success(x)`),
+/// but the members themselves live on the companion type, never on the class:
+/// on the JVM they are `Outer$Companion` members, and an `@InlineOnly` one
+/// (`kotlin.Result.Companion.success`) is emitted `private` there, so nothing
+/// about it appears on `Outer` at all. Every lookup that follows a bare class
+/// name therefore has to hop here first.
+///
+/// Uniform across origins: the companion's simple name comes from the
+/// declaration itself (the item tree for source, `@Metadata`'s
+/// `companion_object_name` for bytecode), and the type is then the ordinary
+/// nested type under that name. `None` when the declaration has no companion.
+pub fn companion_type_id<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<TypeId<'db>> {
+    let name = type_decl(db, tid).companion_object_name(db)?;
+    declared_nested_type_id(db, tid, name.as_str())
+}
+
+/// Resolve a nested type named `name` reachable *through* `parent`, following the
+/// supertype chain when it is not declared in `parent` itself.
+///
+/// A nested type declared directly in `parent` is [`NestedLookup::Declared`]; one
+/// found only in a supertype is [`NestedLookup::Inherited`] with the declaring
+/// supertype recorded. A class inherits the member types of each direct
+/// supertype that its own declarations don't hide (JLS 8.5), so a name two
+/// direct supertypes supply as two different types is ambiguous and resolves
+/// to [`NestedLookup::Absent`]; [`inherited_nested_types`] names them.
+pub fn resolve_nested_type<'db>(
+    db: &'db dyn Db,
+    parent: TypeId<'db>,
+    name: &str,
+) -> NestedLookup<'db> {
+    resolve_nested_type_in(db, ClassViewKey::POOL, parent, name)
+}
+
+/// [`resolve_nested_type`] as the view `view` sees the classpath (ADR-0571,
+/// ADR-0702): declared and inherited nested types and each supertype's
+/// declaration are read from the archive copy `view` selects.
+pub fn resolve_nested_type_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    parent: TypeId<'db>,
+    name: &str,
+) -> NestedLookup<'db> {
+    if let Some(t) = declared_nested_type_id_in(db, view, parent, name) {
+        return NestedLookup::Declared(t);
+    }
+    match inherited_nested_types_in(db, view, parent, name).as_slice() {
+        [(type_id, declaring)] => NestedLookup::Inherited {
+            type_id: *type_id,
+            declaring: *declaring,
+        },
+        _ => NestedLookup::Absent,
+    }
+}
+
+/// Every distinct member type named `name` that `parent` inherits, each with
+/// the supertype declaring it: the union over `parent`'s direct supertypes of
+/// the type each declares, or else inherits, under that name (JLS 8.5). One
+/// entry is an ordinary inherited type, two or more an ambiguous name.
+///
+/// Finding `parent`'s supertypes resolves the names in their clauses, which
+/// can ask this same question again: `class A extends A.Missing`, or
+/// `import p.A.*;` above `class A extends Missing`. That header is cyclic
+/// (JLS 8.1.4), so the inner lookup finds no inherited type and the outer one
+/// completes.
+pub fn inherited_nested_types<'db>(
+    db: &'db dyn Db,
+    parent: TypeId<'db>,
+    name: &str,
+) -> smallvec::SmallVec<[(TypeId<'db>, TypeId<'db>); 1]> {
+    inherited_nested_types_in(db, ClassViewKey::POOL, parent, name)
+}
+
+/// [`inherited_nested_types`] reading each supertype's declaration and nested
+/// types from the copy `view` selects (ADR-0571, ADR-0702).
+pub fn inherited_nested_types_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    parent: TypeId<'db>,
+    name: &str,
+) -> smallvec::SmallVec<[(TypeId<'db>, TypeId<'db>); 1]> {
+    let mut found = smallvec::SmallVec::new();
+    let Some(_lookup) = InheritedLookup::enter(parent, name) else {
+        return found;
+    };
+    let mut visited: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
+    visited.insert(parent);
+    let package = parent.fqn(db).package;
+    collect_inherited_nested(db, view, &package, parent, name, &mut visited, &mut found);
+    found
+}
+
+thread_local! {
+    /// The inherited member-type lookups running on this thread, as each
+    /// parent's id and the name looked up.
+    ///
+    /// Salsa never sees this state, so it holds only while no tracked query
+    /// runs between a lookup and its re-entry: from `inherited_nested_types`
+    /// through `DeclProvider::superclass` and `DeclProvider::interfaces` and
+    /// the name resolution they run, back to `inherited_nested_types`. A
+    /// tracked query on that path would memoize the empty answer the guard
+    /// gives the re-entry and serve it to callers outside the cycle.
+    static INHERITED_LOOKUPS: RefCell<Vec<(salsa::Id, SmolStr)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// One inherited member-type lookup in progress on this thread, removed when
+/// it ends, unwinding included.
+struct InheritedLookup;
+
+impl InheritedLookup {
+    /// Records the lookup of `name` through `parent`, or `None` when the same
+    /// lookup is already running further up this thread's stack.
+    fn enter(parent: TypeId<'_>, name: &str) -> Option<Self> {
+        let key = (parent.as_id(), SmolStr::new(name));
+        INHERITED_LOOKUPS.with_borrow_mut(|running| {
+            if running.contains(&key) {
+                return None;
+            }
+            running.push(key);
+            Some(Self)
+        })
+    }
+}
+
+impl Drop for InheritedLookup {
+    fn drop(&mut self) {
+        INHERITED_LOOKUPS.with_borrow_mut(|running| {
+            running.pop();
+        });
+    }
+}
+
+/// Collects into `found` the member types named `name` that `t`'s direct
+/// supertypes declare or inherit, as the class of package `package` that
+/// the walk started from inherits them.
+fn collect_inherited_nested<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    package: &str,
+    t: TypeId<'db>,
+    name: &str,
+    visited: &mut rustc_hash::FxHashSet<TypeId<'db>>,
+    found: &mut smallvec::SmallVec<[(TypeId<'db>, TypeId<'db>); 1]>,
+) {
+    let decl = type_decl_in(db, view, t);
+    let direct: Vec<TypeId<'db>> = decl
+        .superclass(db)
+        .into_iter()
+        .chain(decl.interfaces(db).iter().copied())
+        .collect();
+    for s in direct {
+        if !visited.insert(s) {
+            continue;
+        }
+        if let Some(child) = declared_nested_type_id_in(db, view, s, name) {
+            // A class inherits only the member types its own code can
+            // access (JLS 8.5), and one it can't still hides whatever `s`
+            // would inherit under the name: `Properties`, whose superclass
+            // `Hashtable` declares a private `Entry`, has no member type
+            // `Entry`, nor has a class of another package extending
+            // `LinkedHashMap`, whose package-private `Entry` hides
+            // `Map.Entry`; in both bodies `Entry` is the import.
+            let inherited = match type_decl_in(db, view, child).visibility(db) {
+                crate::Visibility::Private => false,
+                crate::Visibility::PackagePrivate => child.fqn(db).package == package,
+                _ => true,
+            };
+            if inherited && !found.iter().any(|(c, _)| *c == child) {
+                found.push((child, s));
+            }
+        } else {
+            collect_inherited_nested(db, view, package, s, name, visited, found);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::item_tree::MemberItem;
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn class_views_select_the_multi_release_entry_per_compilation() {
+        use std::collections::BTreeMap;
+
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations, JarEntry};
+
+        let mut fixture = TestDb::new();
+        let db = fixture.db();
+        let path = std::path::PathBuf::from("socket.jar");
+        let jars = [8, 17].map(|r| JarEntry::at_release(path.clone(), [0; 16], r));
+        let classpath = vlie_salsa::ClasspathInput::new(db, Arc::from(jars));
+        let ids = ["test", "main"].map(|name| CompilationId {
+            module: "m".into(),
+            name: name.into(),
+        });
+        let table = ids
+            .iter()
+            .map(|id| {
+                (
+                    id.clone(),
+                    Compilation {
+                        archives: Some(Arc::from([path.clone()])),
+                        depends_on: Vec::new(),
+                        platform: None,
+                        patches: Arc::default(),
+                        ..Compilation::default()
+                    },
+                )
+            })
+            .collect();
+        let compilations = FileCompilations::builder(BTreeMap::new(), table)
+            .jar_releases(BTreeMap::from([(ids[0].clone(), 8), (ids[1].clone(), 17)]))
+            .new(db);
+        let views = class_views(db, compilations, classpath);
+        for (index, id) in ids.iter().enumerate() {
+            let view = &views.by_compilation[id];
+            assert_eq!(view.ranks[index], 0);
+            assert_eq!(view.ranks[1 - index], ClassView::HIDDEN);
+        }
+        use salsa::Setter as _;
+        compilations
+            .set_jar_releases(fixture.db_mut())
+            .to(BTreeMap::from([(ids[0].clone(), 17), (ids[1].clone(), 17)]));
+        let updated = class_views(fixture.db(), compilations, classpath);
+        assert_eq!(
+            updated.by_compilation[&ids[0]],
+            views.by_compilation[&ids[1]]
+        );
+        assert_eq!(
+            updated.by_compilation[&ids[1]],
+            views.by_compilation[&ids[1]]
+        );
+    }
+
+    /// A facade and a function's type-parameter declaration hold only their
+    /// own part of the file, so adding a member to another class of the file
+    /// leaves both equal, which is what lets Salsa backdate them.
+    #[test]
+    fn an_edit_to_another_class_leaves_a_facade_and_method_type_params_equal() {
+        let before = "fun top() {}\nclass C { fun <T : Any> m(t: T) {} }\nclass D { fun x() {} }\n";
+        let after = "fun top() {}\nclass C { fun <T : Any> m(t: T) {} }\nclass D { fun x() {} fun y() {} }\n";
+        let mut db = TestDb::new();
+        let (sf, file) = db.add_kotlin(before);
+        let decls = |db: &TestDb| {
+            let tree = crate::extensions::source_declarations(db.db(), sf);
+            let header = crate::queries::file_header(db.db(), sf);
+            let facade =
+                TypeDecl::source_facade(file, tree, FqName::from_segments("", &["TestKt"]));
+            let loc = ItemLoc {
+                top_level: 1,
+                nesting: Box::new([]),
+            };
+            let params = TypeDecl::method_type_params(header, tree, &loc, 0, DeclOrigin::Error);
+            (facade, params)
+        };
+        let (facade_before, params_before) = decls(&db);
+        assert_eq!(params_before.type_params(db.db()).len(), 1);
+        db.set_file_text(sf, after);
+        let (facade_after, params_after) = decls(&db);
+        assert_eq!(facade_before, facade_after);
+        assert_eq!(params_before, params_after);
+    }
+
+    #[test]
+    fn empty_workspace_gives_empty_index() {
+        let db = TestDb::new();
+        let index = workspace_type_index(db.db());
+        assert!(index.lookup("java.lang", "String").is_empty());
+    }
+
+    /// Regression test: several `vlie-infer` call sites matched a `TypeId`'s
+    /// own `ClassItem` by comparing only the *first* segment of its class
+    /// path against each top-level item — correct for a top-level owner, but
+    /// silently wrong for a nested one, which would either match nothing or
+    /// (worse) the *enclosing* class's own item. `class_item_for_fqn` is the
+    /// shared, full-nesting-aware replacement for that pattern.
+    #[test]
+    fn class_item_for_fqn_finds_a_nested_owner() {
+        let mut db = TestDb::new();
+        db.add_java(
+            r#"class Outer {
+                interface Inner {
+                    default void m() {}
+                }
+            }"#,
+        );
+        db.seal_workspace();
+
+        let index = workspace_type_index(db.db());
+        let &(_, outer_id) = index
+            .types_in_package("")
+            .iter()
+            .find(|(n, _)| n.as_str() == "Outer")
+            .unwrap();
+        let inner_id =
+            declared_nested_type_id(db.db(), outer_id, "Inner").expect("Inner must be declared");
+
+        let sf = db.db().lookup_file(match inner_id.origin(db.db()) {
+            DeclOrigin::Source(f) => f,
+            _ => panic!("Inner must be source-declared"),
+        });
+        let tree = crate::queries::item_tree(db.db(), sf.unwrap());
+        let cls = class_item_for_fqn(tree, &inner_id.fqn(db.db()))
+            .expect("class_item_for_fqn must find the nested Inner interface");
+        assert_eq!(cls.name.as_ref().map(|n| n.as_str()), Some("Inner"));
+        assert_eq!(cls.members.len(), 1);
+    }
+
+    /// ADR-0437: a module edge only `test` states leaves `main` blind to the
+    /// other module, as javac compiles `main` without the test classpath;
+    /// an edge to the other module's `main` reads every non-test
+    /// compilation sharing its output, and a module with unknown edges is
+    /// seen by all.
+    #[test]
+    fn a_module_only_test_reads_is_invisible_from_main() {
+        use std::collections::{BTreeMap, BTreeSet};
+        let mut db = TestDb::new();
+        let (_, fixture) = db.add_java("package f; public class Fixture {}");
+        let (_, extra) = db.add_java("package e; public class Extra {}");
+        let (_, lib_main) = db.add_java("package l; public class Lib {}");
+        let (_, loose) = db.add_java("package o; public class Loose {}");
+        let (_, main) = db.add_java("package a; class Main {}");
+        let (_, test) = db.add_java("package a; class MainTest {}");
+        db.seal_workspace();
+        let id = |module: &str, name: &str| vlie_salsa::CompilationId {
+            module: SmolStr::new(module),
+            name: SmolStr::new(name),
+        };
+        let compilation = |depends_on| vlie_salsa::Compilation {
+            archives: None,
+            depends_on,
+            platform: None,
+            patches: Default::default(),
+            ..Default::default()
+        };
+        let by_file = BTreeMap::from([
+            (fixture, id(":lib", "testFixtures")),
+            (extra, id(":lib", "compile-extra")),
+            (lib_main, id(":lib", "main")),
+            (loose, id("loose", "main")),
+            (main, id(":app", "main")),
+            (test, id(":app", "test")),
+        ]);
+        let table = BTreeMap::from([
+            (
+                id(":lib", "testFixtures"),
+                compilation(vec![id(":lib", "main")]),
+            ),
+            (
+                id(":lib", "compile-extra"),
+                compilation(vec![id(":lib", "main")]),
+            ),
+            (id(":lib", "main"), compilation(Vec::new())),
+            (id("loose", "main"), compilation(Vec::new())),
+            (id(":app", "main"), compilation(vec![id(":lib", "main")])),
+            (
+                id(":app", "test"),
+                compilation(vec![id(":app", "main"), id(":lib", "testFixtures")]),
+            ),
+        ]);
+        let compilations = vlie_salsa::FileCompilations::builder(by_file, table)
+            .tests(BTreeSet::from([
+                id(":lib", "testFixtures"),
+                id(":app", "test"),
+            ]))
+            .new(db.db());
+        db.db_mut().set_file_compilations(compilations);
+        let modules = BTreeMap::from([
+            (fixture, SmolStr::new(":lib")),
+            (extra, SmolStr::new(":lib")),
+            (lib_main, SmolStr::new(":lib")),
+            (loose, SmolStr::new("loose")),
+            (main, SmolStr::new(":app")),
+            (test, SmolStr::new(":app")),
+        ]);
+        let dependencies = BTreeMap::from([
+            (SmolStr::new(":lib"), Vec::new()),
+            (SmolStr::new(":app"), vec![SmolStr::new(":lib")]),
+        ]);
+        let assignments = vlie_salsa::ModuleAssignments::new(db.db(), modules, dependencies);
+        db.db_mut().set_module_assignments(assignments);
+
+        let sees =
+            |from, package, name| resolve_type_id_from(db.db(), from, package, name).is_some();
+        assert!(!sees(main, "f", "Fixture"));
+        assert!(sees(test, "f", "Fixture"));
+        assert!(sees(main, "e", "Extra"));
+        assert!(sees(test, "l", "Lib"));
+        assert!(sees(main, "o", "Loose"));
+        assert!(compilation_sees(db.db(), test, lib_main));
+        assert!(compilation_sees(db.db(), test, extra));
+        assert!(compilation_sees(db.db(), main, loose));
+        assert!(!compilation_sees(db.db(), main, fixture));
+    }
+
+    /// ADR-0387: two build modules with no edge between them each declare
+    /// `p.X`, and a file in each resolves the name to its own module's
+    /// declaration; a module depending on one of them sees that one.
+    #[test]
+    fn unrelated_modules_each_resolve_their_own_declaration() {
+        use std::collections::BTreeMap;
+        let mut db = TestDb::new();
+        let (_, a_x) = db.add_java("package p; public class X {}");
+        let (_, b_x) = db.add_java("package p; public class X { int b; }");
+        let (_, c_use) = db.add_java("package q; class Use {}");
+        db.seal_workspace();
+        let by_file = BTreeMap::from([
+            (a_x, SmolStr::new(":a")),
+            (b_x, SmolStr::new(":b")),
+            (c_use, SmolStr::new(":c")),
+        ]);
+        let dependencies = BTreeMap::from([
+            (SmolStr::new(":a"), Vec::new()),
+            (SmolStr::new(":b"), Vec::new()),
+            (SmolStr::new(":c"), vec![SmolStr::new(":b")]),
+        ]);
+        let assignments = vlie_salsa::ModuleAssignments::new(db.db(), by_file, dependencies);
+        db.db_mut().set_module_assignments(assignments);
+
+        let origin = |tid: Option<TypeId<'_>>| match tid.map(|t| t.origin(db.db())) {
+            Some(DeclOrigin::Source(file)) => Some(file),
+            _ => None,
+        };
+        assert_eq!(
+            origin(resolve_type_id_from(db.db(), a_x, "p", "X")),
+            Some(a_x)
+        );
+        assert_eq!(
+            origin(resolve_type_id_from(db.db(), b_x, "p", "X")),
+            Some(b_x)
+        );
+        assert_eq!(
+            origin(resolve_type_id_from(db.db(), c_use, "p", "X")),
+            Some(b_x)
+        );
+    }
+
+    #[test]
+    fn workspace_type_index_finds_top_level_class() {
+        let mut db = TestDb::new();
+        db.add_java("package com.example; public class Foo {}");
+        db.seal_workspace();
+        let index = workspace_type_index(db.db());
+        let hits = index.lookup("com.example", "Foo");
+        assert_eq!(hits.len(), 1);
+    }
+
+    /// Regression test: a file discovered only via `bootstrap_workspace`'s
+    /// workspace-root catch-all can be test-fixture data rather than real
+    /// source — javaparser's own corpus ships a `src/test/test_sourcecode/`
+    /// fixture tree containing a full copy of a real production class
+    /// (`PrettyPrintVisitor`) as literal parser-test input, sharing the exact
+    /// same package+class name as the real one. `Workspace.files`'s
+    /// iteration order is not guaranteed stable, so indexing both in one pass
+    /// let whichever file happened to come first non-deterministically
+    /// shadow the real class's declaration for every caller resolving it —
+    /// this pins the real (non-catch-all) file's `TypeId` as the one and
+    /// only entry, regardless of which file the index visits first.
+    #[test]
+    fn workspace_type_index_prefers_non_catch_all_file_on_fqn_collision() {
+        let mut db = TestDb::new();
+        let (_, real_id) = db.add_java("package com.example; public class Foo { void real() {} }");
+        let (_, fixture_id) =
+            db.add_java("package com.example; public class Foo { void fixture() {} }");
+        db.seal_workspace();
+
+        let incomplete = std::collections::BTreeSet::from([fixture_id]);
+        let inner = db.db_mut();
+        let completeness = vlie_salsa::ClasspathCompleteness::new(inner, incomplete);
+        inner.set_classpath_completeness(completeness);
+
+        let index = workspace_type_index(db.db());
+        let matches = index.lookup("com.example", "Foo");
+        assert_eq!(
+            matches.len(),
+            1,
+            "the catch-all-only duplicate must not add a second entry"
+        );
+        assert_eq!(
+            matches[0].origin(db.db()),
+            DeclOrigin::Source(real_id),
+            "the non-catch-all file's declaration must win the slot"
+        );
+    }
+
+    #[test]
+    fn workspace_type_index_multiple_files() {
+        let mut db = TestDb::new();
+        db.add_java("package com.example; public class Foo {}");
+        db.add_java("package com.example; public class Bar {}");
+        db.seal_workspace();
+        let index = workspace_type_index(db.db());
+        assert_eq!(index.lookup("com.example", "Foo").len(), 1);
+        assert_eq!(index.lookup("com.example", "Bar").len(), 1);
+        assert!(index.lookup("com.example", "Baz").is_empty());
+    }
+
+    #[test]
+    fn type_decl_roundtrip() {
+        let mut db = TestDb::new();
+        db.add_java("package com.example; public class Foo {}");
+        db.seal_workspace();
+        let index = workspace_type_index(db.db());
+        let hits = index.lookup("com.example", "Foo");
+        assert_eq!(hits.len(), 1);
+        let decl = type_decl(db.db(), hits[0]);
+        let fqn = decl.fqn(db.db());
+        assert_eq!(fqn.package.as_str(), "com.example");
+        assert_eq!(fqn.class_path[0].as_str(), "Foo");
+    }
+
+    #[test]
+    fn nested_type_declared_resolves_with_multi_segment_class_path() {
+        let mut db = TestDb::new();
+        db.add_java("package p; class Outer { static class Inner {} }");
+        db.seal_workspace();
+        let outer = resolve_type_id(db.db(), "p", "Outer").expect("Outer resolves");
+        match resolve_nested_type(db.db(), outer, "Inner") {
+            NestedLookup::Declared(inner) => {
+                let fqn = inner.fqn(db.db());
+                assert_eq!(fqn.package.as_str(), "p");
+                let path: Vec<_> = fqn.class_path.iter().map(|s| s.as_str()).collect();
+                assert_eq!(path, ["Outer", "Inner"]);
+                // The child TypeId must round-trip back to a real declaration.
+                assert_eq!(type_decl(db.db(), inner).fqn(db.db()), fqn);
+            }
+            other => panic!("expected Declared, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn nested_type_inherited_reports_declaring_supertype() {
+        let mut db = TestDb::new();
+        db.add_java("package p; class Base { static class Inner {} }");
+        db.add_java("package p; class Derived extends Base {}");
+        db.seal_workspace();
+        let derived = resolve_type_id(db.db(), "p", "Derived").expect("Derived resolves");
+        match resolve_nested_type(db.db(), derived, "Inner") {
+            NestedLookup::Inherited { type_id, declaring } => {
+                // Canonical name is rooted at Base, not Derived.
+                let path: Vec<_> = type_id
+                    .fqn(db.db())
+                    .class_path
+                    .iter()
+                    .map(|s| s.as_str().to_string())
+                    .collect();
+                assert_eq!(path, ["Base", "Inner"]);
+                assert_eq!(declaring, resolve_type_id(db.db(), "p", "Base").unwrap());
+            }
+            other => panic!("expected Inherited, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn java_varargs_param_is_flagged_array() {
+        // `int... xs` must collect as a VARARG-flagged `int[]` — overload
+        // resolution relies on the flag to expand the tail (J11004).
+        let mut db = TestDb::new();
+        let (sf, _) = db.add_java("class A { static int sum(int... xs) { return 0; } }");
+        db.seal_workspace();
+        let tree = item_tree(db.db(), sf);
+        let Item::Class(cls) = &tree.items[0] else {
+            panic!("expected class");
+        };
+        let MemberItem::Method(m) = &cls.members[0] else {
+            panic!("expected method");
+        };
+        let p = &m.params[0];
+        assert!(
+            p.modifiers.contains(crate::item_tree::Modifiers::VARARG),
+            "varargs param must carry the VARARG flag"
+        );
+        assert!(
+            matches!(p.type_ref, crate::item_tree::TypeRef::Array { .. }),
+            "varargs param type must be modelled as an array"
+        );
+    }
+
+    #[test]
+    fn java_plain_array_param_is_not_vararg() {
+        let mut db = TestDb::new();
+        let (sf, _) = db.add_java("class A { static int sum(int[] xs) { return 0; } }");
+        db.seal_workspace();
+        let tree = item_tree(db.db(), sf);
+        let Item::Class(cls) = &tree.items[0] else {
+            panic!("expected class");
+        };
+        let MemberItem::Method(m) = &cls.members[0] else {
+            panic!("expected method");
+        };
+        assert!(
+            !m.params[0]
+                .modifiers
+                .contains(crate::item_tree::Modifiers::VARARG),
+            "a plain array param must not be flagged VARARG"
+        );
+    }
+
+    #[test]
+    fn nested_type_absent_is_none() {
+        let mut db = TestDb::new();
+        db.add_java("package p; class Outer {}");
+        db.seal_workspace();
+        let outer = resolve_type_id(db.db(), "p", "Outer").unwrap();
+        assert_eq!(
+            resolve_nested_type(db.db(), outer, "Missing"),
+            NestedLookup::Absent
+        );
+    }
+
+    #[test]
+    fn type_decl_unknown_returns_error() {
+        let db = TestDb::new();
+        // Construct a TypeId with no real backing source
+        let type_id = TypeId::new(
+            db.db(),
+            DeclOrigin::Error,
+            FqName::from_segments("x", &["Y"]),
+        );
+        let decl = type_decl(db.db(), type_id);
+        assert_eq!(
+            decl.fqn(db.db()),
+            FqName::empty(),
+            "error decl should have empty fqn"
+        );
+    }
+
+    // Regression: Java/Kotlin interface methods have no `abstract` keyword in
+    // source (it's implicit), so the collector must synthesize the modifier —
+    // otherwise SAM-interface detection (`extract_sam_signature` in vlie-infer)
+    // never finds an abstract method and silently treats every interface as
+    // having zero SAM candidates. Found while testing method-reference
+    // inference against an ordinary `interface Foo { Bar method(); }`.
+    #[test]
+    fn java_interface_method_without_body_is_implicitly_abstract() {
+        let mut db = TestDb::new();
+        let (sf, _) = db.add_java("interface Greeter { String greet(String name); }");
+        db.seal_workspace();
+        let tree = item_tree(db.db(), sf);
+        let Item::Class(cls) = &tree.items[0] else {
+            panic!("expected a class/interface item");
+        };
+        let MemberItem::Method(m) = &cls.members[0] else {
+            panic!("expected a method member");
+        };
+        assert!(
+            m.modifiers.contains(crate::item_tree::Modifiers::ABSTRACT),
+            "interface method without a body must be implicitly abstract"
+        );
+    }
+
+    #[test]
+    fn java_interface_default_method_is_not_abstract() {
+        let mut db = TestDb::new();
+        let (sf, _) =
+            db.add_java("interface Greeter { default String greet() { return \"hi\"; } }");
+        db.seal_workspace();
+        let tree = item_tree(db.db(), sf);
+        let Item::Class(cls) = &tree.items[0] else {
+            panic!("expected a class/interface item");
+        };
+        let MemberItem::Method(m) = &cls.members[0] else {
+            panic!("expected a method member");
+        };
+        assert!(
+            !m.modifiers.contains(crate::item_tree::Modifiers::ABSTRACT),
+            "interface method with a default body must not be marked abstract"
+        );
+    }
+
+    /// Verifies a bytecode type resolves through the lazy classpath lookup when a
+    /// `ClasspathInput` containing a real JAR is registered on the database.
+    ///
+    /// Classpath types are never eagerly interned into `workspace_type_index` (that
+    /// indexes source types only — see `workspace_type_index_jdk_includes_java_lang_string`
+    /// just above) — `resolve_type_id` is the correct API for a classpath type, and is
+    /// what this test actually exercises, over the Kotlin standard library jar.
+    /// Skips locally, and fails on CI, when no stdlib is found.
+    #[test]
+    fn workspace_type_index_includes_bytecode_types_from_classpath() {
+        use std::sync::Arc;
+        use vlie_salsa::{ClasspathInput, FileId, JarEntry, VlieDatabase, Workspace};
+
+        let Some(jar_path) = vlie_stubs::detect_kotlin_stdlib() else {
+            vlie_common::testing::lacks("the Kotlin standard library jar", false);
+            return;
+        };
+
+        let entry = JarEntry::new(jar_path, [0u8; 16]);
+        let jars: Arc<[JarEntry]> = Arc::from(vec![entry].as_slice());
+
+        let mut db = VlieDatabase::new();
+        let classpath = ClasspathInput::new(&db, jars);
+        db.set_classpath(classpath);
+        let empty_files: Arc<[FileId]> = Arc::from([]);
+        db.set_workspace_handle(Workspace::new(&db, empty_files));
+
+        // Not eagerly indexed…
+        assert!(
+            workspace_type_index(&db)
+                .lookup("kotlin", "Deprecated")
+                .is_empty(),
+            "classpath types are not eagerly interned into workspace_type_index"
+        );
+        // …but resolvable lazily. kotlin.Any maps to java.lang.Object at the JVM
+        // level and is not a class in the JAR; kotlin.Deprecated is a real
+        // annotation class present in all stdlib versions.
+        assert!(
+            resolve_type_id(&db, "kotlin", "Deprecated").is_some(),
+            "kotlin.Deprecated should resolve through the lazy classpath lookup"
+        );
+    }
+
+    /// #164: JDK types (java.lang.String) resolve through the lazy classpath
+    /// lookup when the JDK is registered as a classpath entry. Classpath types are
+    /// no longer eagerly interned into `workspace_type_index` (that indexes source
+    /// types only); `resolve_type_id`/`classpath_type_id` resolve them on demand.
+    /// Skips locally, and fails on CI, when no JDK is detected.
+    #[test]
+    fn workspace_type_index_jdk_includes_java_lang_string() {
+        use std::sync::Arc;
+        use vlie_salsa::{ClasspathInput, FileId, JarEntry, VlieDatabase, Workspace};
+
+        let jdk = vlie_stubs::detect_jdk();
+        let Some(jdk_path) = jdk.path() else {
+            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+            return;
+        };
+
+        let entry = JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]);
+        let jars: Arc<[JarEntry]> = Arc::from(vec![entry].as_slice());
+
+        let mut db = VlieDatabase::new();
+        let classpath = ClasspathInput::new(&db, jars);
+        db.set_classpath(classpath);
+        let empty_files: Arc<[FileId]> = Arc::from([]);
+        db.set_workspace_handle(Workspace::new(&db, empty_files));
+
+        // Not eagerly indexed…
+        assert!(
+            workspace_type_index(&db)
+                .lookup("java.lang", "String")
+                .is_empty(),
+            "classpath types are not eagerly interned into workspace_type_index"
+        );
+        // …but resolvable lazily.
+        assert!(
+            resolve_type_id(&db, "java.lang", "String").is_some(),
+            "java.lang.String should resolve through the lazy classpath lookup"
+        );
+    }
+
+    #[test]
+    fn property_declarations_distinguish_custom_accessor_bodies() {
+        let mut fixture = TestDb::new();
+        let (_, file) = fixture.add_kotlin("package p\nclass C {\n var x: Int = 0\n get() = field\n set(v) { field = v }\n val y = 1\n}");
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let class = TypeId::new(
+            db,
+            DeclOrigin::Source(file),
+            FqName::new("p".into(), Box::new(["C".into()])),
+        );
+        let decl = type_decl(db, class);
+        let accessors = decl
+            .members(db)
+            .iter()
+            .filter_map(|m| match m.kind {
+                crate::MemberDeclKind::Property {
+                    has_custom_getter,
+                    has_custom_setter,
+                    ..
+                } => Some((has_custom_getter, has_custom_setter)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(accessors, [(true, true), (false, false)]);
+    }
+
+    #[test]
+    fn kotlin_interface_method_without_body_is_implicitly_abstract() {
+        let mut db = TestDb::new();
+        let (sf, _) = db.add_kotlin("interface Greeter { fun greet(name: String): String }");
+        db.seal_workspace();
+        let tree = item_tree(db.db(), sf);
+        let Item::Class(cls) = &tree.items[0] else {
+            panic!("expected a class/interface item");
+        };
+        let MemberItem::Method(m) = &cls.members[0] else {
+            panic!("expected a method member");
+        };
+        assert!(
+            m.modifiers.contains(crate::item_tree::Modifiers::ABSTRACT),
+            "Kotlin interface function without a body must be implicitly abstract"
+        );
+    }
+
+    /// ADR-0679: each member Java reads in a Kotlin file's JVM projection
+    /// maps to the Kotlin declaration it comes from, in the declared view.
+    #[test]
+    fn a_projected_member_maps_to_its_kotlin_declaration() {
+        let mut db = TestDb::new();
+        let kotlin = "package p\nclass Box {\n  var size: Int = 0\n  \
+                      companion object { @JvmField val NAME = \"n\" }\n}\n\
+                      object Reg\n@JvmName(\"topIt\") fun top(): Int = 1\n";
+        let (kt, kt_id) = db.add_file_at("/w/p/Box.kt", kotlin, vlie_salsa::Language::Kotlin);
+        let (_, java_id) = db.add_file_at(
+            "/w/q/User.java",
+            "package q; class User {}",
+            vlie_salsa::Language::Java,
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let jvm = ClassViewKey::of_file(db, java_id);
+        assert_eq!(jvm.source_view(), SourceView::Jvm);
+        let class = |path: &[&str]| {
+            TypeId::new(
+                db,
+                DeclOrigin::Source(kt_id),
+                FqName::new("p".into(), path.iter().map(|s| SmolStr::new(*s)).collect()),
+            )
+        };
+        let (box_, companion, reg) = (
+            class(&["Box"]),
+            class(&["Box", "Companion"]),
+            class(&["Reg"]),
+        );
+        let facade = source_facade(db, kt).expect("the file has a facade");
+        fn mapped<'db>(
+            db: &'db dyn Db,
+            key: ClassViewKey<'db>,
+            owner: TypeId<'db>,
+            name: &str,
+        ) -> DeclaredMember<'db> {
+            let decl = type_decl_in(db, key, owner);
+            let members = decl.members_by_name(db, &crate::Name::new(name));
+            let member = members
+                .first()
+                .unwrap_or_else(|| panic!("no member {name}"));
+            declared_member(db, key, owner, member.member_index)
+        }
+        let mapped = |owner, name| mapped(db, jvm, owner, name);
+        let member = |owner, index| DeclaredMember::Member { owner, index };
+        // A getter keeps its property's slot, and a setter is appended.
+        assert_eq!(mapped(box_, "getSize"), member(box_, 0));
+        assert_eq!(mapped(box_, "setSize"), member(box_, 0));
+        // A companion's `@JvmField` lives on the outer class.
+        assert_eq!(mapped(box_, "NAME"), member(companion, 0));
+        assert_eq!(mapped(box_, "Companion"), DeclaredMember::Type(companion));
+        assert_eq!(mapped(reg, "INSTANCE"), DeclaredMember::Type(reg));
+        // A facade member is its top-level item, under its JVM name.
+        assert_eq!(mapped(facade, "topIt"), member(facade, 2));
+        // The declared view names the facade member as Kotlin does.
+        let declared = type_decl_in(db, jvm.declared(), facade);
+        assert_eq!(
+            declared.member(db, 2).map(|m| m.name.as_str().to_owned()),
+            Some("top".to_owned())
+        );
+        // Any other view's member is its own declaration.
+        let pool = ClassViewKey::POOL;
+        assert_eq!(declared_member(db, pool, box_, 5), member(box_, 5));
+    }
+
+    #[test]
+    fn type_index_package_and_prefix_lookups() {
+        let mut db = TestDb::new();
+        db.add_java("package java.util.concurrent; public class Flow {}");
+        db.add_java("package java.util.concurrent; public interface Future {}");
+        db.seal_workspace();
+        let index = workspace_type_index(db.db());
+        assert!(index.has_package_prefix("java"));
+        assert!(index.has_package_prefix("java.util"));
+        assert!(index.has_package_prefix("java.util.concurrent"));
+        assert!(!index.has_package_prefix("java.u"));
+        assert!(!index.has_package_prefix("javax"));
+        assert!(!index.has_package_prefix(""));
+        let mut names: Vec<String> = index
+            .types_in_package("java.util.concurrent")
+            .iter()
+            .map(|(n, _)| n.to_string())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec!["Flow", "Future"]);
+        assert!(index.types_in_package("java.util").is_empty());
+
+        let mut db_default = TestDb::new();
+        db_default.add_java("class Root {}");
+        db_default.seal_workspace();
+        let default_index = workspace_type_index(db_default.db());
+        assert!(default_index.has_package_prefix(""));
+        assert_eq!(default_index.types_in_package("").len(), 1);
+    }
+
+    /// ADR-0862 step 4: the per-package facade-member table answers a Kotlin
+    /// top-level import with a public static member of a file facade, here
+    /// `apply` from a part of `kotlin.StandardKt`, and answers nothing for a
+    /// name no facade of the package declares.
+    #[test]
+    fn classpath_package_member_finds_a_stdlib_facade_member() {
+        let Some(path) = vlie_stubs::detect_kotlin_stdlib() else {
+            vlie_common::testing::lacks("the Kotlin standard library jar", false);
+            return;
+        };
+        let mut db = TestDb::new();
+        let jars: Arc<[vlie_salsa::JarEntry]> =
+            Arc::from([vlie_salsa::JarEntry::new(path, [0; 16])].as_slice());
+        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(classpath);
+        db.seal_workspace();
+
+        let (facade, index) =
+            classpath_package_member(db.db(), "kotlin", "apply").expect("`apply` must be found");
+        let decl = type_decl(db.db(), facade);
+        assert!(decl.is_kotlin_file_facade(db.db()));
+        let member = decl
+            .member(db.db(), index)
+            .expect("the index must name a member");
+        assert_eq!(member.name.as_str(), "apply");
+        assert!(classpath_package_member(db.db(), "kotlin", "noSuchTopLevelName").is_none());
+    }
+
+    #[test]
+    fn equal_classpaths_share_storage_and_keep_patch_precedence() {
+        use std::collections::BTreeMap;
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations, JarEntry};
+
+        let db = vlie_salsa::VlieDatabase::new();
+        let jars = ["a.jar", "b.jar", "patch.jar"].map(|p| JarEntry::new(p.into(), [0; 16]));
+        let classpath = vlie_salsa::ClasspathInput::new(&db, Arc::from(jars));
+        let id = |module: &str| CompilationId {
+            module: module.into(),
+            name: "main".into(),
+        };
+        let plain = Compilation {
+            archives: Some(Arc::from(["b.jar".into(), "a.jar".into()])),
+            depends_on: Vec::new(),
+            patches: Default::default(),
+            platform: None,
+            ..Compilation::default()
+        };
+        let patched = Compilation {
+            patches: Arc::from([vlie_salsa::PatchArchive {
+                module: "java.base".into(),
+                path: "patch.jar".into(),
+            }]),
+            ..plain.clone()
+        };
+        let input = FileCompilations::new(
+            &db,
+            BTreeMap::new(),
+            BTreeMap::from([
+                (id("one"), plain.clone()),
+                (id("two"), plain),
+                (id("three"), patched),
+            ]),
+        );
+        let views = class_views(&db, input, classpath);
+        let view = |module| &views.by_compilation[&id(module)];
+        assert!(Arc::ptr_eq(view("one"), view("two")));
+        assert!(view("one").hides(2));
+        assert!(!view("three").hides(2));
+        assert!(view("three").search_rank(2) < view("three").search_rank(1));
+        assert!(view("one").search_rank(1) < view("one").search_rank(0));
+    }
+
+    /// The stdlib's built-ins reach the declaration model with their Kotlin
+    /// facts: `List<out E>` is covariant, `String.length` is a Kotlin
+    /// property, and `Map.get` returns a nullable `V?` (REQ-9890).
+    #[test]
+    fn stdlib_builtins_keep_their_kotlin_facts() {
+        let Some(path) = vlie_stubs::detect_kotlin_stdlib() else {
+            vlie_common::testing::lacks("the Kotlin standard library jar", false);
+            return;
+        };
+        let mut db = TestDb::new();
+        let jars: Arc<[vlie_salsa::JarEntry]> =
+            Arc::from([vlie_salsa::JarEntry::new(path, [0; 16])].as_slice());
+        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(classpath);
+        db.seal_workspace();
+        let db = db.db();
+
+        let list = classpath_type_id(db, "kotlin.collections", "List").expect("List");
+        let params = type_decl(db, list).type_params(db);
+        assert_eq!(params[0].variance, crate::Variance::Covariant);
+
+        let string = type_decl(
+            db,
+            classpath_type_id(db, "kotlin", "String").expect("String"),
+        );
+        let length = string
+            .members(db)
+            .iter()
+            .find(|m| {
+                m.name.as_str() == "length"
+                    && matches!(m.kind, crate::MemberDeclKind::Property { .. })
+            })
+            .expect("String.length")
+            .member_index;
+        assert!(string.member_is_kotlin_property(db, length));
+
+        let map = type_decl(
+            db,
+            classpath_type_id(db, "kotlin.collections", "Map").expect("Map"),
+        );
+        let get = map
+            .members(db)
+            .iter()
+            .find(|m| m.name.as_str() == "get")
+            .expect("Map.get")
+            .member_index;
+        assert!(matches!(
+            map.member_type_ref(db, get),
+            Some(crate::TypeRef::TypeVariable {
+                nullable: crate::item_tree::Nullability::Nullable,
+                ..
+            })
+        ));
+    }
+
+    /// A `java.*` class another workspace module compiles as a stub loses to
+    /// the JDK's own (JLS 7.3, JEP 261), and wins once `--patch-module`
+    /// places it in the JDK module it patches.
+    #[test]
+    fn common_view_cannot_fall_back_to_the_jdk() {
+        use std::collections::BTreeMap;
+        let Some(mut jdk) = vlie_stubs::jdk_jar_entry().cloned() else {
+            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+            return;
+        };
+        jdk.jdk_platform = true;
+        let mut fixture = TestDb::new();
+        let (_, common) = fixture.add_kotlin("class Shared");
+        let (_, jvm) = fixture.add_kotlin("class Platform");
+        fixture.seal_workspace();
+        let classpath = vlie_salsa::ClasspathInput::new(fixture.db(), Arc::from([jdk]));
+        fixture.db_mut().set_classpath(classpath);
+        let id = |name: &str| vlie_salsa::CompilationId {
+            module: "app".into(),
+            name: name.into(),
+        };
+        let table = vlie_salsa::FileCompilations::builder(
+            BTreeMap::from([(common, id("common")), (jvm, id("jvm"))]),
+            BTreeMap::from([
+                (
+                    id("common"),
+                    vlie_salsa::Compilation {
+                        target_platform: vlie_common::TargetPlatform::Common,
+                        ..Default::default()
+                    },
+                ),
+                (id("jvm"), vlie_salsa::Compilation::default()),
+            ]),
+        )
+        .new(fixture.db());
+        fixture.db_mut().set_file_compilations(table);
+        let db = fixture.db();
+        let string = resolve_type_id_from(db, jvm, "java.lang", "String").unwrap();
+        assert!(class_copy_from(db, common, string).is_none());
+        assert!(resolve_type_id_from(db, common, "java.lang", "String").is_none());
+    }
+
+    #[test]
+    fn a_foreign_java_stub_yields_to_the_jdk_unless_it_patches_the_module() {
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+            return;
+        };
+        let mut db = TestDb::new();
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from([jdk.clone()].as_slice());
+        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(classpath);
+        let (_, app_file) = db.add_file_at(
+            "/w/app/src/app/Use.java",
+            "package app; class Use {}",
+            vlie_salsa::Language::Java,
+        );
+        let (_, stub_file) = db.add_file_at(
+            "/w/stub/src/java/lang/invoke/VarHandle.java",
+            "package java.lang.invoke; public abstract class VarHandle {}",
+            vlie_salsa::Language::Java,
+        );
+        db.seal_workspace();
+        let mut by_file = std::collections::BTreeMap::new();
+        by_file.insert(app_file, SmolStr::new("app"));
+        by_file.insert(stub_file, SmolStr::new("stub"));
+        let mut deps = std::collections::BTreeMap::new();
+        deps.insert(SmolStr::new("app"), vec![SmolStr::new("stub")]);
+        deps.insert(SmolStr::new("stub"), Vec::new());
+        let assignments = vlie_salsa::ModuleAssignments::new(db.db(), by_file, deps);
+        db.db_mut().set_module_assignments(assignments);
+
+        let resolved = resolve_type_id_from(db.db(), app_file, "java.lang.invoke", "VarHandle")
+            .expect("VarHandle resolves");
+        assert_eq!(resolved.origin(db.db()), DeclOrigin::Bytecode);
+
+        let mut placements = std::collections::BTreeMap::new();
+        placements.insert(
+            stub_file,
+            vlie_salsa::ModulePlacement::Patch {
+                name: "java.base".into(),
+            },
+        );
+        let placements = vlie_salsa::ModulePlacements::new(db.db_mut(), placements);
+        db.db_mut().set_module_placements(placements);
+        let resolved = resolve_type_id_from(db.db(), app_file, "java.lang.invoke", "VarHandle")
+            .expect("VarHandle resolves");
+        assert_eq!(resolved.origin(db.db()), DeclOrigin::Source(stub_file));
+    }
+
+    /// A workspace whose `stub` module declares the methodless
+    /// `java.lang.invoke` handles and whose `app` module depends on it, all
+    /// over the classpath pool `jdk`; `app` is compiled against `platform`.
+    struct HandleStubs {
+        fixture: TestDb,
+        app: FileId,
+        vh: FileId,
+    }
+
+    fn handle_stubs(
+        jdk: vlie_salsa::JarEntry,
+        platform: &vlie_salsa::PlatformArchive,
+    ) -> HandleStubs {
+        use std::collections::BTreeMap;
+
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+
+        let mut fixture = TestDb::new();
+        let classpath = vlie_salsa::ClasspathInput::new(fixture.db(), Arc::from([jdk]));
+        fixture.db_mut().set_classpath(classpath);
+        let (_, app) = fixture.add_java("import java.lang.invoke.MethodHandle; class Use {}");
+        let (_, mh) = fixture.add_java("package java.lang.invoke; public class MethodHandle {}");
+        let (_, vh) = fixture.add_java("package java.lang.invoke; public class VarHandle {}");
+        fixture.seal_workspace();
+        let assignments = vlie_salsa::ModuleAssignments::new(
+            fixture.db(),
+            BTreeMap::from([
+                (app, "app".into()),
+                (mh, "stub".into()),
+                (vh, "stub".into()),
+            ]),
+            BTreeMap::from([("app".into(), vec!["stub".into()]), ("stub".into(), vec![])]),
+        );
+        fixture.db_mut().set_module_assignments(assignments);
+        let id = |module: &str| CompilationId {
+            module: module.into(),
+            name: "main".into(),
+        };
+        let compilation = |depends_on| Compilation {
+            archives: None,
+            depends_on,
+            platform: Some(platform.clone()),
+            patches: Arc::default(),
+            ..Default::default()
+        };
+        let compilations = FileCompilations::new(
+            fixture.db(),
+            BTreeMap::from([(app, id("app")), (mh, id("stub")), (vh, id("stub"))]),
+            BTreeMap::from([
+                (id("app"), compilation(vec![id("stub")])),
+                (id("stub"), compilation(Vec::new())),
+            ]),
+        );
+        fixture.db_mut().set_file_compilations(compilations);
+        HandleStubs { fixture, app, vh }
+    }
+
+    /// The declarations `app` names `java.lang.invoke.name` by, through each
+    /// of its readings: the scoped index, an on-demand import, a view and its
+    /// file. Each must agree, or an import and a signature of one file name
+    /// two types.
+    fn handle_readings<'a>(stubs: &'a HandleStubs, name: &str) -> TypeId<'a> {
+        let db = stubs.fixture.db();
+        let package = "java.lang.invoke";
+        let index = ScopedTypeIndex::new(db, stubs.app);
+        let tid = resolve_type_id_from(db, stubs.app, package, name).unwrap();
+        assert_eq!(index.lookup(package, name).as_slice(), &[tid], "{name}");
+        assert!(
+            index
+                .types_in_package(package)
+                .contains(&(name.into(), tid)),
+            "{name}"
+        );
+        let view = ClassViewKey::of_file(db, stubs.app);
+        assert_eq!(
+            resolve_type_id_in_view(db, view, package, name),
+            Some(tid),
+            "{name}"
+        );
+        tid
+    }
+
+    #[test]
+    fn another_module_reads_platform_handles_over_its_stubs() {
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+            return;
+        };
+        let platform = vlie_salsa::PlatformArchive {
+            path: jdk.path.clone(),
+            release: None,
+        };
+        let stubs = handle_stubs(jdk.clone(), &platform);
+        for name in ["MethodHandle", "VarHandle"] {
+            let tid = handle_readings(&stubs, name);
+            assert_eq!(
+                tid.origin(stubs.fixture.db()),
+                DeclOrigin::Bytecode,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn changing_the_readers_release_reconsiders_a_platform_collision() {
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+            return;
+        };
+        if vlie_stubs::jdk_release_view(&jdk.path, 8).is_none() {
+            vlie_common::testing::lacks("a JDK whose ct.sym serves release 8", false);
+            return;
+        }
+        let platform = vlie_salsa::PlatformArchive {
+            path: jdk.path.clone(),
+            release: None,
+        };
+        let set_release = |stubs: &mut HandleStubs, release: u8| {
+            let versions = vlie_salsa::LanguageVersions::new(
+                stubs.fixture.db(),
+                std::collections::BTreeMap::from([(
+                    stubs.app,
+                    vlie_common::TargetVersions {
+                        java: vlie_common::JavaVersion(release),
+                        java_release: true,
+                        ..Default::default()
+                    },
+                )]),
+                Default::default(),
+            );
+            stubs.fixture.db_mut().set_language_versions(versions);
+        };
+        // What `app` reads for each handle: its identity and the superclass
+        // of the declaration it reads, comparable across databases.
+        let observe = |stubs: &HandleStubs| -> Vec<String> {
+            let db = stubs.fixture.db();
+            let view = ClassViewKey::of_file(db, stubs.app);
+            let name = |tid: TypeId<'_>| format!("{:?} {:?}", tid.origin(db), tid.fqn(db));
+            ["MethodHandle", "VarHandle"]
+                .into_iter()
+                .map(|handle| {
+                    let tid = handle_readings(stubs, handle);
+                    let superclass = type_decl_in(db, view, tid).superclass(db).map(name);
+                    format!("{handle}: {} extends {superclass:?}", name(tid))
+                })
+                .collect()
+        };
+        let mut stubs = handle_stubs(jdk.clone(), &platform);
+        for release in [8, 17, 8] {
+            set_release(&mut stubs, release);
+            let mut fresh = handle_stubs(jdk.clone(), &platform);
+            set_release(&mut fresh, release);
+            assert_eq!(observe(&stubs), observe(&fresh), "release {release}");
+            let origin = handle_readings(&stubs, "VarHandle").origin(stubs.fixture.db());
+            let expected = if release == 8 {
+                DeclOrigin::Source(stubs.vh)
+            } else {
+                DeclOrigin::Bytecode
+            };
+            assert_eq!(origin, expected, "release {release}");
+        }
+    }
+
+    /// `javac --release 8` reads the JDK from `ct.sym` at 8, which has
+    /// `MethodHandle` and no `VarHandle`, so the stub `VarHandle` stays, and
+    /// the `String` it reads has neither Java 11's `strip` nor Java 12's
+    /// `Constable`.
+    #[test]
+    fn a_release_eight_compilation_reads_classes_members_and_supertypes_at_eight() {
+        let Some(image) = vlie_stubs::jdk_jar_entry() else {
+            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+            return;
+        };
+        let Some(ct_sym) = vlie_stubs::jdk_release_view(&image.path, 8) else {
+            vlie_common::testing::lacks("a JDK whose ct.sym serves release 8", false);
+            return;
+        };
+        let fingerprint = vlie_stubs::archive_version_fingerprint(&ct_sym);
+        let entry = vlie_salsa::JarEntry::at_release(ct_sym.clone(), fingerprint, 8);
+        let platform = vlie_salsa::PlatformArchive {
+            path: ct_sym,
+            release: Some(8),
+        };
+        let stubs = handle_stubs(entry, &platform);
+        let db = stubs.fixture.db();
+        let mh = handle_readings(&stubs, "MethodHandle");
+        assert_eq!(mh.origin(db), DeclOrigin::Bytecode);
+        let vh = handle_readings(&stubs, "VarHandle");
+        assert_eq!(vh.origin(db), DeclOrigin::Source(stubs.vh));
+        let view = ClassViewKey::of_file(db, stubs.app);
+        assert!(resolve_type_id_in_view(db, view, "java.lang.foreign", "Linker").is_none());
+        let string = resolve_type_id_from(db, stubs.app, "java.lang", "String").unwrap();
+        let decl = type_decl_in(db, view, string);
+        let members: Vec<SmolStr> = decl
+            .members(db)
+            .iter()
+            .map(|m| m.name.as_str().into())
+            .collect();
+        assert!(members.iter().any(|m| m == "trim"), "{members:?}");
+        assert!(!members.iter().any(|m| m == "strip"), "{members:?}");
+        let interfaces: Vec<String> = decl
+            .interfaces(db)
+            .iter()
+            .map(|t| t.fqn(db).class_path.join("."))
+            .collect();
+        assert!(
+            interfaces.iter().any(|i| i == "Comparable"),
+            "{interfaces:?}"
+        );
+        assert!(
+            !interfaces.iter().any(|i| i == "Constable"),
+            "{interfaces:?}"
+        );
+    }
+
+    /// Matches javac 25's `Types.isSignaturePolymorphic` (`MemberEnter`):
+    /// `native`, declared directly in `java.lang.invoke.MethodHandle` or
+    /// `VarHandle`, with a single `java.lang.Object[]` parameter — without
+    /// checking `@PolymorphicSignature` or `VARARGS`.
+    #[test]
+    fn a_source_handle_follows_javac_signature_polymorphic_rule() {
+        let mut fixture = TestDb::new();
+        let (_, vh) = fixture.add_java(
+            "package java.lang.invoke; public class VarHandle {
+                @MethodHandle.PolymorphicSignature public native Object get(Object... xs);
+                @PolymorphicSignature public native void set(java.lang.Object... xs);
+                public native Object array(Object[] xs);
+                public native Object ordinary(Object... xs);
+                public native Object wrong(String... xs);
+                public Object nonNative(Object... xs) { return null; }
+                public native Object matrix(Object[][] xs);
+                public native Object twoParams(Object[] xs, int n);
+                public native <Object> java.lang.Object shadowed(Object... xs);
+                public static class Inner {
+                    public native Object inner(Object... xs);
+                }
+            }",
+        );
+        let (_, other) = fixture.add_java(
+            "package com.example; public class VarHandle {
+                public native Object get(Object... xs);
+            }",
+        );
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let tid = ScopedTypeIndex::new(db, vh).lookup("java.lang.invoke", "VarHandle")[0];
+        let decl = type_decl(db, tid);
+        for name in [
+            "get",
+            "set",
+            "array",
+            "ordinary",
+            "wrong",
+            "nonNative",
+            "matrix",
+            "twoParams",
+            "shadowed",
+        ] {
+            let member = decl
+                .members(db)
+                .iter()
+                .find(|m| m.name.as_str() == name)
+                .unwrap()
+                .member_index;
+            assert_eq!(
+                decl.member_polymorphic_signature(db, member),
+                matches!(name, "get" | "set" | "array" | "ordinary"),
+                "{name}"
+            );
+        }
+        let inner_tid = declared_nested_type_id(db, tid, "Inner").expect("Inner exists");
+        let inner_decl = type_decl(db, inner_tid);
+        let inner_member = inner_decl
+            .members(db)
+            .iter()
+            .find(|m| m.name.as_str() == "inner")
+            .unwrap()
+            .member_index;
+        assert!(!inner_decl.member_polymorphic_signature(db, inner_member));
+
+        let other_tid = ScopedTypeIndex::new(db, other).lookup("com.example", "VarHandle")[0];
+        let other_decl = type_decl(db, other_tid);
+        let other_member = other_decl
+            .members(db)
+            .iter()
+            .find(|m| m.name.as_str() == "get")
+            .unwrap()
+            .member_index;
+        assert!(!other_decl.member_polymorphic_signature(db, other_member));
+    }
+
+    #[test]
+    fn platform_class_wins_over_main_output_when_compiling_tests() {
+        use std::collections::BTreeMap;
+
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+            return;
+        };
+        let mut fixture = TestDb::new();
+        let classpath = vlie_salsa::ClasspathInput::new(fixture.db(), Arc::from([jdk.clone()]));
+        fixture.db_mut().set_classpath(classpath);
+        let (_, sctp) = fixture.add_java("package com.sun.nio.sctp; public class MessageInfo {}");
+        let (_, handle) =
+            fixture.add_java("package java.lang.invoke; public class MethodHandle {}");
+        let (_, local) = fixture.add_java("package io.sctp; public class Channel {}");
+        let (_, main) = fixture.add_java(
+            "package io.sctp; import com.sun.nio.sctp.MessageInfo;
+             class MainUse<T extends MessageInfo> extends MessageInfo
+                 implements Comparable<MessageInfo> {}",
+        );
+        let (_, test) = fixture.add_java("package io.sctp; class TestUse {}");
+        fixture.seal_workspace();
+        let id = |name: &str| CompilationId {
+            module: "transport".into(),
+            name: name.into(),
+        };
+        let compilation = |depends_on| Compilation {
+            archives: None,
+            depends_on,
+            platform: Some(vlie_salsa::PlatformArchive {
+                path: jdk.path.clone(),
+                release: None,
+            }),
+            patches: Arc::default(),
+            ..Default::default()
+        };
+        let compilations = FileCompilations::new(
+            fixture.db(),
+            BTreeMap::from([
+                (sctp, id("main")),
+                (handle, id("main")),
+                (local, id("main")),
+                (main, id("main")),
+                (test, id("test")),
+            ]),
+            BTreeMap::from([
+                (id("main"), compilation(Vec::new())),
+                (id("test"), compilation(vec![id("main")])),
+            ]),
+        );
+        fixture.db_mut().set_file_compilations(compilations);
+        let db = fixture.db();
+        for (package, name, stub) in [
+            ("com.sun.nio.sctp", "MessageInfo", sctp),
+            ("java.lang.invoke", "MethodHandle", handle),
+            ("io.sctp", "Channel", local),
+        ] {
+            for file in [main, test] {
+                let platform = file == test && stub != local;
+                let origin = if platform {
+                    DeclOrigin::Bytecode
+                } else {
+                    DeclOrigin::Source(stub)
+                };
+                let view = ClassViewKey::of_file(db, file);
+                let index = ScopedTypeIndex::new(db, file);
+                let tid = index.lookup(package, name)[0];
+                assert_eq!(tid.origin(db), origin, "{name}");
+                assert!(
+                    index
+                        .types_in_package(package)
+                        .contains(&(name.into(), tid))
+                );
+                assert_eq!(resolve_type_id_in_view(db, view, package, name), Some(tid));
+                let source = TypeId::new(
+                    db,
+                    DeclOrigin::Source(stub),
+                    FqName::new(package.into(), Box::new([name.into()])),
+                );
+                assert_eq!(resolve_type_id_from(db, file, package, name), Some(tid));
+                assert_eq!(crate::canonical_in_view(db, view, source), tid);
+                if stub == sctp {
+                    let owner = resolve_type_id_from(db, file, "io.sctp", "MainUse").unwrap();
+                    let decl = type_decl_in(db, view, owner);
+                    assert_eq!(decl.superclass(db), Some(tid));
+                    assert_eq!(&*decl.type_param_bounds(db, 0), &[tid]);
+                    let interface = decl.interfaces(db)[0];
+                    assert!(matches!(
+                        &*decl.supertype_type_args(db, interface),
+                        [crate::SupertypeTypeArg::Concrete(arg, _, _)] if *arg == tid
+                    ));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn resolve_type_id_in_view_isolates_unrelated_module_source() {
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+            return;
+        };
+        let mut db = TestDb::new();
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from([jdk.clone()].as_slice());
+        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(classpath);
+        let (_, base_file) = db.add_file_at(
+            "/w/java.base/java/lang/String.java",
+            "package java.lang; public final class String {}",
+            vlie_salsa::Language::Java,
+        );
+        let (_, other_file) = db.add_file_at(
+            "/w/jdk.localedata/sun/text/Bundle.java",
+            "package sun.text; public class Bundle {}",
+            vlie_salsa::Language::Java,
+        );
+        db.seal_workspace();
+
+        let mut by_file = std::collections::BTreeMap::new();
+        by_file.insert(base_file, SmolStr::new("java.base"));
+        by_file.insert(other_file, SmolStr::new("jdk.localedata"));
+        let mut deps = std::collections::BTreeMap::new();
+        deps.insert(SmolStr::new("java.base"), Vec::new());
+        deps.insert(SmolStr::new("jdk.localedata"), Vec::new());
+        let assignments = vlie_salsa::ModuleAssignments::new(db.db(), by_file, deps);
+        db.db_mut().set_module_assignments(assignments);
+
+        let base_comp = vlie_salsa::CompilationId {
+            module: SmolStr::new("java.base"),
+            name: SmolStr::new("main"),
+        };
+        let other_comp = vlie_salsa::CompilationId {
+            module: SmolStr::new("jdk.localedata"),
+            name: SmolStr::new("main"),
+        };
+        let mut comp_by_file = std::collections::BTreeMap::new();
+        comp_by_file.insert(base_file, base_comp.clone());
+        comp_by_file.insert(other_file, other_comp.clone());
+        let empty_comp = || vlie_salsa::Compilation {
+            archives: None,
+            depends_on: Vec::new(),
+            platform: None,
+            patches: Arc::default(),
+            ..Default::default()
+        };
+        let mut comp_map = std::collections::BTreeMap::new();
+        comp_map.insert(base_comp, empty_comp());
+        comp_map.insert(other_comp, empty_comp());
+        let file_comps = vlie_salsa::FileCompilations::new(db.db(), comp_by_file, comp_map);
+        db.db_mut().set_file_compilations(file_comps);
+
+        let db = db.db();
+        let base_view = ClassViewKey::of_file(db, base_file);
+        let other_view = ClassViewKey::of_file(db, other_file);
+
+        let in_base = resolve_type_id_in_view(db, base_view, "java.lang", "String")
+            .expect("String resolves in java.base");
+        let in_other = resolve_type_id_in_view(db, other_view, "java.lang", "String")
+            .expect("String resolves in jdk.localedata");
+        assert_eq!(in_base.origin(db), DeclOrigin::Source(base_file));
+        assert_eq!(in_other.origin(db), DeclOrigin::Bytecode);
+    }
+}

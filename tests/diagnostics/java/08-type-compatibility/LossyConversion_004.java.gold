@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=efedb8a4f11de3d3 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@2:31
+class T { void f() { byte b = 200; } }
+                           // ^ J08002 constant-out-of-range
+
+## Diagnostics
+  (count: 1)
+J08002    LossyConversion                      Possible lossy conversion from 'int' to 'byte'. Add an explicit '(byte)' cast if the narrowing is intended.  2:31..2:34    "200"

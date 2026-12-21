@@ -1,0 +1,11 @@
+## Source
+fun find(): String? = null
+
+fun f() {
+    val x: String = find()
+                 // ^^^^^^ K12001
+}
+
+## Diagnostics
+  (count: 1)
+K12001    KNullabilityMismatch                 Null cannot be a value of the non-null type 'String'. Declare the type as nullable ('String?'), or handle null with '?:' or '!!'.  4:21..4:27    "find()"

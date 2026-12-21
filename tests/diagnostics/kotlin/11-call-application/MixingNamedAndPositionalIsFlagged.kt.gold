@@ -1,0 +1,8 @@
+## Source
+fun f(a: Int, b: Int) {}
+fun g() = f(a = 1, 2)
+                // ^ K11007
+
+## Diagnostics
+  (count: 1)
+K11007    KMixingNamedAndPositionalArguments   A positional argument cannot follow a named argument in the call to 'f'. Move it before the named arguments, or name it.  2:20..2:21    "2"

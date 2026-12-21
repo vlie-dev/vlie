@@ -1,0 +1,3 @@
+//! verdict: javac 25.0.5 reject h=6c4f4cf8dacfe163 compiler.err.unclosed.char.lit@2:20 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:22 compiler.err.unclosed.char.lit@2:23
+class A { char c = 'ab'; }
+//                 ^^^^ J00004 char-literal-with-several-chars

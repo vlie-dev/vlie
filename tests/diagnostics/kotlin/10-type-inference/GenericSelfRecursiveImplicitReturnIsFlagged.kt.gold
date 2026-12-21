@@ -1,0 +1,7 @@
+## Source
+fun <T> f() = f<Int>()
+         // ^^^^^^^^^^ K10001 generic-self-recursion
+
+## Diagnostics
+  (count: 1)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'f' depends on itself. Declare an explicit return type.  1:13..1:23    "= f<Int>()"

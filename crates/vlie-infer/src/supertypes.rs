@@ -1,0 +1,3335 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Walk the inheritance chain of a type, substituting type arguments.
+//!
+//! Given `ArrayList<String>`, produces `[AbstractList<String>, List<String>,
+//! Collection<String>, ...]` — the transitive closure of `DeclProvider`
+//! superclass and interfaces with type arguments propagated.
+//!
+//! ## Current limitations
+//!
+//! - Type argument substitution is positional: the Nth type parameter of the
+//!   current type maps to the Nth type argument. This works for
+//!   `class Foo<T> extends Bar<T>` but not `class Foo<T, U> extends Bar<U, T>`.
+//! - `DeclProvider::superclass()`/`interfaces()` resolve `TypeRef`s without a
+//!   per-file import map (see `vlie_def::decl_provider`), so supertypes
+//!   referenced only through an explicit or star import (not same-package,
+//!   not fully qualified) are not found and are silently omitted from the
+//!   chain. Fully import-aware resolution requires `vlie-resolve`, which sits
+//!   above `vlie-def` in the dependency graph.
+
+use std::sync::Arc;
+
+use rustc_hash::FxHashSet;
+use smol_str::SmolStr;
+use vlie_def::{ClassViewKey, type_decl_in};
+use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_types::{Type, TypeArg, TypeKind};
+
+use crate::context::BodyTypeName;
+
+/// [`supertypes_in_view`]'s value at the start of a cycle it heads.
+fn supertypes_in_view_cycle_initial<'db>(
+    _db: &'db dyn Db,
+    _id: salsa::Id,
+    _previous: Option<&Arc<[Type<'db>]>>,
+    _ty: Type<'db>,
+    _view: ClassViewKey<'db>,
+) -> Arc<[Type<'db>]> {
+    crate::counters::CYCLE_SEEDS.incr();
+    Arc::from([])
+}
+
+/// Returns the transitive closure of `ty`'s parameterized supertypes in `view`.
+///
+/// The result includes **all** ancestors (superclass + interfaces) with type
+/// arguments substituted from `ty`'s own arguments. The order is depth-first:
+/// superclass first, then interfaces, then their ancestors recursively.
+///
+/// For an intersection, includes each applied component followed by its
+/// ancestors, in declaration order, keeping the first occurrence of each
+/// parameterization. Other non-class types have no nominal supertypes.
+///
+/// [`ClassViewKey::for_walk`] preserves the Kotlin source view. Within that
+/// view, compilations share a walk when they select the same library copies
+/// for every class whose copies differ in the hierarchy. If resolving a
+/// name depends on the compilation's own modules, each compilation gets
+/// its own walk.
+pub fn parameterized_supertypes<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Arc<[Type<'db>]> {
+    use vlie_def::ViewDependence;
+    let dependence = match ty.kind(db) {
+        TypeKind::Applied { base, .. } => view_matters(db, *base),
+        TypeKind::Intersection(_) => crate::declared_bounds::applied_bound_parts(db, ty)
+            .iter()
+            .filter_map(|part| match part.kind(db) {
+                TypeKind::Applied { base, .. } => Some(view_matters(db, *base)),
+                _ => None,
+            })
+            .fold(ViewDependence::None, |combined, next| {
+                combined.join(db, next)
+            }),
+        _ => return Arc::from([]),
+    };
+    let view = view.for_walk(db, dependence);
+    closure_in_view(db, ty, view)
+}
+
+/// A capture local to one invocation must not enter the query key or result.
+fn closure_in_view<'db>(
+    db: &'db dyn Db,
+    ty: Type<'db>,
+    view: ClassViewKey<'db>,
+) -> Arc<[Type<'db>]> {
+    if ty.has_transient_capture(db) {
+        compute_supertypes(db, ty, view)
+    } else {
+        supertypes_in_view(db, ty, view)
+    }
+}
+
+/// [`view_matters`]'s value at the start of a cycle it heads: the walk
+/// depends on nothing until a step of the cycle finds what it does.
+fn view_matters_cycle_initial<'db>(
+    _db: &'db dyn Db,
+    _id: salsa::Id,
+    _previous: Option<&vlie_def::ViewDependence<'db>>,
+    _tid: TypeId<'db>,
+) -> vlie_def::ViewDependence<'db> {
+    vlie_def::ViewDependence::None
+}
+
+/// What the supertypes of `class` depend on in the class view reading
+/// them: what `class`'s own declaration and that of every class it inherits
+/// from depend on ([`vlie_def::own_view_dependence`]), the classes the
+/// pool's first copies name and those every other copy of a class whose
+/// copies differ names. A walk that meets no such class reads the same in
+/// every view.
+#[salsa::tracked(returns(copy), cycle_initial = view_matters_cycle_initial)]
+pub(crate) fn view_matters<'db>(
+    db: &'db dyn Db,
+    class: TypeId<'db>,
+) -> vlie_def::ViewDependence<'db> {
+    let own = vlie_def::own_view_dependence(db, class);
+    if own == vlie_def::ViewDependence::Compilation {
+        return own;
+    }
+    let mut supertypes = direct_supertypes(db, ClassViewKey::POOL, class);
+    if matches!(own, vlie_def::ViewDependence::Copies(_)) {
+        for sup in vlie_def::later_copy_supertypes(db, class) {
+            if !supertypes.contains(&sup) {
+                supertypes.push(sup);
+            }
+        }
+    }
+    supertypes.into_iter().fold(own, |dependence, sup| {
+        dependence.join(db, view_matters(db, sup))
+    })
+}
+
+/// [`parameterized_supertypes`] under the view it settled on.
+// Memoized per interned `Type` and view. B9 measured this running 1,676-3,855 times per
+// generic call site and ~16.5x per subtype check, flat across arity — pure
+// recomputation, and the earlier "recompute cheaply" choice this reverses.
+//
+// Landing this the first time served *stale* supertypes after an edit, because
+// `TypeDecl`'s `PartialEq` compared only a `type_index` and Salsa
+// backdated `type_decl` past a real change. That comparison is now
+// structural; `editing_a_supertype_invalidates_the_memo` guards the behavior
+// this memo depends on.
+//
+// A diamond anonymous class's supertypes read its creating body's inference,
+// which may read them in turn (ADR-0543), so this query can head a cycle and
+// starts its fixpoint iteration from no supertypes.
+#[salsa::tracked(returns(clone), cycle_initial = supertypes_in_view_cycle_initial)]
+fn supertypes_in_view<'db>(
+    db: &'db dyn Db,
+    ty: Type<'db>,
+    view: ClassViewKey<'db>,
+) -> Arc<[Type<'db>]> {
+    compute_supertypes(db, ty, view)
+}
+
+fn compute_supertypes<'db>(
+    db: &'db dyn Db,
+    ty: Type<'db>,
+    view: ClassViewKey<'db>,
+) -> Arc<[Type<'db>]> {
+    crate::counters::record_parameterized_supertypes();
+    vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::Supertypes, || {
+        if matches!(ty.kind(db), TypeKind::Intersection(_)) {
+            let mut seen = FxHashSet::default();
+            let mut result = Vec::new();
+            for part in crate::declared_bounds::applied_bound_parts(db, ty) {
+                let part = if part.nullability(db) == vlie_types::Nullability::NotNull {
+                    part
+                } else {
+                    Type::new(db, part.kind(db).clone(), vlie_types::Nullability::NotNull)
+                };
+                let part = crate::platform_reading::canonicalize_type_in_view(db, view, part);
+                let ancestors = closure_in_view(db, part, view);
+                result.extend(
+                    std::iter::once(part)
+                        .chain(ancestors.iter().copied())
+                        .filter(|ty| seen.insert(*ty)),
+                );
+            }
+            return Arc::from(result);
+        }
+        let TypeKind::Applied { base, args, outer } = ty.kind(db) else {
+            return Arc::from([]);
+        };
+
+        let mut result: Vec<Type<'db>> = Vec::new();
+        let mut visited: FxHashSet<(TypeId<'db>, TypeId<'db>)> = FxHashSet::default();
+
+        collect_supertypes(
+            db,
+            view,
+            &mut result,
+            &mut visited,
+            *base,
+            args,
+            *outer,
+            false,
+        );
+
+        Arc::from(result)
+    })
+}
+
+/// The declared direct supertypes of `tid`, superclass first, for every
+/// origin: a local or anonymous class's from its lowering-time record, which
+/// `type_decl` doesn't cover, and every other type's from its
+/// `DeclProvider`, a library class's from the copy `view` reads.
+pub fn direct_supertypes<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Vec<TypeId<'db>> {
+    resolve_direct_supertypes(db, view, tid).ids
+}
+
+pub(crate) struct DirectSupertypes<'db> {
+    pub(crate) ids: Vec<TypeId<'db>>,
+    pub(crate) complete: bool,
+}
+
+/// Keep recovery edges available to lookup while preserving whether each
+/// written supertype resolved for checks that depend on the whole hierarchy.
+pub(crate) fn resolve_direct_supertypes<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> DirectSupertypes<'db> {
+    let as_read = |sup: TypeId<'db>| vlie_def::canonical_in_view(db, view, sup);
+    if let Some(body) = local_supertypes(db, tid, &[]).or_else(|| anonymous_supertypes(db, tid)) {
+        let ids = body
+            .types()
+            .filter_map(|ty| match ty.kind(db) {
+                TypeKind::Applied { base, .. } => {
+                    Some(vlie_def::canonical_in_view(db, view, *base))
+                }
+                _ => None,
+            })
+            .collect();
+        return DirectSupertypes {
+            ids,
+            complete: body.complete,
+        };
+    }
+    let decl = type_decl_in(db, view, tid);
+    let superclass = decl.superclass(db);
+    let interfaces = decl.interfaces(db);
+    let ids = superclass
+        .into_iter()
+        .chain(interfaces.iter().copied())
+        .map(as_read)
+        .collect();
+    DirectSupertypes {
+        ids,
+        complete: decl.all_supertypes_resolved(superclass, &interfaces),
+    }
+}
+
+/// Recursively collect supertypes with type args substituted. `current_raw`
+/// says `current_base` is raw, being a raw type's supertype or one a clause
+/// names without arguments; a generic type the walk starts from with no
+/// arguments isn't taken as raw, because callers build such a type for a
+/// class whose arguments they don't know.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameters not yet grouped; #865"
+)]
+fn collect_supertypes<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    result: &mut Vec<Type<'db>>,
+    visited: &mut FxHashSet<(TypeId<'db>, TypeId<'db>)>,
+    current_base: TypeId<'db>,
+    current_args: &[TypeArg<'db>],
+    current_outer: Option<Type<'db>>,
+    current_raw: bool,
+) {
+    // A named local class (`DeclOrigin::Local`) or an anonymous class
+    // (`DeclOrigin::Anonymous`) has no `DeclProvider` of its own — each is a
+    // lowering-time record in its enclosing function's `Body`, not a
+    // class-file member. `local_supertypes`/`anonymous_supertypes` read the
+    // `extends`/`implements` clause straight from that record, fully
+    // resolved (type arguments included) against the declaring file's
+    // imports — unlike an ordinary `DeclProvider`, there is no
+    // `supertype_type_args` to separately consult, so this step's own
+    // `current_args` substitution below does not apply to them at all: the
+    // clause was written with whatever type arguments it names already
+    // (`new WithMember<JsonProperty.Access>() { ... }`), not in terms of a
+    // type parameter this local/anonymous type would forward. A raw local
+    // class's supertypes are the erasures of its clause's (JLS 4.8), as a
+    // raw member class's are, so none of its own type variables escapes the
+    // walk unsubstituted.
+    if let Some(clauses) = local_or_anonymous_clauses(db, current_base, current_args) {
+        for (ty, clause_raw) in clauses {
+            let ty = match ty.kind(db) {
+                TypeKind::Applied { base, .. } if current_raw => {
+                    erased_class_type(db, view, *base, ty.nullability(db))
+                }
+                _ => ty,
+            };
+            let next_raw = current_raw || clause_raw;
+            let TypeKind::Applied {
+                base: next_base,
+                args: next_args,
+                outer: next_outer,
+            } = ty.kind(db)
+            else {
+                continue;
+            };
+            if visited.insert((current_base, *next_base)) {
+                result.push(ty);
+                collect_supertypes(
+                    db,
+                    view,
+                    result,
+                    visited,
+                    *next_base,
+                    next_args,
+                    *next_outer,
+                    next_raw,
+                );
+            }
+        }
+        return;
+    }
+
+    let decl = type_decl_in(db, view, current_base);
+    let superclass = decl.superclass(db);
+    let interfaces = decl.interfaces(db).to_vec();
+
+    // Superclass
+    if let Some(super_type_id) = superclass {
+        let key = (current_base, super_type_id);
+        if visited.insert(key) {
+            let substituted = build_applied_with_substitution(
+                db,
+                view,
+                current_base,
+                super_type_id,
+                current_args,
+                current_outer,
+                current_raw,
+            );
+            if let Some((ty, next_raw)) = substituted {
+                // Recurse with *this* step's own substituted args, not the
+                // caller's `current_args` — `current_args` belongs to
+                // `current_base`, not `super_type_id`. Reusing it here would
+                // resolve `super_type_id`'s own forwarded type parameters
+                // (`class Mid<N> extends Grand<N>`) against the wrong
+                // argument list two hops up the chain, silently degrading
+                // every further-substituted type argument to `Star`/`Object`
+                // beyond the first supertype step.
+                let TypeKind::Applied {
+                    base: next_base,
+                    args: next_args,
+                    outer: next_outer,
+                } = ty.kind(db)
+                else {
+                    unreachable!("build_applied_with_substitution always returns Applied")
+                };
+                result.push(ty);
+                collect_supertypes(
+                    db,
+                    view,
+                    result,
+                    visited,
+                    *next_base,
+                    next_args,
+                    *next_outer,
+                    next_raw,
+                );
+            }
+        }
+    }
+
+    // Interfaces
+    for iface_type_id in interfaces {
+        let key = (current_base, iface_type_id);
+        if visited.insert(key) {
+            let substituted = build_applied_with_substitution(
+                db,
+                view,
+                current_base,
+                iface_type_id,
+                current_args,
+                current_outer,
+                current_raw,
+            );
+            if let Some((ty, next_raw)) = substituted {
+                let TypeKind::Applied {
+                    base: next_base,
+                    args: next_args,
+                    outer: next_outer,
+                } = ty.kind(db)
+                else {
+                    unreachable!("build_applied_with_substitution always returns Applied")
+                };
+                result.push(ty);
+                collect_supertypes(
+                    db,
+                    view,
+                    result,
+                    visited,
+                    *next_base,
+                    next_args,
+                    *next_outer,
+                    next_raw,
+                );
+            }
+        }
+    }
+}
+
+/// `tid`'s enclosing class — the type `resolve_type_ref_with_type_params`'s
+/// `enclosing` argument needs so a local/anonymous class's `extends`/
+/// `implements` clause can find a *nested* type by simple name (JLS
+/// §6.5.5.1's lexical walk climbs the enclosing-class chain before imports).
+/// Without it, a simple name that also happens to match an unrelated
+/// same-named top-level type visible through some other import in the file
+/// resolved to *that* type instead of the real, lexically-nearer nested one
+/// — `POJOPropertyBuilder`'s own private `WithMember` interface, shadowed by
+/// an unrelated top-level `WithMember` elsewhere in the same file's import
+/// set, made `new WithMember<Access>() { ... }`'s declared supertype
+/// `WithMember<Access>` project onto the wrong `WithMember` entirely, so the
+/// projection in `reduce_with`'s different-bases arm never found it and
+/// silently degraded the anonymous instance's actual parameterization to
+/// `Object`.
+/// The member type `name` of `class`, declared or inherited (JLS 8.5). A
+/// local or anonymous class has no declaration `vlie_def` can read: its own
+/// member types are entries of its declaring body, and its supertypes come
+/// from [`parameterized_supertypes`], so `new StandardKeySet()` inside an
+/// anonymous `ForwardingMap` subclass finds the type that class inherits. A
+/// qualified creation's class, `outer.new Inner() {}`, so inherits the member
+/// types of the class the creating body's inference resolves `Inner` to
+/// (`anonymous_clause_supertypes`).
+pub(crate) fn nested_type_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    if vlie_hir::declaring_body(db, class).is_none() {
+        return match vlie_def::resolve_nested_type_in(db, view, class, name) {
+            vlie_def::NestedLookup::Declared(tid)
+            | vlie_def::NestedLookup::Inherited { type_id: tid, .. } => Some(tid),
+            vlie_def::NestedLookup::Absent => None,
+        };
+    }
+    if let Some(own) = declared_nested_type_in(db, view, class, name) {
+        return Some(own);
+    }
+    let this = Type::new(
+        db,
+        TypeKind::Applied {
+            base: class,
+            args: Box::new([]),
+            outer: None,
+        },
+        vlie_types::Nullability::NotNull,
+    );
+    parameterized_supertypes(db, view, this)
+        .iter()
+        .filter_map(|s| match s.kind(db) {
+            TypeKind::Applied { base, .. } if *base != class => Some(*base),
+            _ => None,
+        })
+        .find_map(|base| vlie_def::declared_nested_type_id_in(db, view, base, name))
+}
+
+/// The member type `name` that `class` itself declares, not one it inherits:
+/// the one member type that shadows a type variable of `class` of the same
+/// name (javac's `Resolve.findType` takes `findImmediateMemberType` before the
+/// type variable and `findInheritedMemberType` after it).
+pub(crate) fn declared_nested_type_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    let Some((func, index)) = vlie_hir::declaring_body(db, class) else {
+        return vlie_def::declared_nested_type_id_in(db, view, class, name);
+    };
+    let body = &vlie_hir::function_body(db, func).body;
+    let own = match class.origin(db) {
+        DeclOrigin::Anonymous { .. } => vlie_hir::anonymous_member_type_index(body, index, name),
+        _ => vlie_hir::local_member_type_index(body, index, name),
+    };
+    own.and_then(|member| vlie_hir::local_class_type_id(db, body, func, member))
+}
+
+/// The anonymous or local class whose member `func` is, as a type.
+fn inner_class_of<'db>(db: &'db dyn Db, func: vlie_hir::FunctionLoc<'db>) -> Option<TypeId<'db>> {
+    let class = func.inner_class(db)?;
+    let declaring = vlie_hir::declaring_function(db, func);
+    match class {
+        vlie_hir::InnerClass::Anonymous(anon_index) => {
+            Some(vlie_hir::anonymous_class_type_id(db, declaring, anon_index))
+        }
+        vlie_hir::InnerClass::Local(local_index) => {
+            let body = &vlie_hir::function_body(db, declaring).body;
+            vlie_hir::local_class_type_id(db, body, declaring, local_index)
+        }
+    }
+}
+
+/// The type parameter names of `class` with their indexes, the scope its own
+/// body gives them. `class` encloses a local or anonymous class, so it is a
+/// source class, which every view reads alike.
+fn enclosing_type_param_names<'db>(db: &'db dyn Db, class: TypeId<'db>) -> Vec<(SmolStr, u16)> {
+    vlie_hir::class_type_params(db, ClassViewKey::POOL, class)
+        .iter()
+        .enumerate()
+        .map(|(i, tp)| (SmolStr::new(tp.name.as_str()), i as u16))
+        .collect()
+}
+
+/// A declaration's type parameter names with their indexes.
+fn type_param_names(params: &[vlie_def::TypeParam]) -> Vec<(SmolStr, u16)> {
+    params
+        .iter()
+        .enumerate()
+        .map(|(i, tp)| (SmolStr::new(tp.name.as_str()), i as u16))
+        .collect()
+}
+
+/// The type parameter names, with their indexes, of the method whose body
+/// `func` is, and the owner a `TypeParam` standing for one carries: the
+/// scope a local or anonymous class's clause written in that body reads
+/// them from (JLS 6.3). `None` for the body of a local or anonymous class's
+/// own method.
+fn declaring_method_type_params<'db>(
+    db: &'db dyn Db,
+    func: vlie_hir::FunctionLoc<'db>,
+) -> Option<(Vec<(SmolStr, u16)>, TypeId<'db>)> {
+    if func.inner_class(db).is_some() {
+        return None;
+    }
+    let file = func.file(db);
+    let item_loc = func.item_loc(db)?;
+    let member_index = func.member(db)?;
+    let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
+    let method = vlie_def::function_item(tree, item_loc, member_index)?;
+    let owner = vlie_def::source_method_type_param_owner(
+        db,
+        file,
+        item_loc,
+        member_index,
+        method.name.as_str(),
+    );
+    Some((type_param_names(&method.type_params), owner))
+}
+
+fn name_refs(names: &[(SmolStr, u16)]) -> Vec<(&str, u16)> {
+    names.iter().map(|(n, i)| (n.as_str(), *i)).collect()
+}
+
+fn enclosing_class_tid<'db>(
+    db: &'db dyn Db,
+    file: vlie_salsa::FileId,
+    top_level: u32,
+    nesting: &[u32],
+) -> Option<TypeId<'db>> {
+    let sf = db.lookup_file(file)?;
+    let tree = vlie_def::queries::item_tree(db, sf);
+    let loc = vlie_def::ItemLoc {
+        top_level,
+        nesting: nesting.into(),
+    };
+    Some(TypeId::new(
+        db,
+        DeclOrigin::Source(file),
+        vlie_def::compute_fqn(file, tree, &loc),
+    ))
+}
+
+/// The superclass the `extends` clause of the local class `tid`, applied
+/// to `args`, names, or `None` for any other class or a clause naming none.
+pub(crate) fn local_superclass<'db>(
+    db: &'db dyn Db,
+    tid: TypeId<'db>,
+    args: &[TypeArg<'db>],
+) -> Option<Type<'db>> {
+    Some(local_supertypes(db, tid, args)?.superclass)
+}
+
+struct BodySupertypes<'db> {
+    superclass: Type<'db>,
+    interfaces: Vec<Type<'db>>,
+    complete: bool,
+}
+
+impl<'db> BodySupertypes<'db> {
+    fn types(&self) -> impl Iterator<Item = Type<'db>> {
+        std::iter::once(self.superclass).chain(self.interfaces.iter().copied())
+    }
+}
+
+/// The supertypes of a `DeclOrigin::Local` type, resolved
+/// against its declaring file's own imports — `None` for any other origin
+/// (the ordinary `DeclProvider` path applies instead). A local class with no
+/// explicit `extends`/`implements` implicitly extends `Object` (JLS §8.1.4),
+/// matching `SourceTypeDecl::superclass`'s own handling for an ordinary
+/// top-level or nested class.
+///
+/// Resolved to full `Type`s (type arguments included) via
+/// [`crate::context::resolve_type_ref_with_type_params`], with the enclosing
+/// class named (see [`enclosing_class_tid`]) — a bare `TypeId` (or a lookup
+/// with no lexical-scope/nested-type support) here would discard a written
+/// type argument (`implements Comparable<Foo>`) entirely, or resolve the
+/// wrong same-named type, and there is no `DeclProvider::supertype_type_args`
+/// for `collect_supertypes` to separately recover either from afterward the
+/// way it does for an ordinary class (see the fixed call site's own comment).
+///
+/// `current_args` are the type arguments the *subtype* supplied for this
+/// local class's own type parameters, threaded down by
+/// [`collect_supertypes`]. They are what makes a generic local class's own
+/// clause resolve concretely: `GenericMatcher<T> implements Matcher<T>`,
+/// reached from `TestMatcher extends GenericMatcher<Integer>`, must
+/// contribute `Matcher<Integer>` and not `Matcher<T>`. An empty slice leaves
+/// the class's own parameters as `TypeParam` placeholders: a class that
+/// declares none has nothing to substitute, and [`collect_supertypes`]
+/// replaces each clause a raw class names by its erasure (JLS 4.8).
+fn local_supertypes<'db>(
+    db: &'db dyn Db,
+    tid: TypeId<'db>,
+    current_args: &[TypeArg<'db>],
+) -> Option<BodySupertypes<'db>> {
+    if !matches!(tid.origin(db), DeclOrigin::Local { .. }) {
+        return None;
+    }
+    let (func, local_index) = vlie_hir::declaring_body(db, tid)?;
+    let file = func.file(db);
+    let view = vlie_def::ClassViewKey::of_file(db, file);
+    let item_loc = func.item_loc(db);
+    let sf = db.lookup_file(file)?;
+    let bwsm = vlie_hir::function_body(db, func);
+    let info = bwsm.body.local_classes.get(local_index as usize)?;
+    let fim = vlie_resolve::file_import_map(db, sf);
+    let enclosing =
+        item_loc.and_then(|loc| enclosing_class_tid(db, file, loc.top_level, &loc.nesting));
+    // The class's own type parameters, bound to `tid` as their owner, so a
+    // clause naming one resolves to a placeholder this function can then
+    // substitute from `current_args`. The enclosing class's parameters keep
+    // their own list and owner — `resolve_type_ref_with_type_params` takes
+    // the two independently and attributes each correctly.
+    let own_params: Vec<(&str, u16)> = info
+        .type_params
+        .iter()
+        .enumerate()
+        .map(|(i, tp)| (tp.name.as_str(), i as u16))
+        .collect();
+    let solved: Vec<Type<'db>> = current_args
+        .iter()
+        .map(|a| match a {
+            TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => *t,
+            TypeArg::Star => object_type(db, view),
+        })
+        .collect();
+    // A sibling local class declared in the same body is the innermost
+    // naming scope for this clause (`class TM extends GM {}`, both local).
+    // Nothing in the ordinary import/lexical path can see `local_classes`,
+    // so without this hook a local class could not name another one at all.
+    // The minted `TypeId` must match `local_class_type_id`'s exactly —
+    // same origin *and* same `FqName` — or `new TM()` and `TM`-as-supertype
+    // would intern as two unrelated types.
+    let local_class_named = |name: &str| -> Option<TypeId<'db>> {
+        // A member type of *this* class is visible inside its own clause,
+        // then one of each local class whose body this class sits in, then
+        // one of the anonymous class whose body those sit in; otherwise only
+        // a class declared directly in the body is (JLS §8.1.3 / §6.3 /
+        // §6.5.5.1, innermost scope first).
+        let idx = std::iter::successors(Some(local_index), |&i| {
+            bwsm.body.local_classes.get(i as usize)?.parent_local_index
+        })
+        .find_map(|i| vlie_hir::local_member_type_index(&bwsm.body, i, name))
+        .or_else(|| {
+            vlie_hir::enclosing_anonymous_index(&bwsm.body, local_index)
+                .and_then(|a| vlie_hir::anonymous_member_type_index(&bwsm.body, a, name))
+        })
+        .or_else(|| {
+            bwsm.body
+                .local_classes
+                .iter()
+                .position(|lc| {
+                    lc.parent_local_index.is_none()
+                        && lc.parent_anonymous_index.is_none()
+                        && lc.name.as_str() == name
+                })
+                .map(|i| i as u32)
+        })?;
+        vlie_hir::local_class_type_id(db, &bwsm.body, func, idx)
+    };
+    // The declaring method's type parameters are in scope in the body too
+    // (JLS 6.3), so `class Loc extends Out<B> {}` inside `<B> void m()`
+    // names the method's `B`; a local class of the same name shadows it.
+    let method_params = declaring_method_type_params(db, func);
+    let local_lookup = |name: &str| -> Option<BodyTypeName<'db>> {
+        local_class_named(name)
+            .map(BodyTypeName::Class)
+            .or_else(|| {
+                let (names, owner) = method_params.as_ref()?;
+                let (_, index) = names.iter().find(|(n, _)| n.as_str() == name)?;
+                Some(BodyTypeName::TypeVariable {
+                    owner: *owner,
+                    index: *index,
+                })
+            })
+    };
+    let class_names = enclosing.map(|e| enclosing_type_param_names(db, e));
+    let class_refs = class_names.as_ref().map(|n| name_refs(n));
+    let resolve = |tr: &vlie_def::TypeRef| -> Type<'db> {
+        let resolved = crate::context::resolve_type_ref_with_type_params_scoped(
+            db,
+            &fim,
+            tr,
+            &own_params,
+            tid,
+            enclosing.map(|e| (class_refs.as_deref().unwrap_or(&[]), e)),
+            Some(&local_lookup),
+        );
+        crate::context::substitute_owner_type_params(db, tid, resolved, &solved, None)
+    };
+    // With no `extends`, a local enum extends `Enum` of itself (JLS 8.9), a
+    // local record `Record` (JLS 8.10), as a member one does, and any other
+    // class `Object`: checkstyle's `Record foo() { record R(String s) {}
+    // return new R(""); }` compiles.
+    let implicit = || {
+        let named = |name: &str| vlie_def::resolve_type_id_in_view(db, view, "java.lang", name);
+        let applied = |base, args: Box<[TypeArg<'db>]>| {
+            Type::new(
+                db,
+                TypeKind::Applied {
+                    base,
+                    args,
+                    outer: None,
+                },
+                vlie_types::Nullability::NotNull,
+            )
+        };
+        match info.kind {
+            vlie_def::ClassKind::Enum => named("Enum").map(|e| {
+                applied(
+                    e,
+                    Box::new([TypeArg::Invariant(applied(tid, Box::new([])))]),
+                )
+            }),
+            vlie_def::ClassKind::Record => named("Record").map(|r| applied(r, Box::new([]))),
+            _ => None,
+        }
+        .unwrap_or_else(|| object_type(db, view))
+    };
+    let superclass = info
+        .superclass
+        .as_ref()
+        .map(resolve)
+        .filter(|ty| matches!(ty.kind(db), TypeKind::Applied { .. }));
+    let interfaces: Vec<_> = info
+        .interfaces
+        .iter()
+        .map(&resolve)
+        .filter(|ty| matches!(ty.kind(db), TypeKind::Applied { .. }))
+        .collect();
+    Some(BodySupertypes {
+        complete: (info.superclass.is_none() || superclass.is_some())
+            && interfaces.len() == info.interfaces.len(),
+        superclass: superclass.unwrap_or_else(implicit),
+        interfaces,
+    })
+}
+
+/// The direct supertypes of a local or anonymous class as name resolution in
+/// its body reads them: a qualified creation's anonymous class extends the
+/// member class of the outer instance's type the creating body's inference
+/// records (JLS 15.9.1, 15.9.5), and any other class the supertypes its
+/// declaration writes ([`vlie_resolve::WrittenSupertypes`]). Reading the
+/// creating body's inference makes it a dependency of the class's members'
+/// bodies, which the creating body never reads back.
+#[derive(Copy, Clone, Debug)]
+pub struct InferredSupertypes;
+
+impl<'db> vlie_resolve::InnerClassSupertypes<'db> for InferredSupertypes {
+    fn supertypes(
+        &self,
+        db: &'db dyn Db,
+        creator: vlie_hir::FunctionLoc<'db>,
+        class: vlie_hir::InnerClass,
+    ) -> Vec<TypeId<'db>> {
+        if let vlie_hir::InnerClass::Anonymous(anon_index) = class
+            && vlie_hir::function_body(db, creator)
+                .body
+                .anonymous_classes
+                .get(anon_index as usize)
+                .is_some_and(|info| info.qualified)
+        {
+            return crate::inference_cyclic(db, creator)
+                .anonymous_supertype(anon_index)
+                .and_then(|t| match t.kind(db) {
+                    TypeKind::Applied { base, .. } => Some(*base),
+                    _ => None,
+                })
+                .into_iter()
+                .collect();
+        }
+        let written = vlie_resolve::WrittenSupertypes.supertypes(db, creator, class);
+        if !written.is_empty() || creator.inner_class(db).is_none() {
+            return written;
+        }
+        // JLS §6.5.5.1: a nested anonymous or local class inside an enclosing
+        // anonymous/local class can extend a member type inherited by that
+        // outer anonymous/local class (e.g. Lucene's `new AbstractVisitingPrefixTreeQuery(...)
+        // { new VisitorTemplate(...) { ... } }`), which `WrittenSupertypes`
+        // cannot see because it walks only named enclosing item-tree classes.
+        let bwsm = vlie_hir::function_body(db, creator);
+        let view = ClassViewKey::of_file(db, creator.file(db));
+        let refs: Vec<vlie_def::TypeRef> = match class {
+            vlie_hir::InnerClass::Anonymous(idx) => bwsm
+                .body
+                .anonymous_classes
+                .get(idx as usize)
+                .map(|info| {
+                    std::iter::once(&info.base_type)
+                        .chain(info.other_supertypes.iter())
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default(),
+            vlie_hir::InnerClass::Local(idx) => bwsm
+                .body
+                .local_classes
+                .get(idx as usize)
+                .map(|info| {
+                    info.superclass
+                        .iter()
+                        .chain(info.interfaces.iter())
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default(),
+        };
+        // The clause is written where the class is declared, which scopes
+        // the creator's local classes it can name (JLS 6.3).
+        let declared = match class {
+            vlie_hir::InnerClass::Anonymous(idx) => bwsm
+                .body
+                .anonymous_classes
+                .get(idx as usize)
+                .and_then(|info| info.declaration_site.as_ref())
+                .map(|site| site.range.start()),
+            vlie_hir::InnerClass::Local(idx) => bwsm
+                .body
+                .local_classes
+                .get(idx as usize)
+                .map(|info| info.declaration_site.range.start()),
+        };
+        refs.iter()
+            .filter_map(|tr| {
+                let vlie_def::TypeRef::Named {
+                    qualifier, name, ..
+                } = tr
+                else {
+                    return None;
+                };
+                let (head_name, rest): (&str, Vec<&str>) = match qualifier.first() {
+                    Some(first) => (
+                        first.as_str(),
+                        qualifier
+                            .iter()
+                            .skip(1)
+                            .map(|s| s.as_str())
+                            .chain(std::iter::once(name.as_str()))
+                            .collect(),
+                    ),
+                    None => (name.as_str(), Vec::new()),
+                };
+                let BodyTypeName::Class(mut tid) =
+                    body_scope_name(db, view, creator, &bwsm.body, head_name, declared)?
+                else {
+                    return None;
+                };
+                for seg in rest {
+                    tid = nested_type_in(db, view, tid, seg)?;
+                }
+                Some(tid)
+            })
+            .collect()
+    }
+}
+
+/// Whether `tid` is an anonymous class whose creation writes its base type's
+/// arguments as a diamond, `new Box<>() {}`.
+pub(crate) fn is_diamond_anonymous<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
+    if !matches!(tid.origin(db), DeclOrigin::Anonymous { .. }) {
+        return false;
+    }
+    vlie_hir::declaring_body(db, tid).is_some_and(|(func, anon_index)| {
+        vlie_hir::function_body(db, func)
+            .body
+            .anonymous_classes
+            .get(anon_index as usize)
+            .is_some_and(|info| info.diamond)
+    })
+}
+
+/// Where a type in a signature of a local or anonymous class is written,
+/// which decides the scopes its simple names are read in (JLS 6.3, 8.1.4).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SignatureScope {
+    /// The class's type parameter section or its `extends` or `implements`
+    /// clause, outside its body: the class's own name and type variables,
+    /// then the scope the class is declared in, its own members left out.
+    Header,
+    /// A record component or the signature of a member: the class's own
+    /// members as well, before the scope around it.
+    Members,
+}
+
+impl SignatureScope {
+    /// The scope a type written at `place` is read in.
+    pub(crate) fn of(place: vlie_hir::BodyClassSignaturePlace) -> Self {
+        match place {
+            vlie_hir::BodyClassSignaturePlace::TypeParameterBound
+            | vlie_hir::BodyClassSignaturePlace::SupertypeClause => SignatureScope::Header,
+            vlie_hir::BodyClassSignaturePlace::Member => SignatureScope::Members,
+        }
+    }
+}
+
+/// What a simple type name in a signature of a local or anonymous class
+/// names, as [`body_class_signature_name`] reads it.
+#[derive(Copy, Clone, Debug)]
+pub(crate) enum SignatureTypeName<'db> {
+    /// A class or interface.
+    Class(TypeId<'db>),
+    /// Two different member types a class around the signature inherits
+    /// (JLS 8.5), which javac reports as ambiguous; the first stands in for
+    /// typing, as it does for `J06003` everywhere (SPC-1140).
+    Ambiguous(TypeId<'db>),
+    /// A type variable: the `index`-th type parameter of `owner`.
+    TypeVariable {
+        /// The type parameter's owner, as its `TypeKind::TypeParam` carries.
+        owner: TypeId<'db>,
+        /// The type parameter's position in its owner's list.
+        index: u16,
+    },
+}
+
+impl<'db> SignatureTypeName<'db> {
+    /// The name as typing reads it, an ambiguous name as its first type.
+    pub(crate) fn body_type_name(self) -> BodyTypeName<'db> {
+        match self {
+            SignatureTypeName::Class(tid) | SignatureTypeName::Ambiguous(tid) => {
+                BodyTypeName::Class(tid)
+            }
+            SignatureTypeName::TypeVariable { owner, index } => {
+                BodyTypeName::TypeVariable { owner, index }
+            }
+        }
+    }
+}
+
+/// What the simple type name `name` names in a signature of `class`, a local
+/// or anonymous class, written in `scope`: the scopes around the class
+/// innermost first, as javac's `Resolve.findType` walks them (JLS 6.3,
+/// 6.4.1), then the file `fim` maps, its imports, package and `java.lang`.
+/// The one reading every reader of such a signature shares: the inference
+/// walk typing a member it calls, the bounds of a member's type variables,
+/// and the diagnosis of a name nothing names. `None` when nothing names it;
+/// a single-type import of a class that doesn't exist imports no type (JLS
+/// 7.5.1).
+///
+/// So `<T extends Bar>` on a method of an anonymous class names the
+/// enclosing class's member `Bar`, not a class `Bar` of the package, and
+/// `T get()` of a local class in `<T> T m()` names `m`'s type variable. A
+/// type variable read across a static context, a class's from a local class
+/// in a static method or one a local record declares, is still the variable,
+/// as javac finds it before it reports the context (`J07001`, the semantic
+/// validator's).
+pub(crate) fn body_class_signature_name<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    fim: &vlie_resolve::FileImportMap<'db>,
+    class: TypeId<'db>,
+    scope: SignatureScope,
+    name: &str,
+) -> Option<SignatureTypeName<'db>> {
+    let scoped = match scope {
+        SignatureScope::Header => header_scope_name(db, view, fim, class, name),
+        SignatureScope::Members => members_scope_name(db, view, fim, class, name),
+    };
+    scoped.or_else(|| {
+        let bare = vlie_def::TypeRef::named([], vlie_def::Name::new(name));
+        let tid = vlie_resolve::resolve_type_ref_to_id(db, fim, &bare)?;
+        (!matches!(tid.origin_ref(db), DeclOrigin::Error)).then_some(SignatureTypeName::Class(tid))
+    })
+}
+
+/// [`body_class_signature_name`] in the header of `class`: its own name and
+/// type variables, then the scope the class is declared in, where its own
+/// members aren't (JLS 6.3, 8.1.4). A class a body declares sees the local
+/// classes declared before it and the type variables of the method or
+/// constructor declaring it; a member class of a body class sees that
+/// class's members.
+fn header_scope_name<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    fim: &vlie_resolve::FileImportMap<'db>,
+    class: TypeId<'db>,
+    name: &str,
+) -> Option<SignatureTypeName<'db>> {
+    if matches!(class.origin_ref(db), DeclOrigin::Local { .. })
+        && class.fqn(db).class_path.last().map(|n| n.as_str()) == Some(name)
+    {
+        return Some(SignatureTypeName::Class(class));
+    }
+    let own = vlie_hir::class_type_params(db, view, class);
+    if let Some(index) = type_param_index(own.iter().map(|tp| tp.name.as_str()), name) {
+        return Some(SignatureTypeName::TypeVariable {
+            owner: class,
+            index,
+        });
+    }
+    if let Some((func, _)) = declared_in_body(db, class) {
+        if let Some(tid) = sibling_local_class_in_scope(db, class, name) {
+            return Some(SignatureTypeName::Class(tid));
+        }
+        if let Some((params, owner)) = crate::declared_bounds::function_type_params(db, func)
+            && let Some(index) = type_param_index(params.iter().map(|tp| tp.name.as_str()), name)
+        {
+            return Some(SignatureTypeName::TypeVariable { owner, index });
+        }
+    }
+    let around = lexically_enclosing_class(db, class)?;
+    members_scope_name(db, view, fim, around, name)
+}
+
+/// [`body_class_signature_name`] in the body of `class`, which sees its
+/// members: for `class` and each local or anonymous class around it, a local
+/// class's own name, its type variables and member types, declared or
+/// inherited, the local classes of the body that declares it in scope where
+/// it is declared ([`sibling_local_class_in_scope`]), and the type variables
+/// of the method or constructor whose body declares it, then the type
+/// variables and member types of the named classes around them. `None`
+/// leaves the name to the file's imports and its package.
+fn members_scope_name<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    fim: &vlie_resolve::FileImportMap<'db>,
+    class: TypeId<'db>,
+    name: &str,
+) -> Option<SignatureTypeName<'db>> {
+    let mut current = Some(class);
+    while let Some(c) = current.filter(|c| vlie_hir::is_local_or_anonymous(db, *c)) {
+        if matches!(c.origin(db), DeclOrigin::Local { .. })
+            && c.fqn(db).class_path.last().map(|n| n.as_str()) == Some(name)
+        {
+            return Some(SignatureTypeName::Class(c));
+        }
+        let own = vlie_hir::class_type_params(db, view, c);
+        if let Some(index) = type_param_index(own.iter().map(|tp| tp.name.as_str()), name) {
+            return Some(match declared_nested_type_in(db, view, c, name) {
+                Some(tid) => SignatureTypeName::Class(tid),
+                None => SignatureTypeName::TypeVariable { owner: c, index },
+            });
+        }
+        if let Some(found) = body_class_member_type(db, view, c, name) {
+            return Some(found);
+        }
+        if let Some(tid) = sibling_local_class_in_scope(db, c, name) {
+            return Some(SignatureTypeName::Class(tid));
+        }
+        let next = lexically_enclosing_class(db, c);
+        // The declaring method's type variables are in scope between the
+        // class and the class around that method; a member class of a local
+        // class shares its declaring body and meets them later.
+        let declaring = vlie_hir::declaring_body(db, c).map(|(func, _)| func);
+        let leaves_body =
+            next.is_none_or(|n| vlie_hir::declaring_body(db, n).map(|(func, _)| func) != declaring);
+        if leaves_body
+            && let Some(func) = declaring
+            && let Some((params, owner)) = crate::declared_bounds::function_type_params(db, func)
+            && let Some(index) = type_param_index(params.iter().map(|tp| tp.name.as_str()), name)
+        {
+            return Some(SignatureTypeName::TypeVariable { owner, index });
+        }
+        current = next;
+    }
+    std::iter::successors(current, |c| vlie_def::enclosing_class_type_id(db, *c)).find_map(|c| {
+        let own = vlie_hir::class_type_params(db, view, c);
+        if let Some(index) = type_param_index(own.iter().map(|tp| tp.name.as_str()), name) {
+            return Some(SignatureTypeName::TypeVariable { owner: c, index });
+        }
+        let tid = nested_type_in(db, view, c, name)?;
+        // A member type the named class inherits from two supertypes is
+        // ambiguous there, as the class-scope lookup reads it.
+        let ambiguous = declared_nested_type_in(db, view, c, name).is_none()
+            && vlie_resolve::enclosing_member_type_is_ambiguous(
+                db,
+                fim,
+                &c.fqn(db).class_path,
+                name,
+            );
+        Some(if ambiguous {
+            SignatureTypeName::Ambiguous(tid)
+        } else {
+            SignatureTypeName::Class(tid)
+        })
+    })
+}
+
+/// The member type `name` of the local or anonymous class `class`: the one
+/// it declares, or the one it inherits, ambiguous when two of its direct
+/// supertypes each have a different one of the name (JLS 8.5).
+fn body_class_member_type<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+    name: &str,
+) -> Option<SignatureTypeName<'db>> {
+    if let Some(own) = declared_nested_type_in(db, view, class, name) {
+        return Some(SignatureTypeName::Class(own));
+    }
+    let found = nested_type_in(db, view, class, name)?;
+    let mut inherited: Vec<TypeId<'db>> = Vec::new();
+    for supertype in direct_supertypes(db, view, class) {
+        if let Some(tid) = nested_type_in(db, view, supertype, name)
+            && !inherited.contains(&tid)
+        {
+            inherited.push(tid);
+        }
+    }
+    Some(if inherited.len() > 1 {
+        SignatureTypeName::Ambiguous(found)
+    } else {
+        SignatureTypeName::Class(found)
+    })
+}
+
+/// The position of the type parameter `name` among `names`, a declaration's
+/// type parameter names in order. A declaration lists far fewer than
+/// `u16::MAX` type parameters; one past it names none.
+fn type_param_index<'a>(names: impl IntoIterator<Item = &'a str>, name: &str) -> Option<u16> {
+    let index = names.into_iter().position(|n| n == name)?;
+    u16::try_from(index).ok()
+}
+
+/// The local class named `name` of the body that declares the local or
+/// anonymous class `class`, in scope where `class` is declared (JLS 6.3): a
+/// class declared directly in a block whose block holds that declaration and
+/// that is declared before it or is it, the innermost such class where
+/// blocks nest. A class declared in a block that has ended, or later in the
+/// block, isn't in scope. A body whose blocks lowering didn't record, a
+/// Kotlin one, takes a class of the name only when the body declares one.
+pub(crate) fn sibling_local_class_in_scope<'db>(
+    db: &'db dyn Db,
+    class: TypeId<'db>,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    let (creator, index) = vlie_hir::declaring_body(db, class)?;
+    let bwsm = vlie_hir::function_body(db, creator);
+    let at = declaration_start(db, class, &bwsm.body, index)?;
+    local_class_in_body(db, creator, &bwsm.body, name, Some(at))
+}
+
+/// Where the local or anonymous class `class`, at `index` among the classes
+/// of its kind that `body` declares, is declared.
+fn declaration_start<'db>(
+    db: &'db dyn Db,
+    class: TypeId<'db>,
+    body: &vlie_hir::Body<'db>,
+    index: u32,
+) -> Option<rowan::TextSize> {
+    let range = match class.origin_ref(db) {
+        DeclOrigin::Local { .. } => {
+            body.local_classes
+                .get(index as usize)?
+                .declaration_site
+                .range
+        }
+        _ => {
+            body.anonymous_classes
+                .get(index as usize)?
+                .declaration_site
+                .as_ref()?
+                .range
+        }
+    };
+    Some(range.start())
+}
+
+/// Where the local or anonymous class `class` is declared in the body that
+/// declares it as one of its statements or expressions, the position its
+/// signature reads that body's scope at (JLS 6.3). `None` for a member type
+/// of another local or anonymous class, whose scope is that class's body,
+/// and for any other class.
+pub(crate) fn body_declaration_position<'db>(
+    db: &'db dyn Db,
+    class: TypeId<'db>,
+) -> Option<rowan::TextSize> {
+    let (func, index) = declared_in_body(db, class)?;
+    let bwsm = vlie_hir::function_body(db, func);
+    declaration_start(db, class, &bwsm.body, index)
+}
+
+/// What the simple type name `name` names in `body`, the body of `func`, from
+/// the scopes code in a body adds, innermost first, as javac's
+/// `Resolve.findType` walks them (JLS 6.3, 6.4.1): the local classes the body
+/// declares, then for each local or anonymous class around the body, its own
+/// type variables and member types, declared or inherited, and then the
+/// local classes of the body that class is declared in. A member type of a
+/// local class so shadows a local class of the body around it. `None` leaves
+/// the name to the classes of the file and the imports. It reads no
+/// inference, so an anonymous class's supertype clause resolves through it as
+/// the creating body's walk does.
+///
+/// `at` is where in `body` the name is written, which scopes the body's own
+/// local classes (JLS 6.3); each body around it is read at the declaration
+/// of the class it declares. With no position, a synthetic expression's,
+/// which stands nowhere in the source, the body's own local class of the
+/// name stands wherever it is declared.
+pub(crate) fn body_scope_name<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    func: vlie_hir::FunctionLoc<'db>,
+    body: &vlie_hir::Body<'db>,
+    name: &str,
+    at: Option<rowan::TextSize>,
+) -> Option<crate::context::BodyTypeName<'db>> {
+    use crate::context::BodyTypeName;
+    if let Some(found) = local_class_in_body(db, func, body, name, at) {
+        return Some(BodyTypeName::Class(found));
+    }
+    let mut class = inner_class_of(db, func);
+    while let Some(current) = class.filter(|c| vlie_hir::is_local_or_anonymous(db, *c)) {
+        if let Some(index) = vlie_hir::class_type_params(db, view, current)
+            .iter()
+            .position(|tp| tp.name.as_str() == name)
+        {
+            return Some(match declared_nested_type_in(db, view, current, name) {
+                Some(tid) => BodyTypeName::Class(tid),
+                None => BodyTypeName::TypeVariable {
+                    owner: current,
+                    index: index as u16,
+                },
+            });
+        }
+        if let Some(tid) = nested_type_in(db, view, current, name) {
+            return Some(BodyTypeName::Class(tid));
+        }
+        if let Some((declaring, index)) = declared_in_body(db, current) {
+            let declaring_body = vlie_hir::function_body(db, declaring);
+            let declared = declaration_start(db, current, &declaring_body.body, index);
+            if let Some(found) =
+                local_class_in_body(db, declaring, &declaring_body.body, name, declared)
+            {
+                return Some(BodyTypeName::Class(found));
+            }
+        }
+        class = lexically_enclosing_class(db, current);
+    }
+    None
+}
+
+/// The body that declares the local or anonymous class `class` as one of
+/// its statements or expressions, with the class's index there, or `None`
+/// for a member type of another local or anonymous class, whose scope is
+/// that class's body.
+pub(crate) fn declared_in_body<'db>(
+    db: &'db dyn Db,
+    class: TypeId<'db>,
+) -> Option<(vlie_hir::FunctionLoc<'db>, u32)> {
+    let (func, index) = vlie_hir::declaring_body(db, class)?;
+    if matches!(class.origin(db), DeclOrigin::Local { .. }) {
+        let body = vlie_hir::function_body(db, func);
+        let info = body.body.local_classes.get(index as usize)?;
+        if info.parent_local_index.is_some() || info.parent_anonymous_index.is_some() {
+            return None;
+        }
+    }
+    Some((func, index))
+}
+
+/// The named local class `name` that `body`, the body of `func`, declares,
+/// in scope at `at` (JLS 6.3): a class declared directly in a block that
+/// holds `at`, at or before `at`, the innermost such class where blocks
+/// nest. A class declared in a block that has ended, or later in the block,
+/// isn't in scope. A body whose blocks lowering didn't record, a Kotlin one,
+/// takes a class of the name only when the body declares one. With no
+/// position the body's first class of the name stands.
+fn local_class_in_body<'db>(
+    db: &'db dyn Db,
+    func: vlie_hir::FunctionLoc<'db>,
+    body: &vlie_hir::Body<'db>,
+    name: &str,
+    at: Option<rowan::TextSize>,
+) -> Option<TypeId<'db>> {
+    // Only a class declared directly in the body is nameable here: JLS
+    // §8.1.3 scopes a *member* type of a local class to that class's own
+    // body, and member types share this list (see
+    // `LocalClassInfo::parent_local_index`), as is a member type of an
+    // anonymous class (`parent_anonymous_index`).
+    let named = |lc: &vlie_hir::LocalClassInfo| {
+        lc.parent_local_index.is_none()
+            && lc.parent_anonymous_index.is_none()
+            && lc.name.as_str() == name
+    };
+    let Some(at) = at else {
+        let local_index = body.local_classes.iter().position(named)?;
+        return vlie_hir::local_class_type_id(db, body, func, local_index as u32);
+    };
+    let body_sites = vlie_hir::body_sites(db, func);
+    let sites = &body_sites.java.local_classes;
+    if sites.len() != body.local_classes.len() {
+        let mut matches = body
+            .local_classes
+            .iter()
+            .enumerate()
+            .filter(|(_, lc)| named(lc))
+            .map(|(i, _)| i as u32);
+        let only = matches.next()?;
+        return matches
+            .next()
+            .is_none()
+            .then(|| vlie_hir::local_class_type_id(db, body, func, only))
+            .flatten();
+    }
+    let (found, _) = body
+        .local_classes
+        .iter()
+        .zip(sites.iter())
+        .enumerate()
+        .filter_map(|(i, (lc, site))| {
+            let site = site.as_ref()?;
+            let block = site.block?;
+            (named(lc) && block.contains(at) && site.declared.start() <= at)
+                .then_some((i as u32, site.declared.start()))
+        })
+        .max_by_key(|&(_, declared)| declared)?;
+    vlie_hir::local_class_type_id(db, body, func, found)
+}
+
+/// The class an anonymous class's creation names and extends, whose
+/// constructor the creation's arguments select (JLS 15.9.3, 15.9.5), or
+/// `None` when the creation names an interface, whose anonymous class takes
+/// no arguments, or names nothing that resolved. A creation naming `Object`
+/// itself reads as one that resolved to nothing, so it is `None` too.
+pub(crate) fn anonymous_class_superclass<'db>(
+    db: &'db dyn Db,
+    tid: TypeId<'db>,
+) -> Option<Type<'db>> {
+    // The creation reads its clause as written: the diamond's arguments are
+    // what its own inference is about to infer.
+    let BodySupertypes {
+        superclass,
+        interfaces,
+        ..
+    } = anonymous_clause_supertypes(db, tid, false)?;
+    let view = vlie_hir::declaring_body(db, tid)
+        .map_or(vlie_def::ClassViewKey::POOL, |(func, _)| {
+            vlie_def::ClassViewKey::of_file(db, func.file(db))
+        });
+    (interfaces.is_empty() && superclass != object_type(db, view)).then_some(superclass)
+}
+
+/// The interface an anonymous class's creation names and implements, as
+/// written, or `None` when the creation names a class.
+pub(crate) fn anonymous_class_interface<'db>(
+    db: &'db dyn Db,
+    tid: TypeId<'db>,
+) -> Option<Type<'db>> {
+    match anonymous_clause_supertypes(db, tid, false)?
+        .interfaces
+        .as_slice()
+    {
+        [interface] => Some(*interface),
+        _ => None,
+    }
+}
+
+/// [`anonymous_clause_supertypes`] with a diamond's inferred arguments.
+fn anonymous_supertypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<BodySupertypes<'db>> {
+    anonymous_clause_supertypes(db, tid, true)
+}
+
+/// The supertypes of a `DeclOrigin::Anonymous` type — `None`
+/// for any other origin (the ordinary `DeclProvider` path applies instead).
+/// Like [`local_supertypes`], an anonymous class has no `DeclProvider` of its
+/// own: it is a lowering-time record (`AnonymousClassInfo`) in its enclosing
+/// function's `Body`, not a class-file member, so `type_decl` never resolved
+/// its `extends`/`implements` clause at all — every anonymous-class
+/// assignability check (`Thread t = new Thread() { ... };`) failed to find
+/// `Thread` anywhere in the anonymous type's supertype chain, and resolving
+/// only the clause's bare *name* (rather than the full `Type`, as this now
+/// does — see [`local_supertypes`]'s own note) additionally lost any type
+/// argument it named (`new WithMember<Access>() { ... }` read as raw
+/// `WithMember`, not `WithMember<Access>`), which then made a same-arity
+/// generic-method call passing the anonymous instance report a spurious
+/// J10002 contradiction between it and any other argument that correctly
+/// informed the same type parameter.
+///
+/// `base_type` names either a superclass (`new Thread() { ... }`) or a single
+/// interface (`new Runnable() { ... }`) — Java anonymous classes can extend
+/// one class *or* implement one interface, never both — disambiguated by the
+/// resolved type's own `DeclKind`; a class implicitly extends `Object` too
+/// (JLS §15.9.5).
+///
+/// A diamond's arguments are those the creating body's inference recorded
+/// when `inferred` is set (ADR-0543), and unknown otherwise or when its
+/// inference failed. Reading them makes the creating body's `inference` a
+/// dependency, and that body may itself read this class's supertypes, a
+/// cycle Salsa's fixpoint iteration settles from `inference`'s and
+/// [`parameterized_supertypes`]'s initial values.
+fn anonymous_clause_supertypes<'db>(
+    db: &'db dyn Db,
+    tid: TypeId<'db>,
+    inferred: bool,
+) -> Option<BodySupertypes<'db>> {
+    if !matches!(tid.origin(db), DeclOrigin::Anonymous { .. }) {
+        return None;
+    }
+    let (func, anon_index) = vlie_hir::declaring_body(db, tid)?;
+    let file = func.file(db);
+    // The clause is read as its declaring file's compilation reads it.
+    let view = ClassViewKey::of_file(db, file);
+    let item_loc = func.item_loc(db);
+    let sf = db.lookup_file(file)?;
+    let bwsm = vlie_hir::function_body(db, func);
+    let info = bwsm.body.anonymous_classes.get(anon_index as usize)?;
+    let fim = vlie_resolve::file_import_map(db, sf);
+    let enclosing =
+        item_loc.and_then(|loc| enclosing_class_tid(db, file, loc.top_level, &loc.nesting));
+    // The clause is written in the declaring method's body: that method's
+    // type parameters are in scope there, then the enclosing class's own,
+    // each shadowing an outer class's of the same name (JLS 6.4.1).
+    let (method_names, method_owner) = declaring_method_type_params(db, func)
+        .unwrap_or_else(|| (Vec::new(), enclosing.unwrap_or(tid)));
+    let class_names = enclosing.map(|e| enclosing_type_param_names(db, e));
+    let method_refs = name_refs(&method_names);
+    let class_refs = class_names.as_ref().map(|n| name_refs(n));
+    // A local class in scope in the body is named there too (JLS 6.3):
+    // `new ForTwoStageResolution<Integer>() {}`, and in a method of a local
+    // class, that class itself. Created in a method of another anonymous or
+    // local class, the clause next names a member type that class, or one
+    // around it, declares or inherits, which shadows an import of the name
+    // (JLS 6.4.1): `new StandardEntrySet() {}` inside an anonymous
+    // `ForwardingMap`, and jetty's `new Handler(input) {}` inside an
+    // anonymous `Rule`, whose `Rule.Handler` hides the imported `Handler`.
+    // The clause is written at the creation, which scopes the body's local
+    // classes it can name.
+    let created_at = info
+        .declaration_site
+        .as_ref()
+        .map(|site| site.range.start());
+    let local_lookup = |name: &str| -> Option<BodyTypeName<'db>> {
+        match body_scope_name(db, view, func, &bwsm.body, name, created_at)? {
+            BodyTypeName::Class(tid) => Some(BodyTypeName::Class(tid)),
+            BodyTypeName::TypeVariable { .. } => None,
+        }
+    };
+    // An enum constant's class body extends its own enum (JLS 8.9.1),
+    // whatever the enum's name resolves to.
+    let enum_constant = info
+        .declaration_site
+        .as_ref()
+        .is_some_and(|site| site.kind == vlie_common::SyntaxKind::ENUM_CONSTANT);
+    // Only the created type takes inferred arguments (JLS 15.9.3). A raw
+    // ancestor of that type says nothing about whether inference settled.
+    let resolved_base = |ty: Type<'db>| {
+        let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
+            return false;
+        };
+        !info.diamond
+            || (args.len() == own_type_param_count(db, view, *base)
+                && !ty.flags(db).intersects(
+                    vlie_types::TypeFlags::HAS_ERROR | vlie_types::TypeFlags::HAS_INFER_VAR,
+                ))
+    };
+    // A qualified creation names a member class of the outer instance's
+    // type (JLS 15.9.1), which the creating body records once it has typed
+    // the outer instance; read as written, the name could find another class.
+    if info.qualified {
+        let recorded = inferred
+            .then(|| crate::inference_cyclic(db, func).anonymous_supertype(anon_index))
+            .flatten()
+            .filter(|t| matches!(t.kind(db), TypeKind::Applied { .. }));
+        return Some(BodySupertypes {
+            superclass: recorded.unwrap_or_else(|| object_type(db, view)),
+            interfaces: Vec::new(),
+            complete: recorded.is_some_and(resolved_base),
+        });
+    }
+    let base_ty = match enclosing.filter(|_| enum_constant) {
+        Some(enum_tid) => Type::new(
+            db,
+            TypeKind::Applied {
+                base: enum_tid,
+                args: Box::new([]),
+                outer: None,
+            },
+            vlie_types::Nullability::NotNull,
+        ),
+        None => crate::context::resolve_type_ref_with_type_params_scoped(
+            db,
+            &fim,
+            &info.base_type,
+            &method_refs,
+            method_owner,
+            enclosing.map(|e| (class_refs.as_deref().unwrap_or(&[]), e)),
+            Some(&local_lookup),
+        ),
+    };
+    // A diamond's arguments are inferred (JLS 15.9.3) by the creating body;
+    // until they are, or where that failed, each is unknown: the supertype
+    // is never raw, and nothing reached through it is erased (JLS 4.8).
+    let base_ty = match base_ty.kind(db) {
+        TypeKind::Applied { base, args, outer }
+            if info.diamond && args.is_empty() && own_type_param_count(db, view, *base) > 0 =>
+        {
+            let recorded = inferred
+                .then(|| crate::inference_cyclic(db, func).anonymous_supertype(anon_index))
+                .flatten()
+                .filter(|t| matches!(t.kind(db), TypeKind::Applied { base: b, .. } if b == base));
+            recorded.unwrap_or_else(|| {
+                Type::new(
+                    db,
+                    TypeKind::Applied {
+                        base: *base,
+                        args: (0..own_type_param_count(db, view, *base))
+                            .map(|_| TypeArg::Invariant(Type::new_error(db)))
+                            .collect(),
+                        outer: *outer,
+                    },
+                    base_ty.nullability(db),
+                )
+            })
+        }
+        _ => base_ty,
+    };
+    // A Kotlin object expression's further supertypes are interfaces.
+    let others: Vec<Type<'db>> = info
+        .other_supertypes
+        .iter()
+        .map(|other| {
+            crate::context::resolve_type_ref_with_type_params_scoped(
+                db,
+                &fim,
+                other,
+                &method_refs,
+                method_owner,
+                enclosing.map(|e| (class_refs.as_deref().unwrap_or(&[]), e)),
+                Some(&local_lookup),
+            )
+        })
+        .filter(|t| matches!(t.kind(db), TypeKind::Applied { .. }))
+        .collect();
+    let object_ty = object_type(db, view);
+    let complete = resolved_base(base_ty) && others.len() == info.other_supertypes.len();
+    let (superclass, mut interfaces) = match base_ty.kind(db) {
+        TypeKind::Applied { base, .. }
+            if matches!(
+                type_decl_in(db, view, *base).kind(db),
+                vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface
+            ) =>
+        {
+            (object_ty, vec![base_ty])
+        }
+        TypeKind::Applied { .. } => (base_ty, Vec::new()),
+        _ => (object_ty, Vec::new()),
+    };
+    interfaces.extend(others);
+    Some(BodySupertypes {
+        superclass,
+        interfaces,
+        complete,
+    })
+}
+
+/// The supertypes the `extends` and `implements` clause of the local or
+/// anonymous class `class`, applied to `args`, names, each with whether the
+/// clause names it raw (JLS 4.8), or `None` for any other class. A Java
+/// clause naming a generic class without arguments names it raw, except an
+/// anonymous class's diamond, `new Box<>() {}`, whose arguments are inferred
+/// (JLS 15.9.3).
+fn local_or_anonymous_clauses<'db>(
+    db: &'db dyn Db,
+    class: TypeId<'db>,
+    args: &[TypeArg<'db>],
+) -> Option<Vec<(Type<'db>, bool)>> {
+    let body = local_supertypes(db, class, args).or_else(|| anonymous_supertypes(db, class))?;
+    let (file, diamond) = match class.origin(db) {
+        DeclOrigin::Local { file, .. } => (file, false),
+        DeclOrigin::Anonymous { file, .. } => (
+            file,
+            vlie_hir::declaring_body(db, class).is_some_and(|(func, index)| {
+                vlie_hir::function_body(db, func)
+                    .body
+                    .anonymous_classes
+                    .get(index as usize)
+                    .is_some_and(|info| info.diamond)
+            }),
+        ),
+        _ => return None,
+    };
+    let names_raw = !diamond
+        && db
+            .lookup_file(file)
+            .is_some_and(|sf| sf.language(db) == vlie_common::Language::Java);
+    let view = ClassViewKey::of_file(db, file);
+    Some(
+        body.types()
+            .map(|ty| {
+                let raw = names_raw
+                    && matches!(ty.kind(db), TypeKind::Applied { base, args, .. }
+                        if args.is_empty() && own_type_param_count(db, view, *base) > 0);
+                (ty, raw)
+            })
+            .collect(),
+    )
+}
+
+/// Whether `class` is generic in the sense raw types read it (JLS 4.8): it
+/// declares type parameters, or it is an inner class of a class that does,
+/// so its instances depend on the enclosing class's arguments too.
+pub(crate) fn is_generic_class<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> bool {
+    std::iter::successors(Some(class), |c| vlie_def::enclosing_instance_class(db, *c))
+        .any(|c| !vlie_hir::class_type_params(db, view, c).is_empty())
+}
+
+/// Whether the class type `ty` is a raw type (JLS 4.8): a generic class
+/// named without its type arguments, or an inner class whose enclosing type
+/// is raw, as `Outer.Inner` is, whose enclosing type is the erased `Outer`
+/// (see `erased_enclosing`). An inner class with no enclosing type has one
+/// nobody set, not a raw one, so it is not raw.
+pub fn is_raw_class_type<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> bool {
+    let TypeKind::Applied { base, args, outer } = ty.kind(db) else {
+        return false;
+    };
+    if args.is_empty() && !vlie_hir::class_type_params(db, view, *base).is_empty() {
+        return true;
+    }
+    outer.is_some_and(|outer| is_raw_class_type(db, view, outer))
+}
+
+/// How a class sees one of its proper supertypes, read along its own and its
+/// supertypes' `extends` and `implements` clauses (JLS 8.1.4, 8.1.5, 9.1.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SupertypeView<'db> {
+    /// A clause on the way names a generic supertype raw, so that supertype
+    /// and every supertype above it are raw (JLS 4.8).
+    Raw,
+    /// The supertype's arguments, in terms of the arguments the class was
+    /// applied to.
+    Args(Box<[TypeArg<'db>]>),
+}
+
+/// How the class `class`, applied to `args`, sees its proper supertype
+/// `target`, or `None` when no Java declaration's clauses lead from `class`
+/// to `target`. This is the one walk that decides whether a member reached
+/// through a supertype is a member of a raw type, and the arguments an
+/// inherited member class takes from the class that inherits it.
+pub(crate) fn supertype_view<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+    args: &[TypeArg<'db>],
+    target: TypeId<'db>,
+) -> Option<SupertypeView<'db>> {
+    let mut visited = FxHashSet::default();
+    supertype_view_from(db, view, class, Some(args), target, &mut visited)
+}
+
+/// [`supertype_view`] from `class`, whose arguments are `args`, or `None`
+/// once a clause on the way named a supertype raw.
+fn supertype_view_from<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+    args: Option<&[TypeArg<'db>]>,
+    target: TypeId<'db>,
+    visited: &mut FxHashSet<(TypeId<'db>, bool)>,
+) -> Option<SupertypeView<'db>> {
+    // Each class is walked once per rawness: an interface reached along two
+    // paths, and a cyclic hierarchy javac rejects (JLS 8.1.4), which would
+    // otherwise never end.
+    if !visited.insert((class, args.is_none())) {
+        return None;
+    }
+    // A local or anonymous class's clause is read from its body, resolved
+    // whole: it names a generic class raw when it gives no arguments, unless
+    // an anonymous class's are a diamond, which infers them.
+    if let Some(body) =
+        local_supertypes(db, class, args.unwrap_or(&[])).or_else(|| anonymous_supertypes(db, class))
+    {
+        let diamond = is_diamond_anonymous(db, class);
+        return body.types().find_map(|sup| {
+            let TypeKind::Applied {
+                base,
+                args: sup_args,
+                ..
+            } = sup.kind(db)
+            else {
+                return None;
+            };
+            let arity = own_type_param_count(db, view, *base);
+            let raw_clause = !diamond && sup_args.is_empty() && arity > 0;
+            // A diamond's arguments are inferred (JLS 15.9.3), so the
+            // clause carries none here and each is unknown, never raw.
+            let next = args.filter(|_| !raw_clause).map(|_| {
+                if diamond && sup_args.is_empty() && arity > 0 {
+                    (0..arity)
+                        .map(|_| TypeArg::Invariant(Type::new_error(db)))
+                        .collect()
+                } else {
+                    sup_args.clone()
+                }
+            });
+            if *base == target {
+                return Some(match next {
+                    Some(args) => SupertypeView::Args(args),
+                    None => SupertypeView::Raw,
+                });
+            }
+            supertype_view_from(db, view, *base, next.as_deref(), target, visited)
+        });
+    }
+    if let Some(clauses) = local_or_anonymous_clauses(db, class, args.unwrap_or(&[])) {
+        return clauses.into_iter().find_map(|(ty, raw)| {
+            let TypeKind::Applied {
+                base: sup,
+                args: sup_args,
+                ..
+            } = ty.kind(db)
+            else {
+                return None;
+            };
+            let next = args.filter(|_| !raw).map(|_| sup_args.clone());
+            if *sup == target {
+                return Some(match next {
+                    Some(args) => SupertypeView::Args(args),
+                    None => SupertypeView::Raw,
+                });
+            }
+            supertype_view_from(db, view, *sup, next.as_deref(), target, visited)
+        });
+    }
+    if !matches!(
+        class.origin(db),
+        DeclOrigin::Source(_) | DeclOrigin::Bytecode
+    ) {
+        return None;
+    }
+    let decl = type_decl_in(db, view, class);
+    decl.superclass(db)
+        .into_iter()
+        .chain(decl.interfaces(db).iter().copied())
+        .find_map(|sup| {
+            let next: Option<Box<[TypeArg<'db>]>> = args.and_then(|args| {
+                let clause = decl.supertype_type_args(db, sup);
+                if clause.is_empty() && !vlie_hir::class_type_params(db, view, sup).is_empty() {
+                    None
+                } else {
+                    Some(
+                        clause
+                            .iter()
+                            .map(|a| type_arg_from_supertype_arg(db, view, None, args, a))
+                            .collect(),
+                    )
+                }
+            });
+            if sup == target {
+                return Some(match next {
+                    Some(args) => SupertypeView::Args(args),
+                    None => SupertypeView::Raw,
+                });
+            }
+            supertype_view_from(db, view, sup, next.as_deref(), target, visited)
+        })
+}
+
+/// The number of type parameters `class` declares, a local class's included
+/// (see [`vlie_hir::class_type_params`]).
+pub(crate) fn own_type_param_count<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> usize {
+    vlie_hir::class_type_params(db, view, class).len()
+}
+
+/// The class whose body immediately contains the declaration of `class`
+/// (JLS 8.1.3, 6.3): a member class's declaring class, a member class of a
+/// local or anonymous class that class, and for a local or anonymous class
+/// in a method body the class declaring that method, which may be local or
+/// anonymous itself.
+pub(crate) fn lexically_enclosing_class<'db>(
+    db: &'db dyn Db,
+    class: TypeId<'db>,
+) -> Option<TypeId<'db>> {
+    if !vlie_hir::is_local_or_anonymous(db, class) {
+        return vlie_def::enclosing_class_type_id(db, class);
+    }
+    let (func, index) = vlie_hir::declaring_body(db, class)?;
+    if matches!(class.origin(db), DeclOrigin::Local { .. }) {
+        let body = &vlie_hir::function_body(db, func).body;
+        let info = body.local_classes.get(index as usize)?;
+        if let Some(parent) = info.parent_local_index {
+            return vlie_hir::local_class_type_id(db, body, func, parent);
+        }
+        if let Some(anon_index) = info.parent_anonymous_index {
+            return Some(vlie_hir::anonymous_class_type_id(db, func, anon_index));
+        }
+    }
+    inner_class_of(db, func).or_else(|| {
+        let item_loc = func.item_loc(db)?;
+        enclosing_class_tid(db, func.file(db), item_loc.top_level, &item_loc.nesting)
+    })
+}
+
+/// `java.lang.Object`, as a bare `Applied` type — the implicit supertype a
+/// local or anonymous class with no resolvable superclass still has (JLS
+/// §8.1.4/§15.9.5). Falls back to `Type::new_error` in the (practically
+/// unreachable) case where `java.lang.Object` itself cannot be found.
+pub(crate) fn object_type<'db>(db: &'db dyn Db, view: vlie_def::ClassViewKey<'db>) -> Type<'db> {
+    match vlie_def::resolve_type_id_in_view(db, view, "java.lang", "Object") {
+        Some(tid) => Type::new(
+            db,
+            TypeKind::Applied {
+                base: tid,
+                args: Box::new([]),
+                outer: None,
+            },
+            vlie_types::Nullability::NotNull,
+        ),
+        None => Type::new_error(db),
+    }
+}
+
+/// Build one substituted `TypeArg` from a resolved `SupertypeTypeArg`,
+/// recursing through a `Concrete` argument's own nested arguments — a
+/// concrete type in an extends/implements clause can itself be parameterized
+/// (`implements Callable<List<StubEvent>>`), and its nested arguments can
+/// still reference the current declaration's own type parameter
+/// (`class Foo<T> extends Bar<List<T>>`), so both `Concrete` and
+/// `OwnTypeParam` may appear at any depth.
+///
+/// A `Concrete` type is built `Unknown`-nullability, matching the same
+/// unannotated-Java-reference default `resolve_type_ref_impl` gives an
+/// ordinary type reference — not `NotNull`: an invariant type-argument
+/// comparison checks the *whole* nested `Type` for equality, nullability
+/// included, so a `NotNull` built here would never structurally match a
+/// same-named `Unknown` type built through the ordinary path (e.g. a
+/// declared `Future<List<StubEvent>>` return type compared against one
+/// derived from a `Callable<List<StubEvent>>` supertype clause).
+///
+/// `class`, when given, is the class whose clause names `arg`, applied to
+/// `current_args`. A `Concrete` inner class then takes the enclosing type
+/// its reference writes, read as the qualifier of a qualified name is, or
+/// else the one `class`'s body gives its simple name, `class`'s own
+/// parameters replaced by `current_args`, so a raw `Holder.Inner` has the
+/// erased `Holder` and a bare `Inner` in `Holder<M>`'s clause has
+/// `Holder<M>`. [`supertype_view`] passes none and builds no enclosing type,
+/// because the one a simple name takes is read through that same view of
+/// `class`'s supertypes, which would never finish.
+fn type_arg_from_supertype_arg<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: Option<TypeId<'db>>,
+    current_args: &[TypeArg<'db>],
+    arg: &vlie_def::SupertypeTypeArg<'db>,
+) -> TypeArg<'db> {
+    match arg {
+        // A type the walk starts from without arguments has none to forward,
+        // so the supertypes' arguments are unknown rather than `?`: a
+        // `LinkedHashMap` so built is a `Map` of unknown arguments, which a
+        // `Map<String, Object>` takes by unchecked conversion.
+        vlie_def::SupertypeTypeArg::OwnTypeParam(idx) => current_args
+            .get(*idx as usize)
+            .cloned()
+            .unwrap_or_else(|| TypeArg::Invariant(Type::new_error(db))),
+        vlie_def::SupertypeTypeArg::Concrete(tid, nested, written_enclosing) => {
+            let args: Box<[TypeArg<'db>]> = nested
+                .iter()
+                .map(|a| type_arg_from_supertype_arg(db, view, class, current_args, a))
+                .collect();
+            let outer = class.and_then(|class| match written_enclosing.as_deref() {
+                Some(qualifier) => {
+                    match type_arg_from_supertype_arg(
+                        db,
+                        view,
+                        Some(class),
+                        current_args,
+                        qualifier,
+                    ) {
+                        TypeArg::Invariant(qualifier)
+                            if matches!(qualifier.kind(db), TypeKind::Applied { .. }) =>
+                        {
+                            crate::context::enclosing_type_of(
+                                db,
+                                view,
+                                *tid,
+                                Some(qualifier),
+                                Some(class),
+                            )
+                        }
+                        _ => None,
+                    }
+                }
+                None => {
+                    crate::context::enclosing_type_of(db, view, *tid, None, Some(class)).map(|o| {
+                        crate::context::substitute_owner_type_params(
+                            db,
+                            class,
+                            o,
+                            &crate::context::type_args_as_types(db, class, current_args),
+                            None,
+                        )
+                    })
+                }
+            });
+            TypeArg::Invariant(Type::new(
+                db,
+                TypeKind::Applied {
+                    base: *tid,
+                    args,
+                    outer,
+                },
+                vlie_types::Nullability::Unknown,
+            ))
+        }
+        // Left as the enclosing class's parameter, which reading the
+        // supertype through the subclass's enclosing type then replaces.
+        vlie_def::SupertypeTypeArg::EnclosingTypeParam { owner, index } => {
+            TypeArg::Invariant(Type::new(
+                db,
+                TypeKind::TypeParam {
+                    owner: *owner,
+                    index: *index,
+                },
+                vlie_types::Nullability::NotNull,
+            ))
+        }
+        vlie_def::SupertypeTypeArg::Array(element) => {
+            let element = match element.as_ref() {
+                vlie_def::SupertypeTypeArg::Primitive(p) => crate::context::primitive_type(db, *p),
+                // An unknown element leaves the whole array unknown.
+                other => match type_arg_from_supertype_arg(db, view, class, current_args, other) {
+                    TypeArg::Invariant(t) if matches!(t.kind(db), TypeKind::Error) => {
+                        return TypeArg::Invariant(t);
+                    }
+                    TypeArg::Invariant(t) => t,
+                    _ => return TypeArg::Star,
+                },
+            };
+            TypeArg::Invariant(Type::new(
+                db,
+                TypeKind::Array(element),
+                vlie_types::Nullability::Unknown,
+            ))
+        }
+        vlie_def::SupertypeTypeArg::Extends(bound) | vlie_def::SupertypeTypeArg::Super(bound) => {
+            // An unknown bound leaves the argument unknown, and a bound that is
+            // itself a wildcard says nothing beyond `?`.
+            let bound_ty = match type_arg_from_supertype_arg(db, view, class, current_args, bound) {
+                TypeArg::Invariant(t) if matches!(t.kind(db), TypeKind::Error) => {
+                    return TypeArg::Invariant(t);
+                }
+                TypeArg::Invariant(t) => t,
+                _ => return TypeArg::Star,
+            };
+            if matches!(arg, vlie_def::SupertypeTypeArg::Extends(_)) {
+                TypeArg::Covariant(bound_ty)
+            } else {
+                TypeArg::Contravariant(bound_ty)
+            }
+        }
+        vlie_def::SupertypeTypeArg::Wildcard => TypeArg::Star,
+        // A type the provider couldn't resolve is one unknown type, which every
+        // argument check accepts, unlike a `?`, which meets no invariant
+        // argument (JLS 4.10.2). A primitive is never a type argument itself,
+        // only an array's element, which the arm above reads.
+        vlie_def::SupertypeTypeArg::Primitive(_) | vlie_def::SupertypeTypeArg::Unresolved => {
+            TypeArg::Invariant(Type::new_error(db))
+        }
+    }
+}
+
+/// JLS §4.10.2 / §5.1.10: when projecting `current_base<current_args>` to a
+/// supertype, an unbounded wildcard `?` (`TypeArg::Star`) standing for a type
+/// parameter `i` whose declared bound on `current_base` is narrower than
+/// `Object` (such as an F-bound `C extends Cocartesian<?, ?, C>`) carries that
+/// bound (`? extends Cocartesian<?, ?, ?>`). Without refining `Star` before
+/// supertype substitution, `Cocartesian<?, ?, ?>` projects to
+/// `Profunctor<?, ?, ?>`, discarding `C`'s tighter bound. A Kotlin star
+/// projection reads the same way, as `out` the parameter's bound.
+///
+/// A bound that still names one of `current_base`'s parameters once the
+/// arguments are substituted, `B extends A` in `X<A, B>` read as `X<?, ?>`,
+/// leaves the `?` as it is, because that parameter is out of scope in the
+/// supertype the walk builds.
+fn refine_star_args_with_declared_bounds<'a, 'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    current_base: TypeId<'db>,
+    current_args: &'a [TypeArg<'db>],
+) -> std::borrow::Cow<'a, [TypeArg<'db>]> {
+    if !current_args.iter().any(|a| matches!(a, TypeArg::Star)) {
+        return std::borrow::Cow::Borrowed(current_args);
+    }
+    let mut refined: Option<Vec<TypeArg<'db>>> = None;
+    for (i, arg) in current_args.iter().enumerate() {
+        if !matches!(arg, TypeArg::Star) {
+            continue;
+        }
+        let bounds: Vec<Type<'db>> =
+            crate::declared_bounds::declared_bound_types(db, view, current_base, i as u16)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|b| {
+                    !matches!(b.kind(db), TypeKind::Error)
+                        && !b.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject)
+                })
+                .collect();
+        if bounds.is_empty() {
+            continue;
+        }
+        let substituted: Vec<Type<'db>> = bounds
+            .into_iter()
+            .map(|b| subst_type_args_for_star_bound(db, b, current_base, current_args))
+            .collect();
+        if substituted
+            .iter()
+            .any(|b| b.mentions_type_param_of(db, current_base))
+        {
+            continue;
+        }
+        let bound_ty = match substituted.len() {
+            1 => substituted[0],
+            _ => Type::new(
+                db,
+                TypeKind::Intersection(substituted.into_boxed_slice()),
+                vlie_types::Nullability::Unknown,
+            ),
+        };
+        let vec = refined.get_or_insert_with(|| current_args.to_vec());
+        vec[i] = TypeArg::Covariant(bound_ty);
+    }
+    match refined {
+        Some(v) => std::borrow::Cow::Owned(v),
+        None => std::borrow::Cow::Borrowed(current_args),
+    }
+}
+
+/// `ty`, a declared bound of one of `owner`'s type parameters, with each of
+/// `owner`'s parameters it names replaced by its argument in
+/// `current_args`. A parameter in an argument position whose argument is a
+/// wildcard the position can't carry becomes `?`; one standing alone, or
+/// as an array's element, whose argument is `?` or `? super` stays the
+/// parameter, which the caller reads as a bound it can't use.
+fn subst_type_args_for_star_bound<'db>(
+    db: &'db dyn Db,
+    ty: Type<'db>,
+    owner: TypeId<'db>,
+    current_args: &[TypeArg<'db>],
+) -> Type<'db> {
+    if !ty.has_type_param(db) {
+        return ty;
+    }
+    match ty.kind(db) {
+        TypeKind::TypeParam {
+            owner: tp_owner,
+            index,
+        } if *tp_owner == owner => match current_args.get(*index as usize) {
+            Some(TypeArg::Invariant(t) | TypeArg::Covariant(t)) => *t,
+            _ => ty,
+        },
+        TypeKind::Applied { base, args, outer } => {
+            let new_args: Box<[TypeArg<'db>]> = args
+                .iter()
+                .map(|a| match a {
+                    TypeArg::Invariant(t) => match t.kind(db) {
+                        TypeKind::TypeParam {
+                            owner: tp_owner,
+                            index,
+                        } if *tp_owner == owner => current_args
+                            .get(*index as usize)
+                            .cloned()
+                            .unwrap_or(TypeArg::Star),
+                        _ => TypeArg::Invariant(subst_type_args_for_star_bound(
+                            db,
+                            *t,
+                            owner,
+                            current_args,
+                        )),
+                    },
+                    TypeArg::Covariant(t) => match t.kind(db) {
+                        TypeKind::TypeParam {
+                            owner: tp_owner,
+                            index,
+                        } if *tp_owner == owner => match current_args.get(*index as usize) {
+                            Some(TypeArg::Invariant(inner) | TypeArg::Covariant(inner)) => {
+                                TypeArg::Covariant(*inner)
+                            }
+                            _ => TypeArg::Star,
+                        },
+                        _ => TypeArg::Covariant(subst_type_args_for_star_bound(
+                            db,
+                            *t,
+                            owner,
+                            current_args,
+                        )),
+                    },
+                    TypeArg::Contravariant(t) => match t.kind(db) {
+                        TypeKind::TypeParam {
+                            owner: tp_owner,
+                            index,
+                        } if *tp_owner == owner => match current_args.get(*index as usize) {
+                            Some(TypeArg::Invariant(inner) | TypeArg::Contravariant(inner)) => {
+                                TypeArg::Contravariant(*inner)
+                            }
+                            _ => TypeArg::Star,
+                        },
+                        _ => TypeArg::Contravariant(subst_type_args_for_star_bound(
+                            db,
+                            *t,
+                            owner,
+                            current_args,
+                        )),
+                    },
+                    TypeArg::Star => TypeArg::Star,
+                })
+                .collect();
+            let new_outer =
+                outer.map(|o| subst_type_args_for_star_bound(db, o, owner, current_args));
+            Type::new(
+                db,
+                TypeKind::Applied {
+                    base: *base,
+                    args: new_args,
+                    outer: new_outer,
+                },
+                ty.nullability(db),
+            )
+        }
+        TypeKind::Array(elem) => Type::new(
+            db,
+            TypeKind::Array(subst_type_args_for_star_bound(
+                db,
+                *elem,
+                owner,
+                current_args,
+            )),
+            ty.nullability(db),
+        ),
+        TypeKind::Intersection(parts) => Type::new(
+            db,
+            TypeKind::Intersection(
+                parts
+                    .iter()
+                    .map(|p| subst_type_args_for_star_bound(db, *p, owner, current_args))
+                    .collect(),
+            ),
+            ty.nullability(db),
+        ),
+        _ => ty,
+    }
+}
+
+/// Build an `Applied` type for a supertype with type args substituted.
+///
+/// Prefers `current_base`'s own `DeclProvider::supertype_type_args` — the
+/// actual type arguments named in its extends/implements clause, which may
+/// be a concrete or self-referencing type rather than one of its own type
+/// parameters (`class Foo$Builder extends Bar$Builder<Foo$Builder, Foo>`,
+/// where `Foo$Builder` has no type parameters of its own at all). Falls back
+/// to positional substitution — the Nth type param of the supertype maps to
+/// the Nth type arg of the current type — only when that returns nothing
+/// (a `DeclProvider` that hasn't implemented it, e.g. the Kotlin-builtin and
+/// error providers); positional substitution is correct only for the
+/// `class Foo<T> extends Bar<T>` shape where the subclass merely forwards
+/// its own parameters unchanged.
+///
+/// An inner class's supertype is also read through `current_outer`, the
+/// enclosing type of the `current_base` being walked. A supertype that is an
+/// inner class named inside its enclosing class's body takes that class, with
+/// its own parameters, as its enclosing type, and an argument naming an
+/// enclosing class's parameter is that parameter; reading both through
+/// `current_base`'s arguments and `current_outer` makes `Outer<String>.Sub`'s
+/// `Inner<T>` the type `Outer<String>.Inner<String>`.
+///
+/// `current_raw` says `current_base` is raw (JLS 4.8), as is a non-static
+/// member type whose enclosing type is raw. A raw type's supertypes are the
+/// erasures of its class's supertypes (JLS 4.8), and so is a supertype a Java
+/// or class-file clause names without arguments, `extends ArrayList`: each
+/// comes back with no arguments, and the flag returned beside it says
+/// whether it is raw itself, being generic.
+fn build_applied_with_substitution<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    current_base: TypeId<'db>,
+    super_type_id: TypeId<'db>,
+    current_args: &[TypeArg<'db>],
+    current_outer: Option<Type<'db>>,
+    current_raw: bool,
+) -> Option<(Type<'db>, bool)> {
+    let current_decl = type_decl_in(db, view, current_base);
+    let raw_args = current_decl.supertype_type_args(db, super_type_id);
+
+    // A source or class-file declaration reports every argument its clause
+    // names, so none means a raw supertype (JLS 4.8), `implements Callable`.
+    // An argument nothing else supplies, as for an anonymous class whose
+    // supertype is a diamond or a Kotlin clause the provider left without
+    // arguments, is unknown rather than `?`: a `Callable` is a
+    // `Callable<List<String>>` by unchecked conversion.
+    let clause_without_args = raw_args.is_empty()
+        && matches!(
+            current_base.origin(db),
+            DeclOrigin::Source(_) | DeclOrigin::Bytecode
+        );
+    let super_generic = !vlie_hir::class_type_params(db, view, super_type_id).is_empty();
+    let raw = current_raw
+        || has_raw_enclosing(db, view, current_outer)
+        || clause_without_args && super_generic && names_java_raw_types(db, current_base);
+    let effective_args =
+        refine_star_args_with_declared_bounds(db, view, current_base, current_args);
+    let substituted_args: Vec<TypeArg<'db>> = if raw {
+        Vec::new()
+    } else if !raw_args.is_empty() {
+        raw_args
+            .iter()
+            .map(|arg| {
+                type_arg_from_supertype_arg(db, view, Some(current_base), &effective_args, arg)
+            })
+            .collect()
+    } else {
+        vlie_hir::class_type_params(db, view, super_type_id)
+            .iter()
+            .enumerate()
+            .map(|(pos, _)| match effective_args.get(pos) {
+                Some(arg) if !clause_without_args => arg.clone(),
+                _ => TypeArg::Invariant(Type::new_error(db)),
+            })
+            .collect()
+    };
+
+    // The clause names the supertype from inside `current_base`, so an inner
+    // class supertype's enclosing class is the one its written qualifier
+    // gives, `Out<Long>` for `extends Out<Long>.A`, or else appears with its
+    // own parameters, and `current_base`'s own among them come from
+    // `current_args`.
+    let outer = qualified_clause_outer(db, view, current_base, super_type_id)
+        .unwrap_or_else(|| {
+            crate::context::enclosing_type_of(db, view, super_type_id, None, Some(current_base))
+        })
+        .map(|o| {
+            crate::context::substitute_owner_type_params(
+                db,
+                current_base,
+                o,
+                &crate::context::type_args_as_types(db, current_base, current_args),
+                None,
+            )
+        });
+    let outer = if raw {
+        erased_enclosing(db, view, super_type_id)
+    } else {
+        outer
+    };
+    let kind = TypeKind::Applied {
+        base: super_type_id,
+        args: substituted_args.into_boxed_slice(),
+        outer,
+    };
+    // The resulting nullability mirrors the current type's nullability.
+    // In practice, supertypes are almost always NotNull.
+    let ty = Type::new(db, kind, vlie_types::Nullability::NotNull);
+    if raw {
+        return Some((ty, super_generic));
+    }
+    Some((
+        crate::context::substitute_enclosing(db, current_outer, ty),
+        false,
+    ))
+}
+
+/// Whether `class`'s clauses name Java types, where a generic class named
+/// without arguments is raw (JLS 4.8): a Java source or a class file. A
+/// Kotlin type has no raw form.
+fn names_java_raw_types(db: &dyn Db, class: TypeId<'_>) -> bool {
+    match class.origin(db) {
+        DeclOrigin::Source(file) => db
+            .lookup_file(file)
+            .is_some_and(|sf| sf.language(db) == vlie_common::Language::Java),
+        DeclOrigin::Bytecode => true,
+        _ => false,
+    }
+}
+
+/// Whether some level of `outer`, an inner class's enclosing type, is a
+/// generic class with no arguments, which makes the inner class raw (JLS
+/// 4.8): `Outer.Inner` for `class Outer<T> { class Inner {} }`.
+fn has_raw_enclosing<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    outer: Option<Type<'db>>,
+) -> bool {
+    std::iter::successors(outer, |o| match o.kind(db) {
+        TypeKind::Applied { outer, .. } => *outer,
+        _ => None,
+    })
+    .any(|o| {
+        matches!(o.kind(db), TypeKind::Applied { base, args, .. }
+            if args.is_empty() && !vlie_hir::class_type_params(db, view, *base).is_empty())
+    })
+}
+
+/// The enclosing type of the class `class` in its erasure (JLS 4.6): its
+/// enclosing instance class without arguments, read through that class's own
+/// erased enclosing type, or `None` when `class` has no enclosing instance
+/// class or no level of the chain is generic. This is the one form a raw
+/// enclosing type takes, so `Outer.Inner` for `class Outer<T> { class Inner
+/// {} }` is `Inner` with the enclosing type `Outer`, raw, however it was
+/// written.
+pub(crate) fn erased_enclosing<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> Option<Type<'db>> {
+    let enclosing = vlie_def::enclosing_instance_class(db, class)?;
+    let outer = erased_enclosing(db, view, enclosing);
+    if outer.is_none() && type_decl_in(db, view, enclosing).type_params(db).is_empty() {
+        return None;
+    }
+    Some(Type::new(
+        db,
+        TypeKind::Applied {
+            base: enclosing,
+            args: Box::new([]),
+            outer,
+        },
+        vlie_types::Nullability::NotNull,
+    ))
+}
+
+/// The erasure of the class `class` (JLS 4.6): the class without arguments,
+/// with its enclosing type erased too (see [`erased_enclosing`]).
+pub(crate) fn erased_class_type<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+    nullability: vlie_types::Nullability,
+) -> Type<'db> {
+    Type::new(
+        db,
+        TypeKind::Applied {
+            base: class,
+            args: Box::new([]),
+            outer: erased_enclosing(db, view, class),
+        },
+        nullability,
+    )
+}
+
+/// The enclosing type the class `class` gives its inner supertype `sup` when
+/// its `extends` or `implements` clause writes `sup` qualified, as `extends
+/// Out<Long>.A` does: the type the clause resolves to in a source class's
+/// scope carries it, and a class file's `Signature` writes each enclosing
+/// class's arguments, `LOut<Ljava/lang/Long;>.A;`. `None` when no such
+/// clause names `sup`, so the caller reads the simple name from the scope.
+fn qualified_clause_outer<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+    sup: TypeId<'db>,
+) -> Option<Option<Type<'db>>> {
+    let enclosing = vlie_def::enclosing_instance_class(db, sup)?;
+    let file = match class.origin(db) {
+        DeclOrigin::Source(file) => file,
+        DeclOrigin::Bytecode => {
+            let levels = type_decl_in(db, view, class).supertype_enclosing_type_args(db, sup);
+            if levels.is_empty() {
+                return None;
+            }
+            let own: Vec<TypeArg<'db>> = (0..vlie_hir::class_type_params(db, view, class).len()
+                as u16)
+                .map(|index| {
+                    TypeArg::Invariant(Type::new(
+                        db,
+                        TypeKind::TypeParam {
+                            owner: class,
+                            index,
+                        },
+                        vlie_types::Nullability::NotNull,
+                    ))
+                })
+                .collect();
+            return Some(signature_outer(db, view, enclosing, &levels, &own));
+        }
+        _ => return None,
+    };
+    let sup_name = sup.fqn(db).class_path.last()?.clone();
+    let sf = db.lookup_file(file)?;
+    let tree = vlie_def::declarations_in(db, view, sf);
+    let item = vlie_def::class_item_for_fqn(tree, &class.fqn(db))?;
+    item.superclass
+        .iter()
+        .chain(item.interfaces.iter())
+        .filter(|r| {
+            matches!(r, vlie_def::TypeRef::Named { qualifier, name, .. }
+                if !qualifier.is_empty() && name.as_str() == sup_name.as_str())
+        })
+        .find_map(|r| {
+            let fim = vlie_resolve::file_import_map(db, sf);
+            let ty = crate::context::resolve_type_ref_with_owner(db, &fim, r, Some(class));
+            let ty = crate::context::canonicalize_type_in_view(db, view, ty);
+            match ty.kind(db) {
+                TypeKind::Applied { base, outer, .. } if *base == sup => Some(*outer),
+                _ => None,
+            }
+        })
+}
+
+/// The enclosing type `class` has where a class file's supertype
+/// `Signature` gives `levels`, the arguments of `class` and then of each
+/// class enclosing it in turn, each read in terms of `own`, the declaring
+/// class's own type parameters. `None` when no level carries arguments, as
+/// [`crate::context::enclosing_type_of`] gives a non-generic enclosing class.
+fn signature_outer<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+    levels: &[Arc<[vlie_def::SupertypeTypeArg<'db>]>],
+    own: &[TypeArg<'db>],
+) -> Option<Type<'db>> {
+    let (args, rest) = levels.split_first()?;
+    let outer = vlie_def::enclosing_instance_class(db, class)
+        .and_then(|enclosing| signature_outer(db, view, enclosing, rest, own));
+    if args.is_empty() && outer.is_none() {
+        return None;
+    }
+    Some(Type::new(
+        db,
+        TypeKind::Applied {
+            base: class,
+            args: args
+                .iter()
+                .map(|a| type_arg_from_supertype_arg(db, view, None, own, a))
+                .collect(),
+            outer,
+        },
+        vlie_types::Nullability::NotNull,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    /// A class file `name` extending `superclass`, both internal names, at
+    /// version 52, with no members.
+    fn class_file(name: &str, superclass: &str) -> Vec<u8> {
+        let utf8 = |s: &str| {
+            let mut e = vec![1];
+            e.extend((s.len() as u16).to_be_bytes());
+            e.extend(s.as_bytes());
+            e
+        };
+        let mut out = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 52];
+        out.extend(5u16.to_be_bytes());
+        for entry in [utf8(name), vec![7, 0, 1], utf8(superclass), vec![7, 0, 3]] {
+            out.extend(entry);
+        }
+        out.extend(0x0021u16.to_be_bytes());
+        out.extend([0, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0]);
+        out
+    }
+
+    /// A class directory holding `classes`, each an internal name and its
+    /// bytes, as a classpath entry.
+    fn class_directory(tag: &str, classes: &[(&str, Vec<u8>)]) -> vlie_salsa::JarEntry {
+        let dir = std::env::temp_dir().join(format!("vlie-views-{}-{tag}", std::process::id()));
+        for (name, bytes) in classes {
+            let path = dir.join(format!("{name}.class"));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+        let mut hash = [0u8; 16];
+        hash[..tag.len().min(16)].copy_from_slice(&tag.as_bytes()[..tag.len().min(16)]);
+        hash[15] = std::process::id() as u8;
+        vlie_salsa::JarEntry::new(dir, hash)
+    }
+
+    /// ADR-0620: a library class two archives hold with different
+    /// superclasses is one type, and each compilation walks the supertypes
+    /// of the copy it reads, in the subtype checker as in the supertype
+    /// chain, while a class one archive holds is walked once for all.
+    #[test]
+    fn each_compilation_walks_the_supertypes_of_its_own_copy() {
+        use std::collections::BTreeMap;
+        let first = class_directory(
+            "first",
+            &[
+                ("lib/Base", class_file("lib/Base", "lib/X")),
+                ("lib/X", class_file("lib/X", "java/lang/Object")),
+                ("lib/Y", class_file("lib/Y", "java/lang/Object")),
+            ],
+        );
+        let second = class_directory("second", &[("lib/Base", class_file("lib/Base", "lib/Y"))]);
+        let (first_path, second_path) = (first.path.clone(), second.path.clone());
+        let mut db = TestDb::new();
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![first, second]);
+        let classpath = vlie_salsa::ClasspathInput::new(db.db_mut(), jars);
+        db.db_mut().set_classpath(classpath);
+        let (_, one) = db.add_java("package p; class A {}");
+        let (_, two) = db.add_java("package q; class B {}");
+        db.seal_workspace();
+        let id = |module: &str| vlie_salsa::CompilationId {
+            module: module.into(),
+            name: "main".into(),
+        };
+        let compilation = |archives: Vec<std::path::PathBuf>| vlie_salsa::Compilation {
+            archives: Some(Arc::from(archives)),
+            depends_on: Vec::new(),
+            platform: None,
+            patches: Default::default(),
+            ..Default::default()
+        };
+        let by_file = BTreeMap::from([(one, id(":one")), (two, id(":two"))]);
+        let compilations = BTreeMap::from([
+            (id(":one"), compilation(vec![first_path.clone()])),
+            (id(":two"), compilation(vec![second_path, first_path])),
+        ]);
+        let input = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
+        db.db_mut().set_file_compilations(input);
+
+        let db = db.db();
+        let class = |name: &str| {
+            let tid = vlie_def::classpath_type_id(db, "lib", name).expect("class resolves");
+            Type::new(
+                db,
+                TypeKind::Applied {
+                    base: tid,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                vlie_types::Nullability::NotNull,
+            )
+        };
+        let supers = |view: ClassViewKey<'_>| -> Vec<String> {
+            parameterized_supertypes(db, view, class("Base"))
+                .iter()
+                .filter_map(|t| match t.kind(db) {
+                    TypeKind::Applied { base, .. } => {
+                        let fqn = base.fqn(db);
+                        Some(format!("{}.{}", fqn.package, fqn.class_path.join(".")))
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let one = ClassViewKey::of_file(db, one);
+        let two = ClassViewKey::of_file(db, two);
+        assert!(
+            supers(one).contains(&"lib.X".to_string()),
+            "{:?}",
+            supers(one)
+        );
+        assert!(
+            supers(two).contains(&"lib.Y".to_string()),
+            "{:?}",
+            supers(two)
+        );
+        assert!(
+            !supers(two).contains(&"lib.X".to_string()),
+            "{:?}",
+            supers(two)
+        );
+        assert!(crate::SubtypeChecker::new(db, one).is_subtype(class("Base"), class("X")));
+        assert!(!crate::SubtypeChecker::new(db, two).is_subtype(class("Base"), class("X")));
+        assert!(crate::SubtypeChecker::new(db, two).is_subtype(class("Base"), class("Y")));
+        let x = vlie_def::classpath_type_id(db, "lib", "X").unwrap();
+        assert_eq!(
+            view_matters(db, x),
+            vlie_def::ViewDependence::None,
+            "one archive holds `X`"
+        );
+
+        // Only the last, nested component depends on the archive order.
+        let intersection = |parts| {
+            Type::new(
+                db,
+                TypeKind::Intersection(parts),
+                vlie_types::Nullability::NotNull,
+            )
+        };
+        let nested = intersection(Box::new([class("X"), class("Base")]));
+        let ty = intersection(Box::new([class("X"), nested]));
+        assert!(!parameterized_supertypes(db, one, ty).contains(&class("Y")));
+        assert!(parameterized_supertypes(db, two, ty).contains(&class("Y")));
+    }
+
+    #[test]
+    fn intersection_supertypes_keep_arguments_and_first_visit_order() {
+        use vlie_types::Nullability;
+
+        let (mut db, _) = TestDb::single_java(
+            "interface Root<T> {} interface Left<T> extends Root<T> {}
+             interface Right<T> extends Root<T> {} interface A<T> extends Left<T> {}
+             interface B<T> extends Right<T> {} class Value {}",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let applied = |name, args| {
+            Type::new(
+                db,
+                TypeKind::Applied {
+                    base: vlie_def::resolve_type_id(db, "", name).unwrap(),
+                    args,
+                    outer: None,
+                },
+                Nullability::NotNull,
+            )
+        };
+        let value = applied("Value", Box::new([]));
+        let of_value = |name| applied(name, Box::new([TypeArg::Invariant(value)]));
+        let a = Type::new(db, of_value("A").kind(db).clone(), Nullability::Unknown);
+        let ty = Type::new(
+            db,
+            TypeKind::Intersection(Box::new([a, of_value("B")])),
+            Nullability::NotNull,
+        );
+        assert_eq!(
+            &*parameterized_supertypes(db, ClassViewKey::POOL, ty),
+            &["A", "Left", "Root", "B", "Right"].map(of_value),
+        );
+    }
+
+    /// The supertypes `Base` reads in `view`, as qualified names.
+    fn base_supertypes<'db>(db: &'db dyn Db, view: ClassViewKey<'db>) -> Vec<String> {
+        let base = vlie_def::classpath_type_id(db, "lib", "Base").expect("Base resolves");
+        supertype_names(db, view, base)
+    }
+
+    fn supertype_names<'db>(
+        db: &'db dyn Db,
+        view: ClassViewKey<'db>,
+        base: TypeId<'db>,
+    ) -> Vec<String> {
+        let ty = Type::new(
+            db,
+            TypeKind::Applied {
+                base,
+                args: Box::new([]),
+                outer: None,
+            },
+            vlie_types::Nullability::NotNull,
+        );
+        parameterized_supertypes(db, view, ty)
+            .iter()
+            .filter_map(|t| match t.kind(db) {
+                TypeKind::Applied { base, .. } => {
+                    let fqn = base.fqn(db);
+                    Some(format!("{}.{}", fqn.package, fqn.class_path.join(".")))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A `main` compilation of `module` that reads `archives`, in order.
+    fn reading(
+        module: &str,
+        archives: &[&std::path::Path],
+    ) -> (vlie_salsa::CompilationId, vlie_salsa::Compilation) {
+        let archives: Vec<std::path::PathBuf> = archives.iter().map(|p| p.to_path_buf()).collect();
+        (
+            vlie_salsa::CompilationId {
+                module: module.into(),
+                name: "main".into(),
+            },
+            vlie_salsa::Compilation {
+                archives: Some(Arc::from(archives)),
+                depends_on: Vec::new(),
+                platform: None,
+                patches: Default::default(),
+                ..vlie_salsa::Compilation::default()
+            },
+        )
+    }
+
+    fn mixed_release_path() -> Option<std::path::PathBuf> {
+        let Some(image) = vlie_stubs::jdk_jar_entry() else {
+            vlie_common::testing::lacks("a JDK", false);
+            return None;
+        };
+        let (Some(path), Some(_)) = (
+            vlie_stubs::jdk_release_view(&image.path, 17),
+            vlie_stubs::jdk_release_view(&image.path, 21),
+        ) else {
+            vlie_common::testing::lacks("ct.sym with Java 17 and 21", false);
+            return None;
+        };
+        Some(path)
+    }
+
+    /// Java 21 inserts SequencedCollection between List and Collection.
+    /// Both releases read the same physical ct.sym archive.
+    #[test]
+    fn list_hierarchy_respects_the_platform_release() {
+        use std::collections::BTreeMap;
+        let Some(path) = mixed_release_path() else {
+            return;
+        };
+        let mut test = TestDb::new();
+        let jars = [17, 21]
+            .map(|release| vlie_salsa::JarEntry::at_release(path.clone(), [0; 16], release));
+        let cp = vlie_salsa::ClasspathInput::new(test.db(), Arc::from(jars));
+        test.db_mut().set_classpath(cp);
+        test.seal_workspace();
+        let platform = |name, release| {
+            let (id, mut c) = reading(name, &[]);
+            c.platform = Some(vlie_salsa::PlatformArchive {
+                path: path.clone(),
+                release: Some(release),
+            });
+            (id, c)
+        };
+        let input = vlie_salsa::FileCompilations::new(
+            test.db(),
+            BTreeMap::new(),
+            BTreeMap::from([platform("old", 17), platform("new", 21)]),
+        );
+        test.db_mut().set_file_compilations(input);
+        let db = test.db();
+        let list = vlie_def::classpath_type_id(db, "java.util", "List").unwrap();
+        assert!(vlie_def::hierarchy_copies_differ(db, list));
+        let supers = |name| {
+            supertype_names(
+                db,
+                ClassViewKey::of_compilation(db, reading(name, &[]).0),
+                list,
+            )
+        };
+        let old = supers("old");
+        let new = supers("new");
+        assert!(old.iter().any(|name| name == "java.util.Collection"));
+        assert!(
+            !old.iter()
+                .any(|name| name == "java.util.SequencedCollection")
+        );
+        assert!(
+            new.iter()
+                .any(|name| name == "java.util.SequencedCollection"),
+            "{new:?}"
+        );
+    }
+
+    /// The first Java 21 compilation lacks the library that declares the
+    /// nested superclass. Its classpath must not truncate another reader's
+    /// chain from Base through Outer.Inner to ArrayList (JLS 4.10.2).
+    #[test]
+    fn shared_walk_keeps_nested_bytecode_supertypes_across_releases() {
+        use std::collections::BTreeMap;
+
+        let Some(path) = mixed_release_path() else {
+            return;
+        };
+        let library = class_directory(
+            "nested",
+            &[
+                ("lib/Base", class_file("lib/Base", "lib/Outer$Inner")),
+                ("lib/Outer", class_file("lib/Outer", "java/lang/Object")),
+                (
+                    "lib/Outer$Inner",
+                    class_file("lib/Outer$Inner", "java/util/ArrayList"),
+                ),
+            ],
+        );
+        let outer_only = class_directory(
+            "outer-only",
+            &[("lib/Outer", class_file("lib/Outer", "java/lang/Object"))],
+        );
+        let platform = |name, release, archives: &[&std::path::Path]| {
+            let (id, mut compilation) = reading(name, archives);
+            compilation.platform = Some(vlie_salsa::PlatformArchive {
+                path: path.clone(),
+                release: Some(release),
+            });
+            (id, compilation)
+        };
+        let compilations = BTreeMap::from([
+            platform(":a", 21, &[]),
+            platform(":b", 21, &[&library.path]),
+            platform(":c", 17, &[&library.path]),
+            platform(":d", 21, &[&outer_only.path]),
+        ]);
+        let mut test = TestDb::new();
+        let jars = [
+            vlie_salsa::JarEntry::at_release(path.clone(), [0; 16], 17),
+            library,
+            vlie_salsa::JarEntry::at_release(path, [0; 16], 21),
+            outer_only,
+        ];
+        let cp = vlie_salsa::ClasspathInput::new(test.db(), Arc::from(jars));
+        test.db_mut().set_classpath(cp);
+        test.seal_workspace();
+        let input = vlie_salsa::FileCompilations::new(test.db(), BTreeMap::new(), compilations);
+        test.db_mut().set_file_compilations(input);
+        let db = test.db();
+        let view = |name| ClassViewKey::of_compilation(db, reading(name, &[]).0);
+        let modern = base_supertypes(db, view(":b"));
+        let old = base_supertypes(db, view(":c"));
+        for chain in [&modern, &old] {
+            assert!(chain.iter().any(|n| n == "lib.Outer.Inner"), "{chain:?}");
+            assert!(chain.iter().any(|n| n == "java.util.List"), "{chain:?}");
+        }
+        let sequenced = |n: &String| n == "java.util.SequencedCollection";
+        assert!(modern.iter().any(sequenced), "{modern:?}");
+        assert!(!old.iter().any(sequenced), "{old:?}");
+
+        let base = vlie_def::classpath_type_id(db, "lib", "Base").unwrap();
+        let outer = vlie_def::classpath_type_id(db, "lib", "Outer").unwrap();
+        let inner = vlie_def::resolve_nested_type(db, outer, "Inner")
+            .type_id()
+            .unwrap();
+        assert!(vlie_def::resolve_type_id_in_view(db, view(":a"), "lib", "Outer").is_none());
+        assert_eq!(direct_supertypes(db, view(":a"), base), [inner]);
+        // A visible Outer must not acquire a hidden copy's Inner.
+        assert!(direct_supertypes(db, view(":d"), base).is_empty());
+
+        let dependence = view_matters(db, base);
+        let shared = view(":b").for_walk(db, dependence);
+        assert_eq!(shared, view(":a").for_walk(db, dependence));
+        assert_ne!(shared, view(":c").for_walk(db, dependence));
+        assert!(shared.compilation(db).is_none());
+        // The Java 21 platform wins, Java 17 is hidden and the two
+        // unrelated archives retain pool order on either side of slot 2.
+        assert_eq!(vlie_def::archives_in(db, shared), [2, 1, 3]);
+        assert!(vlie_def::class_copy_in(db, shared, inner).is_some());
+        assert!(vlie_def::class_copy_in(db, view(":a"), inner).is_none());
+    }
+
+    /// A class two archives hold as the same class file, as every
+    /// platform's `java.lang.Object` is, depends on no view: every
+    /// compilation shares one walk of it, whichever copy it reads.
+    #[test]
+    fn copies_that_agree_are_walked_once_for_every_compilation() {
+        use std::collections::BTreeMap;
+        let first = class_directory(
+            "agree-first",
+            &[
+                ("lib/Base", class_file("lib/Base", "lib/X")),
+                ("lib/X", class_file("lib/X", "java/lang/Object")),
+            ],
+        );
+        let second = class_directory(
+            "agree-second",
+            &[("lib/Base", class_file("lib/Base", "lib/X"))],
+        );
+        let (first_path, second_path) = (first.path.clone(), second.path.clone());
+        let logs = Arc::new(parking_lot::Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![first, second]);
+        let classpath = vlie_salsa::ClasspathInput::new(db.db_mut(), jars);
+        db.db_mut().set_classpath(classpath);
+        let (_, one) = db.add_java("package p; class A {}");
+        let (_, two) = db.add_java("package q; class B {}");
+        db.seal_workspace();
+        let (one_id, one_compilation) = reading(":one", &[&first_path]);
+        let (two_id, two_compilation) = reading(":two", &[&second_path, &first_path]);
+        let input = vlie_salsa::FileCompilations::new(
+            db.db(),
+            BTreeMap::from([(one, one_id.clone()), (two, two_id.clone())]),
+            BTreeMap::from([(one_id, one_compilation), (two_id, two_compilation)]),
+        );
+        db.db_mut().set_file_compilations(input);
+
+        let db_ref = db.db();
+        let base = vlie_def::classpath_type_id(db_ref, "lib", "Base").unwrap();
+        assert_eq!(vlie_def::class_copies(db_ref, base).len(), 2);
+        assert_eq!(view_matters(db_ref, base), vlie_def::ViewDependence::None);
+        assert!(
+            base_supertypes(db_ref, ClassViewKey::of_file(db_ref, one))
+                .contains(&"lib.X".to_string())
+        );
+        *logs.lock() = Some(Vec::new());
+        assert!(
+            base_supertypes(db_ref, ClassViewKey::of_file(db_ref, two))
+                .contains(&"lib.X".to_string())
+        );
+        let executed = logs.lock().take().unwrap();
+        assert!(
+            !executed.iter().any(|e| e.contains("supertypes_in_view")),
+            "the second compilation reads the first one's walk; ran {executed:#?}"
+        );
+    }
+
+    /// REQ-9422: compilations that search the archives holding the copies
+    /// that differ in the same order share one walk of a class reaching
+    /// them, whatever else their classpaths hold, and a classpath edit that
+    /// changes which copy one of them reads walks it again on its own.
+    #[test]
+    fn compilations_reading_the_same_copies_share_one_walk() {
+        use salsa::Setter as _;
+        use std::collections::BTreeMap;
+        let first = class_directory(
+            "share-first",
+            &[
+                ("lib/Base", class_file("lib/Base", "lib/X")),
+                ("lib/X", class_file("lib/X", "java/lang/Object")),
+                ("lib/Y", class_file("lib/Y", "java/lang/Object")),
+            ],
+        );
+        let second = class_directory(
+            "share-second",
+            &[("lib/Base", class_file("lib/Base", "lib/Y"))],
+        );
+        let other = class_directory(
+            "share-other",
+            &[("lib/Z", class_file("lib/Z", "java/lang/Object"))],
+        );
+        let (first_path, second_path, other_path) =
+            (first.path.clone(), second.path.clone(), other.path.clone());
+        let logs = Arc::new(parking_lot::Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![first, second, other]);
+        let classpath = vlie_salsa::ClasspathInput::new(db.db_mut(), jars);
+        db.db_mut().set_classpath(classpath);
+        let (_, one) = db.add_java("package p; class A {}");
+        let (_, two) = db.add_java("package q; class B {}");
+        let (_, three) = db.add_java("package r; class C {}");
+        db.seal_workspace();
+        let (one_id, one_compilation) = reading(":one", &[&first_path]);
+        let (two_id, two_compilation) = reading(":two", &[&second_path, &first_path]);
+        let (three_id, three_compilation) =
+            reading(":three", &[&other_path, &second_path, &first_path]);
+        let input = vlie_salsa::FileCompilations::new(
+            db.db(),
+            BTreeMap::from([
+                (one, one_id.clone()),
+                (two, two_id.clone()),
+                (three, three_id.clone()),
+            ]),
+            BTreeMap::from([
+                (one_id.clone(), one_compilation.clone()),
+                (two_id.clone(), two_compilation.clone()),
+                (three_id.clone(), three_compilation),
+            ]),
+        );
+        db.db_mut().set_file_compilations(input);
+
+        {
+            let db = db.db();
+            let base = vlie_def::classpath_type_id(db, "lib", "Base").unwrap();
+            let dependence = view_matters(db, base);
+            assert!(
+                matches!(dependence, vlie_def::ViewDependence::Copies(_)),
+                "Base's copies name different superclasses: {dependence:?}"
+            );
+            let key = |file| ClassViewKey::of_file(db, file).for_walk(db, dependence);
+            assert_eq!(
+                key(two),
+                key(three),
+                ":two and :three read Base from `second`"
+            );
+            assert_ne!(key(one), key(two), ":one reads Base from `first`");
+            assert!(
+                base_supertypes(db, ClassViewKey::of_file(db, one)).contains(&"lib.X".to_string())
+            );
+            assert!(
+                base_supertypes(db, ClassViewKey::of_file(db, two)).contains(&"lib.Y".to_string())
+            );
+            *logs.lock() = Some(Vec::new());
+            let in_three = base_supertypes(db, ClassViewKey::of_file(db, three));
+            assert!(in_three.contains(&"lib.Y".to_string()), "{in_three:?}");
+            let executed = logs.lock().take().unwrap();
+            assert!(
+                !executed.iter().any(|e| e.contains("supertypes_in_view")),
+                ":three reads :two's walk; ran {executed:#?}"
+            );
+        }
+
+        // `:three` now searches `first` before `second`, and so reads `first`'s `Base`.
+        let (_, moved) = reading(":three", &[&other_path, &first_path, &second_path]);
+        input.set_compilations(db.db_mut()).to(BTreeMap::from([
+            (one_id, one_compilation),
+            (two_id, two_compilation),
+            (three_id, moved),
+        ]));
+        let db = db.db();
+        *logs.lock() = Some(Vec::new());
+        let in_three = base_supertypes(db, ClassViewKey::of_file(db, three));
+        let executed = logs.lock().take().unwrap();
+        assert!(in_three.contains(&"lib.X".to_string()), "{in_three:?}");
+        assert!(
+            executed.iter().any(|e| e.contains("supertypes_in_view")),
+            "the new archive order requires a fresh walk, ran {executed:#?}"
+        );
+        let base = vlie_def::classpath_type_id(db, "lib", "Base").unwrap();
+        let dependence = view_matters(db, base);
+        let key = |file| ClassViewKey::of_file(db, file).for_walk(db, dependence);
+        assert_ne!(
+            key(two),
+            key(three),
+            ":three no longer reads Base from `second`"
+        );
+        assert!(base_supertypes(db, ClassViewKey::of_file(db, two)).contains(&"lib.Y".to_string()));
+    }
+
+    /// Editing a class's `extends` clause must change what its supertype chain
+    /// reports on the next query.
+    ///
+    /// `parameterized_supertypes` is memoized, and a memo whose invalidation is
+    /// wrong is invisible to every batch measurement by construction: `vlie
+    /// check` never mutates an input, so a stale entry can never be observed
+    /// there. It would surface only in watch mode and the LSP, as *wrong*
+    /// diagnostics rather than slow ones. Being a `#[salsa::tracked]` query
+    /// rather than a hand-rolled map is what makes this correct — this test
+    /// exists so that staying tracked is enforced rather than assumed.
+    #[test]
+    fn editing_a_supertype_invalidates_the_memo() {
+        use salsa::Setter as _;
+        use vlie_common::ContentHash;
+        use vlie_types::Nullability;
+
+        let (mut db, sf) = TestDb::single_java("class A {} class B {} class Leaf extends A {}");
+        db.seal_workspace();
+
+        fn names(db: &TestDb) -> Vec<String> {
+            let tid = vlie_def::resolve_type_id(db.db(), "", "Leaf").expect("Leaf resolves");
+            let leaf_ty = Type::new(
+                db.db(),
+                TypeKind::Applied {
+                    base: tid,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            );
+            parameterized_supertypes(db.db(), ClassViewKey::POOL, leaf_ty)
+                .iter()
+                .filter_map(|s| match s.kind(db.db()) {
+                    TypeKind::Applied { base, .. } => {
+                        Some(base.fqn(db.db()).class_path[0].to_string())
+                    }
+                    _ => None,
+                })
+                .collect()
+        }
+
+        assert!(
+            names(&db).contains(&"A".to_string()),
+            "Leaf extends A, so A must be in its chain; got {:?}",
+            names(&db)
+        );
+
+        // Re-point the `extends` clause at `B` and force the memo to be
+        // consulted again.
+        let edited: Arc<str> = Arc::from("class A {} class B {} class Leaf extends B {}");
+        sf.set_content(db.db_mut()).to(edited.clone());
+        sf.set_content_hash(db.db_mut())
+            .to(ContentHash::of(&edited));
+
+        let after = names(&db);
+        assert!(
+            after.contains(&"B".to_string()),
+            "after editing `extends A` to `extends B`, B must appear; got {after:?}"
+        );
+        assert!(
+            !after.contains(&"A".to_string()),
+            "after the edit, the stale supertype A must be gone; got {after:?}"
+        );
+    }
+
+    /// Editing a member of one class leaves another class of the same file
+    /// alone: its declaration compares equal, so Salsa backdates `type_decl`
+    /// and its supertypes are not computed again (ADR-0862).
+    ///
+    /// The edited class comes last, so the edit shifts no position the
+    /// untouched class's declaration records.
+    #[test]
+    fn editing_one_class_keeps_another_class_supertypes() {
+        use salsa::Setter as _;
+        use vlie_common::ContentHash;
+        use vlie_types::Nullability;
+
+        let logs = Arc::new(parking_lot::Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        let (sf, _) =
+            db.add_java("class Base {} class Leaf extends Base {} class Other { void m() {} }");
+        db.seal_workspace();
+
+        fn supertypes_of_leaf(db: &TestDb) -> usize {
+            let tid = vlie_def::resolve_type_id(db.db(), "", "Leaf").expect("Leaf resolves");
+            let leaf = Type::new(
+                db.db(),
+                TypeKind::Applied {
+                    base: tid,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            );
+            parameterized_supertypes(db.db(), ClassViewKey::POOL, leaf).len()
+        }
+
+        let before = supertypes_of_leaf(&db);
+        let edited: Arc<str> =
+            Arc::from("class Base {} class Leaf extends Base {} class Other { long m() {} }");
+        sf.set_content(db.db_mut()).to(edited.clone());
+        sf.set_content_hash(db.db_mut())
+            .to(ContentHash::of(&edited));
+        *logs.lock() = Some(Vec::new());
+        assert_eq!(supertypes_of_leaf(&db), before);
+
+        let executed = logs.lock().take().unwrap_or_default();
+        assert!(
+            executed.iter().any(|e| e.contains("item_tree")),
+            "the edit must reach the file's item tree; ran {executed:#?}"
+        );
+        assert!(
+            !executed.iter().any(|e| e.contains("supertypes_in_view")),
+            "Leaf's supertypes must stay memoized after an edit to Other; ran {executed:#?}"
+        );
+    }
+
+    #[test]
+    fn non_applied_returns_empty() {
+        let db = TestDb::default();
+        let ty = Type::new_primitive(db.db(), vlie_types::PrimitiveType::Int);
+        let result = parameterized_supertypes(db.db(), ClassViewKey::POOL, ty);
+        assert!(result.is_empty());
+    }
+
+    #[test]
+    fn two_hop_type_param_forwarding_substitutes_past_the_first_supertype() {
+        // `Mid<N> extends Grand<N>` forwards its own type parameter to a
+        // *second* supertype. Walking `Leaf extends Mid<Concrete>`'s chain
+        // must substitute `N` with `Concrete` at both hops — `Grand<N>` needs
+        // `Mid`'s own just-substituted argument, not `Leaf`'s (empty) one.
+        // Regression for a bug where the recursive walk kept reusing the
+        // caller's `current_args` instead of the args just solved for the
+        // supertype it was recursing into, silently degrading every
+        // argument beyond the first hop to `Star`.
+        let (mut db, _sf) = TestDb::single_java(
+            "class Concrete {} \
+             abstract class Grand<N> { protected N wrapped; } \
+             abstract class Mid<N> extends Grand<N> {} \
+             class Leaf extends Mid<Concrete> {}",
+        );
+        db.seal_workspace();
+        let leaf_tid = vlie_def::resolve_type_id(db.db(), "", "Leaf").expect("Leaf resolves");
+        let concrete_tid =
+            vlie_def::resolve_type_id(db.db(), "", "Concrete").expect("Concrete resolves");
+        let leaf_ty = Type::new(
+            db.db(),
+            TypeKind::Applied {
+                base: leaf_tid,
+                args: Box::new([]),
+                outer: None,
+            },
+            vlie_types::Nullability::NotNull,
+        );
+        let supers = parameterized_supertypes(db.db(), ClassViewKey::POOL, leaf_ty);
+        let grand = supers
+            .iter()
+            .find_map(|s| match s.kind(db.db()) {
+                TypeKind::Applied { base, args, .. }
+                    if base.fqn(db.db()).class_path[0] == "Grand" =>
+                {
+                    Some(args)
+                }
+                _ => None,
+            })
+            .expect("Grand must appear in Leaf's supertype chain");
+        assert_eq!(grand.len(), 1);
+        match &grand[0] {
+            TypeArg::Invariant(t) => assert_eq!(
+                *t.kind(db.db()),
+                TypeKind::Applied {
+                    base: concrete_tid,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                "Grand's N must resolve to Concrete, not degrade to Star two hops up"
+            ),
+            other => panic!("expected Grand<Concrete>, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_unresolved_supertype_argument_is_unknown_and_a_wildcard_stays_a_wildcard() {
+        // A name the clause can't resolve is one unknown type, while a `?` is
+        // a wildcard, which meets no invariant argument (JLS 4.10.2).
+        let (mut db, _sf) = TestDb::single_java(
+            "class Box<T> {} \
+             class Wild extends Box<Box<?>> {} \
+             class Named extends Box<Missing> {} \
+             class Arr extends Box<Missing[]> {} \
+             class Bounded extends Box<Box<? extends Missing>> {}",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let box_arg = |name: &str| -> TypeArg<'_> {
+            let tid = vlie_def::resolve_type_id(db, "", name).expect("class resolves");
+            let ty = Type::new(
+                db,
+                TypeKind::Applied {
+                    base: tid,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                vlie_types::Nullability::NotNull,
+            );
+            parameterized_supertypes(db, ClassViewKey::POOL, ty)
+                .iter()
+                .find_map(|s| match s.kind(db) {
+                    TypeKind::Applied { base, args, .. } if base.fqn(db).class_path[0] == "Box" => {
+                        args.first().cloned()
+                    }
+                    _ => None,
+                })
+                .expect("Box is a supertype")
+        };
+        fn inner<'db>(db: &'db dyn Db, arg: TypeArg<'db>) -> TypeArg<'db> {
+            match arg {
+                TypeArg::Invariant(t) => match t.kind(db) {
+                    TypeKind::Applied { args, .. } => args[0].clone(),
+                    other => panic!("expected Box<...>, got {other:?}"),
+                },
+                other => panic!("expected an invariant Box<...>, got {other:?}"),
+            }
+        }
+        let is_error = |arg: &TypeArg<'_>| matches!(arg, TypeArg::Invariant(t) if *t.kind(db) == TypeKind::Error);
+        assert_eq!(inner(db, box_arg("Wild")), TypeArg::Star);
+        assert!(is_error(&box_arg("Named")));
+        assert!(is_error(&box_arg("Arr")));
+        assert!(is_error(&inner(db, box_arg("Bounded"))));
+    }
+
+    #[test]
+    fn error_type_returns_empty() {
+        let db = TestDb::default();
+        let ty = Type::new_error(db.db());
+        let result = parameterized_supertypes(db.db(), ClassViewKey::POOL, ty);
+        assert!(result.is_empty());
+    }
+
+    #[test]
+    fn applied_with_empty_index_returns_empty() {
+        let db = TestDb::default();
+        let base = TypeId::new(
+            db.db(),
+            vlie_salsa::DeclOrigin::Error,
+            vlie_salsa::FqName::empty(),
+        );
+        let ty = Type::new(
+            db.db(),
+            TypeKind::Applied {
+                base,
+                args: Box::new([]),
+                outer: None,
+            },
+            vlie_types::Nullability::NotNull,
+        );
+        let result = parameterized_supertypes(db.db(), ClassViewKey::POOL, ty);
+        assert!(result.is_empty());
+    }
+
+    #[test]
+    fn unit_type_returns_empty() {
+        let db = TestDb::default();
+        let ty = Type::new_unit(db.db());
+        let result = parameterized_supertypes(db.db(), ClassViewKey::POOL, ty);
+        assert!(result.is_empty());
+    }
+
+    /// The argument a `?` gives `Y` when `class` is read with every argument
+    /// `?`.
+    fn y_arg_of_wildcard_class<'db>(db: &'db dyn Db, class: &str, arity: usize) -> TypeArg<'db> {
+        let tid = vlie_def::resolve_type_id(db, "", class).expect("class resolves");
+        let ty = Type::new(
+            db,
+            TypeKind::Applied {
+                base: tid,
+                args: vec![TypeArg::Star; arity].into_boxed_slice(),
+                outer: None,
+            },
+            vlie_types::Nullability::NotNull,
+        );
+        parameterized_supertypes(db, ClassViewKey::POOL, ty)
+            .iter()
+            .find_map(|s| match s.kind(db) {
+                TypeKind::Applied { base, args, .. } if base.fqn(db).class_path[0] == "Y" => {
+                    args.first().cloned()
+                }
+                _ => None,
+            })
+            .expect("Y is a supertype")
+    }
+
+    #[test]
+    fn a_wildcard_takes_its_parameters_declared_bound_into_the_supertype() {
+        // `N<?>` is an `N<? extends Base>` (JLS 4.10.2, 5.1.10), so its `Y`
+        // is `Y<? extends Base>`, not `Y<?>`.
+        let (mut db, _sf) = TestDb::single_java(
+            "class Base {} interface Y<T> {} class N<C extends Base> implements Y<C> {}",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let base = vlie_def::resolve_type_id(db, "", "Base").expect("Base resolves");
+        match y_arg_of_wildcard_class(db, "N", 1) {
+            TypeArg::Covariant(bound) => assert!(
+                matches!(bound.kind(db), TypeKind::Applied { base: b, .. } if *b == base),
+                "N<?>'s Y must be Y<? extends Base>, got Y<? extends {:?}>",
+                bound.kind(db)
+            ),
+            other => panic!("expected Y<? extends Base>, got Y<{other:?}>"),
+        }
+    }
+
+    #[test]
+    fn a_wildcard_bound_naming_another_parameter_stays_a_wildcard() {
+        // `B extends A` read through `X<?, ?>` names `A`, which is out of
+        // scope in `Y`, so `X<?, ?>`'s `Y` is `Y<?>`, never `Y<? extends A>`.
+        let (mut db, _sf) =
+            TestDb::single_java("interface Y<T> {} class X<A, B extends A> implements Y<B> {}");
+        db.seal_workspace();
+        let db = db.db();
+        assert_eq!(y_arg_of_wildcard_class(db, "X", 2), TypeArg::Star);
+    }
+}

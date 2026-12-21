@@ -1,0 +1,318 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! J11009 `PotentiallyAmbiguousOverload`: two member methods of a class that
+//! a call passing an implicitly typed lambda can't choose between, which
+//! javac checks at the class's declaration in its `overloads` lint
+//! category, off by default.
+//!
+//! A class's member methods are the ones it declares, last declared first,
+//! then those its superclass's closure brings, then each superinterface's,
+//! the last named first; a method a nearer one overrides or hides is no
+//! member (JLS 8.4.8). Among the members of one name, each method not yet
+//! paired takes the first later one it is potentially ambiguous with, as
+//! [`vlie_infer::potentially_ambiguous`] judges, unless a proper supertype
+//! already has as members the two methods these are, override or hide, and
+//! they are ambiguous there. A method the class declares under
+//! `@SuppressWarnings("overloads")` takes no part. A member type that
+//! doesn't resolve leaves its name unchecked.
+
+use rustc_hash::{FxHashMap, FxHashSet};
+use smol_str::SmolStr;
+use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
+use vlie_def::{MemberItem, Name};
+use vlie_infer::{InheritedMethodClosure, MemberParameters};
+use vlie_parser::SyntaxNode;
+use vlie_salsa::{DeclOrigin, TypeId, WellKnownType};
+
+use super::checked::class_self_tid;
+use crate::semantic::common::class_item_of;
+use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+
+pub struct PotentiallyAmbiguousOverloadCheck;
+
+impl SemanticCheck for PotentiallyAmbiguousOverloadCheck {
+    fn name(&self) -> &'static str {
+        "PotentiallyAmbiguousOverloadCheck"
+    }
+
+    fn codes(&self) -> &'static [DiagnosticKind] {
+        &[DiagnosticKind::PotentiallyAmbiguousOverload]
+    }
+
+    fn visitor(&self) -> Box<dyn SemanticVisitor> {
+        Box::new(PotentiallyAmbiguousOverloadVisitor)
+    }
+}
+
+struct PotentiallyAmbiguousOverloadVisitor;
+
+impl SemanticVisitor for PotentiallyAmbiguousOverloadVisitor {
+    fn interested_kinds(&self) -> &'static [SyntaxKind] {
+        &[
+            SyntaxKind::CLASS_DECL,
+            SyntaxKind::INTERFACE_DECL,
+            SyntaxKind::ENUM_DECL,
+            SyntaxKind::RECORD_DECL,
+        ]
+    }
+
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        const KIND: DiagnosticKind = DiagnosticKind::PotentiallyAmbiguousOverload;
+        if !cx.check_enabled(KIND) {
+            return;
+        }
+        vlie_common::counters::record_check(KIND);
+        let Some(class) = class_self_tid(cx, node) else {
+            return;
+        };
+        let Some(item) = class_item_of(cx, class) else {
+            return;
+        };
+        // A local class's name can resolve to another class of that name;
+        // only the class this declaration declares is checked here.
+        let names = vlie_hir::decl_name_ranges(cx.db(), cx.file());
+        let declares_it = matches!(class.origin(cx.db()), DeclOrigin::Source(file)
+                if cx.db().lookup_file(file) == Some(cx.file()))
+            && node
+                .children()
+                .find(|c| c.kind() == SyntaxKind::NAME)
+                .zip(names.get(item.ast_id.0 as usize))
+                .is_some_and(|(name, range)| name.text_range().contains_range(*range));
+        if !declares_it {
+            return;
+        }
+        let Some(closure) = Closure::of(cx, class) else {
+            return;
+        };
+        let own_name = |index: u32| match item.members.get(index as usize) {
+            Some(MemberItem::Method(f)) => names.get(f.ast_id.0 as usize).copied(),
+            _ => None,
+        };
+        let suppressions = crate::suppression::suppressions(cx.db(), cx.file());
+        let suppressed = |index: u32| {
+            own_name(index).is_some_and(|range| {
+                suppressions.iter().any(|s| {
+                    s.scope.contains_inclusive(range.start())
+                        && s.silences(KIND, KIND.default_severity())
+                })
+            })
+        };
+        for name in closure.names() {
+            let Some(members) = closure.members_named(cx, class, &name) else {
+                continue;
+            };
+            let candidates: Vec<&Member<'_>> = members
+                .iter()
+                .filter(|m| m.owner != class || !suppressed(m.index))
+                .collect();
+            let mut paired = vec![false; candidates.len()];
+            for i in 0..candidates.len() {
+                if paired[i] {
+                    continue;
+                }
+                for j in i + 1..candidates.len() {
+                    let (a, b) = (candidates[i], candidates[j]);
+                    if paired[j]
+                        || !vlie_infer::potentially_ambiguous(cx.db(), &a.params, &b.params)
+                        || closure.supertype_is_responsible(cx, class, &name, a, b)
+                    {
+                        continue;
+                    }
+                    paired[i] = true;
+                    paired[j] = true;
+                    let at = if a.owner == class {
+                        own_name(a.index)
+                    } else {
+                        declaration_keyword(node)
+                    };
+                    if let Some(at) = at {
+                        out.push(Diagnostic::with_args(
+                            KIND,
+                            at,
+                            [
+                                display_method(cx, &name, &a.params),
+                                display_owner(cx, a.owner),
+                                display_method(cx, &name, &b.params),
+                                display_owner(cx, b.owner),
+                            ],
+                        ));
+                    }
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// One member method of a class: where it is declared, and its parameter
+/// types read as a member of that class.
+struct Member<'db> {
+    owner: TypeId<'db>,
+    index: u32,
+    params: MemberParameters<'db>,
+}
+
+/// Overload-specific operations on a shared class closure.
+pub(super) struct Closure<'db>(
+    pub(super) std::sync::Arc<InheritedMethodClosure<'db>>,
+    FxHashMap<TypeId<'db>, usize>,
+);
+
+impl<'db> Closure<'db> {
+    pub(super) fn of(cx: &SemanticContext<'db>, class: TypeId<'db>) -> Option<Self> {
+        let set = vlie_infer::inherited_method_closure(cx.db(), cx.view(), class);
+        if !set.complete {
+            return None;
+        }
+        let order = set
+            .overload_order()
+            .enumerate()
+            .map(|(i, owner)| (owner, i))
+            .collect();
+        Some(Self(set, order))
+    }
+
+    /// Each name more than one method of the closure has, in member order.
+    fn names(&self) -> Vec<Name> {
+        let mut names: Vec<Name> = Vec::new();
+        let mut once = FxHashSet::default();
+        let mut twice = FxHashSet::default();
+        for m in &self.0.methods {
+            if !once.insert(m.name.clone()) && twice.insert(m.name.clone()) {
+                names.push(m.name.clone());
+            }
+        }
+        names
+    }
+
+    /// The member methods named `name` of `class`, whose closure this is,
+    /// read as its members: a method whose parameters have the erasures of
+    /// an earlier one's is overridden or hidden by it. `None` when one's
+    /// parameter types can't be read.
+    fn members_named(
+        &self,
+        cx: &SemanticContext<'db>,
+        class: TypeId<'db>,
+        name: &Name,
+    ) -> Option<Vec<Member<'db>>> {
+        let fim = cx.import_map();
+        let mut members: Vec<Member<'db>> = Vec::new();
+        let mut declarations: Vec<_> = self.0.methods.iter().filter(|m| &m.name == name).collect();
+        declarations.sort_by_key(|m| self.1.get(&m.owner).copied().unwrap_or(usize::MAX));
+        for m in declarations {
+            let params = vlie_infer::member_parameters(cx.db(), &fim, class, m.owner, m.index)?;
+            if members
+                .iter()
+                .any(|k| vlie_infer::same_parameter_erasures(cx.db(), &k.params, &params))
+            {
+                continue;
+            }
+            members.push(Member {
+                owner: m.owner,
+                index: m.index,
+                params,
+            });
+        }
+        Some(members)
+    }
+
+    /// Whether a proper supertype has as members the methods `a` and `b`
+    /// are, override or hide, and they are already potentially ambiguous as
+    /// its members, so the pair is that supertype's to report. A supertype
+    /// whose members can't be read is taken to be.
+    fn supertype_is_responsible(
+        &self,
+        cx: &SemanticContext<'db>,
+        class: TypeId<'db>,
+        name: &Name,
+        a: &Member<'db>,
+        b: &Member<'db>,
+    ) -> bool {
+        let fim = cx.import_map();
+        for &sid in self.0.order.iter().skip(1) {
+            if sid.is(cx.db(), WellKnownType::JavaLangObject) {
+                continue;
+            }
+            let Some(closure) = Closure::of(cx, sid) else {
+                return true;
+            };
+            let Some(members) = closure.members_named(cx, sid, name) else {
+                return true;
+            };
+            let counterpart = |m: &Member<'db>| -> Option<Option<usize>> {
+                for (i, s) in members.iter().enumerate() {
+                    let seen_from_class =
+                        vlie_infer::member_parameters(cx.db(), &fim, class, s.owner, s.index)?;
+                    if vlie_infer::same_parameter_erasures(cx.db(), &seen_from_class, &m.params) {
+                        return Some(Some(i));
+                    }
+                }
+                Some(None)
+            };
+            let (Some(sa), Some(sb)) = (counterpart(a), counterpart(b)) else {
+                return true;
+            };
+            if let (Some(sa), Some(sb)) = (sa, sb)
+                && sa != sb
+                && vlie_infer::potentially_ambiguous(
+                    cx.db(),
+                    &members[sa].params,
+                    &members[sb].params,
+                )
+            {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// The keyword that introduces the declaration `node`: `class`,
+/// `interface`, `enum`, or the contextual `record`.
+fn declaration_keyword(node: &SyntaxNode) -> Option<rowan::TextRange> {
+    node.children_with_tokens()
+        .filter_map(|e| e.into_token())
+        .find(|t| {
+            matches!(
+                t.kind(),
+                SyntaxKind::CLASS_KW
+                    | SyntaxKind::INTERFACE_KW
+                    | SyntaxKind::ENUM_KW
+                    | SyntaxKind::IDENT
+            )
+        })
+        .map(|t| t.text_range())
+}
+
+/// A method as `name(T, U...)`, its parameter types as members of the class.
+fn display_method(cx: &SemanticContext<'_>, name: &Name, params: &MemberParameters<'_>) -> SmolStr {
+    let printer = vlie_infer::TypePrinter::new(cx.db())
+        .with_kotlin_style(false)
+        .with_short_names(true);
+    let count = params.types.len();
+    let shown: Vec<String> = params
+        .types
+        .iter()
+        .enumerate()
+        .map(|(i, t)| match t.kind(cx.db()) {
+            vlie_types::TypeKind::Array(element) if params.varargs && i + 1 == count => {
+                format!("{}...", printer.display_type(*element))
+            }
+            _ => printer.display_type(*t),
+        })
+        .collect();
+    SmolStr::new(format!("{}({})", name.as_str(), shown.join(", ")))
+}
+
+/// The declaring type of a method, by its class path (`Outer.Inner`).
+fn display_owner(cx: &SemanticContext<'_>, owner: TypeId<'_>) -> SmolStr {
+    let fqn = owner.fqn(cx.db());
+    SmolStr::new(
+        fqn.class_path
+            .iter()
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join("."),
+    )
+}

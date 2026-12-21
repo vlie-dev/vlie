@@ -1,0 +1,14 @@
+## Source
+open class Base {
+    open fun present() {}
+}
+
+class Derived : Base() {
+    override fun present() {}
+    override fun absent() {}
+              // ^^^^^^ K13003
+}
+
+## Diagnostics
+  (count: 1)
+K13003    KNothingToOverride                   'absent' overrides nothing: no supertype declares a member with this name. Remove 'override', or correct the name to match a super member.  7:18..7:24    "absent"

@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b2c2f4e5b5d7a041 compiler.err.module.name.mismatch@3:8
+// ===== file: m/module-info.java =====
+module other { }
+    // ^^^^^ J25006 undotted-directory-name-differs
+
+## Diagnostics
+  (count: 1)
+J25006    ModuleNameMismatch                   Module name 'other' does not match the expected name 'm' derived from its location. Rename the module declaration to match its directory.  3:8..3:13     "other"

@@ -1,0 +1,13 @@
+## Source
+class Box<T> {
+    fun use() {
+        try {
+        } catch (e: T) {
+                 // ^ K09014
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K09014    KTypeParameterInCatchClause          Type parameter 'T' cannot be used as a 'catch' clause's exception type. Catch a concrete 'Throwable' subtype.  4:21..4:22    "T"

@@ -1,0 +1,10 @@
+## Source
+fun f(e: RuntimeException): Int {
+    throw e
+    val x = 2
+         // ^ K20003
+}
+
+## Diagnostics
+  (count: 1)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  3:13..3:14    "2"

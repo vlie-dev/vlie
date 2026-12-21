@@ -1,0 +1,7 @@
+## Source
+val n = 0b1201
+     // ^^^^^^ K00015
+
+## Diagnostics
+  (count: 1)
+K00015    KIllegalBinaryDigit                  illegal binary digit                                1:9..1:15     "0b1201"

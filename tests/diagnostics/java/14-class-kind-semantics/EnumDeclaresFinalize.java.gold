@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5020f237cd70c675 compiler.err.enum.no.finalize@5:20
+enum Resource {
+    ONE;
+
+    protected void finalize() {}
+//                 ^ J14022 enum-overrides-finalize
+}
+
+## Diagnostics
+  (count: 1)
+J14022    EnumDeclaresFinalize                 An enum cannot declare 'finalize()': 'Enum.finalize' is final. Remove the method.  5:20..5:28    "finalize"

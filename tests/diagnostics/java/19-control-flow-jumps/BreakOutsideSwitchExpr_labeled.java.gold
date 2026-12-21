@@ -1,0 +1,19 @@
+## Source
+//! verdict: javac 25.0.5 reject h=bd70341aee62ef77 compiler.err.break.outside.switch.expression@6:25 compiler.err.missing.ret.stmt@11:5
+class Foo {
+    int f(int x) {
+        OUT: while (true) {
+            return switch (x) {
+                case 0: break OUT;
+//                      ^^^^^^^^^^ J19002 labeled-break-out-of-switch-expression
+                default: yield 0;
+            };
+        }
+    }
+//~^ J20003
+}
+
+## Diagnostics
+  (count: 2)
+J19002    JBreakOutsideSwitchExpr              'break' outside switch expression                   6:25..6:35    "break OUT;"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  11:5..11:6    "}"

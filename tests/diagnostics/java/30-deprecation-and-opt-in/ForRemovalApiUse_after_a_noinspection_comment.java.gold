@@ -1,0 +1,51 @@
+## Source
+//! tests: J30001 after-a-noinspection-comment
+//! verdict: javac 25.0.5 accept h=94c4f74958a73f79 compiler.warn.has.been.deprecated.for.removal@32:9 compiler.warn.has.been.deprecated.for.removal@32:35 compiler.warn.has.been.deprecated.for.removal@36:39 compiler.warn.has.been.deprecated.for.removal@39:24
+@Deprecated(forRemoval = true)
+class ShutdownMonitor {
+    static ShutdownMonitor getConfiguredInstance() {
+        return null;
+    }
+}
+
+class CookieConfig {
+    @Deprecated(forRemoval = true)
+    String getComment() {
+        return null;
+    }
+
+    CookieConfig self() {
+        return this;
+    }
+}
+
+@Deprecated(forRemoval = true)
+class ReadLineInputStream extends java.io.InputStream {
+    @Override
+    public int read() {
+        return -1;
+    }
+}
+
+class Server {
+    Object start(CookieConfig config, java.io.InputStream in) {
+        //noinspection removal
+        ShutdownMonitor monitor = ShutdownMonitor.getConfiguredInstance();
+        //~^ J30001 after-a-noinspection-comment
+        //~^^ J30001 after-a-noinspection-comment
+        // noinspection removal
+        String comment = config.self().getComment();
+        //~^ J30001 after-a-noinspection-comment
+        //noinspection removal
+        Object line = (ReadLineInputStream) in;
+        //~^ J30001 after-a-noinspection-comment
+        return monitor + comment + line;
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J30001    ForRemovalApiUse                     'ShutdownMonitor' in '' is deprecated and marked for removal. Move off it before it is removed.  32:9..32:24   "ShutdownMonitor"
+J30001    ForRemovalApiUse                     'ShutdownMonitor' in '' is deprecated and marked for removal. Move off it before it is removed.  32:35..32:50  "ShutdownMonitor"
+J30001    ForRemovalApiUse                     'getComment()' in 'CookieConfig' is deprecated and marked for removal. Move off it before it is removed.  36:39..36:50  ".getComment"
+J30001    ForRemovalApiUse                     'ReadLineInputStream' in '' is deprecated and marked for removal. Move off it before it is removed.  39:24..39:43  "ReadLineInputStream"

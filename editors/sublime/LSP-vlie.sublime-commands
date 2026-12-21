@@ -1,0 +1,6 @@
+[
+  {
+    "caption": "Vlie: Restart Language Server",
+    "command": "lsp_restart_server"
+  }
+]

@@ -1,0 +1,180 @@
+## Source
+class IntersectionCast {
+    void method() {
+        Object o = (Runnable & java.io.Serializable) () -> {};
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       16  "IntersectionCast"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        6  "method"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        8  "Runnable"
+WHITESPACE                   1  " "
+AMP                          1  "&"
+WHITESPACE                   1  " "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        2  "io"
+DOT                          1  "."
+IDENT                       12  "Serializable"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "IntersectionCast"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "method"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Object"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "o"
+              WHITESPACE " "
+              EQ "="
+              CAST_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "Runnable"
+                WHITESPACE " "
+                AMP "&"
+                CLASS_TYPE
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "java"
+                  DOT "."
+                  NAME_REF
+                    IDENT "io"
+                  DOT "."
+                  NAME_REF
+                    IDENT "Serializable"
+                R_PAREN ")"
+                LAMBDA_EXPR
+                  PARAM_LIST
+                    WHITESPACE " "
+                    L_PAREN "("
+                    R_PAREN ")"
+                  WHITESPACE " "
+                  ARROW "->"
+                  BLOCK
+                    WHITESPACE " "
+                    L_BRACE "{"
+                    R_BRACE "}"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (IntersectionCast.method)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "o" @Some(CstPtr { range: 59..106, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 59..106, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(2)), mut: true) @Some(CstPtr { range: 59..106, kind: DECLARATOR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 103..106, kind: BLOCK })
+    Idx::<Expr<'_>>(1) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 97..106, kind: LAMBDA_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Cast(Idx::<Expr<'_>>(1), Intersection([Named { qualifier: [], name: Name("Runnable"), type_args: [], qualifier_args: [], nullable: Unknown }, Named { qualifier: [Name("java"), Name("io")], name: Name("Serializable"), type_args: [], qualifier_args: [], nullable: Unknown }]), safe: false) @Some(CstPtr { range: 63..106, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 42..113, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (IntersectionCast.method)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(3) = Lambda (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(4) = Block (parent: Idx::<ScopeData<'_>>(3), bindings: [])
+}
+
+## Inference: IntersectionCast.method
+  103..106    " {}"                 Block               Unit
+  97..106     " () -> {}"           Lambda              () -> Unit
+  63..106     " (Runnable & java.io.Serializable) () -> {}"  Cast                Runnable! & Serializable!
+  42..113     " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

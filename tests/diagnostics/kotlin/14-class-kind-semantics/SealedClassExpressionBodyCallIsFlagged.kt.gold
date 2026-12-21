@@ -1,0 +1,9 @@
+## Source
+fun make(): Shape = Shape()
+                 // ^^^^^^^ K14032
+
+sealed class Shape
+
+## Diagnostics
+  (count: 1)
+K14032    KSealedClassInstantiated             A sealed class cannot be instantiated directly. Instantiate one of its permitted subclasses instead.  1:21..1:28    "Shape()"

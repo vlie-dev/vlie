@@ -1,0 +1,31 @@
+## Source
+//! tests: J25020 type-not-public
+//! xlint: exports
+//! verdict: javac 25.0.5 accept h=b6ac36c8ae5b7f5a compiler.warn.leaks.not.accessible(-,kindname.class)@16:12 compiler.warn.leaks.not.accessible(-,kindname.class)@18:15 compiler.warn.leaks.not.accessible(-,kindname.class)@20:22
+// ===== file: m/module-info.java =====
+module m {
+    exports m.api;
+}
+// ===== file: m/m/api/Hidden.java =====
+package m.api;
+
+class Hidden {}
+// ===== file: m/m/api/Api.java =====
+package m.api;
+
+public class Api {
+    public Hidden hidden() { return null; }
+    //~^ J25020 type-not-public
+    protected Holder holder;
+    //~^ J25020 type-not-public
+    public void take(Secret secret) {}
+    //~^ J25020 type-not-public
+    static class Holder {}
+    private static class Secret {}
+}
+
+## Diagnostics
+  (count: 3)
+J25020    ExportedApiTypeNotAccessible         class 'm.api.Hidden' in module 'm' is not accessible to clients that require this module, but this exported declaration uses it. Make it public, or keep it out of the exported API.  16:12..16:18  "Hidden"
+J25020    ExportedApiTypeNotAccessible         class 'm.api.Api.Holder' in module 'm' is not accessible to clients that require this module, but this exported declaration uses it. Make it public, or keep it out of the exported API.  18:15..18:21  "Holder"
+J25020    ExportedApiTypeNotAccessible         class 'm.api.Api.Secret' in module 'm' is not accessible to clients that require this module, but this exported declaration uses it. Make it public, or keep it out of the exported API.  20:22..20:28  "Secret"

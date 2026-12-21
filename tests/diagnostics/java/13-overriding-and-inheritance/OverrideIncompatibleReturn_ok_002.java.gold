@@ -1,0 +1,8 @@
+## Source
+//! tests: J13004 qualified-nested-return-type
+//! expect: none
+//! verdict: javac 25.0.5 accept h=dc3c869171bbe33c
+interface MethodDelegationBinder { class Record {} Record compile(int x); } class TargetMethodAnnotationDrivenBinder implements MethodDelegationBinder { public MethodDelegationBinder.Record compile(int x) { return null; } }
+
+## Diagnostics
+  (count: 0)

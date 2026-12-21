@@ -1,0 +1,217 @@
+## Source
+fun makeRunner(n: Int): Runnable {
+    return object : Runnable {
+        override fun run() {
+            println("count=$n")
+        }
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                       10  "makeRunner"
+L_PAREN                      1  "("
+IDENT                        1  "n"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        8  "Runnable"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+KT_OBJECT_KW                 6  "object"
+WHITESPACE                   1  " "
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        8  "Runnable"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        8  "override"
+WHITESPACE                   1  " "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        3  "run"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+IDENT                        7  "println"
+L_PAREN                      1  "("
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         6  "count="
+STRING_REF                   2  "$n"
+STRING_TEMPLATE_END          1  """
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "makeRunner"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "n"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Runnable"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_OBJECT_LITERAL
+          WHITESPACE " "
+          KT_OBJECT_KW "object"
+          KT_SUPER_TYPE_LIST
+            WHITESPACE " "
+            COLON ":"
+            KT_DELEGATION_SPECIFIER
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "Runnable"
+          KT_CLASS_BODY
+            WHITESPACE " "
+            L_BRACE "{"
+            KT_FUN_DECL
+              KT_MODIFIER_LIST
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "override"
+              WHITESPACE " "
+              KT_FUN_KW "fun"
+              KT_NAME
+                WHITESPACE " "
+                IDENT "run"
+              KT_PARAM_LIST
+                L_PAREN "("
+                R_PAREN ")"
+              KT_BLOCK
+                WHITESPACE " "
+                L_BRACE "{"
+                KT_CALL_EXPR
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      NEWLINE "\n"
+                      WHITESPACE "            "
+                      IDENT "println"
+                  KT_VALUE_ARG_LIST
+                    L_PAREN "("
+                    KT_VALUE_ARG
+                      KT_STRING_TEMPLATE_EXPR
+                        STRING_TEMPLATE_START "\""
+                        STRING_TEMPLATE_PART "count="
+                        STRING_REF "$n"
+                        STRING_TEMPLATE_END "\""
+                    R_PAREN ")"
+                NEWLINE "\n"
+                WHITESPACE "        "
+                R_BRACE "}"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (makeRunner::anon[0].run)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: String("count=") }) @None
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["n"] }) @Some(CstPtr { range: 123..124, kind: STRING_REF })
+    Idx::<Expr<'_>>(2) = Expr::StringConcat([Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1)]) @Some(CstPtr { range: 115..125, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(method: "println", args: [Idx::<Expr<'_>>(2)], type_args: []) @Some(CstPtr { range: 94..126, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(3)), ) @Some(CstPtr { range: 92..136, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (makeRunner::anon[0].run)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (makeRunner)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "n" @Some(CstPtr { range: 15..21, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 15..21, kind: KT_PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::NewAnonymous(Named { qualifier: [], name: Name("Runnable"), type_args: [], qualifier_args: [], nullable: NotNull }, []) @Some(CstPtr { range: 45..142, kind: KT_OBJECT_LITERAL })
+    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 34..142, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(1)), ) @Some(CstPtr { range: 32..144, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(2))
+}
+
+## Scopes (makeRunner)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## Inference: makeRunner
+  45..142     " object : Runnable {"  NewAnonymous        <empty>
+  34..142     ""                    Return              Nothing
+  32..144     " {"                  Block               Nothing
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

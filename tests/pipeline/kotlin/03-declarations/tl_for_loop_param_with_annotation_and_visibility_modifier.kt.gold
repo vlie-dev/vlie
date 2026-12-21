@@ -1,0 +1,181 @@
+## Source
+annotation class Ann
+fun foo(){ for (@Ann private x in 1..100) {} }
+
+## Diagnostics
+  (count: 1)
+K02006    KModifierNotAllowedInForParam        Modifiers are not allowed on a for-loop variable binding. Remove the modifier.  2:22..2:29    "private"
+
+## Lexer
+IDENT                       10  "annotation"
+WHITESPACE                   1  " "
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        3  "Ann"
+NEWLINE                      1  "\n"
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        3  "foo"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+KT_FOR_KW                    3  "for"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+AT                           1  "@"
+IDENT                        3  "Ann"
+WHITESPACE                   1  " "
+IDENT                        7  "private"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+KT_IN_KW                     2  "in"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+RANGE                        2  ".."
+INT_LITERAL                  3  "100"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "annotation"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Ann"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "foo"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      L_BRACE "{"
+      KT_FOR_STMT
+        WHITESPACE " "
+        KT_FOR_KW "for"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_PARAM
+          KT_MODIFIER_LIST
+            KT_ANNOTATION
+              AT "@"
+              KT_ANNOTATION_ENTRY
+                KT_NAME_REF
+                  IDENT "Ann"
+            ERROR
+              WHITESPACE " "
+              IDENT "private"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "x"
+        WHITESPACE " "
+        KT_IN_KW "in"
+        KT_RANGE_EXPR
+          KT_LITERAL_EXPR
+            WHITESPACE " "
+            INT_LITERAL "1"
+          RANGE ".."
+          KT_LITERAL_EXPR
+            INT_LITERAL "100"
+        R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (foo)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "$iter" @None
+    Idx::<Binding<'_>>(1) = "x" @Some(CstPtr { range: 37..51, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @None
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 37..51, kind: KT_PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(4)), mut: false) @None
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(10)) @None
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(6)), mut: false) @None
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(3)) @None
+    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(12)) @None
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 54..56, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(100) }) @Some(CstPtr { range: 58..61, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "rangeTo", args: [Idx::<Expr<'_>>(1)], type_args: []) @Some(CstPtr { range: 54..61, kind: KT_RANGE_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 62..65, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(4) = Expr::Call(recv: Idx::<Expr<'_>>(2), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(5) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
+    Idx::<Expr<'_>>(6) = Expr::Call(recv: Idx::<Expr<'_>>(5), method: "next", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(7) = Expr::Call(recv: Idx::<Expr<'_>>(5), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(8) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(9) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(7)) @None
+    Idx::<Expr<'_>>(10) = Expr::If(Idx::<Expr<'_>>(9), Idx::<Expr<'_>>(8), None) @None
+    Idx::<Expr<'_>>(11) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3)], tail: None, ) @None
+    Idx::<Expr<'_>>(12) = Expr::Loop(body: Idx::<Expr<'_>>(11), ) @None
+    Idx::<Expr<'_>>(13) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(4)], tail: None, ) @Some(CstPtr { range: 31..65, kind: KT_FOR_STMT })
+    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(13)), ) @Some(CstPtr { range: 30..67, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(14))
+}
+
+## Scopes (foo)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = For (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
+}
+
+## Inference: foo
+  54..56      " 1"                  Literal             Int
+  58..61      "100"                 Literal             Int
+  54..61      " 1..100"             Call                IntRange
+  62..65      " {}"                 Block               Unit
+  <no range>  <?>                   Call                IntIterator
+  <no range>  <?>                   LocalRef            IntIterator
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  31..65      " for (@Ann private x in 1..100) {}"  Block               Unit
+  30..67      "{ for (@Ann private x in 1..100) {} }"  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

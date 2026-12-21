@@ -1,0 +1,247 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Receiver resolution for member completion (REQ-8758, REQ-8773): what
+//! the expression before a `.`, `?.` or `::` stands for, on complete code
+//! through inference and on incomplete code through the structural
+//! fallback.
+
+use rowan::TextRange;
+use vlie_common::SyntaxKind;
+use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_salsa::{Db, SourceFile, TypeId};
+use vlie_types::TypeKind;
+
+use super::unlowered;
+use crate::implementation::class_of;
+
+/// Whether `kind` is a Java or Kotlin expression CST node.
+fn is_expression_node(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::BINARY_EXPR
+            | SyntaxKind::UNARY_EXPR
+            | SyntaxKind::POSTFIX_EXPR
+            | SyntaxKind::CAST_EXPR
+            | SyntaxKind::TERNARY_EXPR
+            | SyntaxKind::ASSIGN_EXPR
+            | SyntaxKind::CALL_EXPR
+            | SyntaxKind::FIELD_ACCESS_EXPR
+            | SyntaxKind::ARRAY_ACCESS_EXPR
+            | SyntaxKind::NEW_EXPR
+            | SyntaxKind::NEW_ARRAY_EXPR
+            | SyntaxKind::LAMBDA_EXPR
+            | SyntaxKind::METHOD_REF_EXPR
+            | SyntaxKind::INSTANCEOF_EXPR
+            | SyntaxKind::SWITCH_EXPR
+            | SyntaxKind::LITERAL_EXPR
+            | SyntaxKind::NAME_EXPR
+            | SyntaxKind::PAREN_EXPR
+            | SyntaxKind::THIS_EXPR
+            | SyntaxKind::SUPER_EXPR
+            | SyntaxKind::CLASS_LITERAL_EXPR
+            | SyntaxKind::ARRAY_INIT_EXPR
+            | SyntaxKind::KT_BINARY_EXPR
+            | SyntaxKind::KT_UNARY_EXPR
+            | SyntaxKind::KT_POSTFIX_EXPR
+            | SyntaxKind::KT_AS_EXPR
+            | SyntaxKind::KT_IS_EXPR
+            | SyntaxKind::KT_IN_EXPR
+            | SyntaxKind::KT_ELVIS_EXPR
+            | SyntaxKind::KT_INFIX_EXPR
+            | SyntaxKind::KT_CALL_EXPR
+            | SyntaxKind::KT_DOT_EXPR
+            | SyntaxKind::KT_SAFE_ACCESS_EXPR
+            | SyntaxKind::KT_INDEX_EXPR
+            | SyntaxKind::KT_LAMBDA_EXPR
+            | SyntaxKind::KT_IF_EXPR
+            | SyntaxKind::KT_WHEN_EXPR
+            | SyntaxKind::KT_TRY_EXPR
+            | SyntaxKind::KT_JUMP_EXPR
+            | SyntaxKind::KT_OBJECT_LITERAL
+            | SyntaxKind::KT_CALLABLE_REF
+            | SyntaxKind::KT_PAREN_EXPR
+            | SyntaxKind::KT_LITERAL_EXPR
+            | SyntaxKind::KT_NAME_EXPR
+            | SyntaxKind::KT_THIS_EXPR
+            | SyntaxKind::KT_SUPER_EXPR
+            | SyntaxKind::KT_STRING_TEMPLATE_EXPR
+            | SyntaxKind::KT_LABELED_EXPR
+            | SyntaxKind::KT_ANNOTATED_EXPR
+            | SyntaxKind::KT_SPREAD_EXPR
+            | SyntaxKind::KT_RANGE_EXPR
+            | SyntaxKind::KT_COLLECTION_LITERAL_EXPR
+            | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
+    )
+}
+
+/// The expression a `.`, `?.` or `::` follows.
+pub(super) fn receiver_before(operator: &SyntaxToken) -> Option<SyntaxNode> {
+    let parent = operator.parent()?;
+    if let Some(child) = parent
+        .children()
+        .filter(|n| n.text_range().end() <= operator.text_range().start())
+        .last()
+    {
+        return Some(child);
+    }
+    if parent.kind() == SyntaxKind::ERROR
+        && parent
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .find(|t| !t.kind().is_trivia())
+            .as_ref()
+            == Some(operator)
+        && let Some(grandparent) = parent.parent()
+    {
+        let candidate = grandparent
+            .children()
+            .filter(|n| n.text_range().end() <= parent.text_range().start())
+            .last()?;
+        let prev_significant =
+            std::iter::successors(operator.prev_token(), SyntaxToken::prev_token)
+                .find(|t| !t.kind().is_trivia())?;
+        if !candidate
+            .text_range()
+            .contains_range(prev_significant.text_range())
+        {
+            return None;
+        }
+        if is_expression_node(candidate.kind()) {
+            return Some(candidate);
+        }
+        if candidate.kind() == SyntaxKind::EXPR_STMT
+            && let Some(expr) = candidate.first_child()
+            && is_expression_node(expr.kind())
+            && expr
+                .text_range()
+                .contains_range(prev_significant.text_range())
+        {
+            return Some(expr);
+        }
+    }
+    None
+}
+
+/// The names written before a `.` that only a type can follow: the
+/// qualifier of a qualified type, as in `Outer.Inner p` or `new Outer.Std()`,
+/// or the type after `new` when `new Outer.` parses as a member access.
+pub(super) fn type_qualifier(dot: &SyntaxToken) -> Option<Vec<SyntaxToken>> {
+    let parent = dot.parent()?;
+    let class_type =
+        |n: &SyntaxNode| matches!(n.kind(), SyntaxKind::CLASS_TYPE | SyntaxKind::KT_USER_TYPE);
+    let written = if class_type(&parent) {
+        parent
+    } else {
+        let receiver = receiver_before(dot)?;
+        if receiver.kind() != SyntaxKind::NEW_EXPR {
+            return None;
+        }
+        // `new Outer` with no argument list ends in its type.
+        receiver.last_child().filter(class_type)?
+    };
+    let dot_start = dot.text_range().start();
+    let segments: Vec<SyntaxToken> = crate::navigation::name_segments(&written)
+        .into_iter()
+        .filter(|t| t.text_range().end() <= dot_start)
+        .collect();
+    (!segments.is_empty()).then_some(segments)
+}
+
+/// The type the qualified name `segments` names, or `None` for a package.
+pub(super) fn named_type<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    segments: &[SyntaxToken],
+) -> Option<TypeId<'db>> {
+    let enclosing = segments
+        .first()
+        .map(crate::navigation::enclosing_class_path)
+        .unwrap_or_default();
+    crate::navigation::resolve_segments(db, file, segments, &enclosing)
+}
+
+/// What a receiver before `.` or `::` stands for.
+pub(super) enum Receiver<'db> {
+    /// A type, whose static members and member types follow.
+    Type(TypeId<'db>),
+    /// A value of the class.
+    Value(TypeId<'db>),
+    /// A Java array, whose members are its own (JLS 10.7).
+    Array,
+    /// A package, whose types follow.
+    Package,
+}
+
+/// What the receiver expression stands for: the type it names, the class
+/// of its value, an array, or a package; `None` for a value whose type is
+/// unknown, after which nothing can be offered (REQ-9330).
+pub(super) fn receiver_class<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    receiver: &SyntaxNode,
+    kotlin: bool,
+) -> Option<Receiver<'db>> {
+    if let Some(tid) = unlowered::labeled_this_class(db, file, receiver) {
+        return Some(Receiver::Value(tid));
+    }
+    let end = receiver.text_range().end();
+    // A source map range can start at the trivia before the expression.
+    let start = receiver
+        .descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .find(|t| !t.kind().is_trivia())
+        .map_or(receiver.text_range().start(), |t| t.text_range().start());
+    let core = TextRange::new(start, end);
+    let bodies = crate::cursor_scope::bodies_at(db, file, receiver);
+    for &func in &bodies {
+        let body = vlie_hir::function_body(db, func);
+        let found = body
+            .source_map
+            .expr_map
+            .iter()
+            .filter(|(ptr, _)| ptr.range.end() == end && ptr.range.contains_range(core))
+            .min_by_key(|(ptr, _)| ptr.range.len());
+        let Some((_, &expr)) = found else {
+            continue;
+        };
+
+        let inference = vlie_infer::inference(db, func);
+        if let Some(tid) = inference.named_type(expr) {
+            return Some(Receiver::Type(tid));
+        }
+        if let Some(ty) = inference.expr_types.get(expr) {
+            if !kotlin && matches!(ty.capture_upper_bound(db).kind(db), TypeKind::Array(_)) {
+                return Some(Receiver::Array);
+            }
+            if let Some(tid) = class_of(db, ty) {
+                return Some(Receiver::Value(tid));
+            }
+        }
+        // An incomplete initializer can lower the receiver without giving
+        // it a type. The enclosing class still identifies this or super.
+        if matches!(
+            receiver.kind(),
+            SyntaxKind::THIS_EXPR
+                | SyntaxKind::KT_THIS_EXPR
+                | SyntaxKind::SUPER_EXPR
+                | SyntaxKind::KT_SUPER_EXPR
+        ) {
+            break;
+        }
+        return package(db, receiver);
+    }
+    unlowered::receiver_class(db, file, receiver, core, &bodies, kotlin)
+}
+
+/// [`Receiver::Package`] when the dotted names of `receiver` name a
+/// package, as `java.util` does in `java.util.`.
+pub(super) fn package<'db>(db: &'db dyn Db, receiver: &SyntaxNode) -> Option<Receiver<'db>> {
+    let segments = crate::navigation::name_segments(receiver);
+    let dotted = segments
+        .iter()
+        .map(SyntaxToken::text)
+        .collect::<Vec<_>>()
+        .join(".");
+    (!segments.is_empty() && vlie_def::package_exists(db, &dotted)).then_some(Receiver::Package)
+}

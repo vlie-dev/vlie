@@ -1,0 +1,285 @@
+## Source
+class Instanceof {
+    boolean check(Object o) { return o instanceof String; }
+    int check_bind(Object o) { return o instanceof String s ? s.length() : 0; }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       10  "Instanceof"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+BOOLEAN_KW                   7  "boolean"
+WHITESPACE                   1  " "
+IDENT                        5  "check"
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+WHITESPACE                   1  " "
+INSTANCEOF_KW               10  "instanceof"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                       10  "check_bind"
+L_PAREN                      1  "("
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "o"
+WHITESPACE                   1  " "
+INSTANCEOF_KW               10  "instanceof"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+IDENT                        1  "s"
+WHITESPACE                   1  " "
+QUESTION                     1  "?"
+WHITESPACE                   1  " "
+IDENT                        1  "s"
+DOT                          1  "."
+IDENT                        6  "length"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+COLON                        1  ":"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Instanceof"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          BOOLEAN_KW "boolean"
+        NAME
+          WHITESPACE " "
+          IDENT "check"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "o"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            INSTANCEOF_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "o"
+              WHITESPACE " "
+              INSTANCEOF_KW "instanceof"
+              TYPE_PATTERN
+                CLASS_TYPE
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "String"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "check_bind"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "o"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            TERNARY_EXPR
+              INSTANCEOF_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "o"
+                WHITESPACE " "
+                INSTANCEOF_KW "instanceof"
+                TYPE_PATTERN
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "String"
+                  NAME
+                    WHITESPACE " "
+                    IDENT "s"
+              WHITESPACE " "
+              QUESTION "?"
+              CALL_EXPR
+                FIELD_ACCESS_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "s"
+                  DOT "."
+                  NAME_REF
+                    IDENT "length"
+                ARG_LIST
+                  L_PAREN "("
+                  R_PAREN ")"
+              WHITESPACE " "
+              COLON ":"
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "0"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (Instanceof.check)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "o" @Some(CstPtr { range: 37..45, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 37..45, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 48..76, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["o"] }) @Some(CstPtr { range: 55..57, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::TypeCheck(Idx::<Expr<'_>>(0), Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }, negated: false, binding: None) @Some(CstPtr { range: 55..75, kind: INSTANCEOF_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 48..76, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 46..78, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (Instanceof.check)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Pattern (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+}
+
+## HIR (Instanceof.check_bind)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "o" @Some(CstPtr { range: 98..106, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "s" @Some(CstPtr { range: 129..138, kind: TYPE_PATTERN })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 98..106, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 109..156, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["o"] }) @Some(CstPtr { range: 116..118, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::TypeCheck(Idx::<Expr<'_>>(0), Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }, negated: false, binding: Some(Idx::<Binding<'_>>(1))) @Some(CstPtr { range: 116..138, kind: INSTANCEOF_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 140..142, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(2), method: "length", args: [], type_args: []) @Some(CstPtr { range: 140..151, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 153..155, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::If(Idx::<Expr<'_>>(1), Idx::<Expr<'_>>(3), Some(Idx::<Expr<'_>>(4))) @Some(CstPtr { range: 116..155, kind: TERNARY_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Return(value: Idx::<Expr<'_>>(5), target: None) @Some(CstPtr { range: 109..156, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 107..158, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(7))
+}
+
+## Scopes (Instanceof.check_bind)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Pattern (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(3) = Pattern (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
+}
+
+## Inference: Instanceof.check
+  55..57      " o"                  Path                Object!
+  55..75      " o instanceof String"  TypeCheck           Boolean
+  48..76      " return o instanceof String;"  Return              Nothing
+  46..78      " { return o instanceof String; }"  Block               Unit
+
+## Inference: Instanceof.check_bind
+  116..118    " o"                  Path                Object!
+  116..138    " o instanceof String s"  TypeCheck           Boolean
+  140..142    " s"                  Path                String!
+  140..151    " s.length()"         Call                Int
+  153..155    " 0"                  Literal             Int
+  116..155    " o instanceof String s ? s.length() : 0"  If                  Int
+  109..156    " return o instanceof String s ? s.length() : 0;"  Return              Nothing
+  107..158    " { return o instanceof String s ? s.length() : 0; }"  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

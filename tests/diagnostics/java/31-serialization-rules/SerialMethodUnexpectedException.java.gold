@@ -1,0 +1,19 @@
+## Source
+//! xlint: serial
+//! verdict: javac 25.0.5 accept h=9842802ba2e29d68 compiler.warn.serial.method.unexpected.exception@6:20 compiler.warn.serial.method.unexpected.exception@10:18
+import java.io.*;
+class T implements Serializable {
+    private static final long serialVersionUID = 42;
+    private Object readResolve() throws ReflectiveOperationException {
+//                 ^^^^^^^^^^^ J31010 unexpected-checked-exception
+        return null;
+    }
+    private void writeObject(ObjectOutputStream out) throws IOException, InterruptedException {
+//               ^^^^^^^^^^^ J31010 unexpected-checked-exception
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J31010    SerialMethodUnexpectedException      Serialization calls 'readResolve' expecting it to throw only 'ObjectStreamException', not 'ReflectiveOperationException'. Remove the exception, or catch it inside the method.  6:20..6:31    "readResolve"
+J31010    SerialMethodUnexpectedException      Serialization calls 'writeObject' expecting it to throw only 'IOException', not 'InterruptedException'. Remove the exception, or catch it inside the method.  10:18..10:29  "writeObject"

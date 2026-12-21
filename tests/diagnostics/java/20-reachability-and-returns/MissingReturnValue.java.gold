@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7120ce46f6b920f2 compiler.err.prob.found.req(compiler.misc.missing.ret.val,-)@2:21
+class T { int f() { return; } }
+                 // ^^^^^^^ J20004 bare-return-in-non-void-method
+
+## Diagnostics
+  (count: 1)
+J20004    MissingReturnValue                   Missing return value — this method must return a 'int'. Provide a value, e.g. 'return 0;'.  2:21..2:28    "return;"

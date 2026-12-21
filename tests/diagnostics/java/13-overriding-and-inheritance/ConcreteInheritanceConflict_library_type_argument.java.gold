@@ -1,0 +1,15 @@
+## Source
+//! tests: J13010 library-type-argument
+//! verdict: javac 25.0.5 reject h=dff7b1ed06bcca56 compiler.err.types.incompatible(compiler.misc.incompatible.abstract.default,-)@9:10
+import java.util.function.Consumer;
+
+interface Greeter {
+    default void accept(String name) {}
+}
+
+abstract class Greeting implements Consumer<String>, Greeter {}
+//~^ J13010 library-type-argument
+
+## Diagnostics
+  (count: 1)
+J13010    ConcreteInheritanceConflict          Method 'accept' is inherited with one signature as a default from one interface and abstract from another, and nothing overrides it. Override it here to resolve the conflict.  9:1..9:24     "abstract class Greeting"

@@ -1,0 +1,220 @@
+---
+artifact: requirements
+topic: java-diagnostics-documentation-comment-syntax
+revised: 2026-12-19
+---
+
+# Java Diagnostics Documentation Comment Syntax requirements
+
+## REQ-5329
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When an `&` in a documentation comment javac reads starts no entity name, decimal reference or hexadecimal reference, the CST validator MUST report J28001 DocBadEntity at the last character the entity read, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.bad.entity` there under `-Xdoclint`.
+
+## REQ-5330
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When a block tag of a documentation comment javac reads is named for a tag javac allows only inline, such as `@code`, the CST validator MUST report J28002 DocBadInlineTag at the last character of the tag's name, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.bad.inline.tag` there under `-Xdoclint`.
+
+## REQ-5331
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When an `@param <` tag of a documentation comment javac reads has no `>` after the type parameter's name, the CST validator MUST report J28003 DocGtExpected at the character after the name, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.gt.expected` there under `-Xdoclint`.
+
+## REQ-5332
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When an `@param` or `@serialField` tag of a documentation comment javac reads names no Java identifier, the CST validator MUST report J28004 DocIdentifierExpected at the tag's last character, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.identifier.expected` there under `-Xdoclint`.
+
+## REQ-5333
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When a `<!` in a documentation comment javac reads starts no HTML comment, doctype or `<![CDATA[`, or starts a CDATA section the comment never closes, the CST validator MUST report J28005 DocInvalidHtml at the last character it read, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.invalid.html` there under `-Xdoclint`.
+
+## REQ-5334
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When a `<` in a documentation comment javac reads starts no complete start tag, end tag, HTML comment or doctype, the CST validator MUST report J28006 DocMalformedHtml at the `<`, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.malformed.html` there under `-Xdoclint`.
+
+## REQ-5335
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When an entity in a documentation comment javac reads has a name but no `;` after it, the CST validator MUST report J28007 DocMissingSemicolon at the name's last character, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.missing.semicolon` there under `-Xdoclint`.
+
+## REQ-5336
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When an `@see`, `{@index}`, `{@systemProperty}` or `{@snippet}` tag of a documentation comment javac reads has no content where the tag needs it, the CST validator MUST report J28008 DocNoContent at the tag's last character, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.no.content` there under `-Xdoclint`.
+
+## REQ-5337
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When an `@` that starts a block tag, or a `{@` that starts an inline tag, in a documentation comment javac reads has no tag name after it, the CST validator MUST report J28009 DocNoTagName at the character after the `@`, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.no.tag.name` there under `-Xdoclint`.
+
+## REQ-5338
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When an `@spec` tag of a documentation comment javac reads has a URL and no title, the CST validator MUST report J28010 DocNoTitle at the tag's last character, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.no.title` there under `-Xdoclint`.
+
+## REQ-5339
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When an `@spec` tag of a documentation comment javac reads has no URL, the CST validator MUST report J28011 DocNoUrl at the tag's last character, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.no.url` there under `-Xdoclint`.
+
+## REQ-5340
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When a parameter type of a reference in a documentation comment javac reads carries an annotation, the CST validator MUST report J28012 DocRefAnnotationsNotAllowed at the annotation, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.ref.annotations.not.allowed` there under `-Xdoclint`.
+
+## REQ-5341
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When the first `)` after a reference's `(` in a documentation comment javac reads isn't the reference's last character, the CST validator MUST report J28013 DocRefBadParens at that `)`, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.ref.bad.parens` there under `-Xdoclint`.
+
+## REQ-5342
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When the Java grammar can't read a reference's module, type, member or parameter types in a documentation comment javac reads, the CST validator MUST report J28014 DocRefSyntaxError where the grammar fails, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.ref.syntax.error` there under `-Xdoclint`.
+
+## REQ-5343
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When a reference in a documentation comment javac reads has text after its type or member name, or names a member where its tag takes a type only, the CST validator MUST report J28015 DocRefUnexpectedInput at that text, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.ref.unexpected.input` there under `-Xdoclint`.
+
+## REQ-5344
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When a tag of a documentation comment javac reads holds content the tag takes none of, such as `{@docRoot a}` or `@see 123`, the CST validator MUST report J28016 DocUnexpectedContent at that content or at the tag's last character, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.unexpected.content` there under `-Xdoclint`.
+
+## REQ-5345
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When a documentation comment javac reads ends inside an inline tag, the CST validator MUST report J28017 DocUnterminatedInlineTag at the comment's last character that isn't white space, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.unterminated.inline.tag` there under `-Xdoclint`.
+
+## REQ-5346
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+
+When a reference in a documentation comment javac reads opens more `(` and `<` than it closes, the CST validator MUST report J28018 DocUnterminatedSignature at the reference's last character, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.err.dc.unterminated.signature` there under `-Xdoclint`.
+
+## REQ-5347
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+- elaborates: [REQ-9720]
+
+When a declaration javac's `-Xdoclint` reads has no documentation comment, and it is no method that overrides one, no anonymous or implicit class and no record component or record field, the semantic check MUST report the warning J28019 DocMissingComment at its name, or at the keyword of a type, a module or a package, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.warn.dc.missing.comment` there under `-Xdoclint`.
+
+## REQ-5348
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+- elaborates: [REQ-9720]
+
+When a class javac's `-Xdoclint` reads declares no constructor, and it is no enum, record, interface or implicit class, the semantic check MUST report the warning J28020 DocDefaultConstructor at its keyword, or at the `{` of an anonymous class, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.warn.dc.default.constructor` there under `-Xdoclint`.
+
+## REQ-5349
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+- elaborates: [REQ-9720]
+
+When a documentation comment javac's `-Xdoclint` reads has block tags, none of them `@deprecated`, and nothing before the first, and it documents no method that overrides one, the semantic check MUST report the warning J28021 DocEmptyMainDescription at the first tag's `@`, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.warn.dc.empty.main.description` there under `-Xdoclint`.
+
+## REQ-5350
+
+- class: functional
+- status: approved
+- revised: 2026-11-25
+- verification: behavioural
+- elaborates: [REQ-9720]
+
+When the documentation comment of a method, constructor, class, interface or record that javac's `-Xdoclint` reads has content and no `{@inheritDoc}`, and no `@param` documents one of the declaration's type parameters, parameters or record components, the semantic check MUST report the warning J28022 DocMissingParam once for each at the declaration's name or keyword, unless the declaration is a method that overrides one or a record's canonical constructor, in javac's lint category `-Xdoclint`, off by default, because javac 25 reports `compiler.warn.dc.missing.param` there under `-Xdoclint`.
+
+## REQ-6834
+
+- class: functional
+- status: approved
+- revised: 2026-12-01
+- verification: behavioural
+- elaborates: REQ-7200
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+
+Under `-Xdoclint`, a Markdown documentation comment, a run of `///` lines on consecutive lines, MUST be read as the comment of the declaration it precedes, with its shared indentation dropped, `&` and `<` read as text, a `\` escaping the character after it, and code spans and code blocks read as text, for every theme 28 code to check as it checks a `/** */` comment, because javac 25's `JavaTokenizer` joins consecutive `///` lines into one `JAVADOC_LINE` comment and its `DocCommentParser` reads that comment's `MARKDOWN` text with its `Markdown` block scanner before `DocLint` checks it.

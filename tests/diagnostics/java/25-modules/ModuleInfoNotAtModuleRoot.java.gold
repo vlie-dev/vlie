@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=a0ebeacce1fa0f4f compiler.err.module.not.found.on.module.source.path@3:1
+// ===== file: m/extra/module-info.java =====
+module m { }
+//~^ J25037 descriptor-below-module-directory
+
+## Diagnostics
+  (count: 1)
+J25037    ModuleInfoNotAtModuleRoot            This module declaration lies below the directory of module 'm' on the module source path. Move 'module-info.java' into that directory.  3:1..3:7      "module"

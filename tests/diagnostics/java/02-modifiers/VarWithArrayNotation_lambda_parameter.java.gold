@@ -1,0 +1,13 @@
+## Source
+//! tests: J02003 lambda-parameter-brackets-after-name
+//! verdict: javac 25.0.5 reject h=66ec4607ced33c9b compiler.err.restricted.type.not.allowed.array@6:54
+import java.util.function.BiFunction;
+
+class Lambdas {
+    BiFunction<String[], String, String> pick = (var first[], var second) -> second;
+//                                               ^^^^^^^^^^^ J02003 lambda-parameter-brackets-after-name
+}
+
+## Diagnostics
+  (count: 1)
+J02003    JVarWithArrayNotation                'var' cannot be combined with array brackets. Use an explicit array type such as 'int[]', or let 'var' infer the type from the right-hand side.  6:50..6:61    "var first[]"

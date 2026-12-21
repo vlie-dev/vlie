@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e12eec32011d4477 compiler.err.pattern.dominated@3:68 compiler.err.unconditional.pattern.and.default@3:80
+interface Animal {} interface Dog extends Animal {}
+class T { void f(Animal a) { switch (a) { case Animal x -> {} case Dog d -> {} default -> {} } } }
+                                                                // ^^^^^ J22003 supertype-pattern-first
+                                                                            // ^^^^^^^ J22007 default-after-unconditional-pattern
+
+## Diagnostics
+  (count: 2)
+J22003    PatternDominated                     This case label is dominated by an earlier case and can never match. Reorder the cases, most specific first.  3:68..3:73    "Dog d"
+J22007    UnconditionalPatternAndDefault       This switch has both a 'default' and a pattern that matches every value of the selector, so one of them never matches. Remove one of them.  3:80..3:87    "default"

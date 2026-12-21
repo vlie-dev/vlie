@@ -1,0 +1,25 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7e8c248292eeee7a compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@11:18 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@13:19 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@15:18
+class LiteralNarrowing {
+    void fits() {
+        byte b = 1;
+        short s = 100;
+        char c = 65;
+        byte negB = -1;
+    }
+
+    void doesNotFit() {
+        byte b = 1000;
+              // ^^^^ J08002 constant-out-of-range
+        short s = 100000;
+               // ^^^^^^ J08002 constant-out-of-range
+        char c = -1;
+              // ^^ J08002 constant-out-of-range
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J08002    LossyConversion                      Possible lossy conversion from 'int' to 'byte'. Add an explicit '(byte)' cast if the narrowing is intended.  11:18..11:22  "1000"
+J08002    LossyConversion                      Possible lossy conversion from 'int' to 'short'. Add an explicit '(short)' cast if the narrowing is intended.  13:19..13:25  "100000"
+J08002    LossyConversion                      Possible lossy conversion from 'int' to 'char'. Add an explicit '(char)' cast if the narrowing is intended.  15:18..15:20  "-1"

@@ -1,0 +1,11 @@
+## Source
+// ===== file: lib.kt =====
+package a.b
+class C
+// ===== file: main.kt =====
+import a.b
+//~^ K03002
+
+## Diagnostics
+  (count: 1)
+K03002    KPackageCannotBeImported             Packages cannot be imported. Import a specific member with '.Name', or use an on-demand import with '.*'.  5:1..5:11     "import a.b"

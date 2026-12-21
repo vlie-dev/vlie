@@ -1,0 +1,16 @@
+## Source
+//! tests: J02003 hides-several-declarators
+//! verdict: javac 25.0.5 reject h=9b9bdb1d4756cee6 compiler.err.restricted.type.not.allowed.array@5:9 compiler.err.restricted.type.not.allowed.array@7:9 compiler.err.cant.infer.local.var.type(compiler.misc.local.missing.init,-)@7:18
+class C {
+    void m() {
+        var h[] = {1}, i = 2;
+        //~^ J02003 hides-several-declarators
+        var j[], k;
+        //~^ J02003 hides-several-declarators
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J02003    JVarWithArrayNotation                'var' cannot be combined with array brackets. Use an explicit array type such as 'int[]', or let 'var' infer the type from the right-hand side.  5:9..5:30     "var h[] = {1}, i = 2;"
+J02003    JVarWithArrayNotation                'var' cannot be combined with array brackets. Use an explicit array type such as 'int[]', or let 'var' infer the type from the right-hand side.  7:9..7:20     "var j[], k;"

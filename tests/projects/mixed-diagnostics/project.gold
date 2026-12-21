@@ -1,0 +1,579 @@
+## Source
+// ===== file: Geometry.kt =====
+data class Point(val x: Int, val y: Int)
+
+fun distance(a: Point, b: Point): Double {
+    val dx = (a.x - b.x).toDouble()
+    val dy = (a.y - b.y).toDouble()
+    return Math.sqrt(dx * dx + dy * dy)
+}
+// ===== file: Main.java =====
+class Main {
+    void test() {
+        Point p1 = new Point(0, 0);
+        Point p2 = new Point(3, 4);
+        double d = distance(p1, p2);
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J06005    UnresolvedMethod                     Cannot find method 'distance'. Check the name, the argument types, or the receiver's type.  14:19..14:36  " distance(p1, p2)"
+
+## Lexer [Geometry.kt]
+IDENT                        4  "data"
+WHITESPACE                   1  " "
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        5  "Point"
+L_PAREN                      1  "("
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        8  "distance"
+L_PAREN                      1  "("
+IDENT                        1  "a"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        5  "Point"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        5  "Point"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "Double"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        2  "dx"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "a"
+DOT                          1  "."
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+MINUS                        1  "-"
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+DOT                          1  "."
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+DOT                          1  "."
+IDENT                        8  "toDouble"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        2  "dy"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "a"
+DOT                          1  "."
+IDENT                        1  "y"
+WHITESPACE                   1  " "
+MINUS                        1  "-"
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+DOT                          1  "."
+IDENT                        1  "y"
+R_PAREN                      1  ")"
+DOT                          1  "."
+IDENT                        8  "toDouble"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+IDENT                        4  "Math"
+DOT                          1  "."
+IDENT                        4  "sqrt"
+L_PAREN                      1  "("
+IDENT                        2  "dx"
+WHITESPACE                   1  " "
+STAR                         1  "*"
+WHITESPACE                   1  " "
+IDENT                        2  "dx"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+IDENT                        2  "dy"
+WHITESPACE                   1  " "
+STAR                         1  "*"
+WHITESPACE                   1  " "
+IDENT                        2  "dy"
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST [Geometry.kt]
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "data"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Point"
+    KT_PRIMARY_CONSTRUCTOR
+      KT_CLASS_PARAM_LIST
+        L_PAREN "("
+        KT_CLASS_PARAM
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "x"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+        COMMA ","
+        KT_CLASS_PARAM
+          WHITESPACE " "
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "y"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+        R_PAREN ")"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "distance"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "a"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Point"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "b"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Point"
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Double"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "dx"
+        WHITESPACE " "
+        EQ "="
+        KT_CALL_EXPR
+          KT_DOT_EXPR
+            KT_PAREN_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              KT_BINARY_EXPR
+                KT_DOT_EXPR
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      IDENT "a"
+                  DOT "."
+                  KT_NAME_REF
+                    IDENT "x"
+                WHITESPACE " "
+                MINUS "-"
+                KT_DOT_EXPR
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      WHITESPACE " "
+                      IDENT "b"
+                  DOT "."
+                  KT_NAME_REF
+                    IDENT "x"
+              R_PAREN ")"
+            DOT "."
+            KT_NAME_REF
+              IDENT "toDouble"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            R_PAREN ")"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "dy"
+        WHITESPACE " "
+        EQ "="
+        KT_CALL_EXPR
+          KT_DOT_EXPR
+            KT_PAREN_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              KT_BINARY_EXPR
+                KT_DOT_EXPR
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      IDENT "a"
+                  DOT "."
+                  KT_NAME_REF
+                    IDENT "y"
+                WHITESPACE " "
+                MINUS "-"
+                KT_DOT_EXPR
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      WHITESPACE " "
+                      IDENT "b"
+                  DOT "."
+                  KT_NAME_REF
+                    IDENT "y"
+              R_PAREN ")"
+            DOT "."
+            KT_NAME_REF
+              IDENT "toDouble"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            R_PAREN ")"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_CALL_EXPR
+          KT_DOT_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Math"
+            DOT "."
+            KT_NAME_REF
+              IDENT "sqrt"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            KT_VALUE_ARG
+              KT_BINARY_EXPR
+                KT_BINARY_EXPR
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      IDENT "dx"
+                  WHITESPACE " "
+                  STAR "*"
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      WHITESPACE " "
+                      IDENT "dx"
+                WHITESPACE " "
+                PLUS "+"
+                KT_BINARY_EXPR
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      WHITESPACE " "
+                      IDENT "dy"
+                  WHITESPACE " "
+                  STAR "*"
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      WHITESPACE " "
+                      IDENT "dy"
+            R_PAREN ")"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## Lexer [Main.java]
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        4  "Main"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        4  "test"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        5  "Point"
+WHITESPACE                   1  " "
+IDENT                        2  "p1"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+NEW_KW                       3  "new"
+WHITESPACE                   1  " "
+IDENT                        5  "Point"
+L_PAREN                      1  "("
+INT_LITERAL                  1  "0"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        5  "Point"
+WHITESPACE                   1  " "
+IDENT                        2  "p2"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+NEW_KW                       3  "new"
+WHITESPACE                   1  " "
+IDENT                        5  "Point"
+L_PAREN                      1  "("
+INT_LITERAL                  1  "3"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "4"
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+DOUBLE_KW                    6  "double"
+WHITESPACE                   1  " "
+IDENT                        1  "d"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        8  "distance"
+L_PAREN                      1  "("
+IDENT                        2  "p1"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        2  "p2"
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST [Main.java]
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Main"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "test"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Point"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "p1"
+              WHITESPACE " "
+              EQ "="
+              NEW_EXPR
+                WHITESPACE " "
+                NEW_KW "new"
+                CLASS_TYPE
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "Point"
+                ARG_LIST
+                  L_PAREN "("
+                  LITERAL_EXPR
+                    INT_LITERAL "0"
+                  COMMA ","
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "0"
+                  R_PAREN ")"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Point"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "p2"
+              WHITESPACE " "
+              EQ "="
+              NEW_EXPR
+                WHITESPACE " "
+                NEW_KW "new"
+                CLASS_TYPE
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "Point"
+                ARG_LIST
+                  L_PAREN "("
+                  LITERAL_EXPR
+                    INT_LITERAL "3"
+                  COMMA ","
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "4"
+                  R_PAREN ")"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              DOUBLE_KW "double"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "d"
+              WHITESPACE " "
+              EQ "="
+              CALL_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "distance"
+                ARG_LIST
+                  L_PAREN "("
+                  NAME_EXPR
+                    NAME_REF
+                      IDENT "p1"
+                  COMMA ","
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "p2"
+                  R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (Main.test)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "p1" @Some(CstPtr { range: 44..65, kind: DECLARATOR })
+    Idx::<Binding<'_>>(1) = "p2" @Some(CstPtr { range: 80..101, kind: DECLARATOR })
+    Idx::<Binding<'_>>(2) = "d" @Some(CstPtr { range: 117..138, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 44..65, kind: DECLARATOR })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 80..101, kind: DECLARATOR })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 117..138, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [], name: Name("Point"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(2)), mut: true) @Some(CstPtr { range: 44..65, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Named { qualifier: [], name: Name("Point"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(5)), mut: true) @Some(CstPtr { range: 80..101, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Primitive(Double), init: Some(Idx::<Expr<'_>>(8)), mut: true) @Some(CstPtr { range: 117..138, kind: DECLARATOR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 60..61, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 62..64, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::New(Named { qualifier: [], name: Name("Point"), type_args: [], qualifier_args: [], nullable: Unknown }, [Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1)], []) @Some(CstPtr { range: 49..65, kind: NEW_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Int(3) }) @Some(CstPtr { range: 96..97, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: Int(4) }) @Some(CstPtr { range: 98..100, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::New(Named { qualifier: [], name: Name("Point"), type_args: [], qualifier_args: [], nullable: Unknown }, [Idx::<Expr<'_>>(3), Idx::<Expr<'_>>(4)], []) @Some(CstPtr { range: 85..101, kind: NEW_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Path(Path { segments: ["p1"] }) @Some(CstPtr { range: 131..133, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Path(Path { segments: ["p2"] }) @Some(CstPtr { range: 134..137, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Call(method: "distance", args: [Idx::<Expr<'_>>(6), Idx::<Expr<'_>>(7)], type_args: []) @Some(CstPtr { range: 121..138, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 28..145, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(9))
+}
+
+## Scopes (Main.test)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(3) = Declaration (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(4) = Declaration (parent: Idx::<ScopeData<'_>>(3), bindings: [Idx::<Binding<'_>>(2)])
+}
+
+## Inference: Main.test
+  60..61      "0"                   Literal             Int
+  62..64      " 0"                  Literal             Int
+  49..65      " new Point(0, 0)"    New                 Point
+  96..97      "3"                   Literal             Int
+  98..100     " 4"                  Literal             Int
+  85..101     " new Point(3, 4)"    New                 Point
+  131..133    "p1"                  Path                Point!
+  134..137    " p2"                 Path                Point!
+  121..138    " distance(p1, p2)"   Call                <error>
+  28..145     " {"                  Block               Unit

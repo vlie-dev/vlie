@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5eabd34a1d7cfe46 compiler.err.already.defined.this.unit@2:1
+import java.util.List;
+//~^ J03007 import-of-a-type-the-file-declares
+
+class List {}
+
+## Diagnostics
+  (count: 1)
+J03007    ImportClashesWithTypeInFile          This file declares its own type 'List', so a different 'List' cannot be imported. Remove the import, or rename one of the types.  2:1..2:23     "import java.util.List;"

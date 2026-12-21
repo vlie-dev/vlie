@@ -1,0 +1,20 @@
+## Source
+//! tests: J06010 on-demand-import-in-body
+//! verdict: javac 25.0.5 reject h=ddb4b9d90a32af36 compiler.err.cant.access(compiler.misc.bad.source.file.header,-)@12:24
+// ===== file: sourcepath/p/A.java =====
+package p;
+
+class B { }
+// ===== file: Main.java =====
+import p.*;
+
+class Main {
+    void m() {
+        Object o = new A();
+//~^ J06010 on-demand-import-in-body
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J06010    SourceFileWithoutClass               Class 'p.A' is read from 'A.java' on the source path, which doesn't declare it. Correct the file's package or class name, or move the file to the path its class names.  12:24..12:25  "A"

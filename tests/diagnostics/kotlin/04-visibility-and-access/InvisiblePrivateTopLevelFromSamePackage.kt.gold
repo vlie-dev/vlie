@@ -1,0 +1,20 @@
+## Source
+// ===== file: a/One.kt =====
+package a
+
+private fun secret() = 1
+
+private val hidden = 2
+// ===== file: a/Same.kt =====
+package a
+
+fun peek(): Int =
+    secret() +
+//  ^ K04002 private-top-level-function-call
+        hidden
+//      ^ K04002 private-top-level-property-read
+
+## Diagnostics
+  (count: 2)
+K04002    KInvisibleReference                  Cannot access 'secret': it is private in 'One.kt'. Widen its visibility, or move the access into scope.  11:5..11:13   "secret()"
+K04002    KInvisibleReference                  Cannot access 'hidden': it is private in 'One.kt'. Widen its visibility, or move the access into scope.  13:9..13:15   "hidden"

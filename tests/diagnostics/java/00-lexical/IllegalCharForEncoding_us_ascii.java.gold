@@ -1,0 +1,13 @@
+## Source
+//! options: -encoding US-ASCII
+//! verdict: javac 25.0.5 reject h=919ad1fcedb85fa0 compiler.err.illegal.char.for.encoding@4:20 compiler.err.illegal.char.for.encoding@4:21
+class IllegalCharForEncodingAscii {
+    String s = "caf��";
+//                 ^ J00033 us-ascii-byte-above-7f
+//                  ^ J00033 us-ascii-byte-above-7f
+}
+
+## Diagnostics
+  (count: 2)
+J00033    IllegalCharForEncoding               The bytes C3 don't encode a character in US-ASCII, so the file reads U+FFFD here. Save the file as US-ASCII, or compile it with the encoding it is written in.  4:20..4:21    "�"
+J00033    IllegalCharForEncoding               The bytes A9 don't encode a character in US-ASCII, so the file reads U+FFFD here. Save the file as US-ASCII, or compile it with the encoding it is written in.  4:21..4:22    "�"

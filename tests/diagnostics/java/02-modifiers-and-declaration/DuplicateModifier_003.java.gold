@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=bfa71e9118f6ae39 compiler.err.repeated.modifier@2:19
+class Foo { final final void g() {} }
+               // ^^^^^ J02008 repeated-on-method
+
+## Diagnostics
+  (count: 1)
+J02008    JDuplicateModifier                   This modifier appears more than once. Remove the redundant occurrence.  2:19..2:24    "final"

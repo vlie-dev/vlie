@@ -1,0 +1,11 @@
+## Source
+open class Base(val n: Int)
+
+class D(val x: Int) : Base(other) {
+                        // ^^^^^ K24005
+    val other = 1
+}
+
+## Diagnostics
+  (count: 1)
+K24005    KInstanceAccessBeforeSuperCall       Cannot access 'other' before the instance is initialized (before the super constructor call). Reorder so the super call runs first.  3:28..3:33    "other"

@@ -1,0 +1,151 @@
+---
+id: SPC-0480
+artifact: spec
+status: live
+revised: 2026-12-19
+states:
+  [
+    REQ-1860,
+    REQ-1861,
+    REQ-1862,
+    REQ-1863,
+    REQ-1864,
+    REQ-1865,
+    REQ-1866,
+    REQ-1867,
+    REQ-4066,
+    REQ-4353,
+    REQ-1912,
+    REQ-1950,
+    REQ-5516,
+    REQ-7605,
+    REQ-8146,
+    REQ-8147,
+    REQ-8149,
+    REQ-8150,
+    REQ-8171,
+    REQ-8172,
+    REQ-8173,
+    REQ-5418,
+  ]
+---
+
+# The CST validator (syntax analysis)
+
+## Status
+
+| Aspect         | Current state                                                                                                                                                                                                                                             |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — single-pass `SyntaxCheck` runner, `SyntaxContext`, 53 built-in Java checks (including `StructureCheck`, `ControlFlowCheck` with `REQ-8171`, and 9 version-gate checks), and 63 built-in Kotlin checks (including 7 version-gate checks) |
+| Owning crate   | `vlie-parser` (`crates/vlie-parser/src/analysis/mod.rs`, `analysis/java/`, `analysis/kotlin/`)                                                                                                                                                            |
+| Related specs  | `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0470` (parse queries), `SPC-0180` (target language versions), `SPC-0240` (diagnostic composition), `SPC-1000` (Java diagnostics catalog), `SPC-1500` (Kotlin diagnostics catalog)                |
+
+## Scope
+
+The CST validator—named syntax analysis in code (`crates/vlie-parser/src/analysis/`)—runs over the finished full CST after `full_cst` and before name resolution or type inference, reporting structural, lexical-range, and language-version errors that require tree context and no type information (`REQ-1866`). Salsa query execution belongs to `SPC-0470`, version-gate thresholds belong to `SPC-0180`, and individual diagnostic definitions belong to the Java (`SPC-1000`) and Kotlin (`SPC-1500`) catalogs.
+
+- **Stage rationale**: Keeping structural checks in a dedicated post-parse stage avoids leaving tree-context errors unreported and avoids bolting structural validation onto the parser or name resolver, where those rules do not belong architecturally.
+- **Layer boundary and trade-off**: `vlie-parser` depends only on `vlie-common` and `vlie-salsa`, with no dependency on name resolution or type inference. Any check or lint that requires symbol resolution, name lookup, or supertype walks belongs in `vlie-cfg` or `vlie-analysis` rather than duplicating scope or field-access resolution in `vlie-parser`. This design trades one extra full-CST walk per validated file and splits semantically dependent checks across layers in exchange for keeping syntax analysis fast and dependency-free. Revisit the dedicated stage only if too few checks stay purely syntactic or if profiling shows the extra CST walk costs a measurable share of time to first diagnostic.
+
+## Boundary
+
+Core abstractions in `crates/vlie-parser/src/analysis/mod.rs`:
+
+```rust
+pub trait SyntaxCheck: Send + Sync {
+ fn name(&self) -> &'static str;
+ fn languages(&self) -> &'static [Language];
+ fn interested_kinds(&self) -> &'static [SyntaxKind] { &[] }
+ fn gated_by(&self) -> &[DiagnosticKind] { &[] }
+ fn codes(&self) -> &'static [DiagnosticKind];
+ fn visit(&self, node: &SyntaxNode, parent_map: &ParentMap, file: FileId, language: Language, out: &mut Vec<Diagnostic>);
+ fn visit_with_context(&self, node: &SyntaxNode, parent_map: &ParentMap, context: &SyntaxContext, file: FileId, language: Language, out: &mut Vec<Diagnostic>);
+}
+
+pub fn run_checks(root: &SyntaxNode, parent_map: &ParentMap, file: FileId, language: Language, checks: &[Box<dyn SyntaxCheck>], target_versions: TargetVersions) -> Vec<Diagnostic>;
+pub fn run_enabled_checks(root: &SyntaxNode, parent_map: &ParentMap, file: FileId, language: Language, checks: &[Box<dyn SyntaxCheck>], target_versions: TargetVersions, enabled: &dyn Fn(DiagnosticKind) -> bool) -> Vec<Diagnostic>;
+pub fn builtin_syntax_checks(language: Language) -> &'static [Box<dyn SyntaxCheck>];
+```
+
+- Built-in registries (`analysis::java::all_checks` and `analysis::kotlin::all_checks`) wrap every check with `kind_scoped_check` so each check declares its exact `SyntaxKind` triggers and is lazily initialized via `OnceLock`.
+- `builtin_syntax_checks` (`analysis/mod.rs:734-740`) returns the built-in registry for `Language::Java` and `Language::Kotlin`, and returns `&[]` for `Language::KotlinScript` and other languages.
+- `ParentMap::ancestors(node)` wraps `node.ancestors.skip(1)` so callers never treat a node as its own ancestor.
+- `gated_by` lets `run_enabled_checks` skip configurable checks when every diagnostic they report is disabled in the file's resolved configuration (`REQ-3915`). `codes` drives per-code visit accounting (`REQ-3916`).
+
+## Behaviour
+
+### Single-pass walk and dispatch
+
+`run_enabled_checks` (`analysis/mod.rs:607-676`, with `run_checks` delegating via `&|_| true`):
+
+1. Filters `checks` to those whose `languages` contains `language` and whose `gated_by` is empty or has at least one enabled diagnostic.
+2. Builds a `DispatchTable` separating universal checks (empty `interested_kinds`) from a flat `by_kind: Vec<Vec<usize>>` indexed by `SyntaxKind as usize`.
+3. Runs one iterative pre-order traversal (`walk_iterative`, `REQ-1867`) using an explicit `WalkEvent::{Enter(SyntaxNode), Exit(TraversalFrame)}` stack:
+
+- Calls `context.enter(&node)`.
+- Dispatches universal checks and `by_kind[node.kind as usize]` checks via `visit_with_context`, tallying per-check visit counts.
+- Pushes `Exit(frame)` followed by child nodes in reverse order.
+
+1. Adds total visits to `SYNTAX_CHECK_VISITS` and records per-code counts via `vlie_common::counters::record_stage`.
+2. Sorts diagnostics deterministically by `(range.start, code)` (`REQ-1865`, `REQ-1863`).
+
+- **Flat dispatch rationale and invariants**: `by_kind` is a flat `Vec<Vec<usize>>` indexed by `SyntaxKind as usize` to avoid per-node `HashMap` lookups during the CST walk. It allocates `max_kind + 1` slots up to the highest interested `SyntaxKind` discriminant among applicable checks (mostly empty across sparse hex-aligned ranges). Any check that omits a `SyntaxKind` from `interested_kinds` silently skips nodes of that kind, so every check lists every kind it inspects and leaves `interested_kinds` empty only when genuinely inspecting many unrelated kinds. Revisit the per-file flat table if the `SyntaxKind` space grows large or sparse enough that table memory or build cost exceeds the avoided hash lookups (for example, caching per language or switching to compact or hash dispatch).
+- **Completeness and concurrency**: `walk_iterative` collects every diagnostic without cap or truncation (`REQ-1273`). Because each file's walk runs inside a Salsa query with no shared mutable state, distinct files validate in parallel while one file's checks run sequentially . Every diagnostic carries file, range, severity, code, and message (`REQ-8150`).
+
+### Traversal context (`SyntaxContext`)
+
+`SyntaxContext` (`analysis/mod.rs:259-520`) maintains per-language stack summaries updated on `Enter` and restored on `Exit`:
+
+- **Java jump stack (`java_jump_stack`)**: per-method/constructor/lambda/type frame storing `return_allowed: bool` and `targets: Vec<JumpTarget>` (`Loop`, `SwitchStatement`, `SwitchExpression`, `Labeled { label, is_loop }`).
+- **Java type stack (`java_type_stack`)**: enclosing `CLASS_DECL`, `INTERFACE_DECL`, `ENUM_DECL`, `RECORD_DECL`, `ANNOTATION_DECL`, or anonymous-class `NEW_EXPR` (pushed as `CLASS_DECL`).
+- **Kotlin jump stack (`kotlin_jump_stack`)**: per-function/accessor/constructor/type frame storing `loop_depth` and `return_allowed`.
+- **Kotlin declaration stack (`kotlin_decl_stack`)**: tracks `const_scope_valid`, `abstract_or_interface_scope` (covering `interface`, `abstract`, `enum`, and `sealed` classes), and `init_block_allowed`.
+- **Target versions**: `target_versions: TargetVersions` (`java_version`, `java_preview`, `kotlin_version`, `target_versions`).
+
+**Stack rationale and usage boundary**: Maintaining ancestor summaries on stacks during the single pre-order walk avoids repeated `node.ancestors` traversals in hot checks, providing O(1) lookups for return scope, loop depth, enclosing Java type, and Kotlin declaration scope, and O(frame targets) scans for Java jump targets. Checks needing loop, jump, or return scope, enclosing type or declaration scope, or target versions override `visit_with_context`; `ParentMap` serves ad-hoc parent or ancestor queries not tracked on the stacks.
+
+**Stack invariants and revisit conditions**: `SyntaxContext` is shared mutable walk state, so every `Enter` push pairs with a matching `Exit` pop via `TraversalFrame` (a missed `Exit` corrupts every subsequent check in the file) and root frames are never popped; four `.expect(...)` assertions at `analysis/mod.rs:447-469` guard the root-frame invariant. Replace stack summaries if checks move out of the single pre-order walk (for example, per-node parallel queries) or if stack-maintenance bugs repeatedly cause wrong corpus diagnostics that ancestor walks avoid.
+
+### Constraints
+
+| Constraint             | Rule                                                             | Req                     |
+| ---------------------- | ---------------------------------------------------------------- | ----------------------- |
+| Read-only CST access   | Checks never mutate tree shape                                   | `REQ-1860`              |
+| No Salsa tracked calls | Checks run inside a Salsa query without invoking tracked queries | `REQ-1861`              |
+| Independent checks     | One check's output does not alter another's                      | `REQ-1862`              |
+| Deterministic output   | Identical CSTs yield identical sorted diagnostics                | `REQ-1863`              |
+| Panic-free             | Never panics on any recovered or malformed CST                   | `REQ-7605`              |
+| Open-file scope        | `syntax_check_diagnostics` runs only for open or requested files | `REQ-1838` (`SPC-0470`) |
+
+### Java `JavacStage` tagging and report offsets
+
+Each Java diagnostic carries a `JavacStage` (`Lexer`, `Syntax`, `Parser`, or `Attribution`) so composition suppresses post-parse errors when parsing fails (`SPC-0240`). Lexer findings default to `Lexer`, parser errors default to `Syntax`, and syntax-analysis findings default to `Attribution`, with descriptor overrides on parser-stage validator codes plus `J02016` (`Attribution`) and `J01098` (`Parser`), and per-emission `Diagnostic::with_javac_stage` overrides on `J01072` (`void[]` uses `Syntax`) and `J27014` (`shared_code_stage` distinguishes 7 `Attribution` features from `Parser`-stage features in `analysis/java/version_gates.rs:110-120`). Checks that javac reports after reading a construct attach `Diagnostic::with_reported_at` via `reported_after_construct`.
+
+### Built-in Java checks (`analysis/java/mod.rs`)
+
+`java::all_checks` registers **53** checks (`REQ-8146`, `REQ-8147`):
+
+- **Declarations, modifiers, and members**: `ModifierListCheck` (`J02008` duplicate, `J02012`–`J02014` for `abstract` with `native`, `synchronized` or `strictfp`, `J02009` conflicts including `native`+`strictfp` at every release, `default`+`static`/`private`/`abstract`, and `final`+`sealed`/`non-sealed`, `J02010` misplaced), `RedundantStrictfp` (configurable), `InterfaceMethodBodyCheck` (`J02016` for implicitly or explicitly abstract interface methods with bodies), `ModifierOnLocalVariable` (`J02011`), `CatchParameterWithIllegalModifier` (`J02015`), `MethodDeclCheck` (`J02006` abstract class method with body, `J02007` native with body), `VarCheck` (`J02001`–`J02003`), `VarargNotLastParameter` (`J02004`), `MultipleVarargParameters` (`J02005`), `TypeDeclCheck` (`J14001`, `J14002`), `TypeMemberCheck` (`J14003`–`J14006`), `AnnotationInterfaceExtends`, `AnnotatedRecordPattern`, `DefaultValueOutsideAnnotationInterface`.
+- **Statements, switches, lambdas, and control flow**: `MixedSwitchStyles` (`J01065`), `SwitchLabelStructure`, `MixedLambdaParameterTypes` (`J01066`), `UnexpectedFunctionalExpression`, `TryWithoutCatchFinally` (`J01068`), `InvalidTryResourceExpression`, `VoidNotAllowedHere` (`J01072`), `TypeDeclInStatementPosition` (`J01075`), `ControlFlowCheck` (`J19001`–`J19006`, `J19008 JReturnOutsideSwitchExpr` for `return` inside a switch expression `REQ-8171`, `J19009 JNotLoopLabel`), `DuplicateLabel` (`J05004`; sibling same-name labels are legal per JLS 14.7 `REQ-4353`), `UndefinedLabel` (`J06002`). Labeled `break`/`continue` are checked by `ControlFlowCheck` for `JNotLoopLabel` and crossing a `SwitchExpression` (rather than being skipped wholesale as in `REQ-1912`).
+- **Parser-shape structural suite (`structure::StructureCheck`)**: reports 23 shape rules including `J01078` (`ArrayCreationDimensionAndInitializer`), `J01079` (`ArrayDimensionMissing`), `J01080` (`ArrayCreationWithDiamond`), and `J01084` (`VarargsAndOldArraySyntax`) (`REQ-8172`), plus `J01081`–`J01082`, `J01085`–`J01094`, `J01101`, `J01103`, `J01104`, `J14019`, `J14020`, `J02010`, and `JCompactSourceFileWithPackage`.
+- **Literals, text blocks, doc comments, varargs, and lints**: `IntegerOverflow` (`J00028`; `-2147483648` does not overflow `REQ-4066`), `FloatRangeCheck` (`J00029`, `J00030`), `TrailingWhitespaceInTextBlock`, `InconsistentTextBlockIndentation`, `DanglingDocComment`, `DocCommentSyntax`, `MissingDeprecatedAnnotation`, `EmptyIfBody`, `ExplicitCloseOfTryResource` (`J32003` in `analysis/java/lint.rs`, matching try-resource receiver identifier text syntactically), `PossibleHeapPollutionVarargs`, `RedundantSafeVarargs`, `SafeVarargsOnInvalidMethod`, `IneffectiveDeprecatedAnnotation`.
+- **Restricted identifiers and version gates**: 5 `restricted::*` checks (`RESTRICTED_BELOW_RELEASE`, `FUTURE_RESTRICTED`, `YieldTypeReference`, `UnderscoreIdentifierBelowRelease9`, `FutureYieldStatement`) and 9 `version_gates::*` checks (`TextBlockCheck`, `RecordVersionCheck`, `SealedClassVersionCheck`, `SwitchExpressionVersionCheck`, `PatternMatchingVersionCheck`, `ModuleImportVersionCheck`, `CompactSourceFileVersionCheck`, `FeatureGateCheck`, `UnderscoreCheck`).
+
+Note: orphaned `catch`/`finally`/`else`/`case`/`default` and not-a-statement expressions (`JNotAStatement`, `REQ-5418`) are emitted directly by the Java parser (`JAVA_PARSER_CODES`, `SPC-0430`) rather than separate syntax-analysis checks.
+
+### Built-in Kotlin checks (`analysis/kotlin/mod.rs`)
+
+`kotlin::all_checks` registers **63** checks (`REQ-8149`):
+
+- **Modifiers and declarations**: `ModifierListCheck` (`K02009`–`K02011`), `PropertyDeclCheck` (`K02012`–`K02017`, `K02019`), `GetterWithExplicitParameters` (`K02018`), `FunDeclCheck` (`K02020`–`K02022`), `MultipleVarargParameters` (`K02023`), `ReifiedWithoutInline` (`K09001`), `VarianceOnTypeParameter`, `LocalVariableWithTypeParameters`, `DefaultValueInOverride`, `ValOrVarOnParameter`, `InlineParameterModifierWithoutInline`.
+- **Classes, objects, enums, data/value/annotation/fun interfaces** (23 checks in `class_object`): `MultipleCompanionObjects` (`K14001`), `ObjectDeclCheck` (`K14002`), `InitBlockContextCheck` (`K24001`), `ClassDeclCheck` (`K14003`, `K14004`), `ConstructorInObjectOrInterface`, `DataClassInvalidParameter`, `DataClassOwnMemberConflict`, the four `FunInterface*` checks, `TypeParametersInEnum`, `TypeParametersInObject`, `AnnotationClassMember`, `AnnotationClassSupertype`, `LocalAnnotationClass`, `LocalValueClass`, `InnerValueClass`, the three `ValueClass*` checks, `NonPrivateOrProtectedConstructorInSealed`, `NonPrivateConstructorInEnum`, `DelegationSuperCallInEnumConstructor`, `SupertypeInitializedWithoutPrimaryConstructor`, `EnumEntryConstructorArityMismatch`.
+- **Control flow, labels, `when`, literals, and syntax shape**: `ControlFlowCheck` (`K19001`–`K19003`; labeled jumps skip control-flow checks `REQ-1950`), `DuplicateLabel` (`K19008`, `Severity::Warning`), `LoopLabelTarget` (`K19004` for undefined `break@`/`continue@`; undefined `return@` falls to resolution `K06002`), `ReturnLabelTarget`, `when::*` (6 checks: `MultipleElseBranches` `K22002`, `ElseBranchNotLast` `K22003`, `DestructuringInWhenSubject`, `EmptyWhenExpression`, `NoElseInWhen`, `WhenStructureError`), `IntegerOverflow` (`K00016`; unsigned literals skipped `REQ-5516`), `FloatRangeCheck` (`K00018`, `K00019`; `kt_float_range` in `analysis/kotlin/literals.rs:160-174` parses `f32` literals as `f64` and checks `is_subnormal`), and 7 `syntax_shape::*` checks (`SuperIsNotAnExpression`, `AssignmentInExpressionContext`, `WrappedLhsInAssignment`, `VariableExpected`, `InvalidIfAsExpression`, `MultipleLabelsForbidden`, `ReturnInFunctionWithExpressionBody`).
+- **Version gates (7 checks in `version_gates.rs`)**: `ClassModifierVersionCheck` (`K27001`–`K27003`), `DataObjectVersionCheck` (`K27004`), `WhenGuardVersionCheck` (`K27005`), `ContextReceiverVersionCheck` (`K27006`), `DefinitelyNonNullTypeVersionCheck` (`K27007`), `RangeUntilOperatorVersionCheck` (`K27008`), and `NestedTypeAliasVersionCheck` (`K27009`).
+
+### Testing
+
+Unit tests instantiate a single check directly via `analysis::test_support::{check_java, check_java_with_version, check_kotlin, check_kotlin_with_version}`. `TargetVersions::default` targets the latest Java and Kotlin releases; version-gate tests pass explicit older targets. `builtin_syntax_checks` is verified by targeted unit and gold fixtures without arbitrary-CST property tests.
+
+## Failure paths
+
+Malformed or incomplete source tokens produce error nodes and recovery diagnostics without panicking; deeply nested syntax respects parser recursion limits and emits structured diagnostics rather than exhausting the stack. Salsa cancellation unwinds cleanly out of parse queries without corrupting cached syntax trees.

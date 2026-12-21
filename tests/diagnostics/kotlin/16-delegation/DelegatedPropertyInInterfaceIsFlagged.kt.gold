@@ -1,0 +1,13 @@
+## Source
+class Cell
+
+interface Holder {
+    val value: Int by Cell()
+                // ^^^^^^^^^ K16003
+                   // ^^^^^^ K16007
+}
+
+## Diagnostics
+  (count: 2)
+K16003    KDelegatedPropertyDeclarationError   Delegated property 'value': delegated properties are not allowed in an interface.  4:20..4:29    "by Cell()"
+K16007    KDelegatedPropertyMemberOperatorContract  Delegate operator 'getValue' on this class-level property: no applicable 'getValue' function was found on the delegate.  4:23..4:29    "Cell()"

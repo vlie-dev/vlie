@@ -1,0 +1,158 @@
+---
+id: SPC-0290
+artifact: spec
+status: live
+revised: 2026-12-20
+states:
+  [
+    REQ-1334,
+    REQ-1335,
+    REQ-1336,
+    REQ-1337,
+    REQ-1339,
+    REQ-1340,
+    REQ-3900,
+    REQ-7431,
+    REQ-7433,
+    REQ-8604,
+    REQ-9905,
+    REQ-9929,
+  ]
+---
+
+# Find references
+
+## Status
+
+| Aspect                | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owning crates         | `crates/vlie-service/src/{references,word_filter,usages,spelling,symbol}.rs`, `crates/vlie-lsp/src/{navigation,usages,registration}.rs`                                                                                                                                                                                                                                                                                                                                                            |
+| Provided capabilities | Visibility-scoped workspace search (`Local`, `Private`, `PackagePrivate`, `Public`/`Protected`, `Internal`), LMDB-persisted Bloom word filter (`Table::WordIndex`), fingerprint-validated persisted usage index (`Table::Usage`), semantic confirmation via `file_references`, `DefKind::Function` override families, cross-language Kotlin JVM spellings (`REQ-9905`, `REQ-9929`), Java annotation element value references (`REQ-1334`), library-document lookups, and `textDocument/references` |
+
+## Scope
+
+This specification owns workspace-wide reference search: locating every semantically confirmed usage of a Java or Kotlin symbol across workspace files while respecting visibility, cross-language JVM projections, and method override families.
+
+`vlie-service` implements the search pipeline, per-file Bloom word filter, persisted usage index, and unified spelling model; `vlie-lsp` exposes `textDocument/references` and runs background usage collection. Rename (`SPC-0360`), document highlights (`SPC-0260`), incoming call hierarchy (`SPC-0280`), code lenses (`SPC-0268`), and usage-weighted completion (`SPC-0300`) build directly on these queries.
+
+## Boundary
+
+`vlie-service` exposes the core reference and index queries:
+
+```rust
+pub fn symbol_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Option<DefKind<'db>>;
+pub fn find_references(db: &dyn Db, symbol: &DefKind<'_>, include_declaration: bool) -> Vec<Reference>;
+
+pub enum ReferenceKind { Declaration, Read, Write, TypeRef, Import }
+pub struct Reference { pub file: FileId, pub range: TextRange, pub kind: ReferenceKind }
+
+#[salsa::tracked(returns(clone))]
+pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter>;
+
+#[salsa::tracked(returns(clone), unsafe(non_salsa_values))]
+pub fn file_references<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<FileReferences<'db>>;
+
+#[salsa::tracked(returns(clone))]
+pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages>;
+```
+
+In `crates/vlie-lsp`:
+
+- `registration.rs` registers `textDocument/references` (`referencesProvider: true`) at `AvailabilityLevel::FullSemantic`.
+- `navigation.rs` handles `textDocument/references` through `executor::on_document` on a Salsa snapshot:
+- For a workspace file, it resolves `symbol_at` and runs `find_references_by_file`.
+- For a read-only `LibraryDocument`, it resolves `library_symbol_at`, runs `find_references_by_file`, and prepends `library_location` when `include_declaration` is true.
+- With a `partialResultToken`, each file's batch is converted and sent as it becomes available. The final result is empty (`REQ-9827`).
+
+## Behaviour
+
+For a Kotlin internal declaration the reference search restricts source candidates using the declaration’s module and the directed access relationship from each candidate. Kotlin library property spellings come from the decoded property and its JVM relationships.
+
+### Reference search pipeline
+
+```mermaid
+flowchart TD
+ Pos["Cursor offset"] --> Sym["symbol_at / library_symbol_at"]
+ Sym --> Fam["Expand override family (DefKind::Function)"]
+ Fam --> Names["Spellings::of -> own + JVM + Kotlin property names"]
+ Fam --> Cand["candidate_files (visibility filter)"]
+ Cand --> Bloom["may_spell (archived WordIndex or file_word_filter)"]
+ Names --> Bloom
+ Bloom -->|"may_contain = true"| Kind{"Has SymbolId key?"}
+ Kind -->|"Type / Member"| Usages["usages::for_key (archived Usage with current fingerprint)"]
+ Usages -->|"Stale / missing"| Fresh["file_usages"]
+ Fresh --> FileRefs["file_references (inference + type/import resolution)"]
+ Kind -->|"DefKind::Local"| FileRefs
+ Usages --> Out["Sort by (file, range.start) and dedup"]
+ FileRefs --> Out
+```
+
+`find_references` executes in these steps:
+
+1. **Validate spellability**: Returns `[]` if `Spellings::of(db, symbol)` is `None`.
+2. **Optional declaration**: When `include_declaration` is true, adds `def_target(db, symbol)` as `ReferenceKind::Declaration` (for workspace declarations).
+3. **Override family (`REQ-1337`, `REQ-8604`)** follows overridden methods and descends from their ancestors to include siblings, selecting library copies through compilation views.
+4. **Visibility (`REQ-1335`)** combines the member's visibility with every enclosing class before selecting candidate files.
+
+| Visibility                                      | Candidate files searched                                                               |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `DefKind::Local` or `Visibility::Private`       | Declaring file only                                                                    |
+| `Visibility::PackagePrivate`                    | Workspace files with matching `file_package`                                           |
+| `Visibility::Protected` or `Visibility::Public` | All workspace files (JLS 6.6.2 allows subclasses in any package)                       |
+| Kotlin `Visibility::Internal`                   | Declaring module and unassigned files, or all files when the declaration is unassigned |
+
+1. **Bloom word-filter pre-screening (`REQ-7431`)**: For each candidate file, `word_filter::may_spell` probes the archived Bloom bits in `Table::WordIndex` (format version 2) for the target spellings. On a miss it uses the tracked `file_word_filter` query. `WordFilter` is a Bloom filter (`MIN_BITS = 2048`, 4 hash positions via `xxh3_64` double hashing, sized at 10 bits per distinct word rounded up to a power of two, ~1% false-positive rate) populated from every identifier-like token (starting with a letter, `_`, or `$`, stripping Kotlin backticks, keywords included so soft keywords are never dropped).
+2. **Semantic confirmation (`REQ-7433`)**:
+
+- For types and members, `usages::for_key` scans the validated archive for the target `SymbolId::index_key` when the declaration fingerprint matches. It emits only matching ranges and reference kinds. A stale or missing archive falls back to `file_usages`.
+- For `DefKind::Local` (which has no `SymbolId`), it reads `file_references(db, source)` directly.
+
+1. **Deterministic output** groups hits by file in source order. The search emits each physical path, range and reference kind once across compilation views.
+
+#### Word-filter design rationale
+
+Word-level pre-filtering followed by semantic confirmation is chosen over lazy on-demand Salsa resolution alone (lower memory, but slower for high-frequency Java and Kotlin find-references on large files), lazy semantic scanning (correct by construction, but slow on large workspaces), and a full scan with no reference index (viable only at smaller scale). Per-file identifier Bloom filters (`WordFilter`) serve find-references narrowing, whereas per-module trigram postings (`text_search.rs`) serve workspace regex search.
+
+Maintaining the word index costs extra disk and memory and must stay synchronized with every file change; an index match is never itself a result (`REQ-7433`), because each hit needs a resolved reference from a current archive or a fresh semantic query. Revisit the word filter if 50K-file workspace measurements show lazy Salsa-cached resolution meets find-references latency budgets without it, or if word-filter memory overhead or per-edit re-indexing lag exceeds workspace tolerances or produces stale candidate sets.
+
+### Per-file semantic indexing (`file_references` and `file_usages`)
+
+- **`file_references`** (`crates/vlie-service/src/references.rs`) indexes one file revision by `DefKind`:
+- **Body references**: Walks every body in `navigation::file_bodies(db, file)` (including Java annotation element-value bodies per `REQ-1334`), reading `spelling::resolutions` (path, field, method-ref, call, constructor, and type-name resolutions from `vlie_infer::inference`). Each reference records `ReferenceKind::Write` if the CST expression is the LHS of an assignment (`ASSIGN_EXPR`, `KT_ASSIGNMENT_STMT`) or the operand of `++`/`--`, and `ReferenceKind::Read` otherwise, plus `UsageContext { receiver, expected }` for completion ranking.
+- **Type and import references**: Walks non-nested type references and imports segment by segment with `resolve_segments`, emitting `ReferenceKind::Import` or `ReferenceKind::TypeRef`.
+- **`file_usages`** (`crates/vlie-service/src/usages.rs`) projects non-local references into `FileUsages { fingerprint, usages }` keyed by `SymbolId::index_key` (`p/Outer$Inner`, `p/Box#size`, `p/Box#put(I)`, plus `@<archive-hex>` for library owners). `UsageIndex` stores the list in LMDB `Table::Usage` (format version 7), with separate keys for compilation views of a shared source.
+- Usages are keyed by `SymbolId::index_key` rather than `DefKind` because `DefKind` contains process-local Salsa interned IDs that do not survive restarts; locals are excluded from `Table::Usage` because only their declaring file can name them.
+- `for_key` and `usage_counts` read current `FileUsages` directly from the memory map. Callers that need an owned list use `file_usages`, which deserializes a matching archive without running inference.
+- When absent or stale, `file_usages` recomputes from `file_references`.
+- Any declaration edit invalidates stored `FileUsages` across the workspace until background collection runs again; if real-project saves alter `workspace_declaration_fingerprint` too frequently for stored usages to remain fresh, replace the workspace-wide fingerprint check.
+- The LSP collector (`REQ-3988`) runs after indexing, on save, and when edits pause after canceling a collection. It writes missing content indexes and missing or stale usage lists for saved files in batches, refreshes the persisted handles, updates `CompletionStats`, and calls `db.gc_sweep` (`SPC-0175`). `vlie check` does not compute or persist usage lists.
+
+### Cross-language spellings and declared-view identity
+
+`vlie_service::spelling` and `vlie_service::symbol::declared_symbol` unify Java and Kotlin references so definition, find references, document highlights, and rename agree (`REQ-1336`, `REQ-9905`, `REQ-9929`):
+
+- **Spelling collection**: `Spellings::of` collects a symbol's declared name, every JVM-projected name from `vlie_def::jvm_names` for Kotlin source declarations (`FooKt` / `@file:JvmName`, `get*`/`is*`/`set*` and `@get:JvmName`/`@set:JvmName`, `@JvmField`, `Companion`, `INSTANCE`, `@JvmStatic`, `@JvmOverloads`, `@JvmName`), and the Kotlin synthetic property name for a Java getter/accessor.
+- **Declared-view identity**: Every resolution read from a Java file viewing Kotlin source passes through `symbol::declared_symbol`, mapping JVM-projected members (such as `setSize`, `Outer.make`, `Outer.NAME`, `Reg.INSTANCE`, or `BoxKt.topIt`) back to the underlying Kotlin declaration in `navigation::symbol_view`.
+- **Token selection (`spelling::name_token`)**: Extracts the exact identifier token by role:
+- `NameRole::Use` skips argument lists, type arguments, lambdas, and class bodies and takes the **last** matching identifier (so `a.m(m)` selects the callee `m` and `new Foo` selects `Foo`).
+- `NameRole::Declaration` skips types, modifiers, and annotations and takes the **first** matching identifier (so `Foo foo = foo` selects `foo`).
+- One skip list cannot serve both roles because the type a use must read is the type a declarator must skip. `navigation::header_name` intentionally remains separate for outlines and library documents where no `DefKind` or `Spellings` exists.
+- **Shared resolution invariant (`REQ-9929`)**: Both `navigation::symbol_at` (`in_body`) and `references::file_references` (`body_references`) read `spelling::resolutions` (including `constructor_resolution` on `new` expressions) and match the token via `Spellings::of` and `name_token(..., NameRole::Use)` so definition, find references, highlights, and rename agree on what every expression name denotes.
+- **Document highlights**: `vlie_service::highlights` marks the same-file uses from `file_references` together with the same-file declaration focus range (`def_target`), falling back to lexical same-text identifier matching only when no name resolves (or in a library document whose body is not analyzed).
+
+### Performance targets
+
+| Scope                          | Target                    |
+| ------------------------------ | ------------------------- |
+| Private symbol                 | Under 20 ms (`REQ-3900`)  |
+| Package-private symbol         | Under 50 ms (`REQ-1339`)  |
+| Public symbol with common name | Under 200 ms (`REQ-1340`) |
+
+## Failure paths
+
+| Condition                                                          | Result                                                                                                                                                                                                          |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cursor on no symbol, or unnamed symbol (`Spellings::of` is `None`) | `null` (LSP) / `[]` (service)                                                                                                                                                                                   |
+| Single-file body edit                                              | Invalidates only the edited file's `file_word_filter` and `file_references`; other files reuse stored `FileUsages` while `workspace_declaration_fingerprint` is unchanged                                       |
+| Declaration edit                                                   | Changes `workspace_declaration_fingerprint`, forcing semantic recomputation of candidate files' `file_usages` on demand                                                                                         |
+| Salsa cancellation mid-request                                     | Unwinds `salsa::Cancelled`; `vlie_lsp::executor` reruns after document edits, including a write the snapshot mutation guard sheds snapshots for, and returns `ContentModified` on internal changes (`SPC-0260`) |

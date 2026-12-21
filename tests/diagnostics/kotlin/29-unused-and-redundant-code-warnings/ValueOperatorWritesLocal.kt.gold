@@ -1,0 +1,16 @@
+## Source
+//! enable: K29001, K29002, K29003, K29004
+class Num {
+    operator fun plusAssign(s: String) {}
+    operator fun plus(n: Int): Num = this
+}
+
+fun rebind() {
+    var n = Num()
+    n += 1
+//  ^ K29003 value-operator
+}
+
+## Diagnostics
+  (count: 1)
+K29003    KAssignedValueIsNeverRead            The value assigned to 'n' here is never read. Remove the assignment.  9:5..9:6      "n"

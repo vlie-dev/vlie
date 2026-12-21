@@ -1,0 +1,14 @@
+[language-server.vlie]
+command = "vlie"
+args = ["lsp"]
+
+[[language]]
+name = "java"
+formatter = { command = "clang-format", args = ["--assume-filename=Main.java"] }
+roots = [".vlie.toml", "settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts", "pom.xml", ".git"]
+language-servers = ["vlie"]
+
+[[language]]
+name = "kotlin"
+roots = [".vlie.toml", "settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts", "pom.xml", ".git"]
+language-servers = ["vlie"]

@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=17b6256540eaf4c5 compiler.err.illegal.start.of.type@2:24
+record Bar(String s) { 456 }
+                    // ^^^ J01041 number-in-record-body
+
+## Diagnostics
+  (count: 1)
+J01041    JUnexpectedInRecordBody              This token cannot appear directly in a record body. Remove it or wrap it in a valid record member.  2:24..2:27    "456"

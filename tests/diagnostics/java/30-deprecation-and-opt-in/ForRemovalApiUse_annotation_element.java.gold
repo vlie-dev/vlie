@@ -1,0 +1,32 @@
+## Source
+//! tests: J30001 use-of-an-annotation-element-for-removal
+//! verdict: javac 25.0.5 accept h=ecf0474e4d6da5e3 compiler.warn.has.been.deprecated.for.removal@18:10 compiler.warn.has.been.deprecated.for.removal@23:10
+// An annotation element deprecated for removal is reported where it is
+// named, inside a deprecated declaration too.
+// ===== file: p/Ann.java =====
+package p;
+
+public @interface Ann {
+    @Deprecated(forRemoval = true)
+    int value() default 0;
+}
+// ===== file: q/Use.java =====
+package q;
+
+import p.Ann;
+
+class Use {
+    @Ann(value = 1)
+    //~^ J30001 use-of-an-annotation-element-for-removal
+    void named() {}
+
+    @Deprecated
+    @Ann(1)
+    //~^ J30001 use-of-an-annotation-element-for-removal
+    void insideDeprecated() {}
+}
+
+## Diagnostics
+  (count: 2)
+J30001    ForRemovalApiUse                     'value()' in 'p.Ann' is deprecated and marked for removal. Move off it before it is removed.  18:10..18:15  "value"
+J30001    ForRemovalApiUse                     'value()' in 'p.Ann' is deprecated and marked for removal. Move off it before it is removed.  23:10..23:11  "1"

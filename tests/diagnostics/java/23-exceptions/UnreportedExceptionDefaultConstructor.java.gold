@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=c873d086913a46e2 compiler.err.unreported.exception.default.constructor@3:1
+class A { A() throws java.lang.Exception {} }
+class B extends A {}
+//~^ J23002 superclass-ctor-throws-checked
+
+## Diagnostics
+  (count: 1)
+J23002    UnreportedExceptionDefaultConstructor  The default constructor of 'B' cannot throw 'Exception' inherited from the superclass constructor. Declare an explicit constructor that handles or declares it.  3:1..3:6      "class"

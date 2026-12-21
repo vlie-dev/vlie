@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=4000909d292f3087 compiler.err.annotation.missing.default.value@3:1
+@interface Pair { int a(); int b() default 0; }
+@Pair(b = 2) class C {}
+//~^ J15003 only-defaulted-element-supplied
+
+## Diagnostics
+  (count: 1)
+J15003    AnnotationMissingElementValue        Annotation '@Pair' gives no value for 'a', which has no default. Give each listed element a value, or declare a default for it.  3:1..3:13     "@Pair(b = 2)"

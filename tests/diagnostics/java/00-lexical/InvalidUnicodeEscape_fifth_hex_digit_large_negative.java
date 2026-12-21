@@ -1,0 +1,4 @@
+//! tests: J00007 fifth-hex-digit-is-text
+//! expect: none
+//! verdict: javac 25.0.5 accept h=344f9cd5c3dbef74
+class A { String s = "\uFFFFF"; }

@@ -1,0 +1,12 @@
+## Source
+// ===== file: lib.kt =====
+package org.acme
+
+class Widget
+// ===== file: main.kt =====
+fun get(): Any = org.acme
+              // ^^^^^^^^ K06010
+
+## Diagnostics
+  (count: 1)
+K06010    KExpressionExpectedPackageFound      Expression expected, but a package name was found. Append a member, e.g. 'org.acme.Date'.  6:18..6:26    "org.acme"

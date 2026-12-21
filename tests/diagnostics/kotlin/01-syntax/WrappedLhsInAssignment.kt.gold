@@ -1,0 +1,12 @@
+## Source
+fun f() {
+    var x = 1
+    (x) = 2
+//  ^^^ K01066
+    // noinspection K01066
+    (x) = 3
+}
+
+## Diagnostics
+  (count: 1)
+K01066    KWrappedLhsInAssignment              The left-hand side of an assignment cannot be parenthesized. Remove the parentheses.  3:5..3:8      "(x)"

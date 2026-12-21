@@ -1,0 +1,179 @@
+---
+id: SPC-0250
+artifact: spec
+status: live
+revised: 2026-12-20
+states:
+  [
+    REQ-1280,
+    REQ-1289,
+    REQ-1290,
+    REQ-1292,
+    REQ-1293,
+    REQ-1282,
+    REQ-1283,
+    REQ-1285,
+    REQ-1286,
+    REQ-1287,
+    REQ-3429,
+    REQ-3430,
+    REQ-7204,
+    REQ-7420,
+    REQ-7422,
+    REQ-7423,
+    REQ-7803,
+    REQ-8910,
+    REQ-8911,
+    REQ-8913,
+    REQ-8915,
+    REQ-8916,
+    REQ-9204,
+    REQ-6227,
+  ]
+---
+
+# Linting: lints as configurable diagnostics
+
+## Status
+
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                      |
+| Owning crates / modules | `vlie-common::diagnostics` (`meta/mod.rs`, `kind.rs`, `severity.rs`), `vlie-project::config`, `vlie-workspace::config`, `vlie-salsa` (`lib.rs`, `inputs.rs`, `javac_options.rs`), `vlie-parser` (`analysis/mod.rs`, `queries.rs`), `vlie-analysis` (`lib.rs`, `semantic.rs`, `semantic/java/unused_imports.rs`, `suppression.rs`), `vlie-service::fixes`, `vlie-lsp` (`server.rs`, `diagnostics.rs`) |
+
+Core lint configurability, `.vlie.toml` `[lint]` severity resolution, structural check skipping (`REQ-7420`), Java `javac -Xlint` / `-nowarn` / `-Werror` / `-Xdoclint` / `-XD*` warning parity (`REQ-8910`), inline suppression (`SPC-0240`), and code-keyed quick fixes (`vlie-service::fixes`) are implemented across the crates listed above.
+
+## Scope
+
+This specification defines what makes a diagnostic configurable (compiler-mirror warnings and built-in advisories), how `.vlie.toml` and build-tool compiler options govern check execution and effective severity, how configurable checks run inside existing analysis stages without a separate lint pass, and how lints connect to suppression, quick fixes, and extensions. The core `Diagnostic` and `DiagnosticKind` descriptor model lives in `SPC-0230`, stage composition and suppression mechanics live in `SPC-0240`, `.vlie.toml` loading lives in `SPC-0770`, and code-action transactions live in `SPC-0370`.
+
+## Boundary
+
+This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+
+## Behaviour
+
+```mermaid
+flowchart TD
+ TOML[".vlie.toml [lint] (vlie-project)"] --> DC["DiagnosticsConfig (Salsa input)"]
+ CLI["CLI --min-severity (vlie check)"] --> DC
+ BUILD["Build javac args (vlie-salsa::JavacOptions)"] --> GATE["vlie_salsa::check_enabled(db, file, kind)"]
+ DC --> GATE
+ GATE -->|"false: check skipped (0 executions)"| SKIP["No work / no diagnostic"]
+ GATE -->|"true"| STAGE["Existing stage queries (parser, resolve, infer, cfg, analysis)"]
+ STAGE --> SUPP["Suppression & composition (vlie-analysis::all_diagnostics)"]
+ SUPP --> SEV["SeverityOverrides::resolve at diagnostic_level (vlie-common, vlie-salsa)"]
+ DC --> SEV
+ SEV --> OUT["CLI / LSP output & code-keyed fixes (vlie-service::fixes)"]
+```
+
+### Configurable diagnostics vs. compiler errors
+
+Vlie represents compiler errors, compiler-mirror warnings, and built-in advisories through the single `DiagnosticKind` descriptor table (`crates/vlie-common/src/diagnostics/kind.rs`). Codes use the language-prefixed format `J<MM><NNN>` or `K<MM><NNN>` with no severity letter; `DiagnosticKind::name` returns the Rust PascalCase variant identifier (such as `"UnusedImport"` or `"KPlatformTypeCoercion"`), not a kebab-case slug.
+
+`DiagnosticKind::configurable_at(base)` (`crates/vlie-common/src/diagnostics/meta/mod.rs`) determines whether `.vlie.toml` can disable or re-level a diagnostic in a file where its level before configuration is `base`, the level `vlie_salsa::diagnostic_level` resolves from the descriptor's level rule and the file's Kotlin language features (`REQ-3418`); `configurable` is `configurable_at(default_severity)`:
+
+| Diagnostic class                                                                | Level before configuration          | `counterpart`                                 | Configurable |
+| ------------------------------------------------------------------------------- | ----------------------------------- | --------------------------------------------- | ------------ |
+| Internal diagnostic (`Category::Internal`)                                      | Any                                 | Any                                           | `false`      |
+| Hard compiler error                                                             | `Error`                             | `Javac` or `Kotlinc` (no `-`-prefixed option) | `false`      |
+| Option-gated compiler error (e.g., `-Xdoclint` syntax errors `J28001`–`J28018`) | `Error`                             | `Javac` with `-`-prefixed `javac_lint`        | `true`       |
+| Compiler-mirror warning (`javac -Xlint`, `kotlinc` warning)                     | `Warning`, `Information`, or `Hint` | `Javac` or `Kotlinc`                          | `true`       |
+| Built-in advisory lint                                                          | `Warning`, `Information`, or `Hint` | `VlieOnly`                                    | `true`       |
+
+A feature-gated compiler mirror such as `K01066` falls in the compiler-mirror warning row in a file without its feature and in the hard compiler error row in a file with it, so the configuration and source suppressions silence it only where kotlinc reports a warning. Any non-configurable diagnostic ignores `.vlie.toml` overrides and always resolves to its level before configuration (`REQ-7204`, `REQ-7803`). For advisory suppression names, neutral existing names such as `unused` stay Vlie's own name, while non-neutral or vendor-prefixed names receive a Vlie synonym while accepting both as data. Revisit advisory default-off policy if users enable most off-by-default advisories in reported `.vlie.toml` configurations.
+
+### Configuration and precedence (`.vlie.toml`)
+
+`vlie-project::config::parse` (`crates/vlie-project/src/config.rs`) parses the `[lint]` section and `vlie-workspace::config::diagnostics_config` translates it into the `DiagnosticsConfig` Salsa input:
+
+```toml
+[lint]
+enabled = true
+severity = "warning"
+
+[lint.categories]
+nullability = "off"
+
+[lint.rules]
+"K46001" = "off"
+"K12012" = "error"
+```
+
+- `[lint.rules]` keys each entry by diagnostic code (`DiagnosticKind::code`), never by `name` (`REQ-3306`), and accepts only `"error"`, `"warning"`, `"information"`, `"hint"`, or `"off"` (`REQ-1285`, `REQ-7204`). `DiagnosticsConfig.severity_overrides` and `disabled_rules` key off codes because `DiagnosticKind::name` returns raw PascalCase Rust variant identifiers with no reverse registry; a hand-maintained friendly-name table drifts, and mechanical PascalCase-to-kebab-case derivation requires collision checking across hundreds of codes. The cost is that hand-authored `.vlie.toml` files use opaque codes and rely on inline comments for readability; revisit friendly kebab-case rule names only when hand-authored `.vlie.toml` usage justifies maintaining a derived, collision-checked name registry.
+- `[lint.categories]` keys each entry by the kebab-case `MM` subject category slug (`Category::from_slug`, `REQ-3307`) and accepts the same five values. Bulk toggling uses `MM` subject categories rather than analysis stages because users reason about problem domains such as `nullability`, not internal pipeline stages; stage-based toggling is excluded. Reconsider if users repeatedly need to toggle groups of codes that cut across `MM` categories, or if theme renumbering moves codes between categories. Disabling or re-leveling a category affects only configurable codes in that category; hard compiler errors keep their fixed `Error` level (`REQ-7803`). A category level turns no default-off code on: only a `[lint.rules]` level does (`DiagnosticsConfig::runs`), and a code turned on that way keeps its own level over its category's.
+- `[lint].enabled = false` disables diagnostics with `Counterpart::VlieOnly` while leaving compiler-mirror warnings (`Counterpart::Javac` / `Counterpart::Kotlinc`) enabled (`REQ-3431`).
+- `[lint].severity` sets the fallback severity for configurable diagnostics not matched by a rule or category override, and accepts `"error"`, `"warning"`, `"information"`, or `"hint"`.
+- `vlie_common::SeverityOverrides::resolve` and `vlie_salsa::check_enabled` evaluate rules in order: per-code disable, per-category disable, per-code override, per-category override, `[lint].enabled = false` (for `Counterpart::VlieOnly` only), `[lint].severity`, then the level before configuration. `SeverityOverrides::resolve` delegates default-enabled, hidden `-XD*`, and `-Xdoclint` gating to `vlie_salsa::check_enabled`, assuming every diagnostic reaching it passed that gate. A descriptor's default state is its `default = off` field in `kind.rs`, which a unit test holds to `javac` 25's default lint categories.
+
+### Stage ownership and structural check skipping
+
+Configurable diagnostics are emitted from the existing analysis stage that already computes their facts, never from a separate lint pass (`REQ-1280`, `REQ-9204`), and no lint duplicates a condition already reported by a compiler-parity diagnostic (`REQ-1283`). Vlie has no built-in `LintRule` trait or separate `syntax_lint` / `semantic_lint` Salsa queries; built-in lints share the stage lifecycle and availability gating of their owning stage. Introduce a dedicated multi-stage lint pass only if built-in lints emerge that require combining facts owned by no single existing stage, or if profiling shows disabled checks inside shared stage walks cannot be skipped cheaply enough via `vlie_salsa::check_enabled`.
+
+| Facts required                           | Owning stage query                                                 | Examples                                                                                                                                                 |
+| ---------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CST only                                 | `vlie_parser::syntax_check_diagnostics`                            | `J29001 EmptyIfBody`, `J15016 JMissingDeprecatedAnnotation`, `J15017`, `J15018`, `J24009`–`J24010`, `J28001`–`J28022`, `K01066`, `K09018`, `K19008`      |
+| Import map / resolution                  | `vlie_resolve::file_import_map`                                    | `K03006 KOperatorRenamedOnImport`                                                                                                                        |
+| Types and expressions                    | `vlie_infer::infer_body`                                           | `J09011`–`J09017` (`unchecked`/`rawtypes`), `J29002 RedundantCast`, `J29003`–`J29006`, `K12012`, `K46001 KPlatformTypeCoercion`                          |
+| Control and dataflow                     | `vlie_cfg::flow_diagnostics`                                       | `J19007 CaseFallThrough`, `J20008 FinallyCannotComplete`, `K11010 KTailRecursionInTry`, `K20003 KUnreachableCode`, `J50002`, `J50003`, `K29001`–`K29004` |
+| Cross-declaration / whole-file semantics | `vlie_analysis::semantic_diagnostics`                              | `J50001 UnusedImport`, `J24001`–`J24011` (`serial`, `this-escape`, `exports`), `J30001`–`J30006` (`deprecation`/`removal`/`preview`), `J33058`–`J33060`  |
+| Compilation options / class files        | `vlie_analysis::compilation_diagnostics`, `class_file_diagnostics` | `J33002` (`-Werror`), `J33006`–`J33040` (`options`/`path`/`processing`), `J33041`–`J33046` (`classfile`)                                                 |
+
+Disabled checks are skipped structurally before running (`REQ-7420`, `REQ-3915`):
+
+- `vlie_salsa::check_enabled(db, file_id, kind)` and `check_enabled_in_compilation(db, kind, javac, versions)` combine `DiagnosticsConfig` (including CLI `--min-severity`) with the compilation's `JavacOptions` and `TargetVersions` inside each stage query. Built-in configurable checks—including generated-source gating—share this single gate rather than adding separate post-filters. `check_enabled` decides configurability from `vlie_salsa::diagnostic_level(db, file_id, kind)`, which reads the file's `LanguageVersions` only for a `LevelRule::Gated` descriptor, so the fixed-level descriptors record no extra dependency.
+- Dropping disabled diagnostics after production wastes work constructing, cloning, and discarding high-volume configurable diagnostics (such as `K46001 KPlatformTypeCoercion`). Reading `DiagnosticsConfig` as a tracked Salsa input participates cleanly in incremental invalidation, while non-configurable compiler errors return `true` without reading it, leaving `diet_cst`, `full_cst`, `lexer_diagnostics`, and `item_tree` independent of lint configuration (matching the accepted tradeoff with `REQ-1005` in `SPC-0100`).
+- Because hard compiler errors are unconfigurable, stages whose intermediate representation feeds compiler errors (such as `vlie-cfg` building CFGs for non-configurable flow errors alongside configurable warnings `J19007`, `J20008`, `J50002`, `J50003`, `K20003`, and `K29001`–`K29004`) skip only the disabled configurable checks rather than skipping CFG construction wholesale.
+- In `vlie-parser`, `syntax_check_diagnostics` skips any `SyntaxCheck` whose `codes` are all disabled before entering the CST walk; a configurable check raises its own execution counter in `visit` (such as `K01066`'s `WrappedLhsInAssignment`).
+- In `vlie-resolve`, `vlie-infer`, `vlie-cfg`, and `vlie-analysis`, configurable checks gate themselves on `check_enabled` and increment their execution counter only when enabled (`K03006` once per named Kotlin import, `K11010` and `K20003` once per Kotlin body, and each enabled liveness code `J50002`, `J50003` and `K29001`–`K29004` once per body that parses cleanly; `semantic_diagnostics` runs its `SemanticCheck` walk and filters disabled codes in `all_diagnostics`'s `finish` pass). `vlie_common::counters::record_stage` counts only the stage codes that are not configurable at their default level.
+- `crates/vlie-testsuite/tests/disabled_checks.rs` iterates over every configurable `DiagnosticKind` in `DiagnosticKind::ALL` and verifies that off-by-default codes, `[lint.rules] "<code>" = "off"`, and `--min-severity error` record `0` check executions and `0` reported diagnostics.
+- **Revisit conditions**: Reverse structural stage gating only if profiling shows disabled-diagnostic construction and cloning overhead is negligible and shared intermediates prevent skipping meaningful work, or where runtime-discovered external rule codes from Starlark or WASM packs cannot declare static `DiagnosticKind` slices.
+
+### Build compiler options (`-Xlint`, `-nowarn`, `-Werror`, `-Xdoclint`, `-XD*`)
+
+For Java compilations, `vlie_salsa::javac_options` parses each compilation's recorded javac arguments into `JavacOptions` (`LintOptions`, `DoclintOptions`, `HiddenOptions`, `nowarn`, `werror`), and `check_enabled_by` evaluates them beneath `.vlie.toml`. Build `-Xlint` options are stored per compilation in `JavacOptions` rather than written into `.vlie.toml` at sync because `.vlie.toml` is workspace-wide while `-Xlint` flags vary per compilation, and separating them preserves `.vlie.toml` override precedence:
+
+1. **Configuration overrides build options (`REQ-1290`)**: A code or category set to `"off"` in `.vlie.toml` stays off regardless of build flags; a code explicitly given a level in `[lint.rules]` is enabled in every compilation at that level. `[lint.categories]` and `[lint].severity` change only the level of warnings that are otherwise enabled.
+2. **`-Xlint` (`REQ-1289`)**: Without a `[lint.rules]` override, a javac warning runs when javac 25's root `Lint` enables its category for that compilation's release and preview setting (`vlie_common::javac_default_lint`, including release-gated defaults such as `dep-ann` from release 9 and `strictfp` from release 17, `preview` when `--enable-preview` is off, and `options` unless disabled by `-Xlint:none` or `-Xlint:-options`). `path` follows `javac`'s `Options.isLintSet("path")`, staying off by default and enabling only on `-Xlint:path` or `-Xlint` / `-Xlint:all` without `-Xlint:-path` (`crates/vlie-salsa/src/javac_options.rs`). Multiple `-Xlint:` flags accumulate order-independently as a set (`-Xlint:all -Xlint:-serial` equals `-Xlint:-serial,all`; an explicit `<category>` overrides `-<category>`), and `synchronization` is accepted as an alias for `identity` (`LINT_ALIASES`).
+3. **Hidden `-XD*` options**: `HiddenOptions` parses only the `-XD` flags that change what `javac` 25 reports (`-XDforcePreview`, `-XDfind=mode(,mode)*` supporting `all` and `-mode`, `-XDuseBeforeDeclarationWarning`, `-XDwarnOnAccessToMembers`, `-XDrawDiagnostics`, plus parsed `-XDprocess.packages` and `-XDallowStaticInterfaceMethods`) and ignores unknown `-XD` flags because most do not affect diagnostics. `-XD` options follow two paths: lint-gating options (`-XDfind=diamond|local|lambda|method`, `-XDuseBeforeDeclarationWarning`, `-XDwarnOnAccessToMembers`) flow through `check_enabled` beneath `.vlie.toml` overrides, whereas behavior-changing options (`-XDforcePreview` via `TargetVersions::java_force_preview`, `-XDrawDiagnostics` via `javac_options_of`) are read directly by the checks whose rule they change.
+4. **`-nowarn` (`REQ-1292`)**: Drops every javac warning except mandatory warnings (`deprecation`, `removal`, `unchecked`, `preview`, and `sun.proprietary`), which `-Xlint` controls.
+5. **`-Werror`**: Emits one compilation-level `J33002` error when a compilation reports at least one javac warning and no error (`SPC-1833`), leaving individual warnings at `Warning` severity to match `javac` rather than promoting every warning to `Error`.
+6. **`-Xdoclint` (`REQ-1293`)**: Enables the doclint `syntax` group (`J28001`–`J28018`) and `missing` group (`J28019`–`J28022`) only where the compilation's `-Xdoclint` options enable that group for all access levels (`SPC-1828`). In `DoclintOptions::enables_everywhere` (`crates/vlie-salsa/src/javac_options.rs`), entries are evaluated in order matching `javac`'s `Arguments.getDocLintOpts` / `Messages.Options.isEnabled`, where a later entry for the same name replaces an earlier one, and bare `-Xdoclint` alongside `-Xdoclint:none` enables doclint. Groups enabled only for a subset of access levels stay off because doclint checks inspect every declaration's comment regardless of visibility, avoiding false positives on private members.
+7. **Revisit conditions**: If users report that build `-Xlint` or `-nowarn` options hide warnings they expect Vlie to report in the IDE and require widespread `[lint.rules]` overrides, revert those build options to advisory.
+
+| Build `-Xlint` options         | Warnings on with no `.vlie.toml` override                                                                                                          |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| None                           | javac defaults for the compilation's release (`dep-ann` from 9, `strictfp` from 17, `removal`, `options`, `preview` when preview is off, `always`) |
+| `-Xlint:unchecked`             | javac defaults plus `unchecked`                                                                                                                    |
+| `-Xlint:path`                  | javac defaults plus `path`                                                                                                                         |
+| `-Xlint` or `-Xlint:all`       | Every `-Xlint` category                                                                                                                            |
+| `-Xlint:all,-serial`           | Every `-Xlint` category except `serial`                                                                                                            |
+| `-Xlint:none -Xlint:removal`   | `removal` only                                                                                                                                     |
+| `-Xlint:-options` at release 8 | javac defaults without obsolete-level warnings                                                                                                     |
+
+| Build `-Xdoclint` options          | Doclint groups on with no `.vlie.toml` override |
+| ---------------------------------- | ----------------------------------------------- |
+| `-Xdoclint` or `-Xdoclint:all`     | `syntax` and `missing`                          |
+| `-Xdoclint:all -Xdoclint:-missing` | `syntax`                                        |
+| `-Xdoclint:syntax`                 | `syntax`                                        |
+| `-Xdoclint:all/protected`          | None (partial access levels stay off)           |
+| `-Xdoclint:none` or absent         | None                                            |
+
+### Implemented warning and advisory coverage
+
+- **Java compiler warnings (`REQ-8910`)**: Implemented across the `javac -Xlint` categories (`deprecation`, `removal`, `unchecked`, `rawtypes`, `cast`, `divzero`, `empty`, `fallthrough`, `finally`, `overrides`, `overloads`, `serial`, `static`, `this-escape`, `try`, `varargs`, `dangling-doc-comments`, `dep-ann`, `strictfp`, `exports`, `module`, `opens`, `options`, `path`, `preview`, `processing`, `requires-automatic`, `requires-transitive-automatic`, `restricted`, `text-blocks`, `identity`, `classfile`, `auxiliaryclass`, `missing-explicit-ctor`, `always`), `-Xdoclint` (`syntax` and `missing`), and `-XD*` options.
+- **Kotlin compiler warnings**: Eleven configurable `Counterpart::Kotlinc` warnings are implemented: `K03006 KOperatorRenamedOnImport`, `K09018 KRedundantProjection`, `K11010 KTailRecursionInTry`, `K12012 KNullableTypeMultiple`, `K19008 KDuplicateLabel`, `K20003 KUnreachableCode`, `K01066 KWrappedLhsInAssignment`, which is a warning only in a file that doesn't enable `ForbidParenthesizedLhsInAssignments`, and the four theme-29 liveness warnings `K29001 KUnusedVariable`, `K29002 KVariableNeverRead`, `K29003 KAssignedValueIsNeverRead` and `K29004 KVariableInitializerIsRedundant` (`SPC-1929`), which kotlinc reports only under `-Wextra` and so are off by default.
+- **Built-in advisory diagnostics (`Counterpart::VlieOnly`, themes `40`–`83`)**: Four advisory codes are implemented:
+- `J50001 UnusedImport` (`50-unused-code`, `Information`, tagged `Unnecessary`, in `crates/vlie-analysis/src/semantic/java/unused_imports.rs`, `REQ-9918`), enabled by default.
+- `J50002 UnusedLocalVariable` and `J50003 DeadStore` (`50-unused-code`, `Warning`, tagged `Unnecessary`, in `crates/vlie-cfg/src/unused_locals.rs`, `REQ-6594`, `REQ-6595`), off by default (`SPC-1850`).
+- `K46001 KPlatformTypeCoercion` (`46-nullness`, `Warning`, in `vlie-infer`), enabled by default.
+
+### Suppression, quick fixes, and generated sources
+
+- **Suppression** uses the file's base level before overrides (`SPC-0240`). Java `@SuppressWarnings` accepts Vlie codes or javac lint categories subject to the category exceptions. Java `@Deprecated` and Javadoc `@deprecated` suppress `deprecation` warnings within the declaration. Kotlin `@Suppress` matches Vlie codes exactly and kotlinc counterpart names ignoring ASCII case. `// noinspection` accepts only Vlie codes.
+- Detection stages emit only diagnostics. The service registry in `vlie_service::fixes` offers import or qualification actions and unused-import removal by diagnostic kind, plus organize imports and Fix All for the file. The Java `AddOverride` rewrite uses the selection independently of lint settings (`REQ-1287`, `SPC-0370`). The CLI has no `--fix` option (`REQ-1286`).
+- **Generated sources**: Generated source files are indexed and analyzed like ordinary source files, so compilation errors in them are always reported regardless of configuration (`REQ-7422`).
+
+## Failure paths
+
+Malformed inputs, unresolved symbols, and missing classpath entries degrade gracefully via error sentinel values and targeted diagnostics without panicking. Salsa cancellation unwinds cleanly across query boundaries, and isolated unit panics are caught at the analysis driver boundary.

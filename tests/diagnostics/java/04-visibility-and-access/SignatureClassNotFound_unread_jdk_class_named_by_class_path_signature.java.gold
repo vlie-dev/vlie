@@ -1,0 +1,33 @@
+## Source
+//! source: 25
+//! module-options: :lib --add-modules jdk.incubator.vector
+//! tests: J04012 unread-jdk-class-named-by-class-path-signature
+//! verdict: javac 25.0.5 reject h=091ebd0eea5a09af compiler.warn.incubating.modules@0:0 compiler.err.cant.access(compiler.misc.class.file.not.found,-)@25:30
+// ===== file: lib/api/Api.java =====
+// MODULE: :lib ->
+// Build module :lib adds the incubator module, so its signature names
+// IntVector legally. :app's unnamed module reads that signature from the
+// class path and doesn't read jdk.incubator.vector, so javac never finds
+// IntVector and reports `cant.access` at the call, not an access error at
+// the member.
+package api;
+
+public class Api {
+    public static jdk.incubator.vector.IntVector vector() {
+        return null;
+    }
+}
+// ===== file: app/use/Use.java =====
+// MODULE: :app -> :lib
+package use;
+
+class Use {
+    int use() {
+        return api.Api.vector().length();
+        //~^ J04012 unread-jdk-class-named-by-class-path-signature
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J04012    SignatureClassNotFound               Class 'jdk.incubator.vector.IntVector' isn't found: a class-path signature names it, and the unnamed module can't see its package 'jdk.incubator.vector' of module 'jdk.incubator.vector'. Pass '--add-modules jdk.incubator.vector' or '--add-exports jdk.incubator.vector/jdk.incubator.vector=ALL-UNNAMED' to the compiler, or use the result as a type the unnamed module sees.  25:30..25:31  "("

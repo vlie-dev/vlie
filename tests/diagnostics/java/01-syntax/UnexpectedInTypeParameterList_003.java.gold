@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=9adc2590fa447819 compiler.err.expected@2:15
+interface Bar<456> { }
+           // ^^^ J01061 number-as-first-type-parameter
+
+## Diagnostics
+  (count: 1)
+J01061    JUnexpectedInTypeParameterList       This token cannot appear between type parameters. Provide valid type parameter declarations.  2:15..2:18    "456"

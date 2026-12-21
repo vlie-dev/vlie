@@ -1,0 +1,66 @@
+---
+id: SPC-1710
+artifact: spec
+status: live
+revised: 2026-12-20
+states: [REQ-6551, REQ-6552, REQ-6593]
+---
+
+# Kotlin reachability and return diagnostics (K20)
+
+## Status
+
+| Metric            | Value                                                                                     |
+| ----------------- | ----------------------------------------------------------------------------------------- |
+| Theme             | `20` (`reachability-and-returns`, compiler rule)                                          |
+| Implemented codes | `3` (`K20001`–`K20003`; severity: `2` errors, `1` warning)                                |
+| Reserved codes    | `0` pending-marker (`K20NNN`) cards                                                       |
+| Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                          |
+| Gold fixtures     | `15` (`K20001`: 3, `K20002`: 1, `K20003`: 3, clean: 8)                                    |
+| Emitting crates   | `vlie-cfg` (`src/flow_diagnostics.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`) |
+
+## Scope
+
+Theme `20` covers Kotlin function bodies that can fall off the end without returning a required value, contain an explicit `return` inside an expression body, or contain code that control flow can never reach. It defines two error codes (`K20001`, `K20002`) and one configurable warning (`K20003`).
+
+## Boundary
+
+- `K20001` and `K20003` run in flow analysis (`crates/vlie-cfg/src/flow_diagnostics.rs`) over each function's control-flow graph (`builder::kotlin_cfg`), gated on `clean_parse` (no `Expr::Missing` nodes in the body).
+- An unlabeled `break` inside a `when` arm exits the enclosing loop. A `when` with a covering arm falls through only along arms that can complete normally (`SPC-0620`).
+- `K20002` runs in syntax analysis (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`) over the CST with no type resolution.
+- `K20001` is the Kotlin reachability counterpart of Java `J20003` MissingReturnStatement. Non-local `return` validity across lambdas belongs to theme `19` (`K19009`, `SPC-1700`).
+
+## Behaviour
+
+| Code     | Variant                               | Level   | Tag         | Lint | Counterpart (`kind.rs`)                                                                                           | Stage           |
+| -------- | ------------------------------------- | ------- | ----------- | ---- | ----------------------------------------------------------------------------------------------------------------- | --------------- |
+| `K20001` | `KNoReturnInFunctionWithBlockBody`    | Error   | none        | none | `kotlinc["NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY"]`                                                                | flow analysis   |
+| `K20002` | `KReturnInFunctionWithExpressionBody` | Error   | none        | none | `kotlinc["RETURN_IN_FUNCTION_WITH_EXPRESSION_BODY", "RETURN_IN_FUNCTION_WITH_EXPRESSION_BODY_AND_IMPLICIT_TYPE"]` | syntax analysis |
+| `K20003` | `KUnreachableCode`                    | Warning | Unnecessary | none | `kotlinc["UNREACHABLE_CODE"]`                                                                                     | flow analysis   |
+
+### K20001 NoReturnInFunctionWithBlockBody
+
+- **Trigger**: in a clean-parsed Kotlin or Kotlin script function body (`!has_expression_body`, excluding anonymous-class methods), `body_completes_normally` finds a reachable CFG block ending in `Terminator::Goto(cfg.exit)` (explicit `return` and `throw` use dedicated terminators) while `kotlin_function_returns_value` sees a declared `TypeRef::Named` return type whose simple name is neither `Unit` nor `Nothing`. A missing return type defaults to `Unit` and is excluded; non-`Named` return types (such as function types) and `Unit?`/`Nothing?` are skipped because `non_unit_named` checks only the simple name string. A `break@label` or `continue@label` jumps to the loop the label is written on, never to the function's exit, so it is no fall-through path. (REQ-6551)
+- **Stage and range**: flow analysis (`crates/vlie-cfg/src/flow_diagnostics.rs`); anchored on the body block's closing brace (`closing_brace_range`).
+- **Message template**: `"Not all paths of '{0}' return a '{1}'. Add a 'return' on the fall-through path."`
+- **Counterpart**: `kotlinc["NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY"]` in `kind.rs`.
+
+### K20002 ReturnInFunctionWithExpressionBody
+
+- **Trigger**: `ReturnInFunctionWithExpressionBody` (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`) visits every `KT_FUN_DECL` with an `=` token and expression body (skipping bodies that are themselves a nested return-frame boundary), descending through the body and stopping at nested `KT_LAMBDA_EXPR`, `KT_ANONYMOUS_FUN_EXPR`, `KT_FUN_DECL`, `KT_OBJECT_LITERAL`, `KT_CLASS_DECL`, `KT_OBJECT_DECL`, `KT_GETTER`, `KT_SETTER`, `KT_SECONDARY_CONSTRUCTOR`, and `KT_INIT_BLOCK` boundaries, and flags every unlabeled `return` (`KT_JUMP_EXPR` with `KT_RETURN_KW` and no `KT_LABEL`). Labeled `return@label` jumps are not flagged. (REQ-6552)
+- **Stage and range**: syntax analysis (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`); anchored on the `KT_JUMP_EXPR` node.
+- **Message template**: `"An explicit 'return' is not allowed in an expression-body function. Drop 'return', or convert to a block body."`
+- **Counterpart**: `kotlinc["RETURN_IN_FUNCTION_WITH_EXPRESSION_BODY", "RETURN_IN_FUNCTION_WITH_EXPRESSION_BODY_AND_IMPLICIT_TYPE"]` in `kind.rs`.
+
+### K20003 UnreachableCode
+
+- **Trigger**: in a clean-parsed Kotlin or Kotlin script function body, when `KUnreachableCode` is enabled in configuration (`vlie_salsa::check_enabled`), `vlie_cfg::unreachable_code` collects expressions in CFG blocks with no path from entry (such as statements after `return`, `throw`, `break`, or `continue`) and reports `K20003` once at the earliest unreachable expression by source start offset. The code after a `while`, a `do`-`while` or a `for` loop is reachable through the loop's exit test (`SPC-0610`), except after a loop whose condition is the constant `true` and that no `break` leaves. An abrupt exit out of a `try` routes through a fresh copy of each enclosing `finally`; calls to `Nothing`-returning functions (such as `error`) are modeled as normal calls in the CFG and do not trigger `K20003`. (REQ-6593)
+- **Stage and range**: flow analysis (`crates/vlie-cfg/src/flow_diagnostics.rs`); anchored on the earliest unreachable expression; `Severity::Warning` with `DiagnosticTag::Unnecessary`.
+- **Message template**: `"This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow."`
+- **Counterpart**: `kotlinc["UNREACHABLE_CODE"]` in `kind.rs`.
+
+## Failure paths
+
+- `K20001`: suppressed whenever the body contains an `Expr::Missing` recovery node, preventing false missing-return reports on broken parses.
+- `K20002`: the expression body remains in the CST and continues lowering and analysis.
+- `K20003`: the CFG builder wires dead successors as `Unreachable`, so `unreachable_code` reports only provably unreachable blocks and stays silent on broken parses (`Expr::Missing`) or when disabled by configuration.

@@ -1,0 +1,11 @@
+## Source
+//! tests: J27021 enum-as-parameter-name
+//! verdict: javac 25.0.5 reject h=527086d8822d6aff compiler.err.enum.as.identifier@4:19
+class Kinds {
+    void take(int enum) {}
+//                ^^^^ J27021 enum-as-parameter-name
+}
+
+## Diagnostics
+  (count: 1)
+J27021    JEnumAsIdentifier                    'enum' is a keyword from Java 5 on and can't be a name. Choose another name.  4:19..4:23    "enum"

@@ -1,0 +1,28 @@
+## Source
+//! verdict: javac 25.0.5 reject h=0377fcfee4f6eef9 compiler.err.cant.resolve(-,kindname.class)@7:22 compiler.err.cant.apply.symbol.noargs(compiler.misc.wrong.number.type.args,kindname.method)@14:13 compiler.err.cant.apply.symbol.noargs(compiler.misc.wrong.number.type.args,kindname.method)@15:10 compiler.err.cant.apply.symbol.noargs(compiler.misc.explicit.param.do.not.conform.to.bounds,kindname.method)@16:10 compiler.err.cant.apply.symbol.noargs(compiler.misc.explicit.param.do.not.conform.to.bounds,kindname.method)@17:10
+// A class whose superclass doesn't resolve still has its own methods, and
+// javac's unresolved superclass has none to add, so a call whose explicit
+// type arguments don't fit the method is reported beside the missing class:
+// by their number (J11007) and by their bounds (J11011), whatever the
+// argument count.
+class Opaque extends Missing {
+//                   ^ J06007
+    <T> void m(T t) {}
+
+    <T extends Number> void n(T t) {}
+
+    void f(Opaque o) {
+        this.<String, Integer>m("x"); //~ J11007 beside-an-unresolved-superclass
+        o.<String, Integer>m("x"); //~ J11007 beside-an-unresolved-superclass
+        o.<String>n("x"); //~ J11011 beside-an-unresolved-superclass
+        o.<String>n("x", 1); //~ J11011 beside-an-unresolved-superclass
+    }
+}
+
+## Diagnostics
+  (count: 5)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  7:22..7:29    "Missing"
+J11007    WrongNumberOfMethodTypeArguments     Method 'm' takes 1 type argument(s) but 2 were given. Match the method's type parameters.  14:9..14:37   "this.<String, Integer>m("x")"
+J11007    WrongNumberOfMethodTypeArguments     Method 'm' takes 1 type argument(s) but 2 were given. Match the method's type parameters.  15:9..15:34   "o.<String, Integer>m("x")"
+J11011    ExplicitTypeArgumentsOutsideBounds   The explicit type arguments of this call are outside the bounds of the method's type parameters. Use type arguments within the bounds.  16:9..16:25   "o.<String>n("x")"
+J11011    ExplicitTypeArgumentsOutsideBounds   The explicit type arguments of this call are outside the bounds of the method's type parameters. Use type arguments within the bounds.  17:9..17:28   "o.<String>n("x", 1)"

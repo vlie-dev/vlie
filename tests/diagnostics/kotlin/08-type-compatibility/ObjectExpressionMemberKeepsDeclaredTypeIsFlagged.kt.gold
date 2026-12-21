@@ -1,0 +1,10 @@
+## Source
+fun f() {
+    val o = object { val z: String = "OK" }
+    val n: Int = o.z
+              // ^^^ K08001 object-expression-member-type
+}
+
+## Diagnostics
+  (count: 1)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  3:18..3:21    "o.z"

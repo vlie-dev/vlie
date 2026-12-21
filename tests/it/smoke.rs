@@ -1,0 +1,1349 @@
+use std::process::Command;
+
+/// REQ-9962: `vlie`, `vlie version` and `vlie --version` print the one line
+/// `vlie <version>`, the workspace version with no prefix.
+#[test]
+fn every_version_command_prints_one_line() {
+    let expected = format!("vlie {}\n", env!("CARGO_PKG_VERSION"));
+    for args in [&[][..], &["version"], &["--version"]] {
+        let output = Command::new(crate::vlie_bin())
+            .args(args)
+            .output()
+            .expect("failed to run vlie binary");
+
+        assert!(output.status.success(), "{args:?} exits 0");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "{args:?}"
+        );
+    }
+}
+
+/// REQ-9954: a `VLIE_STACK_SIZE` below the floor or past the cap is ignored
+/// with a warning on stderr, and the run goes on with the default stack.
+#[test]
+fn an_out_of_range_stack_size_is_ignored_with_a_warning() {
+    for value in ["8", "4097", &usize::MAX.to_string()] {
+        let output = Command::new(crate::vlie_bin())
+            .arg("version")
+            .env("VLIE_STACK_SIZE", value)
+            .output()
+            .expect("failed to run vlie binary");
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{value}: {stderr}");
+        assert!(
+            stderr.contains(&format!("VLIE_STACK_SIZE={value}")),
+            "{value}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn check_exits_0_and_prints_nothing_on_stdout_for_a_clean_project() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("Good.java"), "class Good {}").unwrap();
+
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", tmp.path().to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert!(output.status.success(), "expected exit 0");
+    assert!(
+        output.stdout.is_empty(),
+        "clean project must produce no diagnostic payload on stdout"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("No issues found."));
+}
+
+#[test]
+fn check_exits_1_and_reports_text_diagnostics_by_default() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
+
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", tmp.path().to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Bad.java") && stdout.contains("error["),
+        "expected a text-formatted diagnostic line, got: {stdout}"
+    );
+}
+
+/// A project whose only diagnostic is a warning (K09018), with no library
+/// types, so the result doesn't depend on a JDK or a Kotlin stdlib.
+fn warning_only_project() -> tempfile::TempDir {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        tmp.path().join("W.kt"),
+        "class Consumer<in T>\nclass S\nfun f(): Consumer<in S>? = null\n",
+    )
+    .unwrap();
+    tmp
+}
+
+/// REQ-3224 and REQ-3410, issue #526: the default `--fail-on` threshold is
+/// `error`, so a run that reports only a warning exits 0.
+#[test]
+fn check_exits_0_when_only_warnings_are_reported() {
+    let tmp = warning_only_project();
+
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", tmp.path().to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie binary");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("warning[K09018]"), "got: {stdout}");
+    assert_eq!(output.status.code(), Some(0));
+}
+
+/// REQ-3224, issue #526: `--fail-on warning` fails a run that reports a
+/// warning.
+#[test]
+fn check_fail_on_warning_exits_1_for_a_warning() {
+    let tmp = warning_only_project();
+
+    let output = Command::new(crate::vlie_bin())
+        .args([
+            "check",
+            "--fail-on",
+            "warning",
+            tmp.path().to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(output.status.code(), Some(1));
+}
+
+/// REQ-3224, issue #526: an error is at or above every threshold, so
+/// `--fail-on error` still fails a run that reports one.
+#[test]
+fn check_fail_on_error_exits_1_for_an_error() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
+
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--fail-on", "error", tmp.path().to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(output.status.code(), Some(1));
+}
+
+/// REQ-9907: with a working set, only its modules' diagnostics are reported,
+/// and names still resolve into the modules outside it.
+#[test]
+fn check_reports_only_the_working_set_and_resolves_past_it() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    let core = root.join("core/src/main/java/core");
+    let web = root.join("web/src/main/java/web");
+    std::fs::create_dir_all(&core).unwrap();
+    std::fs::create_dir_all(&web).unwrap();
+    std::fs::write(
+        core.join("A.java"),
+        "package core;\nclass A {\n  web.B b;\n  void f() { int x = \"s\"; }\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        web.join("B.java"),
+        "package web;\npublic class B {\n  void g() { int y = \"t\"; }\n}\n",
+    )
+    .unwrap();
+    let module = |id: &str, dir: &str| {
+        serde_json::json!({
+            "id": id,
+            "path": dir,
+            "source_roots": [{
+                "path": root.join(dir).join("src/main/java").to_string_lossy(),
+                "kind": "source",
+                "language": "java",
+                "generated": false
+            }]
+        })
+    };
+    let model = serde_json::json!({
+        "version": 2,
+        "modules": [module(":core", "core"), module(":web", "web")],
+        "working_set": [":core"]
+    });
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--format", "json", root.to_str().unwrap()])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run vlie binary");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let files: Vec<String> = stdout
+        .lines()
+        .map(|line| {
+            let value: serde_json::Value = serde_json::from_str(line).expect("valid JSON");
+            value["file"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    assert!(!files.is_empty(), "core's type error must be reported");
+    assert!(files.iter().all(|f| f.ends_with("A.java")), "{stdout}");
+    assert!(
+        !stdout.contains("cannot find"),
+        "web.B must resolve: {stdout}"
+    );
+}
+
+/// A dependency archive the project model names but the disk lacks is named
+/// in a warning on stderr, while stdout carries only the JSON diagnostics.
+#[test]
+fn check_warns_of_a_missing_archive_on_stderr_apart_from_json() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    let src = root.join("src/main/java");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("Bad.java"), "class Bad {").unwrap();
+    let missing = root.join("libs/missing-1.0.jar");
+    let model = serde_json::json!({
+        "version": 2,
+        "modules": [{
+            "id": ":app",
+            "path": ".",
+            "source_roots": [{
+                "path": src.to_string_lossy(),
+                "kind": "source",
+                "language": "java",
+                "generated": false
+            }],
+            "dependencies": [{
+                "id": "g:missing:1.0",
+                "group": "g",
+                "artifact": "missing",
+                "version": "1.0",
+                "path": missing.to_string_lossy(),
+                "scope": "compile"
+            }]
+        }]
+    });
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--format", "json", root.to_str().unwrap()])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(&format!("warning: JAR not found: {}", missing.display())),
+        "{stderr}"
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.is_empty(), "the syntax error must be reported");
+    for line in stdout.lines() {
+        let value: serde_json::Value = serde_json::from_str(line).expect("valid JSON");
+        assert!(
+            value["file"].as_str().unwrap().ends_with("Bad.java"),
+            "{line}"
+        );
+    }
+    assert!(!stdout.contains("JAR not found"), "{stdout}");
+}
+
+/// `VLIE_PHASES=1` reports the forcing pass's estimate and force records on
+/// stderr beside the phase totals, and leaves stdout to the diagnostics.
+#[test]
+fn check_reports_the_forcing_pass_under_vlie_phases() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        tmp.path().join("A.java"),
+        "class A { int a() { return 1; } int b() { return a(); } }\n",
+    )
+    .unwrap();
+
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--jobs", "1", tmp.path().to_str().unwrap()])
+        .env("VLIE_PHASES", "1")
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let record = |prefix: &str| {
+        stderr
+            .lines()
+            .find(|line| line.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no `{prefix}` record in: {stderr}"))
+            .to_owned()
+    };
+    // The estimate counts every body it lowered: the two methods, and
+    // whatever bodies the class holds besides them.
+    let estimate = record("  forcing estimate ");
+    let bodies: u64 = estimate
+        .rsplit_once("s bodies=")
+        .and_then(|(_, count)| count.parse().ok())
+        .unwrap_or_else(|| panic!("no body count in: {estimate}"));
+    assert!(bodies >= 2, "{estimate}");
+    let force = record("  forcing force ");
+    assert!(force.contains("s passes=1 cycle_initials="), "{force}");
+    assert!(stderr.contains("  phase inference "), "{stderr}");
+}
+
+#[test]
+fn check_format_json_emits_one_valid_ndjson_object_per_diagnostic() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
+
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--format", "json", tmp.path().to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 1, "expected exactly one NDJSON line");
+    let value: serde_json::Value = serde_json::from_str(lines[0]).expect("valid JSON");
+    assert!(value["file"].as_str().unwrap().ends_with("Bad.java"));
+    assert_eq!(value["severity"], "error");
+}
+
+/// Runs `vlie check --format json` on one Java file and returns the first
+/// diagnostic with `code`.
+fn json_diagnostic(file: &str, source: &str, code: &str) -> serde_json::Value {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join(file), source).unwrap();
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--format", "json", tmp.path().to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie binary");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    stdout
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).expect("valid JSON"))
+        .find(|v| v["code"] == code)
+        .unwrap_or_else(|| panic!("no {code} in: {stdout}"))
+}
+
+/// ADR-0384 outcome 3, REQ-3420: a redeclaration points at the first
+/// declaration.
+#[test]
+fn check_format_json_relates_a_redeclaration_to_the_first_declaration() {
+    let d = json_diagnostic(
+        "A.java",
+        "class A {\n  class I {}\n  class I {}\n}\n",
+        "J05002",
+    );
+    let related = &d["relatedInformation"][0];
+    assert!(related["file"].as_str().unwrap().ends_with("A.java"));
+    assert_eq!(related["range"]["start"]["line"], 1);
+    assert_eq!(related["range"]["start"]["character"], 8);
+    assert_eq!(related["message"], "first declared here");
+}
+
+/// ADR-0384 outcome 3, REQ-3420: an override conflict points at the
+/// overridden method.
+#[test]
+fn check_format_json_relates_an_override_to_the_overridden_method() {
+    let d = json_diagnostic(
+        "B.java",
+        "class B {\n  public void m() {}\n}\nclass C extends B {\n  void m() {}\n}\n",
+        "J13005",
+    );
+    let related = &d["relatedInformation"][0];
+    assert!(related["file"].as_str().unwrap().ends_with("B.java"));
+    assert_eq!(related["range"]["start"]["line"], 1);
+    assert_eq!(related["range"]["start"]["character"], 14);
+    assert_eq!(related["message"], "overridden method");
+}
+
+#[test]
+fn check_format_sarif_emits_a_valid_sarif_log() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
+
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--format", "sarif", tmp.path().to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(output.status.code(), Some(1));
+    let value: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("stdout must be a single valid JSON doc");
+    assert_eq!(value["version"], "2.1.0");
+    assert!(!value["runs"][0]["results"].as_array().unwrap().is_empty());
+}
+
+/// REQ-3230, issue #532: `--format agent` is a valid value, and the format
+/// it selects carries the agent-only fields `format_agent` already produces.
+#[test]
+fn check_format_agent_emits_one_valid_object_per_diagnostic() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
+
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--format", "agent", tmp.path().to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 1, "expected exactly one NDJSON line");
+    let value: serde_json::Value = serde_json::from_str(lines[0]).expect("valid JSON");
+    assert_eq!(value["schema_version"], 1);
+    assert!(value.get("partial_ast").is_some());
+    assert!(value.get("enclosing_scope").is_some());
+    assert!(value.get("expected_tokens").is_some());
+    assert!(value.get("recovery").is_some());
+}
+
+#[test]
+fn check_rejects_an_unknown_format_value() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("Good.java"), "class Good {}").unwrap();
+
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--format", "bogus", tmp.path().to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn check_config_flag_loads_an_explicit_vlie_toml_path() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("Good.java"), "class Good {}").unwrap();
+    let config_path = tmp.path().join("custom-config.toml");
+    std::fs::write(&config_path, "[project]\njava_version = 21\n").unwrap();
+
+    let output = Command::new(crate::vlie_bin())
+        .args([
+            "check",
+            "--config",
+            config_path.to_str().unwrap(),
+            tmp.path().to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert!(output.status.success());
+}
+
+#[test]
+fn check_halts_with_exit_2_on_malformed_vlie_toml() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("Good.java"), "class Good {}").unwrap();
+    std::fs::write(tmp.path().join(".vlie.toml"), "this is not valid toml [[[").unwrap();
+
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", tmp.path().to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.starts_with("Error:"));
+}
+
+#[test]
+fn check_config_flag_reports_exit_2_for_a_missing_file() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("Good.java"), "class Good {}").unwrap();
+
+    let output = Command::new(crate::vlie_bin())
+        .args([
+            "check",
+            "--config",
+            tmp.path().join("nope.toml").to_str().unwrap(),
+            tmp.path().to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(output.status.code(), Some(2));
+}
+
+/// REQ-9952: `vlie lsp --settings-schema` prints the editor settings as a
+/// JSON Schema document and exits 0, without waiting for a client.
+#[test]
+fn lsp_prints_its_settings_schema_and_exits() {
+    let output = Command::new(crate::vlie_bin())
+        .args(["lsp", "--settings-schema"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert!(output.status.success(), "expected exit 0");
+    let schema: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(schema["type"], "object");
+    let properties = &schema["properties"];
+    assert_eq!(properties["vlie.telemetry"]["type"], "boolean");
+    assert_eq!(properties["vlie.inlayHints.types"]["default"], true);
+    assert_eq!(
+        properties["vlie.sync"]["enum"],
+        serde_json::json!(["ask", "automatic"]),
+        "{schema}"
+    );
+    assert_eq!(properties["vlie.formatOnSave"]["type"], "boolean");
+    assert_eq!(properties["vlie.formatOnSave"]["default"], false);
+}
+
+/// REQ-8861, REQ-3203, REQ-8202, REQ-8216: `vlie fmt` recursively discovers
+/// and formats Java and Kotlin files, respects `.gitignore`, supports
+/// `--check`, `--diff`, and `--no-cache`, and returns exit codes 0 / 1 / 2.
+#[test]
+fn fmt_formats_recursively_respects_gitignore_and_supports_check_and_diff() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    let sub = root.join("src");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(root.join(".gitignore"), "Ignored.java\n").unwrap();
+    std::fs::write(sub.join("A.java"), "class A{int x=1+2;}\n").unwrap();
+    std::fs::write(sub.join("B.kt"), "class B{val x=1+2}\n").unwrap();
+    std::fs::write(sub.join("demo.kts"), "val x=1+2\nprintln(x)\n").unwrap();
+    std::fs::write(sub.join("Ignored.java"), "class Ignored{int y=1;}\n").unwrap();
+
+    // --check finds unformatted files and exits 1 without modifying disk.
+    let check_unformatted = Command::new(crate::vlie_bin())
+        .args(["fmt", "--check", "--no-cache", root.to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie fmt --check");
+    assert_eq!(check_unformatted.status.code(), Some(1));
+    assert_eq!(
+        std::fs::read_to_string(sub.join("A.java")).unwrap(),
+        "class A{int x=1+2;}\n"
+    );
+
+    // --diff prints unified diffs without modifying files.
+    let diff = Command::new(crate::vlie_bin())
+        .args(["fmt", "--diff", root.to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie fmt --diff");
+    assert_eq!(diff.status.code(), Some(0));
+    let diff_out = String::from_utf8_lossy(&diff.stdout);
+    assert!(diff_out.contains("int x = 1 + 2;"), "{diff_out}");
+    assert!(diff_out.contains("val x = 1 + 2"), "{diff_out}");
+    assert!(!diff_out.contains("Ignored.java"), "{diff_out}");
+
+    // Default mode formats files in place and leaves ignored files untouched.
+    let write = Command::new(crate::vlie_bin())
+        .args(["fmt", root.to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie fmt");
+    assert_eq!(write.status.code(), Some(0));
+    assert_eq!(
+        std::fs::read_to_string(sub.join("A.java")).unwrap(),
+        "class A {\n    int x = 1 + 2;\n}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(sub.join("B.kt")).unwrap(),
+        "class B {\n    val x = 1 + 2\n}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(sub.join("Ignored.java")).unwrap(),
+        "class Ignored{int y=1;}\n"
+    );
+
+    assert_eq!(
+        std::fs::read_to_string(sub.join("demo.kts")).unwrap(),
+        "val x = 1 + 2\nprintln(x)\n"
+    );
+    // Second --check run is clean and exits 0.
+    let check_clean = Command::new(crate::vlie_bin())
+        .args(["fmt", "--check", root.to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie fmt --check");
+    assert_eq!(check_clean.status.code(), Some(0));
+}
+
+/// REQ-8851, REQ-3203: `vlie fmt --stdin --language <lang>` formats stdin to
+/// stdout and exits 2 on invalid arguments or missing language.
+#[test]
+fn fmt_stdin_formats_java_and_kotlin_and_exits_2_on_usage_error() {
+    use std::io::Write as _;
+    use std::process::Stdio;
+
+    let mut child = Command::new(crate::vlie_bin())
+        .args(["fmt", "--stdin", "--language", "java"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to spawn vlie fmt --stdin");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"class S{int a=1;}\n")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "class S {\n    int a = 1;\n}\n"
+    );
+
+    let missing_lang = Command::new(crate::vlie_bin())
+        .args(["fmt", "--stdin"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("failed to run vlie fmt --stdin");
+    assert_eq!(missing_lang.status.code(), Some(2));
+
+    let missing_path = Command::new(crate::vlie_bin())
+        .args(["fmt", "/nonexistent/path/DoesNotExist.java"])
+        .output()
+        .expect("failed to run vlie fmt on missing path");
+    assert_eq!(missing_path.status.code(), Some(2));
+}
+
+/// REQ-8854: `vlie fmt --changed-since <REF>` formats only files changed since
+/// `git merge-base HEAD <REF>`.
+#[test]
+fn fmt_changed_since_only_formats_files_changed_since_ref() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.com")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.com")
+            .output()
+            .expect("git must be installed");
+        assert!(
+            out.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+
+    git(&["init", "-b", "main"]);
+    std::fs::write(root.join("Old.java"), "class Old{int a=1;}\n").unwrap();
+    git(&["add", "Old.java"]);
+    git(&["commit", "--no-gpg-sign", "-m", "initial"]);
+
+    git(&["checkout", "-b", "feature"]);
+    std::fs::write(root.join("Été.java"), "class Été{int x=1;}\n").unwrap();
+    git(&["add", "Été.java"]);
+    std::fs::write(root.join("New.kt"), "class New{val b=2}\n").unwrap();
+    git(&["add", "New.kt"]);
+    git(&["commit", "--no-gpg-sign", "-m", "add kotlin"]);
+
+    let out = Command::new(crate::vlie_bin())
+        .args(["fmt", "--changed-since", "main", root.to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie fmt --changed-since");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("Old.java")).unwrap(),
+        "class Old{int a=1;}\n",
+        "unchanged file must not be touched"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("New.kt")).unwrap(),
+        "class New {\n    val b = 2\n}\n",
+        "changed file must be formatted"
+    );
+
+    assert_eq!(
+        std::fs::read_to_string(root.join("Été.java")).unwrap(),
+        "class Été {\n    int x = 1;\n}\n"
+    );
+    let bad_ref = Command::new(crate::vlie_bin())
+        .args([
+            "fmt",
+            "--changed-since",
+            "no-such-ref",
+            root.to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to run vlie fmt --changed-since");
+    assert_eq!(bad_ref.status.code(), Some(2));
+}
+
+/// REQ-3214: `vlie check --format compact` emits one 1-indexed line per
+/// diagnostic with no ANSI sequences.
+#[test]
+fn check_format_compact_emits_one_indexed_plain_lines() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
+
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--format", "compact", tmp.path().to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        !stdout.contains('\x1b'),
+        "compact must emit no ANSI: {stdout}"
+    );
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(
+        lines.len(),
+        1,
+        "expected one compact diagnostic line: {stdout}"
+    );
+    assert!(
+        lines[0].starts_with("Bad.java:1:") && lines[0].contains(": error: J"),
+        "expected 1-indexed 8-field compact line, got: {}",
+        lines[0]
+    );
+}
+
+/// Global flags (`--format`, `--config`, `--quiet`, `--verbose`) work both
+/// before and after the subcommand, and `--quiet` suppresses non-error stderr
+/// while preserving stdout.
+#[test]
+fn global_flags_work_before_and_after_subcommand() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
+    let config_path = tmp.path().join("custom.toml");
+    std::fs::write(&config_path, "[project]\njava_version = 21\n").unwrap();
+
+    let before = Command::new(crate::vlie_bin())
+        .args([
+            "--format",
+            "json",
+            "--config",
+            config_path.to_str().unwrap(),
+            "-q",
+            "check",
+            tmp.path().to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to run vlie binary");
+    let after = Command::new(crate::vlie_bin())
+        .args([
+            "check",
+            "--format",
+            "json",
+            "--config",
+            config_path.to_str().unwrap(),
+            "--quiet",
+            tmp.path().to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(before.status.code(), Some(1));
+    assert_eq!(after.status.code(), Some(1));
+    assert_eq!(before.stdout, after.stdout);
+    let stdout = String::from_utf8_lossy(&before.stdout);
+    let values: Vec<serde_json::Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("valid NDJSON line on stdout"))
+        .collect();
+    assert!(
+        values.iter().any(|v| v["file"] == "Bad.java"),
+        "expected Bad.java diagnostic in NDJSON output: {stdout}"
+    );
+    assert!(
+        before.stderr.is_empty(),
+        "expected empty stderr under -q, got: {}",
+        String::from_utf8_lossy(&before.stderr)
+    );
+    assert!(
+        after.stderr.is_empty(),
+        "expected empty stderr under --quiet, got: {}",
+        String::from_utf8_lossy(&after.stderr)
+    );
+
+    // Global `--config` before the subcommand rejects a missing file with exit 2.
+    let missing_cfg = Command::new(crate::vlie_bin())
+        .args([
+            "--config",
+            tmp.path().join("nope.toml").to_str().unwrap(),
+            "check",
+            tmp.path().to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to run vlie binary");
+    assert_eq!(missing_cfg.status.code(), Some(2));
+
+    // `--quiet` conflicts with `--verbose` and exits 2, both at the same
+    // command level and when split across a subcommand in either order
+    // (SPC-0750, REQ-0731).
+    let dir = tmp.path().to_str().unwrap();
+    for args in [
+        vec!["-q", "-v", "check", dir],
+        vec!["check", "-q", "-v", dir],
+        vec!["-q", "version", "-v"],
+        vec!["-v", "version", "-q"],
+        vec!["-q", "check", "-v", dir],
+        vec!["-v", "check", "-q", dir],
+        vec!["-q", "sync", "-v"],
+        vec!["-v", "sync", "-q"],
+    ] {
+        let conflict = Command::new(crate::vlie_bin())
+            .args(&args)
+            .output()
+            .expect("failed to run vlie binary");
+        let stdout = String::from_utf8_lossy(&conflict.stdout);
+        let stderr = String::from_utf8_lossy(&conflict.stderr);
+        assert_eq!(
+            conflict.status.code(),
+            Some(2),
+            "args {args:?} must exit 2 on -q/-v conflict; stdout={stdout:?}, stderr={stderr:?}"
+        );
+        assert!(
+            stdout.is_empty(),
+            "args {args:?} must write nothing to stdout; got {stdout:?}"
+        );
+        assert!(
+            stderr.contains("--quiet") && stderr.contains("--verbose"),
+            "args {args:?} must explain the --quiet/--verbose conflict on stderr; got {stderr:?}"
+        );
+    }
+}
+
+/// `vlie check --output <FILE>` writes formatted diagnostics to `<FILE>` with
+/// empty stdout, and exits 2 with `Error:` on stderr if the path cannot be
+/// written.
+#[test]
+fn check_output_flag_writes_file_and_exits_2_on_unwritable_path() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
+    let report_path = tmp.path().join("report.compact");
+
+    let output = Command::new(crate::vlie_bin())
+        .args([
+            "check",
+            "--format",
+            "compact",
+            "--output",
+            report_path.to_str().unwrap(),
+            tmp.path().to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        output.stdout.is_empty(),
+        "stdout must be empty when --output is used"
+    );
+    let written = std::fs::read_to_string(&report_path).expect("report file must exist");
+    assert!(
+        written.starts_with("Bad.java:1:") && !written.contains('\x1b'),
+        "unexpected report contents: {written}"
+    );
+
+    let bad_path = tmp.path().join("missing-dir/report.compact");
+    let failed = Command::new(crate::vlie_bin())
+        .args([
+            "check",
+            "--output",
+            bad_path.to_str().unwrap(),
+            tmp.path().to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(failed.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(
+        stderr.contains("Error:"),
+        "expected Error: on stderr: {stderr}"
+    );
+}
+
+/// `vlie check --watch --output <unwritable>` fails on the initial pass before
+/// entering the watch loop and exits 2 with `Error:` on stderr.
+#[test]
+fn check_watch_exits_2_when_output_path_is_unwritable() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
+    let bad_path = tmp.path().join("missing-dir/watch.compact");
+
+    let output = Command::new(crate::vlie_bin())
+        .args([
+            "check",
+            "--watch",
+            "--format",
+            "compact",
+            "--output",
+            bad_path.to_str().unwrap(),
+            tmp.path().to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        output.stdout.is_empty(),
+        "stdout must be empty when --watch --output fails"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Error:"),
+        "expected Error: on stderr: {stderr}"
+    );
+}
+
+/// `vlie version --json` and `vlie --format json version` emit valid JSON with
+/// `name` and `version`, while bare `vlie version` stays one line (`REQ-9962`).
+#[test]
+fn version_json_emits_machine_readable_version() {
+    for args in [
+        &["version", "--json"][..],
+        &["--format", "json", "version"],
+        &["version", "--format", "json"],
+    ] {
+        let output = Command::new(crate::vlie_bin())
+            .args(args)
+            .output()
+            .expect("failed to run vlie binary");
+
+        assert!(output.status.success(), "{args:?} exits 0");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let value: serde_json::Value =
+            serde_json::from_str(stdout.trim()).expect("valid JSON version payload");
+        assert_eq!(value["name"], "vlie", "{args:?}");
+        assert_eq!(value["version"], env!("CARGO_PKG_VERSION"), "{args:?}");
+    }
+}
+
+/// REQ-0721: `vlie --help` must print at most 1,200 characters.
+#[test]
+fn top_level_help_fits_within_1200_characters() {
+    let output = Command::new(crate::vlie_bin())
+        .arg("--help")
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert!(output.status.success(), "--help exits 0");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.chars().count() <= 1200,
+        "vlie --help is {} chars (max 1200):\n{stdout}",
+        stdout.chars().count()
+    );
+}
+
+/// REQ-3216: two runs over one project produce byte-identical output in every
+/// format.
+#[test]
+fn check_two_runs_are_byte_identical_across_all_formats() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("B.java"), "class B {").unwrap();
+    std::fs::write(
+        tmp.path().join("A.java"),
+        "class A {\n  int x = \"nope\";\n}\n",
+    )
+    .unwrap();
+
+    for fmt in ["text", "compact", "json", "sarif", "agent"] {
+        let run1 = Command::new(crate::vlie_bin())
+            .args(["check", "--format", fmt, tmp.path().to_str().unwrap()])
+            .env("VLIE_STORE", "0")
+            .output()
+            .expect("failed to run vlie binary");
+        let run2 = Command::new(crate::vlie_bin())
+            .args(["check", "--format", fmt, tmp.path().to_str().unwrap()])
+            .env("VLIE_STORE", "0")
+            .output()
+            .expect("failed to run vlie binary");
+
+        assert_eq!(run1.status.code(), Some(1), "format {fmt}");
+        assert_eq!(run2.status.code(), Some(1), "format {fmt}");
+        assert!(
+            !run1.stdout.is_empty(),
+            "format {fmt} must emit diagnostics"
+        );
+        assert_eq!(
+            run1.stdout, run2.stdout,
+            "format {fmt} must be byte-identical across runs"
+        );
+    }
+}
+
+fn project_with_missing_archive() -> (tempfile::TempDir, std::path::PathBuf) {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    let src = root.join("src/main/java");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("Bad.java"), "class Bad {").unwrap();
+    let missing = root.join("libs/missing-1.0.jar");
+    let model = serde_json::json!({
+        "version": 2,
+        "modules": [{
+            "id": ":app",
+            "path": ".",
+            "source_roots": [{
+                "path": src.to_string_lossy(),
+                "kind": "source",
+                "language": "java",
+                "generated": false
+            }],
+            "dependencies": [{
+                "id": "g:missing:1.0",
+                "group": "g",
+                "artifact": "missing",
+                "version": "1.0",
+                "path": missing.to_string_lossy(),
+                "scope": "compile"
+            }]
+        }]
+    });
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+    (tmp, missing)
+}
+
+/// REQ-8661: `vlie bench workspace` and `vlie check` (even when `.vlie.toml`
+/// fails to parse) both report missing dependency archives on stderr.
+#[test]
+fn missing_archive_is_reported_by_bench_workspace_and_on_config_failure() {
+    let (tmp, missing) = project_with_missing_archive();
+    let expected = format!("warning: JAR not found: {}", missing.display());
+
+    let bench_out = Command::new(crate::vlie_bin())
+        .args([
+            "bench",
+            "workspace",
+            tmp.path().to_str().unwrap(),
+            "--runs",
+            "1",
+            "--sample",
+            "1",
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run vlie bench workspace");
+    let bench_stderr = String::from_utf8_lossy(&bench_out.stderr);
+    assert!(
+        bench_out.status.success(),
+        "bench workspace failed: {bench_stderr}"
+    );
+    assert!(bench_stderr.contains(&expected), "{bench_stderr}");
+
+    // Now break `.vlie.toml` and confirm neither `check` nor `check --watch`
+    // drops the already-discovered missing-archive warning before exiting 2.
+    std::fs::write(tmp.path().join(".vlie.toml"), "invalid toml [[[").unwrap();
+
+    for args in [
+        &["check", tmp.path().to_str().unwrap()][..],
+        &["check", "--watch", tmp.path().to_str().unwrap()][..],
+    ] {
+        let out = Command::new(crate::vlie_bin())
+            .args(args)
+            .env("VLIE_STORE", "0")
+            .output()
+            .expect("failed to run vlie binary");
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains(&expected),
+            "{args:?} dropped warning: {stderr}"
+        );
+        assert!(stderr.contains("Error:"), "{args:?}: {stderr}");
+    }
+}
+
+/// REQ-3227, SPC-0750: `vlie check --watch` exits 2 (never Rust's panic code
+/// 101) when writing to stdout or stderr fails, such as `/dev/full`.
+#[cfg(target_os = "linux")]
+#[test]
+fn check_watch_exits_2_when_stdout_or_stderr_write_fails() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
+
+    let open_dev_full = || {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .expect("/dev/full must open for writing on Linux")
+    };
+
+    let stdout_status = Command::new(crate::vlie_bin())
+        .args(["check", "--watch", tmp.path().to_str().unwrap()])
+        .stdout(std::process::Stdio::from(open_dev_full()))
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("failed to run vlie check --watch with /dev/full stdout");
+    assert_eq!(
+        stdout_status.code(),
+        Some(2),
+        "stdout -> /dev/full must exit 2, got {stdout_status}"
+    );
+
+    let stderr_status = Command::new(crate::vlie_bin())
+        .args(["check", "--watch", tmp.path().to_str().unwrap()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::from(open_dev_full()))
+        .status()
+        .expect("failed to run vlie check --watch with /dev/full stderr");
+    assert_eq!(
+        stderr_status.code(),
+        Some(2),
+        "stderr -> /dev/full must exit 2, got {stderr_status}"
+    );
+}
+
+#[test]
+fn stored_and_uncached_checks_agree_across_an_edit() {
+    let root = tempfile::tempdir().unwrap();
+    let a = root.path().join("A.java");
+    std::fs::write(&a, "class A {").unwrap();
+    std::fs::write(root.path().join("B.java"), "class B {}").unwrap();
+    let check = |enabled: bool| {
+        let out = Command::new(crate::vlie_bin())
+            .arg("check")
+            .arg(root.path())
+            .args(["--format", "json"])
+            .env("VLIE_STORE", if enabled { "1" } else { "0" })
+            .output()
+            .unwrap();
+        assert!(
+            matches!(out.status.code(), Some(0 | 1)),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (out.status.code(), out.stdout)
+    };
+    let cold = check(false);
+    assert_eq!(cold.0, Some(1));
+    assert!(!cold.1.is_empty());
+    assert_eq!(check(true), cold);
+    assert!(
+        root.path()
+            .join(".vlie/cache/index/format-1/data.mdb")
+            .exists()
+    );
+    assert_eq!(check(true), cold);
+    std::fs::write(&a, "class A extends B {}").unwrap();
+    let edited = check(false);
+    assert_eq!(edited.0, Some(0));
+    assert_eq!(check(true), edited);
+    assert_eq!(check(true), edited);
+}
+
+/// REQ-8265, REQ-8266: `vlie check --watch --format json` runs the full
+/// check on the initial pass, type and flow diagnostics included,
+/// re-analyzes cross-file dependents when a referenced declaration changes
+/// on disk, and exits 0 cleanly on Ctrl+C: `SIGINT` on Unix, the console's
+/// Ctrl+Break on Windows.
+#[test]
+fn check_watch_reports_full_and_dependent_diagnostics_and_exits_on_interrupt() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    struct KillOnDrop(Option<std::process::Child>);
+    impl Drop for KillOnDrop {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let dep = tmp.path().join("Dep.java");
+    let use_file = tmp.path().join("Use.java");
+    std::fs::write(&dep, "class Dep {\n  static int value() { return 1; }\n}\n").unwrap();
+    std::fs::write(
+        &use_file,
+        "class Use {\n  boolean initErr = 1;\n  int fromDep = Dep.value();\n  int flow() { int u; return u; }\n}\n",
+    )
+    .unwrap();
+
+    let mut command = Command::new(crate::vlie_bin());
+    // A process group of its own, so the console's Ctrl+Break reaches the
+    // watch alone.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(
+        &mut command,
+        windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP,
+    );
+    let mut child = command
+        .args([
+            "check",
+            "--watch",
+            "--format",
+            "json",
+            tmp.path().to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to spawn vlie check --watch");
+
+    let stdout = child.stdout.take().expect("piped stdout");
+    let stderr = child.stderr.take().expect("piped stderr");
+    let mut guard = KillOnDrop(Some(child));
+
+    let (ready_tx, ready_rx) = mpsc::sync_channel::<()>(1);
+    let stderr_thread = std::thread::spawn(move || {
+        let mut signalled = false;
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            if !signalled && line.contains("Watching for changes") {
+                let _ = ready_tx.try_send(());
+                signalled = true;
+            }
+        }
+    });
+
+    let (diag_tx, diag_rx) = mpsc::channel::<serde_json::Value>();
+    let stdout_thread = std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if line.trim().is_empty() {
+                continue;
+            }
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) {
+                let _ = diag_tx.send(value);
+            }
+        }
+    });
+
+    ready_rx
+        .recv_timeout(Duration::from_secs(30))
+        .expect("vlie check --watch did not announce readiness on stderr");
+
+    // 1. The initial pass emits the full check, not just syntax: the type
+    //    mismatch on line 1 and the flow error on line 3.
+    let mut initial = Vec::new();
+    while initial.len() < 2 {
+        let diag = diag_rx
+            .recv_timeout(Duration::from_secs(15))
+            .expect("expected the initial type and flow diagnostics on stdout");
+        initial.push(diag);
+    }
+    let found: Vec<(String, String, String, u64)> = initial
+        .iter()
+        .map(|d| {
+            (
+                d["file"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned(),
+                d["code"].as_str().unwrap_or_default().to_owned(),
+                d["severity"].as_str().unwrap_or_default().to_owned(),
+                d["range"]["start"]["line"].as_u64().unwrap_or(u64::MAX),
+            )
+        })
+        .collect();
+    let expect = |code: &str, line: u64| {
+        (
+            "Use.java".to_owned(),
+            code.to_owned(),
+            "error".to_owned(),
+            line,
+        )
+    };
+    assert!(
+        found.contains(&expect("J08001", 1)),
+        "expected J08001 TypeMismatch: {found:?}"
+    );
+    assert!(
+        found.contains(&expect("J21001", 3)),
+        "expected J21001 VariableMightNotBeInitialized: {found:?}"
+    );
+
+    // 2. Change Dep.value()'s return type on disk so Use.java line 2 breaks.
+    std::fs::write(
+        &dep,
+        "class Dep {\n  static boolean value() { return true; }\n}\n",
+    )
+    .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut saw_dependent_error = false;
+    while Instant::now() < deadline {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match diag_rx.recv_timeout(remaining) {
+            Ok(diag) => {
+                if diag["file"]
+                    .as_str()
+                    .is_some_and(|f| f.ends_with("Use.java"))
+                    && diag["range"]["start"]["line"] == 2
+                    && diag["code"] == "J08001"
+                    && diag["severity"] == "error"
+                {
+                    saw_dependent_error = true;
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    assert!(
+        saw_dependent_error,
+        "editing Dep.java must re-analyze dependent Use.java and report a diagnostic on line 2"
+    );
+
+    // 3. Clean termination on Ctrl+C.
+    let mut child = guard.0.take().expect("child still running");
+    interrupt(&child);
+    let exit_deadline = Instant::now() + Duration::from_secs(10);
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("try_wait failed") {
+            break status;
+        }
+        if Instant::now() >= exit_deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("vlie check --watch did not exit within 10s of Ctrl+C");
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    assert_eq!(
+        status.code(),
+        Some(0),
+        "vlie check --watch must exit 0 on Ctrl+C, got {status:?}"
+    );
+
+    let _ = stdout_thread.join();
+    let _ = stderr_thread.join();
+}
+
+/// Send `child` the platform's Ctrl+C: `SIGINT` on Unix.
+#[cfg(unix)]
+fn interrupt(child: &std::process::Child) {
+    let pid = libc::pid_t::try_from(child.id()).expect("child pid fits in pid_t");
+    // SAFETY: `pid` is the positive process ID of the live child, and
+    // `libc::SIGINT` is a valid signal number.
+    let rc = unsafe { libc::kill(pid, libc::SIGINT) };
+    assert_eq!(rc, 0, "sending SIGINT to watch process failed");
+}
+
+/// Send `child` the platform's Ctrl+C: the console's Ctrl+Break to the
+/// process group the child leads, as Ctrl+C is off in a new group.
+#[cfg(windows)]
+fn interrupt(child: &std::process::Child) {
+    use windows_sys::Win32::System::Console::{CTRL_BREAK_EVENT, GenerateConsoleCtrlEvent};
+    // SAFETY: the child was spawned with `CREATE_NEW_PROCESS_GROUP`, so its
+    // id names a process group of the console this test shares.
+    let sent = unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child.id()) };
+    assert_ne!(sent, 0, "sending Ctrl+Break to the watch process failed");
+}

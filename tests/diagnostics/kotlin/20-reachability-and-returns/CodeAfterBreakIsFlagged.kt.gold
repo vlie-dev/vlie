@@ -1,0 +1,12 @@
+## Source
+fun f() {
+    while (true) {
+        break
+        val x = 1
+             // ^ K20003
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  4:17..4:18    "1"

@@ -1,0 +1,19 @@
+## Source
+//! tests: J11001 enum-constant-arguments
+//! verdict: javac 25.0.5 reject h=d1ed10fee7397015 compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.constructor)@4:5 compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.constructor)@6:9
+enum Level {
+    LOW,
+//  ^ J11001 enum-constant-arguments
+    HIGH(1, 2),
+//      ^ J11001 enum-constant-arguments
+    TOP(3) {
+    };
+
+    Level(int rank) {
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J11001    InvalidArgumentCount                 Method 'Level' expects 1 argument but 0 were provided. Add or remove arguments to match a valid overload.  4:5..4:8      "LOW"
+J11001    InvalidArgumentCount                 Method 'Level' expects 1 argument but 2 were provided. Add or remove arguments to match a valid overload.  6:9..6:15     "(1, 2)"

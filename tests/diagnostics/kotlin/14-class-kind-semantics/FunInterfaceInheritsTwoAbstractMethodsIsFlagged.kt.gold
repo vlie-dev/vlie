@@ -1,0 +1,15 @@
+## Source
+interface A {
+    fun a()
+}
+
+interface B {
+    fun b()
+}
+
+fun interface TooMany : A, B
+           // ^^^^^^^ K14007
+
+## Diagnostics
+  (count: 1)
+K14007    KFunInterfaceInvalidMembers          A 'fun interface' must have exactly one abstract method. Adjust the members, or drop 'fun'.  9:15..9:22    "TooMany"

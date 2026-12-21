@@ -1,0 +1,13 @@
+## Source
+//! tests: J04002 qualified-service-of-package-not-exported
+//! verdict: javac 25.0.5 reject h=84f9221eb266760f compiler.err.package.not.visible(compiler.misc.not.def.access.not.exported,-)@6:17
+// ===== file: m/module-info.java =====
+// Module `m` reads `java.base`, which doesn't export `sun.nio.ch` to it.
+module m {
+    uses sun.nio.ch.DirectBuffer;
+    //~^ J04002 qualified-service-of-package-not-exported
+}
+
+## Diagnostics
+  (count: 1)
+J04002    TypeNotVisibleAcrossModule           Type 'DirectBuffer' is not visible: module 'java.base' does not export package 'sun.nio.ch' to module 'm'. Add an 'exports sun.nio.ch' directive (optionally 'to m') in 'java.base'.  6:10..6:33    "sun.nio.ch.DirectBuffer"

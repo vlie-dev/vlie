@@ -1,0 +1,45 @@
+## Source
+//! tests: J30002 use-of-deprecated-member-or-type
+//! xlint: deprecation
+//! verdict: javac 25.0.5 accept h=d358b07872d28e7c compiler.warn.has.been.deprecated@26:5 compiler.warn.has.been.deprecated@30:9 compiler.warn.has.been.deprecated@32:15 compiler.warn.has.been.deprecated@34:27
+// ===== file: p/Legacy.java =====
+package p;
+
+public class Legacy {
+    @Deprecated
+    public Legacy() {}
+
+    @Deprecated
+    public void dep() {}
+
+    @Deprecated
+    public int field;
+}
+// ===== file: p/Old.java =====
+package p;
+
+@Deprecated
+public class Old {}
+// ===== file: p/Use.java =====
+package p;
+
+class Use {
+    Old held;
+    //~^ J30002 use-of-deprecated-member-or-type
+
+    void run(Legacy legacy) {
+        new Legacy();
+        //~^ J30002 use-of-deprecated-member-or-type
+        legacy.dep();
+        //~^ J30002 use-of-deprecated-member-or-type
+        int value = legacy.field;
+        //~^ J30002 use-of-deprecated-member-or-type
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J30002    DeprecatedApiUse                     'p.Old' in 'p' is deprecated. Move to its replacement.  26:5..26:8    "Old"
+J30002    DeprecatedApiUse                     'p.Legacy()' in 'p.Legacy' is deprecated. Move to its replacement.  30:9..30:21   "new Legacy()"
+J30002    DeprecatedApiUse                     'dep()' in 'p.Legacy' is deprecated. Move to its replacement.  32:15..32:19  ".dep"
+J30002    DeprecatedApiUse                     'field' in 'p.Legacy' is deprecated. Move to its replacement.  34:27..34:33  ".field"

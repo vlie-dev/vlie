@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f3c7f2898485b024 compiler.err.restricted.type.not.allowed.array@2:26
+class Foo { void baz() { var arr[][] = new int[2][2]; } }
+                      // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ J02003 multi-dimension-brackets-after-name
+
+## Diagnostics
+  (count: 1)
+J02003    JVarWithArrayNotation                'var' cannot be combined with array brackets. Use an explicit array type such as 'int[]', or let 'var' infer the type from the right-hand side.  2:26..2:54    "var arr[][] = new int[2][2];"

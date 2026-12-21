@@ -1,0 +1,11 @@
+## Source
+fun collect(items: List<Gadget>, out: Map<String, Sprocket>) {
+                     // ^^^^^^ K06001
+                                               // ^^^^^^^^ K06001
+    val size: Int = 0
+}
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Gadget' in type position. Import the type, add the dependency, or correct the name.  1:25..1:31    "Gadget"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Sprocket' in type position. Import the type, add the dependency, or correct the name.  1:51..1:59    "Sprocket"

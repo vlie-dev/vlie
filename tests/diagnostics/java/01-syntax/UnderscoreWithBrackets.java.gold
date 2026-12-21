@@ -1,0 +1,13 @@
+## Source
+//! tests: J01106 unnamed-local-with-brackets
+//! verdict: javac 25.0.5 reject h=60373366f64795c9 compiler.err.use.of.underscore.not.allowed.with.brackets@5:15
+class Grids {
+    void build() {
+        int[] _[] = new int[][] {new int[] {1}};
+//            ^ J01106 unnamed-local-with-brackets
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J01106    JUnderscoreWithBrackets              An unnamed variable '_' can't have brackets after it. Write them after its type, as 'int[] _'.  5:15..5:16    "_"

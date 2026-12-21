@@ -1,0 +1,6 @@
+## Source
+val c = '\u0041F' //~ K00026 extra-digit-in-character-literal
+
+## Diagnostics
+  (count: 1)
+K00026    KLexerInvalidUnicodeOverflow         extra hexadecimal digits after Unicode escape in character literal  1:9..1:18     "'\u0041F'"

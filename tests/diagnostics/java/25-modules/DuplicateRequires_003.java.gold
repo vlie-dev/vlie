@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=d52807280590f176 compiler.err.module.decl.sb.in.module-info.java@2:1 compiler.err.duplicate.requires@2:59
+module x { requires transitive java.logging; requires java.logging; }
+                                          // ^^^^^^^^^^^^^^^^^^^^^^ J25003 different-modifiers
+//~^^ J25033 module-declaration-in-another-file
+
+## Diagnostics
+  (count: 2)
+J25033    ModuleDeclarationOutsideModuleInfo   A module declaration belongs in a file named 'module-info.java'. Move it there.  2:1..2:7      "module"
+J25003    DuplicateRequires                    Module 'java.logging' is required more than once. Remove the duplicate 'requires'.  2:46..2:68    "requires java.logging;"

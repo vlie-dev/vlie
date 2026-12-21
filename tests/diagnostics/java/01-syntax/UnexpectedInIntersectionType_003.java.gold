@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e753d94e389655f7 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@2:42 compiler.err.illegal.start.of.expr@2:48 compiler.err.expected@2:49 compiler.err.not.stmt@2:50
+class C { void m(Object o) { Object x = (A & ++) o; } }
+                                          // ^^ J01063 operator-after-ampersand
+//~^^ J06007
+
+## Diagnostics
+  (count: 2)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'A'. Import it, add the dependency, or correct the name.  2:41..2:51    "(A & ++) o"
+J01063    JUnexpectedInIntersectionType        This token cannot appear in an intersection type. Separate type bounds with '&'.  2:46..2:48    "++"
+          reported  2:49

@@ -1,0 +1,10 @@
+## Source
+//! tests: J01019 missing-name-before-brace
+//! at: J01019@4:24 J01022@4:25
+//! verdict: javac 25.0.5 reject h=7768fa07e4954fb7 compiler.err.expected@4:24 compiler.err.expected@4:25
+class Foo { public void }
+
+## Diagnostics
+  (count: 2)
+J01019    JExpectedMemberName                  A member name is required here after '.'. Provide a valid field or method name.  4:24..4:24    ""
+J01022    JExpectedLParen                      An opening parenthesis '(' is required here. Add '('.  4:25..4:26    "}"

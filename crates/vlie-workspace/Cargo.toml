@@ -1,0 +1,29 @@
+[package]
+name = "vlie-workspace"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Bridges vlie-project and vlie-vfs into the Salsa workspace"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-common = { path = "../vlie-common" }
+vlie-project = { path = "../vlie-project" }
+vlie-salsa = { path = "../vlie-salsa" }
+vlie-starlark = { path = "../vlie-starlark" }
+vlie-stubs = { path = "../vlie-stubs" }
+vlie-vfs = { path = "../vlie-vfs" }
+rustc-hash = { workspace = true }
+salsa = "0.28"
+smol_str = { workspace = true }
+tracing = { workspace = true }
+walkdir = "2"
+
+[dev-dependencies]
+vlie-store = { path = "../vlie-store" }
+tempfile = "3"
+zip = { workspace = true }

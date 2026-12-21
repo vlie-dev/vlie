@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=bf647bb2ebadcd62 compiler.err.label.already.in.use@2:43
+class Foo { void foo() { outer: for(;;) { outer: for(;;) {} } } }
+//                                        ^ J05004 nested-same-label
+
+## Diagnostics
+  (count: 1)
+J05004    JDuplicateLabel                      This label name is already used by an enclosing statement. Rename one of the labels.  2:43..2:60    "outer: for(;;) {}"

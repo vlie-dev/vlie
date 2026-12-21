@@ -1,0 +1,16 @@
+## Source
+//! tests: J24014 super-call-in-patched-java-base-object
+//! verdict: javac 25.0.5 reject h=4f5d7d3d56df7a29 compiler.err.no.superclass@8:9
+// ===== file: patchmodule/java.base/java/lang/Object.java =====
+package java.lang;
+
+class Object {
+    public Object() {
+        super();
+        //~^ J24014 super-call-in-patched-java-base-object
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J24014    SuperCallInObject                    'java.lang.Object' has no superclass, so its constructor can't call 'super(...)'. Remove the call.  8:9..8:14     "super"

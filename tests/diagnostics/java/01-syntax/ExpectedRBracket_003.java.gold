@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7c449e58c0e655fb compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@2:21 compiler.err.expected@2:26
+class Foo { int x = arr[0; }
+                      // ^ J01003 array-index
+//~^^ J06004
+
+## Diagnostics
+  (count: 2)
+J06004    UnresolvedName                       Cannot find symbol 'arr'. Check the spelling, import the type, or declare the variable.  2:21..2:24    "arr"
+J01003    JExpectedRBracket                    A closing bracket ']' is required to close the array dimension. Add ']' after the index expression.  2:26..2:26    ""

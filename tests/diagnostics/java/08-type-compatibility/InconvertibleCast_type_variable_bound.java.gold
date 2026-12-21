@@ -1,0 +1,21 @@
+## Source
+//! verdict: javac 25.0.5 reject h=6a2920547a771b69 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:39 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:25
+import java.util.List;
+
+class Casts {
+    <T extends List<T>> T self() {
+        return null;
+    }
+
+    <N extends Number> Object run(N number) {
+        Object a = (List<String>) self();
+        //~^ J08007 type-variable-bound
+        return (String) number;
+        //~^ J08007 type-variable-bound
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08007    InconvertibleCast                    Inconvertible types: 'List<capture of ? extends List<?>>' cannot be cast to 'List<String>'. Cast to a related type, or convert the value.  10:20..10:41  "(List<String>) self()"
+J08007    InconvertibleCast                    Inconvertible types: 'N' cannot be cast to 'String'. Cast to a related type, or convert the value.  12:16..12:31  "(String) number"

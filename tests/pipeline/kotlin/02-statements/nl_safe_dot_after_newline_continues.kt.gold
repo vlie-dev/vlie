@@ -1,0 +1,174 @@
+## Source
+fun f() {
+    fun f(x: String?): Int =
+    x
+    ?.length
+    ?: 0
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+QUESTION                     1  "?"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+WHITESPACE                   1  " "
+EQ                           1  "="
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        1  "x"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+SAFE_DOT                     2  "?."
+IDENT                        6  "length"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+ELVIS                        2  "?:"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "f"
+        KT_PARAM_LIST
+          L_PAREN "("
+          KT_PARAM
+            KT_NAME
+              IDENT "x"
+            COLON ":"
+            KT_NULLABLE_TYPE
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "String"
+              QUESTION "?"
+          R_PAREN ")"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+        WHITESPACE " "
+        EQ "="
+        KT_ELVIS_EXPR
+          KT_SAFE_ACCESS_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "    "
+                IDENT "x"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            SAFE_DOT "?."
+            KT_NAME_REF
+              IDENT "length"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          ELVIS "?:"
+          KT_LITERAL_EXPR
+            WHITESPACE " "
+            INT_LITERAL "0"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 20..30, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "f" @Some(CstPtr { range: 9..66, kind: KT_FUN_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 20..30, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 9..66, kind: KT_FUN_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(5)), mut: false) @Some(CstPtr { range: 9..66, kind: KT_FUN_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 38..44, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::FieldAccess(Idx::<Expr<'_>>(0), "length") @None
+    Idx::<Expr<'_>>(2) = Expr::SafeCall(Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 38..57, kind: KT_SAFE_ACCESS_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 64..66, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Elvis(Idx::<Expr<'_>>(2), Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 38..66, kind: KT_ELVIS_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Nullable })], return_type: None, body: Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 9..66, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..68, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(6))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## Inference: f
+  38..44      ""                    Path                String?
+  <no range>  <?>                   FieldAccess         Int
+  38..57      ""                    SafeCall            Int?
+  64..66      " 0"                  Literal             Int
+  38..66      ""                    Elvis               Int
+  9..66       ""                    Lambda              (String?) -> Int
+  7..68       " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

@@ -1,0 +1,138 @@
+## Source
+object A {
+    const val a: String = "hello"
+}
+
+object O {
+    const val x = 1
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_OBJECT_KW                 6  "object"
+WHITESPACE                   1  " "
+IDENT                        1  "A"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        5  "const"
+WHITESPACE                   1  " "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         5  "hello"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_OBJECT_KW                 6  "object"
+WHITESPACE                   1  " "
+IDENT                        1  "O"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        5  "const"
+WHITESPACE                   1  " "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_OBJECT_DECL
+    KT_OBJECT_KW "object"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "A"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        KT_MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "const"
+        WHITESPACE " "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "a"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+        WHITESPACE " "
+        EQ "="
+        KT_STRING_TEMPLATE_EXPR
+          WHITESPACE " "
+          STRING_TEMPLATE_START "\""
+          STRING_TEMPLATE_PART "hello"
+          STRING_TEMPLATE_END "\""
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_OBJECT_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_OBJECT_KW "object"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "O"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        KT_MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "const"
+        WHITESPACE " "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "x"
+        WHITESPACE " "
+        EQ "="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "1"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

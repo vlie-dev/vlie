@@ -1,0 +1,90 @@
+## Source
+//! preview: true
+//! verdict: javac 25.0.5 reject h=4e4c020a96bf9f79 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@7:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@17:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@27:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@32:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@37:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@42:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@47:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@53:18 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@58:18 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@63:18 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@70:33
+class PrimitiveCastability {
+    record Box(String s) {}
+
+    boolean strToInt(String s) {
+        return s instanceof int;
+//~^ J08007 primitive-pattern-inconvertible
+    }
+
+    boolean intToStr(int i) {
+        return i instanceof String;
+//~^ J08007 primitive-pattern-inconvertible
+    }
+
+    boolean intToBool(int i) {
+        return i instanceof boolean;
+//~^ J08007 primitive-pattern-inconvertible
+    }
+
+    boolean integerToByte(Integer wi) {
+        return wi instanceof byte;
+//~^ J08007 primitive-pattern-inconvertible
+    }
+
+    boolean nullToInt() {
+        return null instanceof int;
+//~^ J08007 primitive-pattern-inconvertible
+    }
+
+    boolean arrayToInt(int[] a) {
+        return a instanceof int;
+//~^ J08007 primitive-pattern-inconvertible
+    }
+
+    boolean intToArray(int i) {
+        return i instanceof int[];
+//~^ J08007 primitive-pattern-inconvertible
+    }
+
+    <X extends Number> boolean intToTypeVar(int i) {
+        return i instanceof X;
+//~^ J08007 primitive-pattern-inconvertible
+    }
+
+    <X extends String> boolean stringTypeVarToInt(X x) {
+        return x instanceof int;
+//~^ J08007 primitive-pattern-inconvertible
+    }
+
+    void switchPatterns(String s, int i, Integer wi) {
+        switch (s) {
+            case int v -> {}
+//~^ J08007 primitive-pattern-inconvertible
+            default -> {}
+        }
+        switch (i) {
+            case String v -> {}
+//~^ J08007 primitive-pattern-inconvertible
+            default -> {}
+        }
+        switch (wi) {
+            case byte v -> {}
+//~^ J08007 primitive-pattern-inconvertible
+            default -> {}
+        }
+    }
+
+    boolean recordComponent(Object o) {
+        return o instanceof Box(int v);
+//~^ J08007 primitive-pattern-inconvertible
+    }
+}
+
+## Diagnostics
+  (count: 13)
+J08007    InconvertibleCast                    Inconvertible types: 'String' cannot be cast to 'int'. Cast to a related type, or convert the value.  7:16..7:32    "s instanceof int"
+J08007    InconvertibleCast                    Inconvertible types: 'int' cannot be cast to 'String'. Cast to a related type, or convert the value.  12:16..12:35  "i instanceof String"
+J08007    InconvertibleCast                    Inconvertible types: 'int' cannot be cast to 'boolean'. Cast to a related type, or convert the value.  17:16..17:36  "i instanceof boolean"
+J08007    InconvertibleCast                    Inconvertible types: 'Integer' cannot be cast to 'byte'. Cast to a related type, or convert the value.  22:16..22:34  "wi instanceof byte"
+J08007    InconvertibleCast                    Inconvertible types: '<never>' cannot be cast to 'int'. Cast to a related type, or convert the value.  27:16..27:35  "null instanceof int"
+J08007    InconvertibleCast                    Inconvertible types: 'int[]' cannot be cast to 'int'. Cast to a related type, or convert the value.  32:16..32:32  "a instanceof int"
+J08007    InconvertibleCast                    Inconvertible types: 'int' cannot be cast to 'int[]'. Cast to a related type, or convert the value.  37:16..37:34  "i instanceof int[]"
+J08007    InconvertibleCast                    Inconvertible types: 'int' cannot be cast to 'X'. Cast to a related type, or convert the value.  42:16..42:30  "i instanceof X"
+J08007    InconvertibleCast                    Inconvertible types: 'X' cannot be cast to 'int'. Cast to a related type, or convert the value.  47:16..47:32  "x instanceof int"
+J08007    InconvertibleCast                    Inconvertible types: 'String' cannot be cast to 'int'. Cast to a related type, or convert the value.  53:18..53:23  "int v"
+J08007    InconvertibleCast                    Inconvertible types: 'int' cannot be cast to 'String'. Cast to a related type, or convert the value.  58:18..58:26  "String v"
+J08007    InconvertibleCast                    Inconvertible types: 'Integer' cannot be cast to 'byte'. Cast to a related type, or convert the value.  63:18..63:24  "byte v"
+J08007    InconvertibleCast                    Inconvertible types: 'String' cannot be cast to 'int'. Cast to a related type, or convert the value.  70:33..70:38  "int v"

@@ -1,0 +1,15 @@
+## Source
+abstract class C {
+    abstract val x: String?
+    fun f(): Int {
+        if (x != null) {
+            return x.length
+                // ^ K17004
+        }
+        return 0
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K17004    KOpenPropertySmartcastImpossible     Smart cast to 'String' is impossible because 'x' is an open property that a subclass could override. Copy it to a local 'val' first, then use that.  5:20..5:21    "x"

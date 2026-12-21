@@ -1,0 +1,13 @@
+## Source
+interface Named {
+    fun name(): String
+}
+
+open class Base
+
+class Wrapper(b: Base) : Base by b
+                      // ^^^^ K16001
+
+## Diagnostics
+  (count: 1)
+K16001    KDelegationNotToInterface            Only an interface can be delegated to with 'by'. 'Base' is a class — delegate to an interface it implements, or drop the 'by' clause.  7:26..7:30    "Base"

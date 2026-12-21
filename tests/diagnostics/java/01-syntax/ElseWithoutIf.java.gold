@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=4332cdb0d0d75004 compiler.err.else.without.if@2:24
+class Foo { void f() { else { } } }
+                    // ^^^^ J01071 else-starts-block
+
+## Diagnostics
+  (count: 1)
+J01071    JElseWithoutIf                       An 'else' clause must follow an 'if' statement. Add a matching 'if' or remove the 'else'.  2:24..2:28    "else"

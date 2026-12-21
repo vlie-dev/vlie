@@ -1,0 +1,32 @@
+## Source
+`fun name`
+
+## Diagnostics
+  (count: 1)
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:1..1:11     "`fun name`"
+
+## Lexer
+IDENT                       10  "`fun name`"
+
+## CST
+KT_SOURCE_FILE
+  ERROR
+    IDENT "`fun name`"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

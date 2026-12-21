@@ -1,0 +1,264 @@
+## Source
+fun classify(x: Int, y: Int): String {
+    return when {
+        x > y -> "bigger"
+        x < y -> "smaller"
+        else -> "equal"
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        8  "classify"
+L_PAREN                      1  "("
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+KT_WHEN_KW                   4  "when"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         6  "bigger"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+LT                           1  "<"
+WHITESPACE                   1  " "
+IDENT                        1  "y"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         7  "smaller"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+KT_ELSE_KW                   4  "else"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         5  "equal"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "classify"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "x"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "y"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "String"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_WHEN_EXPR
+          WHITESPACE " "
+          KT_WHEN_KW "when"
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_WHEN_ENTRY
+            KT_WHEN_CONDITION
+              KT_BINARY_EXPR
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    IDENT "x"
+                WHITESPACE " "
+                GT ">"
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "y"
+            WHITESPACE " "
+            ARROW "->"
+            KT_STRING_TEMPLATE_EXPR
+              WHITESPACE " "
+              STRING_TEMPLATE_START "\""
+              STRING_TEMPLATE_PART "bigger"
+              STRING_TEMPLATE_END "\""
+          KT_WHEN_ENTRY
+            KT_WHEN_CONDITION
+              KT_BINARY_EXPR
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    IDENT "x"
+                WHITESPACE " "
+                LT "<"
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "y"
+            WHITESPACE " "
+            ARROW "->"
+            KT_STRING_TEMPLATE_EXPR
+              WHITESPACE " "
+              STRING_TEMPLATE_START "\""
+              STRING_TEMPLATE_PART "smaller"
+              STRING_TEMPLATE_END "\""
+          KT_WHEN_ENTRY
+            NEWLINE "\n"
+            WHITESPACE "        "
+            KT_ELSE_KW "else"
+            WHITESPACE " "
+            ARROW "->"
+            KT_STRING_TEMPLATE_EXPR
+              WHITESPACE " "
+              STRING_TEMPLATE_START "\""
+              STRING_TEMPLATE_PART "equal"
+              STRING_TEMPLATE_END "\""
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (classify)
+Body {
+  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 13..19, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "y" @Some(CstPtr { range: 20..27, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 13..19, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 20..27, kind: KT_PARAM })
+    Idx::<Pat<'_>>(2) = Pat::Literal(Idx::<Expr<'_>>(3)) @None
+    Idx::<Pat<'_>>(3) = Pat::Literal(Idx::<Expr<'_>>(8)) @None
+    Idx::<Pat<'_>>(4) = Pat::Wild @None
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Bool(true) }) @None
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 56..66, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["y"] }) @Some(CstPtr { range: 68..70, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::BinaryOp(Idx::<Expr<'_>>(1), Gt, Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 56..70, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: String("bigger") }) @None
+    Idx::<Expr<'_>>(5) = Expr::StringConcat([Idx::<Expr<'_>>(4)]) @Some(CstPtr { range: 73..82, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 82..92, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Path(Path { segments: ["y"] }) @Some(CstPtr { range: 94..96, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::BinaryOp(Idx::<Expr<'_>>(6), Lt, Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 82..96, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Literal(Literal { kind: String("smaller") }) @None
+    Idx::<Expr<'_>>(10) = Expr::StringConcat([Idx::<Expr<'_>>(9)]) @Some(CstPtr { range: 99..109, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Literal(Literal { kind: String("equal") }) @None
+    Idx::<Expr<'_>>(12) = Expr::StringConcat([Idx::<Expr<'_>>(11)]) @Some(CstPtr { range: 125..133, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(13) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(5), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(10), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(4), guard: None, body: Idx::<Expr<'_>>(12), falls_through: false }]) @Some(CstPtr { range: 49..139, kind: KT_WHEN_EXPR })
+    Idx::<Expr<'_>>(14) = Expr::Return(value: Idx::<Expr<'_>>(13), target: None) @Some(CstPtr { range: 38..139, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(15) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(14)), ) @Some(CstPtr { range: 36..141, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(15))
+}
+
+## Scopes (classify)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(1) = When (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: classify
+  <no range>  <?>                   Literal             Boolean
+  56..66      ""                    Path                Int
+  68..70      " y"                  Path                Int
+  56..70      ""                    BinaryOp            Boolean
+  <no range>  <?>                   Literal             String
+  73..82      " \"bigger\""         StringConcat        String
+  82..92      ""                    Path                Int
+  94..96      " y"                  Path                Int
+  82..96      ""                    BinaryOp            Boolean
+  <no range>  <?>                   Literal             String
+  99..109     " \"smaller\""        StringConcat        String
+  <no range>  <?>                   Literal             String
+  125..133    " \"equal\""          StringConcat        String
+  49..139     " when {"             Match               String
+  38..139     ""                    Return              Nothing
+  36..141     " {"                  Block               Nothing
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

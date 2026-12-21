@@ -1,0 +1,193 @@
+## Source
+// ===== file: m/com/example/Service.java =====
+package com.example;
+
+public interface Service {}
+// ===== file: m/com/example/ServiceImpl.java =====
+package com.example;
+
+public class ServiceImpl implements Service {}
+// ===== file: m/module-info.java =====
+module m { provides com.example.Service with com.example.ServiceImpl; }
+
+## Diagnostics
+  (count: 1)
+J25019    ProvidedServiceNotExportedOrUsed     Service 'com.example.Service' is provided but its package is neither exported nor is the service used. Export its package, or add 'uses com.example.Service;'.  10:12..10:70  "provides com.example.Service with com.example.ServiceImpl;"
+
+## Lexer [m/com/example/Service.java]
+PACKAGE_KW                   7  "package"
+WHITESPACE                   1  " "
+IDENT                        3  "com"
+DOT                          1  "."
+IDENT                        7  "example"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+PUBLIC_KW                    6  "public"
+WHITESPACE                   1  " "
+INTERFACE_KW                 9  "interface"
+WHITESPACE                   1  " "
+IDENT                        7  "Service"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST [m/com/example/Service.java]
+SOURCE_FILE
+  PACKAGE_DECL
+    PACKAGE_KW "package"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    SEMICOLON ";"
+  INTERFACE_DECL
+    MODIFIER_LIST
+      NEWLINE "\n"
+      NEWLINE "\n"
+      PUBLIC_KW "public"
+    WHITESPACE " "
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "Service"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## Lexer [m/com/example/ServiceImpl.java]
+PACKAGE_KW                   7  "package"
+WHITESPACE                   1  " "
+IDENT                        3  "com"
+DOT                          1  "."
+IDENT                        7  "example"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+PUBLIC_KW                    6  "public"
+WHITESPACE                   1  " "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       11  "ServiceImpl"
+WHITESPACE                   1  " "
+IMPLEMENTS_KW               10  "implements"
+WHITESPACE                   1  " "
+IDENT                        7  "Service"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST [m/com/example/ServiceImpl.java]
+SOURCE_FILE
+  PACKAGE_DECL
+    PACKAGE_KW "package"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+      NEWLINE "\n"
+      NEWLINE "\n"
+      PUBLIC_KW "public"
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "ServiceImpl"
+    WHITESPACE " "
+    IMPLEMENTS_KW "implements"
+    IMPLEMENTS_LIST
+      CLASS_TYPE
+        NAME_REF
+          WHITESPACE " "
+          IDENT "Service"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## Lexer [m/module-info.java]
+IDENT                        6  "module"
+WHITESPACE                   1  " "
+IDENT                        1  "m"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+IDENT                        8  "provides"
+WHITESPACE                   1  " "
+IDENT                        3  "com"
+DOT                          1  "."
+IDENT                        7  "example"
+DOT                          1  "."
+IDENT                        7  "Service"
+WHITESPACE                   1  " "
+IDENT                        4  "with"
+WHITESPACE                   1  " "
+IDENT                        3  "com"
+DOT                          1  "."
+IDENT                        7  "example"
+DOT                          1  "."
+IDENT                       11  "ServiceImpl"
+SEMICOLON                    1  ";"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST [m/module-info.java]
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "m"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "provides"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "com"
+        DOT "."
+        NAME_REF
+          IDENT "example"
+        DOT "."
+        NAME_REF
+          IDENT "Service"
+        WHITESPACE " "
+        IDENT "with"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "com"
+        DOT "."
+        NAME_REF
+          IDENT "example"
+        DOT "."
+        NAME_REF
+          IDENT "ServiceImpl"
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

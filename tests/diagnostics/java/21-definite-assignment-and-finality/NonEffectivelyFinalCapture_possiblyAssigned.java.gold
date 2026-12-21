@@ -1,0 +1,25 @@
+## Source
+//! verdict: javac 25.0.5 reject h=158ba9f61b6097b9 compiler.err.cant.ref.non.effectively.final.var(compiler.misc.lambda,-)@10:32 compiler.err.cant.ref.non.effectively.final.var(compiler.misc.lambda,-)@16:53
+class T {
+    boolean c() { return true; }
+    void use(int i) {}
+
+    void assignedAfterBranch() {
+        int u;
+        if (c()) { u = 1; }
+        u = 2;
+        Runnable r = () -> use(u);
+//                             ^ J21007 assigned-where-possibly-assigned
+    }
+
+    void assignedInLoop() {
+        int w;
+        while (c()) { w = 1; Runnable r = () -> use(w); }
+//                                                  ^ J21007 assigned-in-loop
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J21007    NonEffectivelyFinalCapture           Local variable 'u' referenced from a lambda expression must be final or effectively final. Avoid reassigning it, or copy it into a final local.  10:32..10:33  "u"
+J21007    NonEffectivelyFinalCapture           Local variable 'w' referenced from a lambda expression must be final or effectively final. Avoid reassigning it, or copy it into a final local.  16:53..16:54  "w"

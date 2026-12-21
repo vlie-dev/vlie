@@ -1,0 +1,8 @@
+## Source
+//! at: K00009@2:9
+val c = '
+'
+
+## Diagnostics
+  (count: 1)
+K00009    KIllegalLineEndInCharLit             illegal line end in character literal               2:9..3:2      "'\n'"

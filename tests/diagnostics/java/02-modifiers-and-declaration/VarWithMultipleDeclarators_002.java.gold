@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3305c2be5532700e compiler.err.restricted.type.not.allowed.compound@2:22
+class C { void m() { var a = 1, b = 2, c = 3; } }
+                  // ^^^ J02001 three-or-more-declarators
+
+## Diagnostics
+  (count: 1)
+J02001    JVarWithMultipleDeclarators          'var' can declare only one variable. Split this into separate declarations, e.g. 'var x = 1; var y = 2;'.  2:22..2:25    "var"
+          reported  2:38

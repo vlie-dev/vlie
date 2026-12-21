@@ -1,0 +1,27 @@
+## Source
+//! verdict: javac 25.0.5 reject h=29c173578c42b790 compiler.err.duplicate.case.label@9:13 compiler.err.duplicate.case.label@14:13
+// A string label's value is the characters its escapes stand for, so
+// "\101" repeats "A", and "\t" repeats "\011" (JLS 3.10.7).
+class Labels {
+    int code(String s) {
+        switch (s) {
+            case "A":
+                return 1;
+            case "\101":
+//          ^^^^^^^^^^^^ J22004 escaped-string-value
+                return 2;
+            case "\t":
+                return 3;
+            case "\011":
+//          ^^^^^^^^^^^^ J22004 escaped-string-value
+                return 4;
+            default:
+                return 0;
+        }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J22004    DuplicateCaseLabel                   Duplicate case label: an earlier case of this switch already has this value. Remove one of the labels, or give it a different value.  9:13..9:24    "case "\101""
+J22004    DuplicateCaseLabel                   Duplicate case label: an earlier case of this switch already has this value. Remove one of the labels, or give it a different value.  14:13..14:24  "case "\011""

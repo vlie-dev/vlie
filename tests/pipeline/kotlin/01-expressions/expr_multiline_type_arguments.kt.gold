@@ -1,0 +1,535 @@
+## Source
+fun f() {
+    val v = fun g(body: suspend () -> Unit) {}
+
+inline fun f(crossinline body: suspend () -> Unit) =
+    g<
+        Any, Any, Any, Any, Any, Any, Any, Any, Any, Any,
+        Any, Any, Any, Any, Any, Any, Any, Any, Any, Any,
+    >(body)
+
+fun h() = listOf<
+    String
+>(1, 2, 3)
+}
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'g'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  5:5..8:12     "g<\n        Any, Any, Any, Any, Any, Any, Any, Any, Any, Any,\n        Any, Any, Any, Any, Any, Any, Any, Any, Any, Any,\n    >(body)"
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "v"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "g"
+L_PAREN                      1  "("
+IDENT                        4  "body"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        7  "suspend"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        4  "Unit"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+IDENT                        6  "inline"
+WHITESPACE                   1  " "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+IDENT                       11  "crossinline"
+WHITESPACE                   1  " "
+IDENT                        4  "body"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        7  "suspend"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        4  "Unit"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+EQ                           1  "="
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        1  "g"
+LT                           1  "<"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+COMMA                        1  ","
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+GT                           1  ">"
+L_PAREN                      1  "("
+IDENT                        4  "body"
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "h"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        6  "listOf"
+LT                           1  "<"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        6  "String"
+NEWLINE                      1  "\n"
+GT                           1  ">"
+L_PAREN                      1  "("
+INT_LITERAL                  1  "1"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "2"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "3"
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "v"
+        WHITESPACE " "
+        EQ "="
+        KT_FUN_DECL
+          WHITESPACE " "
+          KT_FUN_KW "fun"
+          WHITESPACE " "
+          IDENT "g"
+          KT_PARAM_LIST
+            L_PAREN "("
+            KT_PARAM
+              KT_NAME
+                IDENT "body"
+              COLON ":"
+              KT_FUNCTION_TYPE
+                WHITESPACE " "
+                IDENT "suspend"
+                KT_PARAM_LIST
+                  WHITESPACE " "
+                  L_PAREN "("
+                  R_PAREN ")"
+                WHITESPACE " "
+                ARROW "->"
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Unit"
+            R_PAREN ")"
+          KT_BLOCK
+            WHITESPACE " "
+            L_BRACE "{"
+            R_BRACE "}"
+      KT_FUN_DECL
+        KT_MODIFIER_LIST
+          NEWLINE "\n"
+          NEWLINE "\n"
+          IDENT "inline"
+        WHITESPACE " "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "f"
+        KT_PARAM_LIST
+          L_PAREN "("
+          KT_PARAM
+            KT_MODIFIER_LIST
+              IDENT "crossinline"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "body"
+            COLON ":"
+            KT_FUNCTION_TYPE
+              WHITESPACE " "
+              IDENT "suspend"
+              KT_PARAM_LIST
+                WHITESPACE " "
+                L_PAREN "("
+                R_PAREN ")"
+              WHITESPACE " "
+              ARROW "->"
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "Unit"
+          R_PAREN ")"
+        WHITESPACE " "
+        EQ "="
+        KT_CALL_EXPR
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "    "
+                IDENT "g"
+            KT_TYPE_ARG_LIST
+              LT "<"
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Any"
+              COMMA ","
+              NEWLINE "\n"
+              WHITESPACE "    "
+              GT ">"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            KT_VALUE_ARG
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  IDENT "body"
+            R_PAREN ")"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        NEWLINE "\n"
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "h"
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        WHITESPACE " "
+        EQ "="
+        KT_CALL_EXPR
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "listOf"
+            KT_TYPE_ARG_LIST
+              LT "<"
+              KT_TYPE_PROJECTION
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    NEWLINE "\n"
+                    WHITESPACE "    "
+                    IDENT "String"
+              NEWLINE "\n"
+              GT ">"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            KT_VALUE_ARG
+              KT_LITERAL_EXPR
+                INT_LITERAL "1"
+            COMMA ","
+            KT_VALUE_ARG
+              KT_LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "2"
+            COMMA ","
+            KT_VALUE_ARG
+              KT_LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "3"
+            R_PAREN ")"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "body" @Some(CstPtr { range: 28..52, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "v" @Some(CstPtr { range: 9..56, kind: KT_PROPERTY_DECL })
+    Idx::<Binding<'_>>(2) = "body" @Some(CstPtr { range: 71..107, kind: KT_PARAM })
+    Idx::<Binding<'_>>(3) = "f" @Some(CstPtr { range: 56..245, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(4) = "h" @Some(CstPtr { range: 245..286, kind: KT_FUN_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 28..52, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 9..56, kind: KT_PROPERTY_DECL })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 71..107, kind: KT_PARAM })
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 56..245, kind: KT_FUN_DECL })
+    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 245..286, kind: KT_FUN_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(1)), mut: false) @Some(CstPtr { range: 9..56, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(4)), mut: false) @Some(CstPtr { range: 56..245, kind: KT_FUN_DECL })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(4), init: Some(Idx::<Expr<'_>>(9)), mut: false) @Some(CstPtr { range: 245..286, kind: KT_FUN_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 53..56, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(1) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Function { context: [], receiver: None, params: [], ret: Named { qualifier: [], name: Name("Unit"), type_args: [], qualifier_args: [], nullable: NotNull }, suspend: true, nullable: NotNull })], return_type: None, body: Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 21..56, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["body"] }) @Some(CstPtr { range: 240..244, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(method: "g", args: [Idx::<Expr<'_>>(2)], type_args: []) @Some(CstPtr { range: 110..245, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Lambda(params: [Idx::<Pat<'_>>(2)], param_types: [Some(Function { context: [], receiver: None, params: [], ret: Named { qualifier: [], name: Name("Unit"), type_args: [], qualifier_args: [], nullable: NotNull }, suspend: true, nullable: NotNull })], return_type: None, body: Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 56..245, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 278..279, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 280..282, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Literal(Literal { kind: Int(3) }) @Some(CstPtr { range: 283..285, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Call(method: "listOf", args: [Idx::<Expr<'_>>(5), Idx::<Expr<'_>>(6), Idx::<Expr<'_>>(7)], type_args: []) @Some(CstPtr { range: 256..286, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 245..286, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(10) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 7..288, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(10))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(3)])
+  Idx::<ScopeData<'_>>(4) = Lambda (parent: Idx::<ScopeData<'_>>(3), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(5) = Block (parent: Idx::<ScopeData<'_>>(3), bindings: [Idx::<Binding<'_>>(4)])
+  Idx::<ScopeData<'_>>(6) = Lambda (parent: Idx::<ScopeData<'_>>(5), bindings: [])
+}
+
+## Inference: f
+  53..56      " {}"                 Block               Unit
+  21..56      " fun g(body: suspend () -> Unit) {}"  Lambda              (suspend () -> Unit) -> Unit
+  240..244    "body"                Path                suspend () -> Unit
+  110..245    ""                    Call                <error>
+  56..245     ""                    Lambda              (suspend () -> Unit) -> <error>
+  278..279    "1"                   Literal             Int
+  280..282    " 2"                  Literal             Int
+  283..285    " 3"                  Literal             Int
+  256..286    " listOf<"            Call                List<Int>
+  245..286    ""                    Lambda              () -> List<Int>
+  7..288      " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

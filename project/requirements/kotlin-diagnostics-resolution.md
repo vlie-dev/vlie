@@ -1,0 +1,178 @@
+---
+artifact: requirements
+topic: kotlin-diagnostics-resolution
+revised: 2026-12-19
+---
+
+# Kotlin Diagnostics Resolution requirements
+
+## REQ-5851
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/06-resolution/UnresolvedInBoundAndReceiver.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedNullableAndQualified.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedSupertype.kt]
+
+When a named Kotlin type reference in a type position is not an in-scope type parameter or same-file type and resolves to no declaration, the semantic analysis MUST report K06001 UnresolvedTypeRef.
+
+## REQ-5852
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Kotlin labeled return names a label that matches no explicit or implicit label in scope up to the enclosing function, and every such label can be named, the semantic analysis MUST report K06002 UnresolvedLabel.
+
+## REQ-5853
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a qualified Kotlin type reference names an entry of an enum declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
+
+## REQ-5854
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Kotlin callee, bare name, qualifier segment, or member access resolves to no value anywhere in the resolution tower, the type inference MUST report K06004 UnresolvedReference.
+
+## REQ-5855
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Kotlin name in bare value position resolves only to a classifier that is not an object or companion object, the type inference MUST report K06005 ResolutionToClassifier.
+
+## REQ-5856
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Kotlin nested class is reached, as a reference or a constructor call, through a receiver that is an instance value rather than a static type reference, the type inference MUST report K06006 NestedClassViaInstance.
+
+## REQ-5857
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Kotlin call's callee is a value whose fully known type is neither a function type nor reachable by any invoke member or extension, the type inference MUST report K06007 FunctionExpected.
+
+## REQ-5858
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When two or more Kotlin overload candidates are applicable to a call's inferred argument types and none is more specific by subtyping, the type inference MUST report K06008 OverloadResolutionAmbiguity.
+
+## REQ-5860
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Kotlin dotted path in value position names a package as a whole and no type, the semantic analysis MUST report K06010 ExpressionExpectedPackageFound.
+
+## REQ-5861
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Kotlin member access finds no class member but same-file extensions of that name exist and the receiver is compatible with none of their resolved receivers, the type inference MUST report K06011 UnresolvedReferenceWrongReceiver.
+
+## REQ-5862
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When an unqualified Kotlin callable reference names an annotation class constructor, the type inference MUST report K06012 CallableReferenceLhsNotAClass.
+
+## REQ-5863
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/06-resolution, crates/vlie-testsuite/tests/diagnostics.rs]
+
+When a named Kotlin import resolves to a class present in the classpath index whose class file fails to parse, the import map MUST report K06013 DeserializationError.
+
+## REQ-5864
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/06-resolution, crates/vlie-testsuite/tests/diagnostics.rs]
+
+When a named Kotlin import resolves to a loadable classpath class whose immediate superclass or interface resolves nowhere in source or on the classpath, the import map MUST report K06014 MissingDependencyClass.
+
+## REQ-5865
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityComponentN.kt, tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityHasNext.kt, tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityIterator.kt]
+
+When a Kotlin delegate, for-loop, or destructuring convention function resolves to two or more arity-applicable members in the receiver's member closure, the type inference MUST report K06015 ConventionCallAmbiguity.
+
+## REQ-5866
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguityClassMember.kt, tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguityLocalVal.kt, tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguityParameter.kt]
+
+When a bare Kotlin when-arm name is both an enum constant or direct sealed object subtype of the subject type and an ordinary local, parameter, or enclosing-class member, the type inference MUST report K06016 ContextSensitiveResolutionAmbiguity.
+
+## REQ-5867
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When more than one context parameter of the nearest enclosing Kotlin function matches a context parameter required by a called function, the type inference MUST report K06017 AmbiguousContextArgument.
+
+## REQ-9947
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Kotlin expression is a bare class, interface, or enum class name with no companion object standing where a value is expected (such as `val x = Foo`), type inference MUST report K06009 NoCompanionObject at that name.
+
+A classifier that has a companion object (such as `String`) is a valid value expression and MUST NOT trigger K06009. A member access through a class name without a companion object MUST NOT trigger K06009, matching `kotlinc` 2.x, which reports `NO_COMPANION_OBJECT` only on the bare value-position expression and reports an unresolved reference on member access.
+
+## REQ-9948
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Kotlin member access uses a source class or interface name as its receiver, as in `Foo.bar` or `J.stat`, the selector names no nested type, enum entry, companion member or static member, and the class's fully known closure has no companion object, the type inference MUST report K06004 UnresolvedReference at the access.
+
+kotlinc 2.x reports `UNRESOLVED_REFERENCE` there, for a Kotlin class and a Java one alike, because the class name reaches only its static scope and that scope holds no such member. A Java static getter `getStat()` gives no property `stat`, since Kotlin reads only instance getters as properties.

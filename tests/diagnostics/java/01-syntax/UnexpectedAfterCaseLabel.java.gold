@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8c25d1a74f6d7ffb compiler.err.illegal.start.of.expr@2:51
+class Foo { void bar(int x) { switch (x) { case 1 @Annotate : break; } } }
+                                               // ^ J01031 annotation-after-case-value
+
+## Diagnostics
+  (count: 1)
+J01031    JUnexpectedAfterCaseLabel            This token is not valid after a case label. Add ':' or '->' and a statement or expression.  2:51..2:52    "@"

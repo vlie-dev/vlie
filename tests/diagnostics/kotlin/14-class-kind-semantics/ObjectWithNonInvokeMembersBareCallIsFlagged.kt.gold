@@ -1,0 +1,13 @@
+## Source
+object Logger {
+    fun log(msg: String) {}
+}
+
+fun make() {
+    val x = Logger()
+         // ^^^^^^^^ K14035
+}
+
+## Diagnostics
+  (count: 1)
+K14035    KObjectOrInterfaceInstantiated       An 'object' or 'interface' cannot be instantiated with a call. Remove the call, or reference the 'Logger' directly.  6:13..6:21    "Logger()"

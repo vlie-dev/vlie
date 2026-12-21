@@ -1,0 +1,18 @@
+## Source
+//! verdict: javac 25.0.5 reject h=030b5020c9729cd1 compiler.err.incorrect.constructor.receiver.name@4:21 compiler.err.incorrect.constructor.receiver.type@6:15 compiler.err.incorrect.constructor.receiver.name@8:26
+class Outer {
+    class Inner {
+        Inner(Outer this) { }
+//~^ J07011 receiver-name-not-qualified-by-enclosing-class
+        Inner(Inner Outer.this, int size) { }
+//~^ J07011 receiver-type-not-enclosing-class
+        Inner(Outer Inner.this, long size) { }
+//~^ J07011 receiver-qualified-by-own-class
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J07011    IncorrectConstructorReceiver         A constructor's receiver parameter stands for the enclosing instance, so it must be written 'Outer Outer.this'. Write it that way.  4:21..4:25    "this"
+J07011    IncorrectConstructorReceiver         A constructor's receiver parameter stands for the enclosing instance, so it must be written 'Outer Outer.this'. Write it that way.  6:15..6:20    "Inner"
+J07011    IncorrectConstructorReceiver         A constructor's receiver parameter stands for the enclosing instance, so it must be written 'Outer Outer.this'. Write it that way.  8:21..8:31    "Inner.this"

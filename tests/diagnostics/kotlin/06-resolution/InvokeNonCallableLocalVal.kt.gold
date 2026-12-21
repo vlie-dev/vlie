@@ -1,0 +1,9 @@
+## Source
+//! expect: none
+fun f() {
+    val n = 42
+    n()
+}
+
+## Diagnostics
+  (count: 0)

@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=362eb3597a408554 compiler.err.expected@2:9
+enum Bar A, B }
+     // ^ J01021 enum-body
+
+## Diagnostics
+  (count: 1)
+J01021    JExpectedLBrace                      An opening brace '{' is required here to start a block or body. Add '{'.  2:9..2:9      ""

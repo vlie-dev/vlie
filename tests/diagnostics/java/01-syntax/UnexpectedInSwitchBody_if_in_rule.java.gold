@@ -1,0 +1,15 @@
+## Source
+//! tests: J01042 if-as-switch-rule-body
+//! verdict: javac 25.0.5 reject h=e9fecbdf18bbfed5 compiler.err.switch.case.unexpected.statement@6:23
+class Rules {
+    void run(int i) {
+        switch (i) {
+            case 0 -> if (true);
+//                    ^^ J01042 if-as-switch-rule-body
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J01042    JUnexpectedInSwitchBody              This token cannot appear directly in a switch body. Use 'case' or 'default' labels.  6:23..6:25    "if"

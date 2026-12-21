@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b9807b805b4284af compiler.err.incompatible.diff.ret.same.type@7:1
+interface Source<T> {
+    byte read(String key);
+    char read(T key);
+}
+
+interface Names extends Source<String> { }
+//~^ J13022 supertype-parameterized-into-equal-signatures
+
+## Diagnostics
+  (count: 1)
+J13022    InheritedReturnTypesCollide          'Source' declares two methods 'read' that have the same signature as this type parameterizes 'Source' but different return types. Give type arguments that keep them apart.  7:1..7:16     "interface Names"

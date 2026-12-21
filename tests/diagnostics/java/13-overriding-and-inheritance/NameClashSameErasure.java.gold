@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8437d0f5a2180f18 compiler.err.name.clash.same.erasure@2:57
+class Box<T> {} class C { void f(Box<String> x) {} void f(Box<Integer> x) {} }
+                                                     // ^ J13009 different-type-arguments
+
+## Diagnostics
+  (count: 1)
+J13009    NameClashSameErasure                 Name clash: both 'f' methods have the same erasure. Rename one, or change the parameter types.  2:57..2:58    "f"

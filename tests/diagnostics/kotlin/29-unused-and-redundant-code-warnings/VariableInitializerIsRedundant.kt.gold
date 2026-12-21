@@ -1,0 +1,24 @@
+## Source
+//! enable: K29004
+fun redundant(flag: Boolean): Int {
+    var x = 0
+         // ^ K29004 overwritten-before-read
+    if (flag) {
+        x = 1
+    } else {
+        x = 2
+    }
+    return x
+}
+
+fun readOnOnePath(flag: Boolean): Int {
+    var y = 0
+    if (flag) {
+        y = 1
+    }
+    return y
+}
+
+## Diagnostics
+  (count: 1)
+K29004    KVariableInitializerIsRedundant      The initializer of 'x' is never read: 'x' is assigned again before any read. Remove the initializer.  3:13..3:14    "0"

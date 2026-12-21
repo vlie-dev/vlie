@@ -1,0 +1,17 @@
+## Source
+//! tests: J06007 package-on-source-path
+//! verdict: javac 25.0.5 reject h=60db9cef34a14fe1 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@9:6
+// ===== file: sourcepath/p/A.java =====
+package p;
+
+public class A { }
+// ===== file: Main.java =====
+class Main {
+    p.Nope n;
+//~^ J06007 package-on-source-path
+}
+
+## Diagnostics
+  (count: 1)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Nope'. Import it, add the dependency, or correct the name.  9:7..9:11     "Nope"
+          reported  9:6

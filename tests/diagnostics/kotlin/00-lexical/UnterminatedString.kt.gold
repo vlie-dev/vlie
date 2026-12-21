@@ -1,0 +1,7 @@
+## Source
+val s = "unterminated
+                  // ^ K00004
+
+## Diagnostics
+  (count: 1)
+K00004    KUnterminatedString                  unterminated string literal                         1:22..2:1     "\n"

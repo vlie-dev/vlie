@@ -1,0 +1,23 @@
+## Source
+//! verdict: javac 25.0.5 reject h=34b5c7d7ab9a770e compiler.err.expression.not.allowable.as.annotation.value@7:30 compiler.err.expression.not.allowable.as.annotation.value@10:18 compiler.err.expression.not.allowable.as.annotation.value@13:19
+@interface Label { String value(); }
+@interface Count { int value(); }
+class Holder {
+    static final int[] VALUES = {1};
+    static int counter;
+    @Label(System.getProperty("user.dir"))
+    //~^ J15029 method-call
+    void call() {}
+    @Count(VALUES[0])
+    //~^ J15029 array-access
+    void element() {}
+    @Count(counter++)
+    //~^ J15029 increment
+    void bump() {}
+}
+
+## Diagnostics
+  (count: 3)
+J15029    AnnotationValueNotAllowed            This expression can't be an annotation element value. Use a constant expression, a class literal, an enum constant or an annotation.  7:12..7:42    "System.getProperty("user.dir")"
+J15029    AnnotationValueNotAllowed            This expression can't be an annotation element value. Use a constant expression, a class literal, an enum constant or an annotation.  10:12..10:21  "VALUES[0]"
+J15029    AnnotationValueNotAllowed            This expression can't be an annotation element value. Use a constant expression, a class literal, an enum constant or an annotation.  13:12..13:21  "counter++"

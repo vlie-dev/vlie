@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=cd2c89d608201d12 compiler.err.invalid.permits.clause(compiler.misc.doesnt.extend.sealed,-)@2:43 compiler.err.cant.inherit.from.sealed@2:58
+class Other {} sealed class Shape permits Other {} final class Circle extends Shape {}
+                                       // ^^^^^ J14015 permits-non-subclass
+                                                // ^^^^^^^^^^^^^^^^^^ J14016
+
+## Diagnostics
+  (count: 2)
+J14015    InvalidPermitsClause                 Invalid permits entry 'Other': it must be a distinct direct subtype that extends or implements the sealed type. Remove or fix the entry.  2:43..2:48    "Other"
+J14016    IllegalSealedSubtype                 'Circle' is not allowed to extend sealed type 'Shape': it is not listed in the 'permits' clause. Add it to 'permits', and mark 'Circle' 'final', 'sealed', or 'non-sealed'.  2:52..2:70    "final class Circle"
+          reported  2:58

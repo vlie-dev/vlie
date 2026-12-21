@@ -1,0 +1,19 @@
+## Source
+//! tests: J27022 boxed-component-unboxed-and-widened
+//! preview: true
+//! xlint: preview
+//! verdict: javac 25.0.5 accept h=9b0265e502b7cf63 compiler.warn.preview.feature.use.plural(compiler.misc.feature.primitive.patterns,-)@7:51 compiler.warn.preview.feature.use.plural(compiler.misc.feature.primitive.patterns,-)@9:51
+class Points {
+    record Box(Integer x) {}
+    boolean wide(Box b) { return b instanceof Box(long l); }
+//~^ J27022 boxed-component-unboxed-and-widened
+    boolean real(Box b) { return b instanceof Box(double d); }
+//~^ J27022 boxed-component-unboxed-and-widened
+    boolean same(Box b) { return b instanceof Box(Integer i); }
+    boolean wider(Box b) { return b instanceof Box(Number n); }
+}
+
+## Diagnostics
+  (count: 2)
+J27022    PreviewFeatureUse                    Using a primitive type in a pattern relies on a preview feature, which a later release may change or remove. Avoid it in code that must outlive this release.  7:51..7:57    "long l"
+J27022    PreviewFeatureUse                    Using a primitive type in a pattern relies on a preview feature, which a later release may change or remove. Avoid it in code that must outlive this release.  9:51..9:59    "double d"

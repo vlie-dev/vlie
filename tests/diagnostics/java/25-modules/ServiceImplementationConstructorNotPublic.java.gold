@@ -1,0 +1,16 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e6ed056619da5b13 compiler.err.service.implementation.no.args.constructor.not.public@9:28
+// ===== file: m/p/Codec.java =====
+package p; public interface Codec {}
+// ===== file: m/q/Hidden.java =====
+package q; public class Hidden implements p.Codec { Hidden() {} }
+// ===== file: m/module-info.java =====
+module m {
+    exports p;
+    provides p.Codec with q.Hidden;
+    //~^ J25031 package-private-constructor
+}
+
+## Diagnostics
+  (count: 1)
+J25031    ServiceImplementationConstructorNotPublic  The constructor without parameters of implementation 'q.Hidden' isn't public, so the service loader can't call it. Make it public.  9:27..9:35    "q.Hidden"

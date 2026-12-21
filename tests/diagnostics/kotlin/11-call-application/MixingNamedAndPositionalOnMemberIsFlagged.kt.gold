@@ -1,0 +1,12 @@
+## Source
+class C {
+    fun f(a: Int, b: Int, c: Int) {}
+    fun g() {
+        f(1, b = 2, 3)
+                 // ^ K11007
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K11007    KMixingNamedAndPositionalArguments   A positional argument cannot follow a named argument in the call to 'f'. Move it before the named arguments, or name it.  4:21..4:22    "3"

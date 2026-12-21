@@ -1,0 +1,18 @@
+## Source
+// ===== file: k/Util.kt =====
+package k
+
+fun vs(vararg xs: Int) {}
+// ===== file: Use.java =====
+// A Kotlin `vararg` function, read through its Java projection, takes
+// variable-arity arguments as a Java variable-arity method does.
+class Use {
+    void varargs() {
+        k.UtilKt.vs("a", "b"); //~ J11004 same-for-every-declaration-origin
+        k.UtilKt.vs(1, 2);
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J11004    VarargsArgumentMismatch              Varargs element 1 of 'vs' requires 'int' but 'String' was passed. Adjust the argument, or its type.  10:17..10:30  ".vs("a", "b")"

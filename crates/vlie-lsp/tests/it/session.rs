@@ -1,0 +1,6098 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! A whole session through every layer, over an in-memory pipe.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "test code: a failed unwrap fails the test"
+)]
+
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::time::Instant;
+use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+use vlie_common::testing::lacks;
+
+mod diagnostics;
+mod middleware;
+
+/// How long any one wait for the server lasts before the test fails, naming
+/// what it waited for: long enough for a machine under heavy load, short
+/// enough that a server that will never answer fails the test well inside
+/// nextest's limit.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The client end of the pipe. A reader task parses the server's frames and
+/// a writer task writes the client's, so a wait that times out or is
+/// cancelled never leaves half a frame read or written.
+pub(crate) struct TestClient {
+    /// The frames the writer task writes, in order.
+    pub(crate) outgoing: UnboundedSender<Vec<u8>>,
+    /// The messages the reader task parsed, in arrival order; the channel
+    /// closes when the server closes the connection.
+    pub(crate) incoming: UnboundedReceiver<Value>,
+    /// Every message a wait passed over, in arrival order.
+    pub(crate) skipped: Vec<Value>,
+    /// Whether the server indexes a workspace this session, which the
+    /// client waits for after `initialized`.
+    pub(crate) indexes: bool,
+    /// The result the client answers each server request of a method with;
+    /// any other gets `null`.
+    pub(crate) answers: Vec<(String, Value)>,
+    /// The methods whose server requests the client leaves unanswered, for
+    /// the test to answer with [`TestClient::answer`].
+    pub(crate) withheld: Vec<String>,
+}
+
+/// The time one wait started now ends at.
+pub(crate) fn deadline() -> Instant {
+    Instant::now() + PATIENCE
+}
+
+/// How many times the client sends a request an internal change keeps
+/// interrupting, as an editor sends it again.
+const RETRIES: usize = 5;
+
+/// Whether `response` is the `ContentModified` or `ServerCancelled` a server
+/// change, such as the usage counts landing after indexing, answers a
+/// request it interrupted with (SPC-0260): a client sends that request
+/// again.
+fn interrupted(response: &Value) -> bool {
+    let error = &response["error"];
+    (error["code"] == -32801 && error["message"] == "the project changed while the request ran")
+        || error["code"] == -32802
+}
+
+impl TestClient {
+    fn send(&self, message: &Value) {
+        let body = message.to_string();
+        let frame = format!("Content-Length: {}\r\n\r\n{body}", body.len());
+        // The writer task ends only once the server closed the pipe, and a
+        // test that goes on then fails at its next wait.
+        let _ = self.outgoing.send(frame.into_bytes());
+    }
+
+    /// Answer the server request `request` with `result`.
+    pub(crate) fn answer(&self, request: &Value, result: &Value) {
+        self.send(&json!({"jsonrpc": "2.0", "id": request["id"], "result": result}));
+    }
+
+    pub(crate) async fn request(&mut self, id: i64, method: &str, mut params: Value) -> Value {
+        // The server indexes on a background job and answers meanwhile, so
+        // a client with a workspace asks for the trace that says indexing
+        // ended, as an editor watches its progress, unless the test sets a
+        // trace level itself.
+        if method == "initialize" && !params["rootUri"].is_null() && params.get("trace").is_none() {
+            params["trace"] = json!("messages");
+            self.indexes = true;
+        }
+        let deadline = deadline();
+        let awaited = format!("the response to {method} {id}");
+        for attempt in 1.. {
+            self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+            let response = self.response_by(id, deadline, &awaited).await;
+            if !interrupted(&response) || attempt == RETRIES {
+                return response;
+            }
+        }
+        unreachable!("the attempts end at the last")
+    }
+
+    /// The response to request `id`, which the test sent itself, skipping
+    /// every other message.
+    async fn response(&mut self, id: i64) -> Value {
+        self.response_by(id, deadline(), &format!("the response to {id}"))
+            .await
+    }
+
+    /// The response to request `id`, failing at `deadline` with `awaited`
+    /// named.
+    async fn response_by(&mut self, id: i64, deadline: Instant, awaited: &str) -> Value {
+        let is = |m: &Value| m.get("id") == Some(&json!(id)) && m.get("method").is_none();
+        if let Some(index) = self.skipped.iter().position(is) {
+            return self.skipped.remove(index);
+        }
+        loop {
+            let message = self.receive_by(deadline, awaited).await;
+            if is(&message) {
+                return message;
+            }
+            self.skipped.push(message);
+        }
+    }
+
+    /// The next request the server sends with `method`, the earliest a
+    /// wait skipped first, skipping every other message. `receive` has
+    /// answered it unless the method is withheld.
+    pub(crate) async fn server_request(&mut self, method: &str) -> Value {
+        let is = |m: &Value| m.get("method") == Some(&json!(method)) && m.get("id").is_some();
+        if let Some(index) = self.skipped.iter().position(is) {
+            return self.skipped.remove(index);
+        }
+        let deadline = deadline();
+        loop {
+            let message = self.receive_by(deadline, method).await;
+            if is(&message) {
+                return message;
+            }
+            self.skipped.push(message);
+        }
+    }
+
+    /// The next notification with `method`, the earliest a wait skipped
+    /// first, skipping every other message.
+    pub(crate) async fn notification(&mut self, method: &str) -> Value {
+        self.notification_by(method, deadline()).await
+    }
+
+    /// The next notification with `method` as [`TestClient::notification`]
+    /// finds it, failing at `deadline`, which a test waiting for several
+    /// shares among them.
+    pub(crate) async fn notification_by(&mut self, method: &str, deadline: Instant) -> Value {
+        let is = |m: &Value| m.get("method") == Some(&json!(method)) && m.get("id").is_none();
+        if let Some(index) = self.skipped.iter().position(is) {
+            return self.skipped.remove(index);
+        }
+        loop {
+            let message = self.receive_by(deadline, method).await;
+            if is(&message) {
+                return message;
+            }
+            self.skipped.push(message);
+        }
+    }
+
+    pub(crate) async fn notify(&mut self, method: &str, params: Value) {
+        self.send(&json!({"jsonrpc": "2.0", "method": method, "params": params}));
+        if method == "initialized" && self.indexes {
+            self.indexed().await;
+        }
+    }
+
+    /// Wait until the server has indexed the workspace.
+    pub(crate) async fn indexed(&mut self) {
+        let deadline = deadline();
+        loop {
+            let message = self
+                .receive_by(deadline, "the trace that indexing ended")
+                .await;
+            let ends = message.get("method") == Some(&json!("$/logTrace"))
+                && message["params"]["message"]
+                    .as_str()
+                    .is_some_and(|m| m.starts_with("indexed"));
+            self.skipped.push(message);
+            if ends {
+                return;
+            }
+        }
+    }
+
+    /// The next message, failing at `deadline` with `awaited` named.
+    pub(crate) async fn receive_by(&mut self, deadline: Instant, awaited: &str) -> Value {
+        match tokio::time::timeout_at(deadline, self.receive()).await {
+            Ok(message) => message,
+            // The last messages the server sent, its `$/logTrace` lines
+            // among them, show where it stopped answering.
+            Err(_) => {
+                let last: Vec<String> = self
+                    .skipped
+                    .iter()
+                    .rev()
+                    .take(30)
+                    .rev()
+                    .map(|m| {
+                        let text = m.to_string();
+                        text.chars().take(300).collect()
+                    })
+                    .collect();
+                panic!(
+                    "no {awaited} within {PATIENCE:?}; the last {} message(s) the server sent:\n{}",
+                    last.len(),
+                    last.join("\n")
+                )
+            }
+        }
+    }
+
+    /// The next message, with no deadline of its own. It is cancel-safe:
+    /// a wait cancelled here loses no message.
+    pub(crate) async fn receive(&mut self) -> Value {
+        let message = self
+            .incoming
+            .recv()
+            .await
+            .unwrap_or_else(|| panic!("the server closed the connection"));
+        // A real client answers the server's requests, such as a progress
+        // token or a registration, and a server waiting on one would stall.
+        let method = message.get("method").and_then(Value::as_str);
+        if let Some(method) = method
+            && message.get("id").is_some()
+            && !self.withheld.iter().any(|m| m == method)
+        {
+            let result = self
+                .answers
+                .iter()
+                .find(|(answered, _)| answered == method)
+                .map_or(Value::Null, |(_, result)| result.clone());
+            self.answer(&message, &result);
+        }
+        message
+    }
+}
+
+/// Parse the server's frames from `reader` into `incoming` until the
+/// server closes the pipe.
+async fn read_frames(
+    mut reader: BufReader<tokio::io::ReadHalf<tokio::io::DuplexStream>>,
+    incoming: UnboundedSender<Value>,
+) {
+    loop {
+        let mut length = None;
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).await.unwrap() == 0 {
+                return;
+            }
+            if line == "\r\n" {
+                break;
+            }
+            if let Some(value) = line.strip_prefix("Content-Length: ") {
+                length = Some(value.trim().parse::<usize>().unwrap());
+            }
+        }
+        let mut body = vec![0; length.expect("a frame with a Content-Length")];
+        if reader.read_exact(&mut body).await.is_err() {
+            return;
+        }
+        let message: Value = serde_json::from_slice(&body).unwrap();
+        if incoming.send(message).is_err() {
+            return;
+        }
+    }
+}
+
+/// Write each frame from `outgoing` to `writer` until the client is gone
+/// or the server closes the pipe.
+async fn write_frames(
+    mut writer: tokio::io::WriteHalf<tokio::io::DuplexStream>,
+    mut outgoing: UnboundedReceiver<Vec<u8>>,
+) {
+    while let Some(frame) = outgoing.recv().await {
+        if writer.write_all(&frame).await.is_err() || writer.flush().await.is_err() {
+            return;
+        }
+    }
+}
+
+pub(crate) fn start() -> (TestClient, tokio::task::JoinHandle<i32>) {
+    let (client, server) = tokio::io::duplex(1 << 20);
+    let (server_read, server_write) = tokio::io::split(server);
+    // The server's main loop parses as edits arrive, so it runs on a thread
+    // with the analysis stack, as `vlie lsp` runs it (REQ-9954).
+    let server_thread = std::thread::Builder::new()
+        .stack_size(vlie_common::depth::stack_size())
+        .spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(vlie_lsp::serve(
+                    futures::io::BufReader::new(server_read.compat()),
+                    server_write.compat_write(),
+                ))
+                .unwrap()
+        })
+        .unwrap();
+    // A detached thread joins the server and sends its exit code, so a test
+    // that fails before the server exits drops this task when its runtime
+    // shuts down. A blocking task would hold that shutdown until the server
+    // ended, which a server still waiting for input never does.
+    let (exited, exit_code) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        if let Ok(code) = server_thread.join() {
+            let _ = exited.send(code);
+        }
+    });
+    let handle = tokio::spawn(async move {
+        exit_code
+            .await
+            .expect("the server thread panicked before it exited")
+    });
+    let (client_read, client_write) = tokio::io::split(client);
+    let (outgoing, to_write) = unbounded_channel();
+    let (parsed, incoming) = unbounded_channel();
+    tokio::spawn(read_frames(BufReader::new(client_read), parsed));
+    tokio::spawn(write_frames(client_write, to_write));
+    (
+        TestClient {
+            outgoing,
+            incoming,
+            skipped: Vec::new(),
+            indexes: false,
+            answers: Vec::new(),
+            withheld: Vec::new(),
+        },
+        handle,
+    )
+}
+
+/// REQ-1296: a request before `initialize` is refused with
+/// `-32002 ServerNotInitialized`.
+#[tokio::test]
+async fn a_request_before_initialize_is_refused() {
+    let (mut client, server) = start();
+    let response = client.request(1, "shutdown", Value::Null).await;
+    assert_eq!(response["error"]["code"], -32002);
+    client.notify("exit", Value::Null).await;
+    assert_eq!(server.await.unwrap(), 1, "exit without shutdown exits 1");
+}
+
+/// A whole session: negotiation picks UTF-8 when offered (REQ-9911), a
+/// document opens and takes an incremental edit, and `shutdown` then `exit`
+/// exits 0.
+#[tokio::test]
+async fn a_session_negotiates_syncs_and_shuts_down() {
+    let workspace = tempfile::tempdir().unwrap();
+    let file = workspace.path().join("A.java");
+    std::fs::write(&file, "class A {}\n").unwrap();
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let document = vlie_lsp::uri::from_path(&file);
+
+    let (mut client, server) = start();
+    let initialized = client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "processId": null,
+                "rootUri": root.0,
+                "capabilities": {"general": {"positionEncodings": ["utf-16", "utf-8"]}}
+            }),
+        )
+        .await;
+    assert_eq!(
+        initialized["result"]["capabilities"]["positionEncoding"],
+        "utf-8"
+    );
+    assert_eq!(
+        initialized["result"]["capabilities"]["textDocumentSync"]["change"],
+        2
+    );
+    assert_eq!(
+        initialized["result"]["capabilities"]["documentOnTypeFormattingProvider"],
+        json!({"firstTriggerCharacter": "\n", "moreTriggerCharacter": ["}"]})
+    );
+    // REQ-9963: the version `vlie version` prints.
+    assert_eq!(
+        initialized["result"]["serverInfo"],
+        json!({"name": "vlie", "version": env!("CARGO_PKG_VERSION")})
+    );
+    let again = client
+        .request(
+            2,
+            "initialize",
+            json!({"processId": null, "rootUri": null, "capabilities": {}}),
+        )
+        .await;
+    assert_eq!(
+        again["error"]["code"], -32600,
+        "a second initialize is refused"
+    );
+
+    client.notify("initialized", json!({})).await;
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {
+                "uri": document.0, "languageId": "java", "version": 1,
+                "text": "class A { void f() {} }\n"
+            }}),
+        )
+        .await;
+    client
+        .notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument": {"uri": document.0, "version": 2},
+                "contentChanges": [{
+                    "range": {"start": {"line": 0, "character": 20}, "end": {"line": 0, "character": 20}},
+                    "text": "int x = 1;"
+                }]
+            }),
+        )
+        .await;
+    let unknown = client.request(3, "vlie/noSuchRequest", Value::Null).await;
+    assert_eq!(unknown["error"]["code"], -32601);
+
+    let shutdown = client.request(4, "shutdown", Value::Null).await;
+    assert_eq!(shutdown["result"], Value::Null);
+    assert!(shutdown.get("error").is_none());
+    let after = client.request(5, "textDocument/hover", json!({})).await;
+    assert_eq!(
+        after["error"]["code"], -32600,
+        "requests after shutdown are refused"
+    );
+    client.notify("exit", Value::Null).await;
+    assert_eq!(server.await.unwrap(), 0);
+}
+
+/// A class with no closing brace, which the parser reports whatever the
+/// classpath holds.
+const BROKEN: &str = "class A {\n";
+
+/// Start a session on a workspace holding one broken Java file, with the
+/// client declaring `capabilities`, and open that file.
+async fn open_broken(capabilities: Value) -> (TestClient, tempfile::TempDir, String) {
+    let workspace = tempfile::tempdir().unwrap();
+    let file = workspace.path().join("A.java");
+    std::fs::write(&file, BROKEN).unwrap();
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let document = vlie_lsp::uri::from_path(&file).0;
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({"processId": null, "rootUri": root.0, "capabilities": capabilities}),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {
+                "uri": document, "languageId": "java", "version": 1, "text": BROKEN
+            }}),
+        )
+        .await;
+    (client, workspace, document)
+}
+
+/// A push client gets the opened document's diagnostics published
+/// (REQ-8797), with the document's version (REQ-1302).
+#[tokio::test]
+async fn a_push_client_gets_the_opened_documents_diagnostics() {
+    let (mut client, _workspace, document) = open_broken(json!({})).await;
+    let published = client.notification("textDocument/publishDiagnostics").await;
+    assert_eq!(published["params"]["uri"], json!(document));
+    assert_eq!(published["params"]["version"], 1);
+    let diagnostics = published["params"]["diagnostics"].as_array().unwrap();
+    assert!(!diagnostics.is_empty(), "the syntax error is reported");
+    assert_eq!(diagnostics[0]["source"], "vlie");
+}
+
+/// REQ-9997: a module whose model passes `-encoding` with a name the Java
+/// platform doesn't know gets `J33001` published on its build descriptor,
+/// which no client opened, with an empty range at the start.
+#[tokio::test]
+async fn a_compilation_diagnostic_is_published_on_the_build_descriptor() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
+    let model = json!({"version": 2, "modules": [{
+        "id": ":app", "path": ".",
+        "source_roots": [{"path": ".", "kind": "source", "language": "java"}],
+        "dependencies": [],
+        "compiler": {"java_compiler_args": ["-encoding", "UNSUPPORTED"]}
+    }]});
+    let descriptor = workspace.path().join(".vlie/project.json");
+    std::fs::write(&descriptor, model.to_string()).unwrap();
+    let file = workspace.path().join("A.java");
+    std::fs::write(&file, "class A {}\n").unwrap();
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({"processId": null, "rootUri": root.0, "capabilities": {}}),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {
+                "uri": vlie_lsp::uri::from_path(&file).0, "languageId": "java",
+                "version": 1, "text": "class A {}\n"
+            }}),
+        )
+        .await;
+    // The server names the descriptor under the workspace root as it
+    // resolved it, which may be the canonical form of the temporary path.
+    let deadline = deadline();
+    let published = loop {
+        let pushed = client
+            .notification_by("textDocument/publishDiagnostics", deadline)
+            .await;
+        let uri = pushed["params"]["uri"].as_str().unwrap_or_default();
+        if uri.ends_with("/.vlie/project.json") {
+            break pushed;
+        }
+    };
+    let canonical = descriptor.canonicalize().unwrap();
+    let published_at = vlie_lsp::uri::to_path(&gen_lsp_types::Uri(
+        published["params"]["uri"].as_str().unwrap().to_owned(),
+    ))
+    .unwrap();
+    assert_eq!(published_at.canonicalize().unwrap(), canonical);
+    let diagnostics = published["params"]["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), 1, "{published}");
+    assert_eq!(diagnostics[0]["code"], "J33001");
+    assert_eq!(
+        diagnostics[0]["range"],
+        json!({"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}})
+    );
+}
+
+/// REQ-9855, REQ-9858: a pull client gets a full report with a `resultId`,
+/// then `unchanged` for the same id, and never a publish.
+#[tokio::test]
+async fn a_pull_client_pulls_and_gets_unchanged_for_its_result() {
+    let (mut client, _workspace, document) =
+        open_broken(json!({"textDocument": {"diagnostic": {}}})).await;
+    let full = client
+        .request(
+            2,
+            "textDocument/diagnostic",
+            json!({"textDocument": {"uri": document}}),
+        )
+        .await;
+    assert_eq!(full["result"]["kind"], "full", "{full}");
+    assert!(!full["result"]["items"].as_array().unwrap().is_empty());
+    let result_id = full["result"]["resultId"].as_str().unwrap().to_owned();
+
+    let again = client
+        .request(
+            3,
+            "textDocument/diagnostic",
+            json!({"textDocument": {"uri": document}, "previousResultId": result_id}),
+        )
+        .await;
+    assert_eq!(again["result"]["kind"], "unchanged", "{again}");
+
+    // The debounce has passed by now, and a pull client got no publish.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let shutdown = client.request(4, "shutdown", Value::Null).await;
+    assert!(shutdown.get("error").is_none());
+    assert!(
+        !client
+            .skipped
+            .iter()
+            .any(|m| m["method"] == "textDocument/publishDiagnostics"),
+        "a pull client never gets a publish"
+    );
+}
+
+/// Initialize on a one-file workspace with `params` merged into the
+/// `initialize` parameters, and send `initialized`.
+async fn initialized_with(params: Value) -> (TestClient, tempfile::TempDir) {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::write(workspace.path().join("A.java"), "class A {}\n").unwrap();
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let mut initialize = json!({"processId": null, "rootUri": root.0, "capabilities": {}});
+    if let (Value::Object(base), Value::Object(extra)) = (&mut initialize, params) {
+        base.extend(extra);
+    }
+    let (mut client, _server) = start();
+    client.request(1, "initialize", initialize).await;
+    client.notify("initialized", json!({})).await;
+    (client, workspace)
+}
+
+/// Start a session on a workspace holding `files`, wait for indexing, and
+/// open the first file, in the language its extension names. Returns the
+/// client, the workspace and each file's URI, in order.
+pub(crate) async fn session_on(
+    files: &[(&str, &str)],
+    capabilities: Value,
+) -> (TestClient, tempfile::TempDir, Vec<String>) {
+    let workspace = tempfile::tempdir().unwrap();
+    let mut uris = Vec::new();
+    for (path, text) in files {
+        let path = workspace.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        uris.push(vlie_lsp::uri::from_path(&path).0);
+    }
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({"processId": null, "rootUri": root.0, "capabilities": capabilities}),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    let (path, text) = files[0];
+    let language = if path.ends_with(".kt") {
+        "kotlin"
+    } else {
+        "java"
+    };
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": uris[0], "languageId": language, "version": 1, "text": text}}),
+        )
+        .await;
+    (client, workspace, uris)
+}
+
+/// The position of the first `needle` in the ASCII `text`.
+pub(crate) fn position(text: &str, needle: &str) -> Value {
+    let offset = text
+        .find(needle)
+        .unwrap_or_else(|| panic!("no {needle:?} in {text:?}"));
+    let line = text[..offset].matches('\n').count();
+    let character = offset - text[..offset].rfind('\n').map_or(0, |n| n + 1);
+    json!({"line": line, "character": character})
+}
+
+/// REQ-9930: the structure requests answer a Kotlin document as they do a
+/// Java one.
+#[tokio::test]
+async fn kotlin_structure_requests_answer_an_open_document() {
+    let text = "class A {\n  fun f() {\n    val x = 1\n  }\n}\n";
+    let capabilities =
+        json!({"textDocument": {"documentSymbol": {"hierarchicalDocumentSymbolSupport": true}}});
+    let (mut client, _workspace, uris) = session_on(&[("A.kt", text)], capabilities).await;
+    let document = json!({"uri": uris[0]});
+    let symbols = client
+        .request(
+            2,
+            "textDocument/documentSymbol",
+            json!({"textDocument": document}),
+        )
+        .await;
+    assert_eq!(symbols["result"][0]["name"], "A", "{symbols}");
+    assert_eq!(
+        symbols["result"][0]["children"][0]["name"], "f",
+        "{symbols}"
+    );
+    let folds = client
+        .request(
+            3,
+            "textDocument/foldingRange",
+            json!({"textDocument": document}),
+        )
+        .await;
+    let lines: Vec<(u64, u64)> = folds["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{folds}"))
+        .iter()
+        .map(|f| {
+            (
+                f["startLine"].as_u64().unwrap(),
+                f["endLine"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert!(
+        lines.contains(&(1, 2)),
+        "the function body folds: {lines:?}"
+    );
+    assert!(lines.contains(&(0, 3)), "the class body folds: {lines:?}");
+}
+
+/// REQ-9930: definition crosses Kotlin files, to the declared name.
+#[tokio::test]
+async fn kotlin_definition_crosses_files() {
+    let a_text = "class A { val field: B? = null }\n";
+    let capabilities = json!({"textDocument": {"definition": {"linkSupport": true}}});
+    let (mut client, _workspace, uris) =
+        session_on(&[("A.kt", a_text), ("B.kt", "class B\n")], capabilities).await;
+    let found = client
+        .request(
+            2,
+            "textDocument/definition",
+            json!({"textDocument": {"uri": uris[0]}, "position": position(a_text, "B?")}),
+        )
+        .await;
+    let link = &found["result"][0];
+    assert_eq!(link["targetUri"], json!(uris[1]), "{found}");
+    assert_eq!(
+        link["targetSelectionRange"]["start"],
+        json!({"line": 0, "character": 6})
+    );
+}
+
+/// REQ-9930: find references crosses Kotlin files.
+#[tokio::test]
+async fn kotlin_references_cross_files() {
+    let a_text = "class A { val one: B? = null; val two: B? = null }\n";
+    let b_text = "class B\n";
+    let (mut client, _workspace, uris) =
+        session_on(&[("B.kt", b_text), ("A.kt", a_text)], json!({})).await;
+    let found = client
+        .request(
+            2,
+            "textDocument/references",
+            json!({
+                "textDocument": {"uri": uris[0]},
+                "position": position(b_text, "B"),
+                "context": {"includeDeclaration": false}
+            }),
+        )
+        .await;
+    let starts: Vec<(&Value, &Value)> = found["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{found}"))
+        .iter()
+        .map(|l| (&l["uri"], &l["range"]["start"]["character"]))
+        .collect();
+    let at: Vec<usize> = a_text.match_indices("B?").map(|(i, _)| i).collect();
+    assert_eq!(
+        starts,
+        [
+            (&json!(uris[1]), &json!(at[0])),
+            (&json!(uris[1]), &json!(at[1]))
+        ]
+    );
+}
+
+/// REQ-9930: the type and call hierarchies round-trip their items on a
+/// Kotlin document.
+#[tokio::test]
+async fn kotlin_hierarchy_items_round_trip() {
+    let text = "open class A { fun run() {} }\nclass B : A() { fun go() { run() } }\n";
+    let (mut client, _workspace, uris) = session_on(&[("A.kt", text)], json!({})).await;
+    let at = |needle: &str| json!({"textDocument": {"uri": uris[0]}, "position": position(text, needle)});
+    let prepared = client
+        .request(2, "textDocument/prepareTypeHierarchy", at("A {"))
+        .await;
+    let item = prepared["result"][0].clone();
+    assert_eq!(item["name"], json!("A"), "{prepared}");
+    let subtypes = client
+        .request(3, "typeHierarchy/subtypes", json!({"item": item}))
+        .await;
+    assert_eq!(subtypes["result"][0]["name"], json!("B"), "{subtypes}");
+    let prepared = client
+        .request(4, "textDocument/prepareCallHierarchy", at("run()"))
+        .await;
+    let item = prepared["result"][0].clone();
+    assert_eq!(item["name"], json!("run"), "{prepared}");
+    let incoming = client
+        .request(5, "callHierarchy/incomingCalls", json!({"item": item}))
+        .await;
+    assert_eq!(
+        incoming["result"][0]["from"]["name"],
+        json!("go"),
+        "{incoming}"
+    );
+    let call = text.rfind("run()").unwrap();
+    let column = call - text[..call].rfind('\n').unwrap() - 1;
+    assert_eq!(
+        incoming["result"][0]["fromRanges"][0]["start"],
+        json!({"line": 1, "character": column})
+    );
+}
+
+/// REQ-9878, REQ-9930: a Kotlin call past its last parameter marks none
+/// active for a client that takes it, and leaves it out otherwise.
+#[tokio::test]
+async fn kotlin_signature_help_marks_no_parameter_past_the_end() {
+    let text = "class A {\n  fun one(a: Int) = a\n  fun f() = one(1, 2)\n}\n";
+    for (declares, expected) in [(true, Some(json!(null))), (false, None)] {
+        let capabilities = json!({"textDocument": {"signatureHelp": {"signatureInformation": {
+            "noActiveParameterSupport": declares
+        }}}});
+        let (mut client, _workspace, uris) = session_on(&[("A.kt", text)], capabilities).await;
+        let help = client
+            .request(
+                2,
+                "textDocument/signatureHelp",
+                json!({"textDocument": {"uri": uris[0]}, "position": position(text, "2)")}),
+            )
+            .await;
+        let signature = &help["result"]["signatures"][0];
+        assert!(
+            signature["label"]
+                .as_str()
+                .is_some_and(|l| l.contains("one")),
+            "{help}"
+        );
+        assert_eq!(
+            signature.get("activeParameter").cloned(),
+            expected,
+            "declares: {declares}"
+        );
+    }
+}
+
+// Parser counters are process-wide. Run each restart scenario in isolation.
+fn in_restart_child(test: &str) -> bool {
+    const CHILD: &str = "VLIE_INDEX_RESTART_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        return true;
+    }
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg(test)
+        .arg("--nocapture")
+        .env(CHILD, "1")
+        .status()
+        .unwrap();
+    assert!(status.success());
+    false
+}
+
+fn parses() -> u64 {
+    vlie_parser::counters::snapshot()
+        .iter()
+        .filter(|c| matches!(c.name, "diet_parses" | "full_parses"))
+        .map(|c| c.value)
+        .sum()
+}
+
+/// A disk event can be the last notification before shutdown. The next
+/// scan must find the file under its canonical name, even through a link.
+#[tokio::test]
+async fn warm_restart_reuses_disk_creations_and_renames() {
+    if !in_restart_child("warm_restart_reuses_disk_creations_and_renames") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("workspace");
+    std::fs::create_dir(&root).unwrap();
+    #[cfg(unix)]
+    let folder = {
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+        link
+    };
+    #[cfg(not(unix))]
+    let folder = dir.path().join("workspace");
+    let indexes = vlie_service::workspace_indexes();
+    let store = vlie_def::persist::open_workspace_store(&root, &indexes).unwrap();
+    let tables: Vec<_> = indexes.iter().map(|index| index.table()).collect();
+    let mask = tables.iter().fold(0, |bits, table| bits | table.bit());
+    let text = "class Disk {}";
+    let created = folder.join("Created.java");
+    let renamed = folder.join("Renamed.java");
+    let opened = folder.join("Opened.java");
+    let uri = vlie_lsp::uri::from_path(&created).0;
+    for previous in [None, Some(&created), Some(&renamed), Some(&opened)] {
+        let before = parses();
+        let (mut client, server) = start();
+        let params = json!({
+            "processId": null, "rootUri": vlie_lsp::uri::from_path(&folder).0,
+            "capabilities": {"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}
+        });
+        client.request(1, "initialize", params).await;
+        client.notify("initialized", json!({})).await;
+        usages_collected(&mut client).await;
+        if let Some(path) = previous {
+            assert_eq!(parses(), before, "reparsed {path:?} on restart");
+        }
+        let changed = if previous.is_none() {
+            std::fs::write(&created, text).unwrap();
+            client
+                .notify("workspace/didCreateFiles", json!({"files": [{"uri": uri}]}))
+                .await;
+            Some(&created)
+        } else if previous == Some(&created) {
+            std::fs::rename(&created, &renamed).unwrap();
+            let new_uri = vlie_lsp::uri::from_path(&renamed).0;
+            client
+                .notify(
+                    "workspace/didRenameFiles",
+                    json!({"files": [{"oldUri": uri, "newUri": new_uri}]}),
+                )
+                .await;
+            Some(&renamed)
+        } else if previous == Some(&renamed) {
+            std::fs::remove_file(&renamed).unwrap();
+            let old = vlie_lsp::uri::from_path(&renamed).0;
+            client
+                .notify("workspace/didDeleteFiles", json!({"files": [{"uri": old}]}))
+                .await;
+            // The editor can open a new file before a watcher sees it.
+            let document = json!({
+                "uri": vlie_lsp::uri::from_path(&opened).0, "languageId": "java",
+                "version": 1, "text": text
+            });
+            client
+                .notify("textDocument/didOpen", json!({"textDocument": document}))
+                .await;
+            std::fs::write(&opened, text).unwrap();
+            Some(&opened)
+        } else {
+            None
+        };
+        let response = client.request(2, "shutdown", Value::Null).await;
+        assert!(response.get("error").is_none(), "{response}");
+        client.notify("exit", Value::Null).await;
+        assert_eq!(server.await.unwrap(), 0);
+        if let Some(path) = changed {
+            let key = vlie_store::file_key(
+                &vlie_common::logical_path(&path.canonicalize().unwrap()),
+                vlie_common::ContentHash::of(text).as_bytes(),
+            );
+            assert_eq!(store.present_masks(&[key], &tables), [mask], "{path:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
+    if !in_restart_child("warm_restart_reuses_closed_files_and_flushes_saved_edits") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let a = root.join("A.java");
+    let b = root.join("B.java");
+    let original = "class A {}";
+    let edited = "class A { int n; }";
+    let overlay = "class B { int unsaved; }";
+    std::fs::write(&a, original).unwrap();
+    std::fs::write(&b, "class B {}").unwrap();
+    let indexes = vlie_service::workspace_indexes();
+    let store = vlie_def::persist::open_workspace_store(&root, &indexes).unwrap();
+    let key = |path: &std::path::Path, text: &str| {
+        vlie_store::file_key(
+            &vlie_common::logical_path(path),
+            vlie_common::ContentHash::of(text).as_bytes(),
+        )
+    };
+    let keys = [key(&a, original), key(&b, "class B {}")];
+    let tables: Vec<_> = indexes.iter().map(|index| index.table()).collect();
+    let mask = tables.iter().fold(0, |bits, table| bits | table.bit());
+    for warm in [false, true] {
+        let before = parses();
+        let (mut client, server) = start();
+        let params = json!({
+            "processId": null, "rootUri": vlie_lsp::uri::from_path(&root).0, "capabilities": {}
+        });
+        client.request(1, "initialize", params).await;
+        client.notify("initialized", json!({})).await;
+        // The indexing trace precedes background work. Wait for the usage
+        // pass too, so a late reparse cannot escape the warm assertion.
+        usages_collected(&mut client).await;
+        assert_eq!(store.present_masks(&keys, &tables), [mask, mask]);
+        if warm {
+            assert_eq!(parses(), before);
+            let overlay_document = json!({
+                "uri": vlie_lsp::uri::from_path(&b).0, "languageId": "java",
+                "version": 1, "text": overlay
+            });
+            client
+                .notify(
+                    "textDocument/didOpen",
+                    json!({"textDocument": overlay_document}),
+                )
+                .await;
+            std::fs::write(&a, edited).unwrap();
+            let uri = vlie_lsp::uri::from_path(&a).0;
+            let document = json!({
+                "uri": uri, "languageId": "java", "version": 1, "text": edited
+            });
+            client
+                .notify("textDocument/didOpen", json!({"textDocument": document}))
+                .await;
+            client
+                .notify("textDocument/didSave", json!({"textDocument":{"uri":uri}}))
+                .await;
+        } else {
+            assert!(parses() > before);
+        }
+        let response = client.request(2, "shutdown", Value::Null).await;
+        assert!(response.get("error").is_none(), "{response}");
+        client.notify("exit", Value::Null).await;
+        assert_eq!(server.await.unwrap(), 0);
+    }
+    let content: Vec<_> = vlie_service::content_indexes()
+        .iter()
+        .map(|i| i.table())
+        .collect();
+    assert_eq!(store.present_masks(&[key(&b, overlay)], &tables), [0]);
+    let masks = store.present_masks(
+        &[keys[0].clone(), keys[1].clone(), key(&a, edited)],
+        &content,
+    );
+    assert_eq!(
+        masks,
+        [
+            0,
+            mask & !vlie_store::Table::Usage.bit(),
+            mask & !vlie_store::Table::Usage.bit()
+        ]
+    );
+}
+
+/// One server session on `root`: initialize, wait for the usage pass, run
+/// `during`, then shut down. Returns how many files the session parsed
+/// before `during` ran.
+async fn restart_session(root: &std::path::Path, during: impl AsyncFnOnce(&mut TestClient)) -> u64 {
+    let before = parses();
+    let (mut client, server) = start();
+    let params = json!({
+        "processId": null, "rootUri": vlie_lsp::uri::from_path(root).0, "capabilities": {}
+    });
+    client.request(1, "initialize", params).await;
+    client.notify("initialized", json!({})).await;
+    usages_collected(&mut client).await;
+    let parsed = parses() - before;
+    during(&mut client).await;
+    let response = client.request(2, "shutdown", Value::Null).await;
+    assert!(response.get("error").is_none(), "{response}");
+    client.notify("exit", Value::Null).await;
+    assert_eq!(server.await.unwrap(), 0);
+    parsed
+}
+
+/// Open `path` holding `text` as a Java or Kotlin document, then close it.
+async fn open_and_close(client: &mut TestClient, path: &std::path::Path, text: &str) {
+    let uri = vlie_lsp::uri::from_path(path).0;
+    let language = if path.extension().is_some_and(|e| e == "java") {
+        "java"
+    } else {
+        "kotlin"
+    };
+    let document = json!({"uri": uri, "languageId": language, "version": 1, "text": text});
+    client
+        .notify("textDocument/didOpen", json!({"textDocument": document}))
+        .await;
+    client
+        .notify(
+            "textDocument/didClose",
+            json!({"textDocument": {"uri": uri}}),
+        )
+        .await;
+}
+
+/// REQ-9895, REQ-8540: a source the editor opens beside an indexed one
+/// joins where the next scan lists it, so the next start finds the same
+/// workspace order and parses no closed file. Build output and build
+/// scripts the editor opens, which the scan skips, never join and never
+/// reach the store.
+#[tokio::test]
+async fn opened_files_join_in_scan_order_and_excluded_ones_never_join() {
+    if !in_restart_child("opened_files_join_in_scan_order_and_excluded_ones_never_join") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let z = root.join("Z.java");
+    let a = root.join("A.java");
+    let output = root.join("build").join("Out.java");
+    let script = root.join("build.gradle.kts");
+    std::fs::write(&z, "class Z { A a; }").unwrap();
+    std::fs::create_dir(root.join("build")).unwrap();
+    std::fs::write(&output, "class Out {}").unwrap();
+    std::fs::write(&script, "plugins { java }").unwrap();
+    let indexes = vlie_service::workspace_indexes();
+    let store = vlie_def::persist::open_workspace_store(&root, &indexes).unwrap();
+    let tables: Vec<_> = indexes.iter().map(|index| index.table()).collect();
+    let key = |path: &std::path::Path, text: &str| {
+        vlie_store::file_key(
+            &vlie_common::logical_path(path),
+            vlie_common::ContentHash::of(text).as_bytes(),
+        )
+    };
+
+    restart_session(&root, async |client| {
+        std::fs::write(&a, "class A { Z z; }").unwrap();
+        open_and_close(client, &a, "class A { Z z; }").await;
+        open_and_close(client, &output, "class Out {}").await;
+        open_and_close(client, &script, "plugins { java }").await;
+    })
+    .await;
+    let masks = store.present_masks(
+        &[
+            key(&a, "class A { Z z; }"),
+            key(&output, "class Out {}"),
+            key(&script, "plugins { java }"),
+        ],
+        &tables,
+    );
+    assert_ne!(masks[0], 0, "the opened source was not indexed");
+    assert_eq!(&masks[1..], [0, 0], "an excluded file reached the store");
+    assert_eq!(restart_session(&root, async |_| {}).await, 0);
+}
+
+/// REQ-9895: an unsaved declaration edit at shutdown leaves the stored
+/// usage lists of the saved files as the saved workspace resolves them, so
+/// the next start resolves no unchanged file again.
+#[tokio::test]
+async fn an_unsaved_declaration_edit_keeps_the_saved_usage_lists() {
+    if !in_restart_child("an_unsaved_declaration_edit_keeps_the_saved_usage_lists") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let callee = root.join("B.java");
+    std::fs::write(root.join("A.java"), "class A { void f() { new B().g(); } }").unwrap();
+    std::fs::write(&callee, "class B { void g() {} }").unwrap();
+    restart_session(&root, async |_| {}).await;
+    restart_session(&root, async |client| {
+        let document = json!({
+            "uri": vlie_lsp::uri::from_path(&callee).0, "languageId": "java",
+            "version": 1, "text": "class B { void g() {} void unsaved() {} }"
+        });
+        client
+            .notify("textDocument/didOpen", json!({"textDocument": document}))
+            .await;
+    })
+    .await;
+    assert_eq!(restart_session(&root, async |_| {}).await, 0);
+}
+
+/// REQ-6049: while another process holds the library store's writer, as a
+/// peer server or `vlie check` filing archives does, the indexing job waits
+/// for it on its own thread and the main loop answers syntax requests.
+#[tokio::test]
+async fn syntax_requests_answer_while_a_peer_holds_the_library_writer() {
+    const CHILD: &str = "VLIE_WRITER_CONTENTION_CHILD";
+    let test = "syntax_requests_answer_while_a_peer_holds_the_library_writer";
+    if std::env::var_os(CHILD).is_none() {
+        // A cache of its own, so the scan has archives to file and the
+        // writer it waits for is the one this test holds.
+        let cache = tempfile::tempdir().unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([test, "--nocapture"])
+            .env(CHILD, "1")
+            .env("XDG_CACHE_HOME", cache.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let workspace = tempfile::tempdir().unwrap();
+    let path = workspace.path().join("A.java");
+    let text = "class A {\n  void f() {\n  }\n}\n";
+    std::fs::write(&path, text).unwrap();
+    let store = vlie_store::Store::shared(&vlie_stubs::default_cache_dir(None)).unwrap();
+    let (held, holding) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let hold = std::time::Duration::from_secs(30);
+    let holder = std::thread::spawn(move || {
+        store.write(|_| {
+            held.send(()).unwrap();
+            let _ = released.recv_timeout(hold);
+            Ok(())
+        })
+    });
+    holding.recv().unwrap();
+    let started = Instant::now();
+    let (mut client, server) = start();
+    let params = json!({
+        "processId": null, "rootUri": vlie_lsp::uri::from_path(workspace.path()).0,
+        "capabilities": {}, "trace": "off"
+    });
+    client.request(1, "initialize", params).await;
+    client.notify("initialized", json!({})).await;
+    let uri = vlie_lsp::uri::from_path(&path).0;
+    let document = json!({"uri": uri, "languageId": "java", "version": 1, "text": text});
+    client
+        .notify("textDocument/didOpen", json!({"textDocument": document}))
+        .await;
+    // Ask past the moment the scan's results reach the main loop, so a
+    // main loop that took the writer there would hold up an answer.
+    let mut folds = Value::Null;
+    let mut id = 2;
+    while started.elapsed() < std::time::Duration::from_secs(10) {
+        folds = client
+            .request(
+                id,
+                "textDocument/foldingRange",
+                json!({"textDocument": {"uri": uri}}),
+            )
+            .await;
+        id += 1;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    let answered = started.elapsed();
+    release.send(()).unwrap();
+    holder.join().unwrap().unwrap();
+    assert!(
+        folds["result"].as_array().is_some_and(|f| !f.is_empty()),
+        "{folds}"
+    );
+    assert!(
+        answered < hold,
+        "the main loop waited {answered:?} for the writer"
+    );
+    let response = client.request(id, "shutdown", Value::Null).await;
+    assert!(response.get("error").is_none(), "{response}");
+    client.notify("exit", Value::Null).await;
+    assert_eq!(server.await.unwrap(), 0);
+}
+
+/// REQ-9930: semantic tokens answer a delta for a Kotlin edit.
+#[tokio::test]
+async fn kotlin_semantic_tokens_answer_a_delta() {
+    let text = "class A { val one = 1 }\n";
+    let (mut client, _workspace, uris) = session_on(&[("A.kt", text)], json!({})).await;
+    let document = json!({"uri": uris[0]});
+    let full = client
+        .request(
+            2,
+            "textDocument/semanticTokens/full",
+            json!({"textDocument": document}),
+        )
+        .await;
+    assert!(
+        full["result"]["data"]
+            .as_array()
+            .is_some_and(|d| !d.is_empty() && d.len() % 5 == 0),
+        "{full}"
+    );
+    let id = full["result"]["resultId"].clone();
+    let end = position(text, " }");
+    client
+        .notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument": {"uri": uris[0], "version": 2},
+                "contentChanges": [{"range": {"start": end, "end": end}, "text": " val two = 2"}]
+            }),
+        )
+        .await;
+    let delta = client
+        .request(
+            3,
+            "textDocument/semanticTokens/full/delta",
+            json!({"textDocument": document, "previousResultId": id}),
+        )
+        .await;
+    let edits = delta["result"]["edits"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(edits.len(), 1, "{delta}");
+    assert_eq!(edits[0]["deleteCount"], json!(0), "{delta}");
+    assert!(
+        edits[0]["data"]
+            .as_array()
+            .is_some_and(|d| !d.is_empty() && d.len() % 5 == 0),
+        "{delta}"
+    );
+}
+
+/// REQ-9930: renaming a Kotlin class edits every file and moves the
+/// class's file.
+#[tokio::test]
+async fn kotlin_rename_edits_every_file_and_moves_the_class_file() {
+    let a_text = "class A { val field: B? = null }\n";
+    let capabilities = json!({"workspace": {"workspaceEdit": {"documentChanges": true, "resourceOperations": ["rename"]}}});
+    let (mut client, _workspace, uris) =
+        session_on(&[("A.kt", a_text), ("B.kt", "class B\n")], capabilities).await;
+    let renamed = client
+        .request(
+            2,
+            "textDocument/rename",
+            json!({"textDocument": {"uri": uris[0]}, "position": position(a_text, "B?"), "newName": "Bee"}),
+        )
+        .await;
+    let changes = renamed["result"]["documentChanges"]
+        .as_array()
+        .cloned()
+        .unwrap_or_else(|| panic!("{renamed}"));
+    let edit_of = |uri: &str| {
+        changes
+            .iter()
+            .find(|c| c["textDocument"]["uri"] == json!(uri))
+            .cloned()
+    };
+    let in_a = edit_of(&uris[0]).unwrap_or_else(|| panic!("{renamed}"));
+    assert_eq!(in_a["edits"][0]["newText"], json!("Bee"));
+    assert!(edit_of(&uris[1]).is_some(), "{renamed}");
+    let moved = changes.iter().find(|c| c["kind"] == json!("rename"));
+    assert_eq!(
+        moved.map(|m| m["newUri"].clone()),
+        Some(json!(uris[1].replace("B.kt", "Bee.kt"))),
+        "{renamed}"
+    );
+}
+
+/// The edits `edit` makes to the document `uri`, as `(newText)` in order.
+fn new_texts(edit: &Value, uri: &str) -> Vec<String> {
+    let in_changes = edit["changes"][uri].as_array().cloned();
+    let in_documents = edit["documentChanges"].as_array().and_then(|changes| {
+        changes
+            .iter()
+            .find(|c| c["textDocument"]["uri"] == json!(uri))
+            .and_then(|c| c["edits"].as_array().cloned())
+    });
+    in_changes
+        .or(in_documents)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|e| e["newText"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// REQ-9865, REQ-9866: renaming a Java file renames its class, and moving
+/// a Kotlin directory changes its files' package and the imports of them.
+#[tokio::test]
+async fn will_rename_files_renames_the_type_and_moves_the_package() {
+    let java = [
+        ("p/A.java", "package p;\n\npublic class A {}\n"),
+        ("p/U.java", "package p;\n\nclass U { A a; }\n"),
+    ];
+    let (mut client, workspace, uris) = session_on(&java, json!({})).await;
+    let new_uri = uris[0].replace("A.java", "Bee.java");
+    let edit = client
+        .request(
+            2,
+            "workspace/willRenameFiles",
+            json!({"files": [{"oldUri": uris[0], "newUri": new_uri}]}),
+        )
+        .await;
+    assert_eq!(new_texts(&edit["result"], &uris[0]), ["Bee"], "{edit}");
+    assert_eq!(new_texts(&edit["result"], &uris[1]), ["Bee"], "{edit}");
+    let renamed = edit["result"]["documentChanges"]
+        .as_array()
+        .is_some_and(|c| c.iter().any(|c| c["kind"] == "rename"));
+    assert!(!renamed, "the editor moves the file: {edit}");
+    drop(workspace);
+
+    let kotlin = [
+        ("p/A.kt", "package p\n\nclass A\n"),
+        (
+            "q/User.kt",
+            "package q\n\nimport p.A\n\nclass User(val a: A)\n",
+        ),
+    ];
+    let (mut client, workspace, uris) = session_on(&kotlin, json!({})).await;
+    let old_dir = vlie_lsp::uri::from_path(&workspace.path().join("p")).0;
+    let new_dir = vlie_lsp::uri::from_path(&workspace.path().join("r")).0;
+    let edit = client
+        .request(
+            2,
+            "workspace/willRenameFiles",
+            json!({"files": [{"oldUri": old_dir, "newUri": new_dir}]}),
+        )
+        .await;
+    assert_eq!(new_texts(&edit["result"], &uris[0]), ["r"], "{edit}");
+    let user = new_texts(&edit["result"], &uris[1]).concat();
+    assert!(user.contains("import r.A"), "{edit}");
+}
+
+/// Restart the session's server, which indexes the workspace again, and
+/// send `workspace/willRenameFiles` with `params` as id 3 while the client
+/// holds the new index's progress token back, so the request arrives
+/// before the rebuilt index and is answered after it. Returns the answer.
+async fn rename_during_a_reload(client: &mut TestClient, params: Value) -> Value {
+    let create = "window/workDoneProgress/create";
+    // The first indexing's token, answered already, is no token to hold.
+    client.skipped.retain(|m| m["method"] != create);
+    client.withheld.push(create.to_owned());
+    let restarted = client
+        .request(
+            2,
+            "workspace/executeCommand",
+            json!({"command": "vlie.restart"}),
+        )
+        .await;
+    assert!(restarted.get("error").is_none(), "{restarted}");
+    let token = client.server_request(create).await;
+    client.send(
+        &json!({"jsonrpc": "2.0", "id": 3, "method": "workspace/willRenameFiles", "params": params}),
+    );
+    client.answer(&token, &Value::Null);
+    client.response(3).await
+}
+
+/// REQ-9865, REQ-9866: a rename asked while a reload indexes the workspace
+/// again, which gives every file a new id, waits for the rebuilt index and
+/// answers the edit it gives, never the empty edit of the unindexed
+/// workspace or one that names another file by an old id.
+#[tokio::test]
+async fn will_rename_files_during_a_reload_answers_on_the_rebuilt_workspace() {
+    let progress = json!({"window": {"workDoneProgress": true}});
+    let java = [
+        ("p/A.java", "package p;\n\npublic class A {}\n"),
+        ("p/U.java", "package p;\n\nclass U { A a; }\n"),
+    ];
+    let (mut client, workspace, uris) = session_on(&java, progress.clone()).await;
+    let new_uri = uris[0].replace("A.java", "Bee.java");
+    let params = json!({"files": [{"oldUri": uris[0], "newUri": new_uri}]});
+    let edit = rename_during_a_reload(&mut client, params).await;
+    assert_eq!(new_texts(&edit["result"], &uris[0]), ["Bee"], "{edit}");
+    assert_eq!(new_texts(&edit["result"], &uris[1]), ["Bee"], "{edit}");
+    drop(workspace);
+
+    let kotlin = [
+        ("p/A.kt", "package p\n\nclass A\n"),
+        (
+            "q/User.kt",
+            "package q\n\nimport p.A\n\nclass User(val a: A)\n",
+        ),
+    ];
+    let (mut client, workspace, uris) = session_on(&kotlin, progress).await;
+    let old_dir = vlie_lsp::uri::from_path(&workspace.path().join("p")).0;
+    let new_dir = vlie_lsp::uri::from_path(&workspace.path().join("r")).0;
+    let params = json!({"files": [{"oldUri": old_dir, "newUri": new_dir}]});
+    let edit = rename_during_a_reload(&mut client, params).await;
+    assert_eq!(new_texts(&edit["result"], &uris[0]), ["r"], "{edit}");
+    let user = new_texts(&edit["result"], &uris[1]).concat();
+    assert!(user.contains("import r.A"), "{edit}");
+}
+
+/// REQ-9865, REQ-9866: cancelling a reload's indexing scan fails waiting
+/// `workspace/willRenameFiles` requests explicitly instead of running them
+/// against the empty database and returning a silent `null` edit for a closed
+/// file.
+#[tokio::test]
+async fn will_rename_files_fails_when_reload_indexing_is_cancelled() {
+    let progress = json!({"window": {"workDoneProgress": true}});
+    // Open `U.java` first so `A.java` stays closed in the workspace.
+    let java = [
+        ("p/U.java", "package p;\n\nclass U { A a; }\n"),
+        ("p/A.java", "package p;\n\npublic class A {}\n"),
+    ];
+    let (mut client, _workspace, uris) = session_on(&java, progress).await;
+    let create = "window/workDoneProgress/create";
+    client.skipped.retain(|m| m["method"] != create);
+    client.withheld.push(create.to_owned());
+
+    let restarted = client
+        .request(
+            2,
+            "workspace/executeCommand",
+            json!({"command": "vlie.restart"}),
+        )
+        .await;
+    assert!(restarted.get("error").is_none(), "{restarted}");
+
+    let token = client.server_request(create).await;
+    let new_uri = uris[1].replace("A.java", "Bee.java");
+    let params = json!({"files": [{"oldUri": uris[1], "newUri": new_uri}]});
+    client.send(&json!({
+        "jsonrpc": "2.0", "id": 3, "method": "workspace/willRenameFiles", "params": params
+    }));
+    // Cancel the reload scan before releasing its progress token so the scan
+    // ends as `Cancelled` without installing an index.
+    client
+        .notify(
+            "window/workDoneProgress/cancel",
+            json!({"token": token["params"]["token"]}),
+        )
+        .await;
+    client.answer(&token, &Value::Null);
+
+    let failed = client.response(3).await;
+    assert!(
+        failed.get("result").is_none(),
+        "cancelled reload must not return a silent null edit: {failed}"
+    );
+    assert_eq!(failed["error"]["code"], -32803, "{failed}");
+}
+
+/// REQ-1299: `$/cancelRequest` for a request still waiting on the main
+/// loop for its snapshot, a rename waiting for the workspace index the
+/// client holds back, drops it through the whole layer stack and answers
+/// `RequestCancelled`; its turn, when the index lands, takes no snapshot,
+/// and the server goes on answering.
+#[tokio::test]
+async fn a_request_cancelled_while_it_waits_for_its_snapshot_answers_request_cancelled() {
+    let workspace = tempfile::tempdir().unwrap();
+    let files = [
+        ("p/A.java", "package p;\n\npublic class A {}\n"),
+        ("p/U.java", "package p;\n\nclass U { A a; }\n"),
+    ];
+    let mut uris = Vec::new();
+    for (path, text) in files {
+        let path = workspace.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        uris.push(vlie_lsp::uri::from_path(&path).0);
+    }
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let (mut client, _server) = start();
+    client
+        .withheld
+        .push("window/workDoneProgress/create".to_owned());
+    // An explicit trace keeps the client from waiting for the index.
+    client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "processId": null, "rootUri": root.0, "trace": "messages",
+                "capabilities": {"window": {"workDoneProgress": true}}
+            }),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    let token = client
+        .server_request("window/workDoneProgress/create")
+        .await;
+    let new_uri = uris[0].replace("A.java", "Bee.java");
+    let params = json!({"files": [{"oldUri": uris[0], "newUri": new_uri}]});
+    client.send(
+        &json!({"jsonrpc": "2.0", "id": 2, "method": "workspace/willRenameFiles", "params": params}),
+    );
+    client.send(&json!({"jsonrpc": "2.0", "method": "$/cancelRequest", "params": {"id": 2}}));
+    let cancelled = client.response(2).await;
+    assert_eq!(cancelled["error"]["code"], -32800, "{cancelled}");
+
+    client.answer(&token, &Value::Null);
+    client.indexed().await;
+    let edit = client.request(3, "workspace/willRenameFiles", params).await;
+    assert_eq!(new_texts(&edit["result"], &uris[0]), ["Bee"], "{edit}");
+    assert!(
+        !client
+            .skipped
+            .iter()
+            .any(|m| m["id"] == 2 && m.get("method").is_none()),
+        "the cancelled request answered twice"
+    );
+}
+
+/// REQ-9889: a file nested deeper than the recursion budget gets its
+/// answers and leaves the server running, in Java and Kotlin, because the
+/// server's threads have the analysis stack the budget is sized against.
+#[tokio::test]
+async fn a_deeply_nested_file_leaves_the_server_running() {
+    let depth = 6_000;
+    let java = format!(
+        "class Deep {{ int x = {}1{}; }}\n",
+        "(".repeat(depth),
+        ")".repeat(depth)
+    );
+    let kotlin = format!("val x = {}1{}\n", "(".repeat(depth), ")".repeat(depth));
+    for (name, text) in [("Deep.java", java), ("Deep.kt", kotlin)] {
+        let (mut client, _workspace, uris) = session_on(&[(name, &text)], json!({})).await;
+        let symbols = client
+            .request(
+                2,
+                "textDocument/documentSymbol",
+                json!({"textDocument": {"uri": uris[0]}}),
+            )
+            .await;
+        assert!(symbols.get("result").is_some(), "{name}: {symbols}");
+        let diagnostics = client
+            .request(
+                3,
+                "textDocument/diagnostic",
+                json!({"textDocument": {"uri": uris[0]}}),
+            )
+            .await;
+        assert!(diagnostics.get("result").is_some(), "{name}: {diagnostics}");
+        let alive = client
+            .request(4, "workspace/symbol", json!({"query": "Deep"}))
+            .await;
+        assert!(alive.get("result").is_some(), "{name}: {alive}");
+    }
+}
+
+/// A static client gets syntax answers at once, while document symbols
+/// and inferred locals wait for their own stages. Cached actions are inert
+/// until semantic analysis is ready (REQ-8807, REQ-1227, REQ-9894).
+///
+/// Indexing starts once the client answers the server's request for a
+/// progress token, so the client holds that answer back until the syntax
+/// request is answered: the workspace is unindexed throughout, whatever the
+/// machine's speed or load.
+#[tokio::test]
+async fn static_requests_degrade_before_the_workspace_is_indexed() {
+    use vlie_lsp::resolve::{ResolveData, ResolveItem};
+    use vlie_service::fixes::FixData;
+
+    for (name, text, language) in [
+        (
+            "Open.java",
+            "class Open {\n    void f() { var value = 1; }\n}\n",
+            "java",
+        ),
+        (
+            "Open.kt",
+            "class Open {\n    fun f() { val value = 1 }\n}\n",
+            "kotlin",
+        ),
+    ] {
+        let workspace = tempfile::tempdir().unwrap();
+        let open = workspace.path().join(name);
+        std::fs::write(&open, text).unwrap();
+        let uri = vlie_lsp::uri::from_path(&open).0;
+        let root = vlie_lsp::uri::from_path(workspace.path());
+        let (mut client, _server) = start();
+        client
+            .withheld
+            .push("window/workDoneProgress/create".to_owned());
+        // An explicit trace keeps the client from waiting for the index.
+        let initialized = client
+            .request(
+                1,
+                "initialize",
+                json!({
+                    "processId": null, "rootUri": root.0, "trace": "messages",
+                    "capabilities": {
+                        "window": {"workDoneProgress": true},
+                        "workspace": {"applyEdit": true},
+                        "textDocument": {"codeAction": serde_json::from_str::<Value>(RESOLVING).unwrap()}
+                    }
+                }),
+            )
+            .await;
+        let caps = &initialized["result"]["capabilities"];
+        for provider in [
+            "documentSymbolProvider",
+            "hoverProvider",
+            "referencesProvider",
+            "signatureHelpProvider",
+            "completionProvider",
+        ] {
+            assert!(!caps[provider].is_null(), "{provider}: {caps}");
+        }
+        client.notify("initialized", json!({})).await;
+        let token = client
+            .server_request("window/workDoneProgress/create")
+            .await;
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": text}}),
+            )
+            .await;
+        // A `Lexical` request answers from the document's own tree.
+        let folding = client
+            .request(
+                11,
+                "textDocument/foldingRange",
+                json!({"textDocument": {"uri": uri}}),
+            )
+            .await;
+        assert!(
+            folding["result"].as_array().is_some_and(|f| !f.is_empty()),
+            "{name}: {folding}"
+        );
+        let symbols = client
+            .request(
+                2,
+                "textDocument/documentSymbol",
+                json!({"textDocument": {"uri": uri}}),
+            )
+            .await;
+        assert_eq!(symbols.get("result"), Some(&Value::Null), "{symbols}");
+        let at = |name: &str| {
+            let prefix = &text[..text.find(name).unwrap()];
+            json!({"textDocument": {"uri": uri}, "position": {
+                "line": prefix.matches('\n').count(),
+                "character": prefix.rsplit('\n').next().unwrap().len()
+            }})
+        };
+        let hover = client.request(3, "textDocument/hover", at("value")).await;
+        assert_eq!(hover.get("result"), Some(&Value::Null), "{hover}");
+        let mut refs = at("Open");
+        refs["context"] = json!({"includeDeclaration": true});
+        let refs = client.request(4, "textDocument/references", refs).await;
+        assert_eq!(refs.get("result"), Some(&Value::Null), "{refs}");
+        let header = client.request(5, "textDocument/hover", at("Open")).await;
+        assert!(
+            header["result"]["contents"]
+                .to_string()
+                .contains("class Open"),
+            "{header}"
+        );
+        // A cached action still names the open file while semantics are unavailable.
+        let title = "Import 'p.Helper'";
+        let data = ResolveData::new(
+            &vlie_lsp::uri::from_path(&open),
+            &vlie_common::ContentHash::of(text),
+            ResolveItem::Action {
+                title: title.to_owned(),
+                fix: FixData::AddImport {
+                    fqn: "p.Helper".into(),
+                },
+                anchor: None,
+            },
+        );
+        let mut action = json!({"title": title, "kind": "quickfix", "data": data});
+        let resolved = client
+            .request(6, "codeAction/resolve", action.clone())
+            .await;
+        let applied = client
+            .request(
+                7,
+                "workspace/executeCommand",
+                json!({"command": "vlie.applyCodeAction", "arguments": [data]}),
+            )
+            .await;
+        assert_eq!(resolved.get("result"), Some(&action), "{resolved}");
+        assert_eq!(applied.get("result"), Some(&Value::Null), "{applied}");
+        assert!(
+            client
+                .skipped
+                .iter()
+                .all(|m| m["method"] != "workspace/applyEdit")
+        );
+
+        // The held-back answer starts the indexing the request didn't wait
+        // for.
+        client.answer(&token, &Value::Null);
+        client.indexed().await;
+        let symbols = client
+            .request(
+                8,
+                "textDocument/documentSymbol",
+                json!({"textDocument":{"uri":uri}}),
+            )
+            .await;
+        assert!(
+            symbols["result"].as_array().is_some_and(|s| !s.is_empty()),
+            "{symbols}"
+        );
+
+        // Once ready, the same requests still reject a genuinely missing file.
+        let missing = workspace.path().join("missing").join(name);
+        action["data"]["uri"] = json!(vlie_lsp::uri::from_path(&missing).0);
+        let command = json!({"command": "vlie.applyCodeAction", "arguments": [action["data"]]});
+        let resolved = client.request(9, "codeAction/resolve", action).await;
+        assert_eq!(resolved["error"]["code"], -32602, "{resolved}");
+        let applied = client
+            .request(10, "workspace/executeCommand", command)
+            .await;
+        assert_eq!(applied["error"]["code"], -32602, "{applied}");
+    }
+}
+
+/// Give `workspace` a project model with Java sources under `java`, Kotlin
+/// ones under `kotlin`, and one dependency that is a FIFO: the classpath
+/// scan blocks reading it until [`release_classpath`] writes, so the server
+/// stays at `FullyParsed` however fast the machine is. Returns the FIFO.
+#[cfg(unix)]
+fn hold_classpath(workspace: &std::path::Path) -> std::path::PathBuf {
+    let held = workspace.join("held.jar");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&held)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let model = json!({"version": 2, "modules": [{
+        "id": ":app", "path": ".",
+        "source_roots": [
+            {"path": "java", "kind": "source", "language": "java"},
+            {"path": "kotlin", "kind": "source", "language": "kotlin"}
+        ],
+        "dependencies": [{
+            "id": "g:held:1", "group": "g", "artifact": "held", "version": "1",
+            "path": held.to_string_lossy()
+        }]
+    }]});
+    std::fs::create_dir_all(workspace.join(".vlie")).unwrap();
+    std::fs::write(workspace.join(".vlie/project.json"), model.to_string()).unwrap();
+    held
+}
+
+/// End the classpath scan's read of the dependency `held`, by writing
+/// nothing and closing. Opening the FIFO to write returns once the scan
+/// reads it, and an empty file then takes its place before the scan's read
+/// ends, so the analysis that opens the dependency again doesn't block on a
+/// FIFO nobody writes.
+#[cfg(unix)]
+async fn release_classpath(held: std::path::PathBuf) {
+    tokio::task::spawn_blocking(move || {
+        let writer = std::fs::OpenOptions::new().write(true).open(&held).unwrap();
+        let empty = held.with_extension("empty");
+        std::fs::write(&empty, "").unwrap();
+        std::fs::rename(&empty, &held).unwrap();
+        drop(writer);
+    })
+    .await
+    .unwrap();
+}
+
+/// At `FullyParsed` the classpath isn't loaded yet, so a pulled report
+/// holds no missing-target finding for a valid JDK or Kotlin stdlib import,
+/// while an import error the sources prove is reported (REQ-1270).
+#[cfg(unix)]
+#[tokio::test]
+async fn fully_parsed_reports_hold_back_classpath_imports() {
+    let workspace = tempfile::tempdir().unwrap();
+    let held = hold_classpath(workspace.path());
+    let write = |relative: &str, text: &str| {
+        let path = workspace.path().join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        vlie_lsp::uri::from_path(&path).0
+    };
+    write(
+        "java/p/Service.java",
+        "package p;\npublic class Service {}\n",
+    );
+    write(
+        "java/q/Service.java",
+        "package q;\npublic class Service {}\n",
+    );
+    let java_text = "import java.util.List;\n\
+                     import java.util.*;\n\
+                     import static java.util.Collections.emptyList;\n\
+                     import p.Service;\n\
+                     import q.Service;\n\
+                     class App {}\n";
+    let kotlin_text = "import kotlin.math.max\nimport java.util.UUID\n\nfun f() = max(1, 2)\n";
+    let java = write("java/App.java", java_text);
+    let kotlin = write("kotlin/main.kt", kotlin_text);
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let (mut client, _server) = start();
+    // An explicit trace keeps the client from waiting for the index.
+    client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "processId": null, "rootUri": root.0, "trace": "messages",
+                "capabilities": {"textDocument": {"diagnostic": {}}}
+            }),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    for (uri, language, text) in [(&java, "java", java_text), (&kotlin, "kotlin", kotlin_text)] {
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": text}}),
+            )
+            .await;
+    }
+    let mut id = 2;
+    let wait_until = deadline();
+    loop {
+        id += 1;
+        let metrics = client.request(id, "vlie/metrics", Value::Null).await;
+        match metrics["result"]["availability"].as_str() {
+            Some("FullyParsed") => break,
+            Some("FullSemantic") => panic!("the held classpath loaded: {metrics}"),
+            _ => {}
+        }
+        assert!(Instant::now() < wait_until, "{metrics}");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    for (uri, expected) in [(&java, &["J03003"][..]), (&kotlin, &[])] {
+        id += 1;
+        let report = client
+            .request(
+                id,
+                "textDocument/diagnostic",
+                json!({"textDocument": {"uri": uri}}),
+            )
+            .await;
+        let codes: Vec<_> = report["result"]["items"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{report}"))
+            .iter()
+            .map(|d| d["code"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(codes, expected, "{uri}: {report}");
+    }
+    release_classpath(held).await;
+    client.indexed().await;
+    id += 1;
+    let metrics = client.request(id, "vlie/metrics", Value::Null).await;
+    assert_eq!(
+        metrics["result"]["availability"], "FullSemantic",
+        "{metrics}"
+    );
+}
+
+/// Wait until the server reports `level`, asking with request ids from
+/// `id` on; returns the next free id.
+async fn reach_level(client: &mut TestClient, mut id: i64, level: &str) -> i64 {
+    let wait_until = deadline();
+    loop {
+        id += 1;
+        let metrics = client.request(id, "vlie/metrics", Value::Null).await;
+        if metrics["result"]["availability"] == level {
+            return id + 1;
+        }
+        assert!(Instant::now() < wait_until, "{metrics}");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+/// REQ-9865, REQ-9866: a file rename or a package move during the
+/// classpath load waits for `FullSemantic` and then answers its edit, since
+/// the client applies the edit once, as the file moves, and an empty answer
+/// would leave the type and the package behind, in Java and Kotlin.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_move_before_full_semantics_waits_for_its_edit() {
+    let workspace = tempfile::tempdir().unwrap();
+    let held = hold_classpath(workspace.path());
+    let write = |relative: &str, text: &str| {
+        let path = workspace.path().join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        vlie_lsp::uri::from_path(&path).0
+    };
+    let a = write("java/p/A.java", "package p;\n\npublic class A {}\n");
+    let user = write("java/p/U.java", "package p;\n\nclass U { A a; }\n");
+    let kotlin = write("kotlin/k/K.kt", "package k\n\nclass K\n");
+    let kotlin_user = write(
+        "kotlin/q/User.kt",
+        "package q\n\nimport k.K\n\nclass User(val k: K)\n",
+    );
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let (mut client, _server) = start();
+    // An explicit trace keeps the client from waiting for the index.
+    client
+        .request(
+            1,
+            "initialize",
+            json!({"processId": null, "rootUri": root.0, "trace": "messages", "capabilities": {}}),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    let id = reach_level(&mut client, 1, "FullyParsed").await;
+    let old_dir = vlie_lsp::uri::from_path(&workspace.path().join("kotlin/k")).0;
+    let new_dir = vlie_lsp::uri::from_path(&workspace.path().join("kotlin/r")).0;
+    let moves = [
+        json!({"files": [{"oldUri": a, "newUri": a.replace("A.java", "Bee.java")}]}),
+        json!({"files": [{"oldUri": old_dir, "newUri": new_dir}]}),
+    ];
+    for (offset, params) in moves.iter().enumerate() {
+        client.send(&json!({
+            "jsonrpc": "2.0", "id": id + offset as i64,
+            "method": "workspace/willRenameFiles", "params": params
+        }));
+    }
+    // A request after the moves is answered while they wait.
+    reach_level(&mut client, id + 2, "FullyParsed").await;
+    let answered = |m: &Value| {
+        m.get("method").is_none() && m["id"].as_i64().is_some_and(|n| (id..id + 2).contains(&n))
+    };
+    assert!(!client.skipped.iter().any(answered), "{:?}", client.skipped);
+    release_classpath(held).await;
+    let mut edits = [Value::Null, Value::Null];
+    let wait_until = deadline();
+    while edits.iter().any(Value::is_null) {
+        let message = client.receive_by(wait_until, "the moves' edits").await;
+        match message["id"].as_i64() {
+            Some(n) if message.get("method").is_none() && (id..id + 2).contains(&n) => {
+                edits[(n - id) as usize] = message["result"].clone();
+            }
+            _ => client.skipped.push(message),
+        }
+    }
+    assert_eq!(new_texts(&edits[0], &a), ["Bee"], "{}", edits[0]);
+    assert_eq!(new_texts(&edits[0], &user), ["Bee"], "{}", edits[0]);
+    assert_eq!(new_texts(&edits[1], &kotlin), ["r"], "{}", edits[1]);
+    let imports = new_texts(&edits[1], &kotlin_user).concat();
+    assert!(imports.contains("import r.K"), "{}", edits[1]);
+}
+
+/// REQ-1383, REQ-9857: each rise of the availability level asks a client
+/// that declares the refreshes to request semantic tokens and pulled
+/// diagnostics again, and the tokens it then gets hold what the level
+/// added, in Java and Kotlin.
+///
+/// The client holds back its answer to the progress token, so the server
+/// stays at `OpenFilesParsed` until the test answers, and the held
+/// classpath keeps it at `FullyParsed` until the test releases it.
+#[cfg(unix)]
+#[tokio::test]
+async fn each_availability_level_refreshes_tokens_and_pulled_diagnostics() {
+    let workspace = tempfile::tempdir().unwrap();
+    let held = hold_classpath(workspace.path());
+    let documents = [
+        (
+            "java/Box.java",
+            "java",
+            "class Box {\n    int value;\n    int f() { return value; }\n}\n",
+        ),
+        (
+            "kotlin/Crate.kt",
+            "kotlin",
+            "class Crate {\n    val value = 1\n    fun f() = value\n}\n",
+        ),
+    ]
+    .map(|(relative, language, text)| {
+        let path = workspace.path().join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        (vlie_lsp::uri::from_path(&path).0, language, text)
+    });
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let (mut client, _server) = start();
+    client
+        .withheld
+        .push("window/workDoneProgress/create".to_owned());
+    // An explicit trace keeps the client from waiting for the index.
+    client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "processId": null, "rootUri": root.0, "trace": "messages",
+                "capabilities": {
+                    "window": {"workDoneProgress": true},
+                    "textDocument": {"diagnostic": {}},
+                    "workspace": {
+                        "diagnostics": {"refreshSupport": true},
+                        "semanticTokens": {"refreshSupport": true}
+                    }
+                }
+            }),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    let token = client
+        .server_request("window/workDoneProgress/create")
+        .await;
+    for (uri, language, text) in &documents {
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": text}}),
+            )
+            .await;
+    }
+    let mut held = Some(held);
+    let mut id = 1;
+    // Each document's token count at each level.
+    let mut counts = [Vec::new(), Vec::new()];
+    for level in ["OpenFilesParsed", "FullyParsed", "FullSemantic"] {
+        match level {
+            // The held-back answer starts the indexing.
+            "FullyParsed" => client.answer(&token, &Value::Null),
+            "FullSemantic" => release_classpath(held.take().unwrap()).await,
+            _ => {}
+        }
+        for refresh in [
+            "workspace/diagnostic/refresh",
+            "workspace/semanticTokens/refresh",
+        ] {
+            client.server_request(refresh).await;
+        }
+        id += 1;
+        let metrics = client.request(id, "vlie/metrics", Value::Null).await;
+        assert_eq!(metrics["result"]["availability"], level, "{metrics}");
+        for ((uri, _, _), counts) in documents.iter().zip(&mut counts) {
+            id += 1;
+            let tokens = client
+                .request(
+                    id,
+                    "textDocument/semanticTokens/full",
+                    json!({"textDocument": {"uri": uri}}),
+                )
+                .await;
+            let data = tokens["result"]["data"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{level} {uri}: {tokens}"));
+            counts.push(data.len() / 5);
+        }
+        // The level's refreshes left one collection window, so none is
+        // taken for the next level's.
+        let stray: Vec<_> = client
+            .skipped
+            .drain(..)
+            .filter(|m| m.get("id").is_some())
+            .filter_map(|m| m["method"].as_str().map(str::to_owned))
+            .filter(|method| method.ends_with("/refresh"))
+            .collect();
+        assert!(stray.is_empty(), "{level}: {stray:?}");
+    }
+    for ((uri, _, _), counts) in documents.iter().zip(&counts) {
+        assert!(
+            counts[0] > 0 && counts.is_sorted_by(|a, b| a < b),
+            "{uri}: {counts:?}"
+        );
+    }
+}
+
+/// A document with a call to a sibling method and a local initialized with
+/// a value of another platform type, which only the platform classpath lets
+/// inference report, with the call and the code of that report.
+const SOLO: [(&str, &str, &str, &str, &str); 2] = [
+    (
+        "Solo.java",
+        "java",
+        "class Solo {\n    void f() { String s = 1; g(); }\n    void g() {}\n}\n",
+        "g();",
+        "J08001",
+    ),
+    (
+        "Solo.kt",
+        "kotlin",
+        "class Solo {\n    fun f() { val n: Int = \"text\"; g() }\n    fun g() {}\n}\n",
+        "g() }",
+        "K08001",
+    ),
+];
+
+/// Whether this machine lacks the platform a `language` document resolves
+/// against: the JDK, and for Kotlin its standard library too.
+fn lacks_platform(language: &str) -> bool {
+    lacks("a JDK", vlie_stubs::detect_jdk().path().is_some())
+        || (language == "kotlin"
+            && lacks(
+                "the Kotlin standard library",
+                vlie_stubs::detect_kotlin_stdlib().is_some(),
+            ))
+}
+
+/// Assert that the server answers `uri`'s document at `FullSemantic`: its
+/// outline, the definition of the sibling call, a rename of the sibling and
+/// the published type error, using request ids `id` to `id + 3`.
+async fn assert_fully_analyzed(client: &mut TestClient, id: i64, uri: &str, solo: usize) {
+    let (_, _, text, call, code) = SOLO[solo];
+    let metrics = client.request(id, "vlie/metrics", Value::Null).await;
+    assert_eq!(
+        metrics["result"]["availability"], "FullSemantic",
+        "{metrics}"
+    );
+    let symbols = client
+        .request(
+            id + 1,
+            "textDocument/documentSymbol",
+            json!({"textDocument": {"uri": uri}}),
+        )
+        .await;
+    assert!(
+        symbols["result"].as_array().is_some_and(|s| !s.is_empty()),
+        "{symbols}"
+    );
+    let found = client
+        .request(
+            id + 2,
+            "textDocument/definition",
+            json!({"textDocument": {"uri": uri}, "position": position(text, call)}),
+        )
+        .await;
+    let link = &found["result"][0];
+    assert_eq!(link["targetUri"], json!(uri), "{found}");
+    assert_eq!(link["targetSelectionRange"]["start"]["line"], 2, "{found}");
+    // The document is in no workspace, yet a rename of the sibling edits
+    // its declaration and its call alike (REQ-6047).
+    let renamed = client
+        .request(
+            id + 3,
+            "textDocument/rename",
+            json!({"textDocument": {"uri": uri}, "position": position(text, call), "newName": "h"}),
+        )
+        .await;
+    assert_eq!(new_texts(&renamed["result"], uri), ["h", "h"], "{renamed}");
+    // An earlier level's publish holds no finding of inference.
+    let wait_until = deadline();
+    loop {
+        let published = client
+            .notification_by("textDocument/publishDiagnostics", wait_until)
+            .await;
+        let codes: Vec<&str> = published["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|d| d["code"].as_str())
+            .collect();
+        if codes.contains(&code) {
+            assert_eq!(published["params"]["uri"], json!(uri), "{published}");
+            break;
+        }
+    }
+}
+
+/// REQ-9910, REQ-8807: a session without a workspace root, as an editor
+/// opens a single file, indexes too: it reaches `FullSemantic` with the
+/// platform classpath alone, so the open document's requests answer and
+/// its diagnostics hold what inference finds, in Java and Kotlin.
+#[tokio::test]
+async fn a_session_without_a_root_reaches_full_semantics() {
+    for (solo, (name, language, text, _, _)) in SOLO.into_iter().enumerate() {
+        if lacks_platform(language) {
+            continue;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let uri = vlie_lsp::uri::from_path(&folder.path().join(name)).0;
+        let (mut client, _server) = start();
+        client
+            .request(
+                1,
+                "initialize",
+                json!({
+                    "processId": null, "rootUri": null, "trace": "messages",
+                    "capabilities": {"textDocument": {"definition": {"linkSupport": true}}}
+                }),
+            )
+            .await;
+        client.notify("initialized", json!({})).await;
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": text}}),
+            )
+            .await;
+        client.indexed().await;
+        assert_fully_analyzed(&mut client, 2, &uri, solo).await;
+    }
+}
+
+/// REQ-9826, REQ-9910: a client that cancels `Indexing` stops the read of
+/// the workspace, whose files the server then doesn't hold, and the server
+/// goes on as a session without a root does: it still reaches
+/// `FullSemantic` for the open document, in Java and Kotlin.
+///
+/// The client cancels the progress before it answers the request for its
+/// token, so the scan is cancelled before it reads a file, whatever the
+/// machine's speed.
+#[tokio::test]
+async fn cancelled_indexing_still_reaches_full_semantics() {
+    for (solo, (name, language, text, _, _)) in SOLO.into_iter().enumerate() {
+        if lacks_platform(language) {
+            continue;
+        }
+        let workspace = tempfile::tempdir().unwrap();
+        let unread = if language == "java" {
+            ("Unread.java", "class Unread {}\n")
+        } else {
+            ("Unread.kt", "class Unread\n")
+        };
+        std::fs::write(workspace.path().join(unread.0), unread.1).unwrap();
+        std::fs::write(workspace.path().join(name), text).unwrap();
+        let uri = vlie_lsp::uri::from_path(&workspace.path().join(name)).0;
+        let root = vlie_lsp::uri::from_path(workspace.path());
+        let (mut client, _server) = start();
+        client
+            .withheld
+            .push("window/workDoneProgress/create".to_owned());
+        client
+            .request(
+                1,
+                "initialize",
+                json!({
+                    "processId": null, "rootUri": root.0, "trace": "messages",
+                    "capabilities": {
+                        "window": {"workDoneProgress": true},
+                        "textDocument": {"definition": {"linkSupport": true}}
+                    }
+                }),
+            )
+            .await;
+        client.notify("initialized", json!({})).await;
+        let create = client
+            .server_request("window/workDoneProgress/create")
+            .await;
+        let token = create["params"]["token"].clone();
+        client
+            .notify("window/workDoneProgress/cancel", json!({"token": token}))
+            .await;
+        client.answer(&create, &Value::Null);
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": text}}),
+            )
+            .await;
+        client.indexed().await;
+        let ends: Vec<_> = client
+            .skipped
+            .iter()
+            .filter(|m| m["method"] == "$/progress" && m["params"]["value"]["kind"] == "end")
+            .map(|m| m["params"]["value"]["message"].clone())
+            .collect();
+        assert_eq!(ends, [json!("Cancelled")], "{name}");
+        assert_fully_analyzed(&mut client, 2, &uri, solo).await;
+        let unread = client
+            .request(6, "workspace/symbol", json!({"query": "Unread"}))
+            .await;
+        assert_eq!(unread["result"], json!([]), "{name}: {unread}");
+    }
+}
+
+/// REQ-8770, REQ-9934: a completion item for a type the file doesn't
+/// import carries its import as an additional edit, computed on resolve for
+/// a client that resolves additional edits and at once for any other, in
+/// Java and Kotlin.
+#[tokio::test]
+async fn a_completion_import_comes_on_resolve_when_the_client_resolves_it() {
+    let cases = [
+        (
+            [("p/Helper.java", "package p;\npublic class Helper {}\n")],
+            ("A.java", "class A { Helpe h; }\n"),
+            "import p.Helper;",
+        ),
+        (
+            [("p/Helper.kt", "package p\n\nclass Helper\n")],
+            ("A.kt", "class A(val h: Helpe)\n"),
+            "import p.Helper",
+        ),
+    ];
+    for (files, user, import) in cases {
+        for lazy in [true, false] {
+            let mut all: Vec<(&str, &str)> = vec![user];
+            all.extend(files);
+            let capabilities = if lazy {
+                json!({"textDocument": {"completion": {"completionItem": {
+                    "resolveSupport": {"properties": ["documentation", "additionalTextEdits"]}
+                }}}})
+            } else {
+                json!({})
+            };
+            let (mut client, _workspace, uris) = session_on(&all, capabilities).await;
+            let at = position(user.1, "Helpe");
+            let at =
+                json!({"line": at["line"], "character": at["character"].as_u64().unwrap() + 5});
+            let mut helper = Value::Null;
+            for id in 2..60 {
+                let found = client
+                    .request(
+                        id,
+                        "textDocument/completion",
+                        json!({"textDocument": {"uri": uris[0]}, "position": at}),
+                    )
+                    .await;
+                if let Some(item) = found["result"]["items"]
+                    .as_array()
+                    .and_then(|items| items.iter().find(|i| i["label"] == "Helper"))
+                {
+                    helper = item.clone();
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            let edits = |item: &Value| -> String {
+                item["additionalTextEdits"]
+                    .as_array()
+                    .map(|edits| edits.iter().filter_map(|e| e["newText"].as_str()).collect())
+                    .unwrap_or_default()
+            };
+            if lazy {
+                assert_eq!(
+                    edits(&helper),
+                    "",
+                    "{}: listed with its import: {helper}",
+                    user.0
+                );
+                let resolved = client.request(70, "completionItem/resolve", helper).await;
+                assert!(
+                    edits(&resolved["result"]).contains(import),
+                    "{}: {resolved}",
+                    user.0
+                );
+            } else {
+                assert!(edits(&helper).contains(import), "{}: {helper}", user.0);
+            }
+        }
+    }
+}
+
+/// A range whose end comes before its start answers as the same range the
+/// right way round, never with an internal error, in Java and Kotlin.
+#[tokio::test]
+async fn an_inverted_range_answers_without_an_error() {
+    for (name, text) in [
+        ("A.java", "class A { int x = 1; }\n"),
+        ("A.kt", "class A { val x = 1 }\n"),
+    ] {
+        let (mut client, _workspace, uris) = session_on(&[(name, text)], json!({})).await;
+        let inverted =
+            json!({"start": {"line": 0, "character": 18}, "end": {"line": 0, "character": 2}});
+        let colors = client
+            .request(
+                2,
+                "textDocument/colorPresentation",
+                json!({
+                    "textDocument": {"uri": uris[0]},
+                    "color": {"red": 1.0, "green": 0.0, "blue": 0.0, "alpha": 1.0},
+                    "range": inverted
+                }),
+            )
+            .await;
+        assert!(colors.get("error").is_none(), "{name}: {colors}");
+        let tokens = client
+            .request(
+                3,
+                "textDocument/semanticTokens/range",
+                json!({"textDocument": {"uri": uris[0]}, "range": inverted}),
+            )
+            .await;
+        assert!(tokens.get("error").is_none(), "{name}: {tokens}");
+    }
+}
+
+/// REQ-8546: a range request returns the lines of a block comment that
+/// lie inside the range, though the comment starts before the range and
+/// ends after it.
+#[tokio::test]
+async fn a_range_keeps_the_lines_of_a_comment_crossing_its_edges() {
+    let text = "/* one\n two\n three\n four */\nclass A { int x = 1; }\n";
+    let (mut client, _workspace, uris) = session_on(&[("A.java", text)], json!({})).await;
+    let tokens = client
+        .request(
+            2,
+            "textDocument/semanticTokens/range",
+            json!({
+                "textDocument": {"uri": uris[0]},
+                "range": {"start": {"line": 1, "character": 0}, "end": {"line": 3, "character": 0}}
+            }),
+        )
+        .await;
+    let data: Vec<u64> = tokens["result"]["data"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{tokens}"))
+        .iter()
+        .map(|n| n.as_u64().unwrap())
+        .collect();
+    let mut line = 0;
+    let lines: Vec<(u64, u64, u64)> = data
+        .chunks(5)
+        .map(|group| {
+            line += group[0];
+            (line, group[1], group[2])
+        })
+        .collect();
+    assert_eq!(lines, [(1, 0, 4), (2, 0, 6)], "{tokens}");
+}
+
+/// REQ-9836: inline completion suggests completion's first candidate as
+/// inline text over the typed prefix, in Java and Kotlin.
+#[tokio::test]
+async fn inline_completion_suggests_the_first_candidate() {
+    let cases = [
+        (
+            "A.java",
+            "class A { int counter; void f() { int c = coun; } }\n",
+        ),
+        (
+            "A.kt",
+            "class A {\n    val counter = 1\n    fun f() { val c = coun }\n}\n",
+        ),
+    ];
+    for (name, text) in cases {
+        let (mut client, _workspace, uris) = session_on(&[(name, text)], json!({})).await;
+        let at = position(text, "= coun");
+        let at = json!({"line": at["line"], "character": at["character"].as_u64().unwrap() + 6});
+        let mut suggested = Value::Null;
+        for id in 2..60 {
+            suggested = client
+                .request(
+                    id,
+                    "textDocument/inlineCompletion",
+                    json!({
+                        "textDocument": {"uri": uris[0]},
+                        "position": at,
+                        "context": {"triggerKind": 2}
+                    }),
+                )
+                .await;
+            if suggested["result"]
+                .as_array()
+                .is_some_and(|s| !s.is_empty())
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let item = &suggested["result"][0];
+        assert_eq!(item["insertText"], "counter", "{name}: {suggested}");
+        assert_eq!(
+            item["range"]["end"]["character"], at["character"],
+            "{name}: {suggested}"
+        );
+    }
+}
+
+/// REQ-9930: completion ranks a Kotlin member by its uses once the
+/// background collection has counted them.
+#[tokio::test]
+async fn kotlin_completion_ranks_by_usage_after_the_background_collection() {
+    let edit_text = "class Edit {\n  fun g(a: Api) { a. }\n}\n";
+    let files = [
+        ("Edit.kt", edit_text),
+        ("Api.kt", "class Api { fun alpha() {} fun beta() {} }\n"),
+        (
+            "User.kt",
+            "class User { fun f(a: Api) { a.beta(); a.beta(); a.beta() } }\n",
+        ),
+    ];
+    let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
+    let mut ranked = Vec::new();
+    for id in 2..60 {
+        let found = client
+            .request(
+                id,
+                "textDocument/completion",
+                json!({"textDocument": {"uri": uris[0]}, "position": {"line": 1, "character": 20}}),
+            )
+            .await;
+        ranked = found["result"]["items"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|i| i["label"].as_str().map(str::to_owned))
+            .filter(|l| l == "alpha" || l == "beta")
+            .collect();
+        if ranked.first().map(String::as_str) == Some("beta") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(ranked, ["beta", "alpha"]);
+}
+
+/// REQ-9867, REQ-9930: a new Kotlin file in a package starts with its
+/// package line, and the workspace reports it at once.
+#[tokio::test]
+async fn kotlin_file_operations_reach_the_workspace_at_once() {
+    let capabilities = json!({
+        "textDocument": {"diagnostic": {}},
+        "workspace": {"workspaceEdit": {"documentChanges": true, "resourceOperations": ["create"]}}
+    });
+    let (mut client, workspace, _) =
+        session_on(&[("p/A.kt", "package p\n\nclass A\n")], capabilities).await;
+    let created = workspace.path().join("p/B.kt");
+    let created_uri = vlie_lsp::uri::from_path(&created).0;
+    let will = client
+        .request(
+            2,
+            "workspace/willCreateFiles",
+            json!({"files": [{"uri": created_uri}]}),
+        )
+        .await;
+    let changes = will["result"]["documentChanges"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{will}"));
+    assert_eq!(changes[0]["kind"], "create");
+    assert!(
+        changes[1]["edits"][0]["newText"]
+            .as_str()
+            .is_some_and(|t| t.contains("package p")),
+        "{will}"
+    );
+    std::fs::write(&created, "package p\n\nclass B {\n").unwrap();
+    client
+        .notify(
+            "workspace/didCreateFiles",
+            json!({"files": [{"uri": created_uri}]}),
+        )
+        .await;
+    let pulled = client
+        .request(3, "workspace/diagnostic", json!({"previousResultIds": []}))
+        .await;
+    let reported: Vec<&str> = pulled["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{pulled}"))
+        .iter()
+        .filter_map(|item| item["uri"].as_str())
+        .collect();
+    assert!(reported.contains(&created_uri.as_str()), "{pulled}");
+}
+
+/// REQ-9826: indexing reports work-done progress, from the token the
+/// server asks for to its end.
+#[tokio::test]
+async fn indexing_reports_work_done_progress() {
+    let (mut client, _workspace) = initialized_with(json!({
+        "capabilities": {"window": {"workDoneProgress": true}}
+    }))
+    .await;
+    let mut kinds = Vec::new();
+    let deadline = deadline();
+    while kinds.last().map(String::as_str) != Some("end") {
+        let progress = client.notification_by("$/progress", deadline).await;
+        kinds.push(
+            progress["params"]["value"]["kind"]
+                .as_str()
+                .unwrap()
+                .to_owned(),
+        );
+    }
+    assert_eq!(kinds.first().map(String::as_str), Some("begin"));
+    assert!(
+        client
+            .skipped
+            .iter()
+            .any(|m| m["method"] == "window/workDoneProgress/create"),
+        "the token is created before it is used"
+    );
+}
+
+/// REQ-9821: `$/logTrace` follows the client's trace level.
+#[tokio::test]
+async fn trace_follows_the_client_level() {
+    let (mut traced, _a) = initialized_with(json!({"trace": "messages"})).await;
+    let logged = traced.notification("$/logTrace").await;
+    assert!(
+        logged["params"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("indexed")
+    );
+    assert!(
+        logged["params"].get("verbose").is_none(),
+        "messages carries no detail"
+    );
+
+    let (mut silent, _b) = silent_session().await;
+    silent.request(2, "shutdown", Value::Null).await;
+    assert!(
+        !silent.skipped.iter().any(|m| m["method"] == "$/logTrace"),
+        "nothing is traced at off"
+    );
+}
+
+/// A session that traces at `off`, once indexing has ended. The progress
+/// end is sent just before the trace that indexing ended, so a check for
+/// no trace that runs after it has passed the point where the trace would
+/// be.
+async fn silent_session() -> (TestClient, tempfile::TempDir) {
+    let (mut client, workspace) = initialized_with(json!({
+        "trace": "off",
+        "capabilities": {"window": {"workDoneProgress": true}}
+    }))
+    .await;
+    let deadline = deadline();
+    loop {
+        let progress = client.notification_by("$/progress", deadline).await;
+        if progress["params"]["value"]["kind"] == "end" {
+            return (client, workspace);
+        }
+    }
+}
+
+/// REQ-9868: a file the editor creates is in the workspace at once, before
+/// any watcher reports it; REQ-9867: `willCreateFiles` gives a new Java
+/// file its class.
+#[tokio::test]
+async fn file_operations_reach_the_workspace_at_once() {
+    let (mut client, workspace) = initialized_with(json!({
+        "capabilities": {
+            "textDocument": {"diagnostic": {}},
+            "workspace": {"workspaceEdit": {"documentChanges": true, "resourceOperations": ["create"]}}
+        }
+    }))
+    .await;
+    let created = workspace.path().join("B.java");
+    let created_uri = vlie_lsp::uri::from_path(&created).0;
+    let will = client
+        .request(
+            2,
+            "workspace/willCreateFiles",
+            json!({"files": [{"uri": created_uri}]}),
+        )
+        .await;
+    let changes = will["result"]["documentChanges"]
+        .as_array()
+        .expect("an edit");
+    assert_eq!(changes[0]["kind"], "create");
+    assert!(
+        changes[1]["edits"][0]["newText"]
+            .as_str()
+            .unwrap()
+            .contains("public class B")
+    );
+
+    std::fs::write(&created, "class B {\n").unwrap();
+    client
+        .notify(
+            "workspace/didCreateFiles",
+            json!({"files": [{"uri": created_uri}]}),
+        )
+        .await;
+    let pulled = client
+        .request(3, "workspace/diagnostic", json!({"previousResultIds": []}))
+        .await;
+    let reported: Vec<&str> = pulled["result"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["uri"].as_str())
+        .collect();
+    assert!(reported.contains(&created_uri.as_str()), "{pulled}");
+}
+
+/// The structure requests answer an open document: a hierarchical outline
+/// for a client that takes one, and folding that keeps the closing brace
+/// in view.
+#[tokio::test]
+async fn structure_requests_answer_an_open_document() {
+    let text = "class A {\n  void f() {\n    int x;\n  }\n}\n";
+    let capabilities =
+        json!({"textDocument": {"documentSymbol": {"hierarchicalDocumentSymbolSupport": true}}});
+    let (mut client, _workspace, uris) = session_on(&[("A.java", text)], capabilities).await;
+    let document = &uris[0];
+    let symbols = client
+        .request(
+            2,
+            "textDocument/documentSymbol",
+            json!({"textDocument": {"uri": document}}),
+        )
+        .await;
+    let class = &symbols["result"][0];
+    assert_eq!(class["name"], "A");
+    assert_eq!(class["children"][0]["name"], "f");
+    assert_eq!(
+        class["selectionRange"]["start"],
+        json!({"line": 0, "character": 6})
+    );
+
+    let folds = client
+        .request(
+            3,
+            "textDocument/foldingRange",
+            json!({"textDocument": {"uri": document}}),
+        )
+        .await;
+    let lines: Vec<(u64, u64)> = folds["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["startLine"].as_u64().unwrap(),
+                f["endLine"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert!(
+        lines.contains(&(1, 2)),
+        "the method body folds to line 2: {lines:?}"
+    );
+    assert!(
+        lines.contains(&(0, 3)),
+        "the class body folds to line 3: {lines:?}"
+    );
+}
+
+#[tokio::test]
+async fn documentation_links_resolve_across_files_and_ignore_stale_text() {
+    let files = [
+        ("A.java", "/** {@link B} http://x */ class A {}"),
+        ("B.java", "class B {}"),
+    ];
+    let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
+    let links = client
+        .request(
+            2,
+            "textDocument/documentLink",
+            json!({"textDocument": {"uri": uris[0]}}),
+        )
+        .await;
+    let lazy = &links["result"][0];
+    assert!(
+        lazy["target"].is_null() && lazy["data"].is_object(),
+        "{links}"
+    );
+    assert_eq!(links["result"][1]["target"], "http://x");
+    let resolved = client
+        .request(3, "documentLink/resolve", lazy.clone())
+        .await;
+    assert_eq!(resolved["result"]["target"], format!("{}#L1,7", uris[1]));
+    let mut stale = lazy.clone();
+    stale["data"]["hash"] = json!("stale");
+    let answer = client
+        .request(4, "documentLink/resolve", stale.clone())
+        .await;
+    assert!(answer["result"]["target"].is_null(), "{answer}");
+    assert_eq!(answer["result"]["data"], stale["data"]);
+}
+
+/// Definition leads to a declaration in another, unopened file, under the
+/// URI the client names that file by.
+#[tokio::test]
+async fn definition_crosses_files() {
+    let files = [
+        ("A.java", "class A { B field; }\n"),
+        ("B.java", "class B {}\n"),
+    ];
+    let capabilities = json!({"textDocument": {"definition": {"linkSupport": true}}});
+    let (mut client, _workspace, uris) = session_on(&files, capabilities).await;
+    let (a_uri, b_uri) = (&uris[0], &uris[1]);
+    let found = client
+        .request(
+            2,
+            "textDocument/definition",
+            json!({"textDocument": {"uri": a_uri}, "position": {"line": 0, "character": 10}}),
+        )
+        .await;
+    let link = &found["result"][0];
+    assert_eq!(link["targetUri"], json!(b_uri), "{found}");
+    assert_eq!(
+        link["targetSelectionRange"]["start"],
+        json!({"line": 0, "character": 6})
+    );
+}
+
+/// REQ-9928, ADR-0462: definition, workspace symbols and document symbols
+/// name one declaration by one selection, its name, and a definition link
+/// starts from the name the request was made on.
+async fn one_declaration_one_selection(file: &str, text: &str, call: (u32, u32)) {
+    let capabilities = json!({"textDocument": {
+        "definition": {"linkSupport": true},
+        "documentSymbol": {"hierarchicalDocumentSymbolSupport": true}
+    }});
+    let (mut client, _workspace, uris) = session_on(&[(file, text)], capabilities).await;
+    let a_uri = &uris[0];
+    let (line, character) = call;
+    let found = client
+        .request(
+            2,
+            "textDocument/definition",
+            json!({"textDocument": {"uri": a_uri}, "position": {"line": line, "character": character + 1}}),
+        )
+        .await;
+    let link = &found["result"][0];
+    assert_eq!(
+        link["originSelectionRange"],
+        json!({"start": {"line": line, "character": character},
+               "end": {"line": line, "character": character + 5}}),
+        "{found}"
+    );
+    let selection = link["targetSelectionRange"].clone();
+    let outline = client
+        .request(
+            3,
+            "textDocument/documentSymbol",
+            json!({"textDocument": {"uri": a_uri}}),
+        )
+        .await;
+    let member = outline["result"][0]["children"]
+        .as_array()
+        .and_then(|children| children.iter().find(|c| c["name"] == "count"))
+        .cloned()
+        .unwrap_or_else(|| panic!("{outline}"));
+    assert_eq!(member["selectionRange"], selection, "{outline}");
+    let symbols = client
+        .request(4, "workspace/symbol", json!({"query": "count"}))
+        .await;
+    let symbol = symbols["result"]
+        .as_array()
+        .and_then(|found| found.iter().find(|s| s["name"] == "count"))
+        .cloned()
+        .unwrap_or_else(|| panic!("{symbols}"));
+    assert_eq!(symbol["location"]["range"], selection, "{symbols}");
+}
+
+#[tokio::test]
+async fn a_java_declaration_has_one_selection() {
+    one_declaration_one_selection(
+        "A.java",
+        "class A {\n  int count() { return 0; }\n  int f() { return count(); }\n}\n",
+        (2, 19),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_kotlin_declaration_has_one_selection() {
+    one_declaration_one_selection(
+        "A.kt",
+        "class A {\n  fun count() = 0\n  fun f() = count()\n}\n",
+        (2, 12),
+    )
+    .await;
+}
+
+/// REQ-9924, ADR-0458: every document request answers on a library
+/// document, by its `vlie-lib` URI or by its extracted copy, which a client
+/// opens without the copy becoming workspace source. `user` names a library
+/// type at `type_name`, and `declared` is how its document declares it.
+async fn every_request_answers_on_a_library_document(
+    language: &str,
+    user: (&str, &str),
+    type_name: &str,
+    declared: &str,
+    content: bool,
+) {
+    let workspace = tempfile::tempdir().unwrap();
+    // The extracted copies go under the test's own directory, never the
+    // user's cache. The server reads the directory from the environment
+    // alone, so the test sets the process's.
+    // SAFETY: the test needs nextest's process per test: no other test's
+    // thread runs in this process to read or write the environment, and
+    // this one sets the variable before the server starts any thread that
+    // reads it. Under `cargo test`, which runs tests as threads of one
+    // process, the write would race the others and leak into them.
+    unsafe { std::env::set_var("XDG_CACHE_HOME", workspace.path().join("cache")) };
+    let a = workspace.path().join(user.0);
+    std::fs::write(&a, user.1).unwrap();
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let a_uri = vlie_lsp::uri::from_path(&a).0;
+    let (mut client, _server) = start();
+    let mut capabilities = json!({"textDocument": {
+        "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
+        "codeAction": {"codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["quickfix"]}}}
+    }});
+    if content {
+        capabilities["workspace"] = json!({"textDocumentContent": {}});
+    }
+    client
+        .request(
+            1,
+            "initialize",
+            json!({"processId": null, "rootUri": root.0, "capabilities": capabilities}),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": a_uri, "languageId": language, "version": 1, "text": user.1}}),
+        )
+        .await;
+    let at = user.1.find(type_name).unwrap();
+    let found = client
+        .request(
+            2,
+            "textDocument/definition",
+            json!({"textDocument": {"uri": a_uri}, "position": {"line": 0, "character": at}}),
+        )
+        .await;
+    let target = found["result"][0]["uri"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{found}"))
+        .to_owned();
+    let text = if content {
+        assert!(target.starts_with("vlie-lib:///"), "{target}");
+        let fetched = client
+            .request(3, "workspace/textDocumentContent", json!({"uri": target}))
+            .await;
+        fetched["result"]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    } else {
+        assert!(target.starts_with("file://"), "{target}");
+        let path = vlie_lsp::uri::to_path(&gen_lsp_types::Uri(target.clone())).unwrap();
+        let text = std::fs::read_to_string(path).unwrap();
+        // An editor opens the copy it was sent; the server keeps it out
+        // of the workspace.
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {"uri": target, "languageId": language, "version": 1, "text": text}}),
+            )
+            .await;
+        text
+    };
+    let offset =
+        text.find(declared).unwrap_or_else(|| panic!("{text}")) + declared.len() - type_name.len();
+    let line = text[..offset].matches('\n').count();
+    let character = offset - text[..offset].rfind('\n').map_or(0, |n| n + 1);
+    let document = json!({"uri": target});
+    let position = json!({"line": line, "character": character});
+    let at = json!({"textDocument": document, "position": position});
+    let requests = [
+        (
+            "textDocument/documentSymbol",
+            json!({"textDocument": document}),
+            true,
+        ),
+        (
+            "textDocument/foldingRange",
+            json!({"textDocument": document}),
+            true,
+        ),
+        (
+            "textDocument/selectionRange",
+            json!({"textDocument": document, "positions": [position]}),
+            true,
+        ),
+        ("textDocument/documentHighlight", at.clone(), true),
+        (
+            "textDocument/documentLink",
+            json!({"textDocument": document}),
+            false,
+        ),
+        ("textDocument/linkedEditingRange", at.clone(), false),
+        (
+            "textDocument/semanticTokens/full",
+            json!({"textDocument": document}),
+            true,
+        ),
+        ("textDocument/hover", at.clone(), true),
+        ("textDocument/definition", at.clone(), true),
+        (
+            "textDocument/references",
+            json!({"textDocument": document, "position": position, "context": {"includeDeclaration": true}}),
+            true,
+        ),
+        ("textDocument/moniker", at.clone(), true),
+        ("textDocument/prepareTypeHierarchy", at.clone(), true),
+        ("textDocument/completion", at.clone(), false),
+        ("textDocument/signatureHelp", at.clone(), false),
+        (
+            "textDocument/codeAction",
+            json!({"textDocument": document, "range": {"start": position, "end": position}, "context": {"diagnostics": []}}),
+            false,
+        ),
+    ];
+    for (id, (method, params, answers)) in requests.into_iter().enumerate() {
+        let response = client.request(10 + id as i64, method, params).await;
+        assert!(response.get("error").is_none(), "{method}: {response}");
+        if answers {
+            let result = &response["result"];
+            assert!(
+                !result.is_null() && result.as_array().is_none_or(|a| !a.is_empty()),
+                "{method} answers nothing: {response}"
+            );
+        }
+    }
+    let renamed = client
+        .request(
+            40,
+            "textDocument/rename",
+            json!({"textDocument": document, "position": position, "newName": "Other"}),
+        )
+        .await;
+    assert!(renamed.get("error").is_some(), "{renamed}");
+}
+
+#[tokio::test]
+async fn every_request_answers_on_a_jdk_document() {
+    if lacks("a JDK", vlie_stubs::detect_jdk().path().is_some()) {
+        return;
+    }
+    let user = ("A.java", "class A { String s; }\n");
+    every_request_answers_on_a_library_document("java", user, "String", "class String", true).await;
+}
+
+#[tokio::test]
+async fn every_request_answers_on_an_extracted_jdk_copy() {
+    if lacks("a JDK", vlie_stubs::detect_jdk().path().is_some()) {
+        return;
+    }
+    let user = ("A.java", "class A { String s; }\n");
+    every_request_answers_on_a_library_document("java", user, "String", "class String", false)
+        .await;
+}
+
+#[tokio::test]
+async fn every_request_answers_on_a_kotlin_library_document() {
+    if lacks(
+        "the Kotlin standard library",
+        vlie_stubs::detect_kotlin_stdlib().is_some(),
+    ) {
+        return;
+    }
+    let user = ("A.kt", "class A { val p: Pair<Int, Int>? = null }\n");
+    every_request_answers_on_a_library_document("kotlin", user, "Pair", "class Pair", true).await;
+}
+
+/// ADR-0448: definition on `String.format`, in a client that fetches
+/// content, returns a `vlie-lib` URI whose content holds the declaration at
+/// the returned range. A machine without a JDK has no `String` to go to.
+#[tokio::test]
+async fn definition_into_the_jdk_opens_library_content() {
+    if lacks("a JDK", vlie_stubs::detect_jdk().path().is_some()) {
+        return;
+    }
+    let workspace = tempfile::tempdir().unwrap();
+    let a = workspace.path().join("A.java");
+    let a_text = "class A { String f() { return String.format(\"%d\", 1); } }\n";
+    std::fs::write(&a, a_text).unwrap();
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let a_uri = vlie_lsp::uri::from_path(&a).0;
+    let (mut client, _server) = start();
+    let initialized = client
+        .request(
+            1,
+            "initialize",
+            json!({"processId": null, "rootUri": root.0, "capabilities": {
+                "workspace": {"textDocumentContent": {}},
+                "textDocument": {"definition": {"linkSupport": true}}
+            }}),
+        )
+        .await;
+    assert_eq!(
+        initialized["result"]["capabilities"]["workspace"]["textDocumentContent"]["schemes"],
+        json!(["vlie-lib"]),
+        "{initialized}"
+    );
+    client.notify("initialized", json!({})).await;
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": a_uri, "languageId": "java", "version": 1, "text": a_text}}),
+        )
+        .await;
+
+    let at = a_text.find("format").unwrap();
+    let found = client
+        .request(
+            2,
+            "textDocument/definition",
+            json!({"textDocument": {"uri": a_uri}, "position": {"line": 0, "character": at}}),
+        )
+        .await;
+    let link = &found["result"][0];
+    let target = link["targetUri"].as_str().unwrap_or_default().to_owned();
+    assert!(
+        target.starts_with("vlie-lib:///") && target.ends_with("/java/lang/String.java"),
+        "{found}"
+    );
+    let content = client
+        .request(3, "workspace/textDocumentContent", json!({"uri": target}))
+        .await;
+    let text = content["result"]["text"].as_str().unwrap_or_default();
+    let range = &link["targetSelectionRange"];
+    let line = text
+        .lines()
+        .nth(range["start"]["line"].as_u64().unwrap() as usize)
+        .unwrap_or_else(|| panic!("{content}"));
+    let start = range["start"]["character"].as_u64().unwrap() as usize;
+    let end = range["end"]["character"].as_u64().unwrap() as usize;
+    // The selection is the declared name; the line is ASCII in both the
+    // source and a rendered stub, so UTF-16 columns are byte columns.
+    assert_eq!(&line[start..end], "format", "{line}");
+
+    // SPC-0280: requests on the library document answer from the library.
+    let hover = client
+        .request(
+            4,
+            "textDocument/hover",
+            json!({"textDocument": {"uri": target}, "position": range["start"]}),
+        )
+        .await;
+    let shown = hover["result"]["contents"]["value"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(shown.contains("format"), "{hover}");
+    let header = text.find("class String").unwrap();
+    let comparable = header + text[header..].find("Comparable").unwrap();
+    let line = text[..comparable].matches('\n').count();
+    let character = comparable - text[..comparable].rfind('\n').map_or(0, |n| n + 1);
+    let onward = client
+        .request(
+            5,
+            "textDocument/definition",
+            json!({"textDocument": {"uri": target}, "position": {"line": line, "character": character}}),
+        )
+        .await;
+    assert!(
+        onward["result"][0]["targetUri"]
+            .as_str()
+            .is_some_and(|u| u.ends_with("/java/lang/Comparable.java")),
+        "{onward}"
+    );
+
+    let missing = client
+        .request(
+            6,
+            "workspace/textDocumentContent",
+            json!({"uri": "vlie-lib:///00/../../etc/passwd.java"}),
+        )
+        .await;
+    assert_eq!(missing["error"]["code"], -32602, "{missing}");
+}
+
+/// ADR-0448: a reload that finds the source archive the model names for a
+/// dependency sends one refresh for the stub document the client was
+/// served, whose content is then the source (REQ-9875).
+#[tokio::test]
+async fn a_new_source_archive_refreshes_a_served_stub() {
+    source_archive_refreshes_a_stub("java", "A.java", "class A { com.example.Dog dog; }\n").await;
+}
+
+/// REQ-9930: the same for a stub a Kotlin file led to.
+#[tokio::test]
+async fn a_new_source_archive_refreshes_a_stub_a_kotlin_file_led_to() {
+    source_archive_refreshes_a_stub(
+        "kotlin",
+        "A.kt",
+        "class A { val dog: com.example.Dog? = null }\n",
+    )
+    .await;
+}
+
+/// Lead from `a_text`, a `language` file named `file`, to a library stub,
+/// then sync a source archive that replaces it, and expect its refresh.
+async fn source_archive_refreshes_a_stub(language: &str, file: &str, a_text: &str) {
+    let workspace = tempfile::tempdir().unwrap();
+    let libs = workspace.path().join("libs");
+    std::fs::create_dir_all(&libs).unwrap();
+    let jar = libs.join("fixtures.jar");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../vlie-stubs/tests/fixtures/java-fixtures.jar"
+        ),
+        &jar,
+    )
+    .unwrap();
+    // Gradle keeps a sources jar in another directory than its binary.
+    let sources = workspace.path().join("elsewhere").join("fixtures-src.jar");
+    let model = json!({"version": 2, "modules": [{
+        "id": ":app",
+        "path": ".",
+        "source_roots": [{"path": "src", "kind": "source", "language": language}],
+        "dependencies": [{
+            "id": "g:fixtures:1", "group": "g", "artifact": "fixtures", "version": "1",
+            "path": jar.to_string_lossy(), "source_path": sources.to_string_lossy()
+        }]
+    }]});
+    std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
+    std::fs::write(
+        workspace.path().join(".vlie/project.json"),
+        model.to_string(),
+    )
+    .unwrap();
+    let src = workspace.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    let a = src.join(file);
+    std::fs::write(&a, a_text).unwrap();
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let a_uri = vlie_lsp::uri::from_path(&a).0;
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({"processId": null, "rootUri": root.0, "capabilities": {
+                "workspace": {"textDocumentContent": {}}
+            }}),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": a_uri, "languageId": language, "version": 1, "text": a_text}}),
+        )
+        .await;
+    let at = a_text.find("Dog").unwrap();
+    let found = client
+        .request(
+            2,
+            "textDocument/definition",
+            json!({"textDocument": {"uri": a_uri}, "position": {"line": 0, "character": at}}),
+        )
+        .await;
+    let target = found["result"][0]["uri"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{found}"))
+        .to_owned();
+    assert!(target.ends_with("/com/example/Dog.java"), "{found}");
+    let stub = client
+        .request(3, "workspace/textDocumentContent", json!({"uri": target}))
+        .await;
+    assert!(
+        stub["result"]["text"]
+            .as_str()
+            .is_some_and(|t| t.contains("generated by Vlie")),
+        "{stub}"
+    );
+
+    std::fs::create_dir_all(sources.parent().unwrap()).unwrap();
+    let mut archive = zip::ZipWriter::new(std::fs::File::create(&sources).unwrap());
+    archive
+        .start_file("module-info.java", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    std::io::Write::write_all(&mut archive, b"/** A dog. */").unwrap();
+    archive
+        .start_file(
+            "com/example/Dog.java",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+    std::io::Write::write_all(
+        &mut archive,
+        b"package com.example;\n\n/** A dog. */\npublic class Dog extends Animal {}\n",
+    )
+    .unwrap();
+    archive.finish().unwrap();
+    // A folder change reindexes the workspace, as a finished sync does.
+    client
+        .notify(
+            "workspace/didChangeWorkspaceFolders",
+            json!({"event": {"added": [], "removed": []}}),
+        )
+        .await;
+    let refresh = client
+        .server_request("workspace/textDocumentContent/refresh")
+        .await;
+    assert_eq!(refresh["params"]["uri"], json!(target), "{refresh}");
+    let source = client
+        .request(4, "workspace/textDocumentContent", json!({"uri": target}))
+        .await;
+    assert!(
+        source["result"]["text"]
+            .as_str()
+            .is_some_and(|t| t.contains("/** A dog. */")),
+        "{source}"
+    );
+    let hits = client
+        .request(
+            5,
+            "vlie/textSearch",
+            json!({
+                "pattern":"A dog[.]", "scope":"workspaceAndDeps", "limit":1
+            }),
+        )
+        .await;
+    assert_eq!(
+        hits["result"],
+        json!([{"uri":target, "range":{
+            "start":{"line":2,"character":4}, "end":{"line":2,"character":10}
+        }}]),
+        "{hits}"
+    );
+}
+
+/// SPC-0370, REQ-8756, REQ-8770, ADR-0454: an unresolved Java type offers
+/// its import as a `quickfix` with no edit, and resolving the action gives
+/// the transaction's edit.
+#[tokio::test]
+async fn an_unresolved_java_type_offers_an_import_action() {
+    let text = import_action_round_trip(
+        "java",
+        ("p/Helper.java", "package p;\npublic class Helper {}\n"),
+        ("A.java", "class A { Helper h; }\n"),
+        11,
+    )
+    .await;
+    assert_eq!(text, "import p.Helper;\n\n");
+}
+
+/// REQ-9930: the same for an unresolved Kotlin type, whose import has no
+/// semicolon.
+#[tokio::test]
+async fn an_unresolved_kotlin_type_offers_an_import_action() {
+    let text = import_action_round_trip(
+        "kotlin",
+        ("p/Helper.kt", "package p\n\nclass Helper\n"),
+        ("A.kt", "class A { val h: Helper? = null }\n"),
+        18,
+    )
+    .await;
+    assert!(
+        text.contains("import p.Helper") && !text.contains(';'),
+        "{text:?}"
+    );
+}
+
+/// List the code actions at `character` of the user file's first line,
+/// expect one import action with no edit, resolve it and return the text it
+/// inserts.
+async fn import_action_round_trip(
+    language: &str,
+    helper: (&str, &str),
+    user: (&str, &str),
+    character: u32,
+) -> String {
+    let (action, resolved) = action_round_trip(
+        language,
+        helper,
+        user,
+        character,
+        "Import 'p.Helper'",
+        RESOLVING,
+        None,
+    )
+    .await;
+    assert!(action.get("edit").is_none(), "{action}");
+    first_new_text(&resolved)
+}
+
+/// The text the first edit of a resolved action's `WorkspaceEdit` inserts.
+fn first_new_text(resolved: &serde_json::Value) -> String {
+    resolved["result"]["edit"]["changes"]
+        .as_object()
+        .and_then(|changes| changes.values().next())
+        .and_then(|edits| edits[0]["newText"].as_str())
+        .unwrap_or_else(|| panic!("{resolved}"))
+        .to_owned()
+}
+
+/// A client that keeps an action's data and resolves its edit.
+const RESOLVING: &str = r#"{
+    "dataSupport": true,
+    "resolveSupport": {"properties": ["edit"]},
+    "codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["quickfix"]}}
+}"#;
+
+/// Open the user file, list the code actions at `character` of its first
+/// line for a client with the code action capabilities `caps`, and take the
+/// one titled `title`. When `edited` is given, replace the file's text with
+/// it before resolving, as an editor does when the user types between the
+/// two requests. Returns the listed action and the resolve response.
+async fn action_round_trip(
+    language: &str,
+    helper: (&str, &str),
+    user: (&str, &str),
+    character: u32,
+    title: &str,
+    caps: &str,
+    edited: Option<&str>,
+) -> (serde_json::Value, serde_json::Value) {
+    let caps = serde_json::from_str::<serde_json::Value>(caps).unwrap();
+    // An editor asks for actions once the diagnostic is shown.
+    let mut session = ActionSession::open(language, &[helper], user, caps).await;
+    let at = json!({"line": 0, "character": character});
+    let listed = session.list(2, at, None).await;
+    let action = listed["result"]
+        .as_array()
+        .and_then(|actions| actions.iter().find(|a| a["title"] == title))
+        .cloned()
+        .unwrap_or_else(|| panic!("no action {title:?} in {listed}"));
+    assert_eq!(action["kind"], "quickfix");
+    if let Some(edited) = edited {
+        session
+            .client
+            .notify(
+                "textDocument/didChange",
+                json!({
+                    "textDocument": {"uri": session.uri, "version": 2},
+                    "contentChanges": [{"text": edited}]
+                }),
+            )
+            .await;
+    }
+    let resolved = session
+        .client
+        .request(3, "codeAction/resolve", action.clone())
+        .await;
+    (action, resolved)
+}
+
+/// Open `user` beside `files` in a workspace with a project model, wait
+/// for its diagnostics, and list the code actions at `character` of its
+/// first line. Returns the diagnostics the client was sent and the actions.
+async fn shown_and_listed(
+    language: &str,
+    files: &[(&str, &str)],
+    user: (&str, &str),
+    character: u32,
+) -> (serde_json::Value, serde_json::Value) {
+    let caps = serde_json::from_str::<serde_json::Value>(RESOLVING).unwrap();
+    let mut session = ActionSession::open(language, files, user, caps).await;
+    let at = json!({"line": 0, "character": character});
+    let listed = session.list(2, at, None).await;
+    (session.shown.clone(), listed)
+}
+
+/// A session with one user file open and its diagnostics shown, for code
+/// action requests.
+struct ActionSession {
+    client: TestClient,
+    _server: tokio::task::JoinHandle<i32>,
+    _workspace: tempfile::TempDir,
+    uri: String,
+    text: String,
+    shown: Value,
+}
+
+impl ActionSession {
+    /// Open `user` beside `files` in a workspace with a project model, for
+    /// a client with the code action capabilities `caps`, and wait for its
+    /// diagnostics.
+    async fn open(
+        language: &str,
+        files: &[(&str, &str)],
+        user: (&str, &str),
+        caps: Value,
+    ) -> ActionSession {
+        let capabilities = json!({"textDocument": {"codeAction": caps}});
+        ActionSession::open_as(language, files, user, capabilities).await
+    }
+
+    /// Open as [`ActionSession::open`] does, for a client with the whole
+    /// set of capabilities `capabilities`.
+    async fn open_as(
+        language: &str,
+        files: &[(&str, &str)],
+        user: (&str, &str),
+        capabilities: Value,
+    ) -> ActionSession {
+        let workspace = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
+        let model = json!({"version": 2, "modules": [{
+            "id": ":app", "path": ".",
+            "source_roots": [{"path": ".", "kind": "source", "language": language}],
+            "dependencies": []
+        }]});
+        std::fs::write(
+            workspace.path().join(".vlie/project.json"),
+            model.to_string(),
+        )
+        .unwrap();
+        for (path, text) in files {
+            let path = workspace.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let a = workspace.path().join(user.0);
+        std::fs::write(&a, user.1).unwrap();
+        let root = vlie_lsp::uri::from_path(workspace.path());
+        let a_uri = vlie_lsp::uri::from_path(&a).0;
+        let (mut client, server) = start();
+        client
+            .request(
+                1,
+                "initialize",
+                json!({"processId": null, "rootUri": root.0, "capabilities": capabilities}),
+            )
+            .await;
+        client.notify("initialized", json!({})).await;
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {"uri": a_uri, "languageId": language, "version": 1, "text": user.1}}),
+            )
+            .await;
+        let deadline = deadline();
+        let shown = loop {
+            let pushed = client
+                .notification_by("textDocument/publishDiagnostics", deadline)
+                .await;
+            if pushed["params"]["uri"] == json!(a_uri)
+                && pushed["params"]["diagnostics"]
+                    .as_array()
+                    .is_some_and(|d| !d.is_empty())
+            {
+                break pushed["params"]["diagnostics"].clone();
+            }
+        };
+        ActionSession {
+            client,
+            _server: server,
+            _workspace: workspace,
+            uri: a_uri.to_string(),
+            text: user.1.to_owned(),
+            shown,
+        }
+    }
+
+    /// The code actions at `at` of the kinds `only`, every kind when it's
+    /// `None`.
+    async fn list(&mut self, id: i64, at: Value, only: Option<&[&str]>) -> Value {
+        self.list_triggered(id, at, only, None).await
+    }
+
+    /// The code actions at `at` of the kinds `only`, for a request with
+    /// trigger kind `trigger`: 1 when the user asked, 2 when the editor did.
+    async fn list_triggered(
+        &mut self,
+        id: i64,
+        at: Value,
+        only: Option<&[&str]>,
+        trigger: Option<u32>,
+    ) -> Value {
+        let mut context = json!({"diagnostics": []});
+        if let Some(only) = only {
+            context["only"] = json!(only);
+        }
+        if let Some(trigger) = trigger {
+            context["triggerKind"] = json!(trigger);
+        }
+        self.client
+            .request(
+                id,
+                "textDocument/codeAction",
+                json!({
+                    "textDocument": {"uri": self.uri},
+                    "range": {"start": at, "end": at},
+                    "context": context
+                }),
+            )
+            .await
+    }
+
+    /// The user file's text once `action`, resolved, is applied to it.
+    async fn applied(&mut self, id: i64, action: &Value) -> String {
+        let resolved = self
+            .client
+            .request(id, "codeAction/resolve", action.clone())
+            .await;
+        let edits = resolved["result"]["edit"]["changes"][&self.uri]
+            .as_array()
+            .cloned()
+            .unwrap_or_else(|| panic!("{resolved}"));
+        let offset = |position: &Value| {
+            let line = position["line"].as_u64().unwrap() as usize;
+            let character = position["character"].as_u64().unwrap() as usize;
+            let start: usize = self
+                .text
+                .split_inclusive('\n')
+                .take(line)
+                .map(str::len)
+                .sum();
+            start + character
+        };
+        let mut ranged: Vec<(usize, usize, String)> = edits
+            .iter()
+            .map(|edit| {
+                (
+                    offset(&edit["range"]["start"]),
+                    offset(&edit["range"]["end"]),
+                    edit["newText"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        ranged.sort_by_key(|(start, end, _)| std::cmp::Reverse((*start, *end)));
+        let mut text = self.text.clone();
+        for (start, end, new_text) in ranged {
+            text.replace_range(start..end, &new_text);
+        }
+        text
+    }
+}
+
+/// The action titled `title` in a code action response.
+fn action_titled(listed: &Value, title: &str) -> Value {
+    listed["result"]
+        .as_array()
+        .and_then(|actions| actions.iter().find(|a| a["title"] == title))
+        .cloned()
+        .unwrap_or_else(|| panic!("no action {title:?} in {listed}"))
+}
+
+mod quick_fixes;
+
+/// A client cannot move a published fix or invent a trigger (REQ-1462, REQ-1467).
+#[tokio::test]
+async fn a_stale_client_diagnostic_offers_no_quick_fix() {
+    let user = ("A.java", "import p.Helper;\nclass A {}\n");
+    let helper = ("p/Helper.java", "package p; public class Helper {}");
+    let mut session = ActionSession::open(
+        "java",
+        &[helper],
+        user,
+        serde_json::from_str(RESOLVING).unwrap(),
+    )
+    .await;
+    assert_eq!(session.shown.as_array().unwrap().len(), 1);
+    assert_eq!(session.shown[0]["code"], "J50001");
+    let at = position(user.1, "A {}");
+    let range = json!({"start": at, "end": {"line": 1, "character": 7}});
+    let mut moved = session.shown[0].clone();
+    moved["range"] = range.clone();
+    let stale = json!({"code": "J06007", "message": "Unresolved type 'Helper'", "range": range});
+    let listed = session
+        .client
+        .request(
+            2,
+            "textDocument/codeAction",
+            json!({
+                "textDocument": {"uri": session.uri},
+                "range": range, "context": {"diagnostics": [stale, moved], "only": ["quickfix"]}
+            }),
+        )
+        .await;
+    assert_eq!(listed["result"], json!([]), "{listed}");
+    let real = session
+        .list(3, position(user.1, "Helper"), Some(&["quickfix"]))
+        .await;
+    assert_eq!(real["result"].as_array().unwrap().len(), 1);
+    let action = action_titled(&real, "Remove unused import 'p.Helper'");
+    assert_eq!(action["diagnostics"], session.shown);
+    assert_eq!(session.applied(4, &action).await, "class A {}\n");
+}
+
+/// REQ-9931, REQ-9932: organize imports and fix-all are source actions an
+/// `only` request gets alone, and each edits the file as one transaction,
+/// in Java and Kotlin.
+#[tokio::test]
+async fn organize_imports_and_fix_all_are_source_actions() {
+    let java = [
+        (
+            "p/one/Helper.java",
+            "package p.one;\npublic class Helper {}\n",
+        ),
+        (
+            "p/two/Helper.java",
+            "package p.two;\npublic class Helper {}\n",
+        ),
+        (
+            "p/one/Single.java",
+            "package p.one;\npublic class Single {}\n",
+        ),
+        ("q/Y.java", "package q;\npublic class Y {}\n"),
+        ("q/Z.java", "package q;\npublic class Z {}\n"),
+    ];
+    let java_user =
+        "import q.Z;\nimport q.Y;\nimport q.Z;\nclass A { Y y; Z z; Helper h; Single s; }\n";
+    let kotlin = [
+        ("p/one/Helper.kt", "package p.one\n\nclass Helper\n"),
+        ("p/two/Helper.kt", "package p.two\n\nclass Helper\n"),
+        ("p/one/Single.kt", "package p.one\n\nclass Single\n"),
+        ("q/Y.kt", "package q\n\nclass Y\n"),
+        ("q/Z.kt", "package q\n\nclass Z\n"),
+    ];
+    let kotlin_user = "import q.Z\nimport q.Y\nimport q.Z\nclass A(val y: Y, val z: Z, val h: Helper, val s: Single)\n";
+    let cases = [
+        (
+            "java",
+            java,
+            ("A.java", java_user),
+            "import q.Y;\nimport q.Z;\nclass A { Y y; Z z; Helper h; Single s; }\n",
+            "import p.one.Single;\nimport q.Z;\nimport q.Y;\nimport q.Z;\nclass A { Y y; Z z; Helper h; Single s; }\n",
+        ),
+        (
+            "kotlin",
+            kotlin,
+            ("A.kt", kotlin_user),
+            "import q.Y\nimport q.Z\nclass A(val y: Y, val z: Z, val h: Helper, val s: Single)\n",
+            "import p.one.Single\nimport q.Z\nimport q.Y\nimport q.Z\nclass A(val y: Y, val z: Z, val h: Helper, val s: Single)\n",
+        ),
+    ];
+    for (language, files, user, organized, fixed) in cases {
+        let caps = serde_json::from_str::<Value>(RESOLVING).unwrap();
+        let mut session = ActionSession::open(language, &files, user, caps).await;
+        let at = json!({"line": 0, "character": 0});
+        let listed = session.list(2, at.clone(), Some(&["source"])).await;
+        let kinds: Vec<&Value> = listed["result"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{language}: {listed}"))
+            .iter()
+            .map(|a| &a["kind"])
+            .collect();
+        assert_eq!(
+            kinds,
+            [&json!("source.organizeImports"), &json!("source.fixAll")],
+            "{language}: {listed}"
+        );
+        let organize = action_titled(&listed, "Organize imports");
+        assert_eq!(session.applied(3, &organize).await, organized, "{language}");
+        let fix_all = action_titled(&listed, "Fix all");
+        assert_eq!(session.applied(4, &fix_all).await, fixed, "{language}");
+        let listed = session.list(5, at, Some(&["source.fixAll"])).await;
+        assert_eq!(
+            listed["result"].as_array().map(Vec::len),
+            Some(1),
+            "{language}: {listed}"
+        );
+    }
+}
+
+/// REQ-9940: a request the editor sends on its own with no `only` gets
+/// quick fixes and no source action, and one naming a source kind gets
+/// it, in Java and Kotlin.
+#[tokio::test]
+async fn an_automatic_request_gets_no_source_action() {
+    let cases = [
+        (
+            "java",
+            [("q/Y.java", "package q;\npublic class Y {}\n")],
+            (
+                "A.java",
+                "import q.Y;\nimport q.Y;\nclass A { Y y; Helper h; }\n",
+            ),
+        ),
+        (
+            "kotlin",
+            [("q/Y.kt", "package q\n\nclass Y\n")],
+            (
+                "A.kt",
+                "import q.Y\nimport q.Y\nclass A(val y: Y, val h: Helper)\n",
+            ),
+        ),
+    ];
+    for (language, files, user) in cases {
+        let caps = serde_json::from_str::<Value>(RESOLVING).unwrap();
+        let mut session = ActionSession::open(language, &files, user, caps).await;
+        let at = json!({"line": 0, "character": 0});
+        let kinds = |listed: &Value| -> Vec<String> {
+            listed["result"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{listed}"))
+                .iter()
+                .map(|a| a["kind"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let invoked = session.list_triggered(2, at.clone(), None, Some(1)).await;
+        assert!(
+            kinds(&invoked).contains(&"source.organizeImports".to_owned()),
+            "{language}: {invoked}"
+        );
+        let automatic = session.list_triggered(3, at.clone(), None, Some(2)).await;
+        assert!(
+            kinds(&automatic).iter().all(|k| !k.starts_with("source")),
+            "{language}: {automatic}"
+        );
+        let on_save = session
+            .list_triggered(4, at, Some(&["source.organizeImports"]), Some(2))
+            .await;
+        assert_eq!(kinds(&on_save), ["source.organizeImports"], "{language}");
+    }
+}
+
+/// REQ-9941, REQ-9871: a client that can't resolve an edit but applies
+/// one gets each action as a command, which sends the edit through
+/// `workspace/applyEdit`, and the user is told when the client rejects it,
+/// in Java and Kotlin.
+#[tokio::test]
+async fn an_action_without_resolve_runs_as_a_command_that_applies_its_edit() {
+    let cases = [
+        (
+            "java",
+            [("p/Single.java", "package p;\npublic class Single {}\n")],
+            ("A.java", "class A { Single s; }\n"),
+            "import p.Single;\n\n",
+        ),
+        (
+            "kotlin",
+            [("p/Single.kt", "package p\n\nclass Single\n")],
+            ("A.kt", "class A(val s: Single)\n"),
+            "import p.Single\n\n",
+        ),
+    ];
+    for (language, files, user, import) in cases {
+        let capabilities = json!({
+            "workspace": {"applyEdit": true},
+            "textDocument": {"codeAction": {"codeActionLiteralSupport": {
+                "codeActionKind": {"valueSet": ["quickfix", "source"]}
+            }}}
+        });
+        let mut session = ActionSession::open_as(language, &files, user, capabilities).await;
+        let listed = session.list(2, position(user.1, "Single"), None).await;
+        let action = action_titled(&listed, "Import 'p.Single'");
+        assert!(action.get("edit").is_none(), "{language}: {action}");
+        let command = &action["command"];
+        assert_eq!(
+            command["command"], "vlie.applyCodeAction",
+            "{language}: {action}"
+        );
+        session.client.answers.push((
+            "workspace/applyEdit".to_owned(),
+            json!({"applied": false, "failureReason": "the file is read-only"}),
+        ));
+        let ran = session
+            .client
+            .request(
+                3,
+                "workspace/executeCommand",
+                json!({"command": command["command"], "arguments": command["arguments"]}),
+            )
+            .await;
+        assert_eq!(ran["result"], Value::Null, "{language}: {ran}");
+        let applied = session
+            .client
+            .skipped
+            .iter()
+            .find(|m| m["method"] == "workspace/applyEdit")
+            .cloned()
+            .unwrap_or_else(|| panic!("{language}: no workspace/applyEdit"));
+        assert_eq!(
+            applied["params"]["label"], "Import 'p.Single'",
+            "{language}"
+        );
+        let edits = &applied["params"]["edit"]["changes"][&session.uri];
+        assert_eq!(edits[0]["newText"], import, "{language}: {applied}");
+        let told = session.client.notification("window/showMessage").await;
+        let message = told["params"]["message"].as_str().unwrap();
+        assert!(
+            message.contains("the file is read-only"),
+            "{language}: {told}"
+        );
+    }
+}
+
+/// REQ-9933: a lone import candidate is `isPreferred` and one of two isn't,
+/// and a client without `isPreferredSupport` gets no flag, in Java and
+/// Kotlin.
+#[tokio::test]
+async fn a_sole_fix_is_preferred_for_a_client_that_supports_it() {
+    let java = [
+        (
+            "p/one/Helper.java",
+            "package p.one;\npublic class Helper {}\n",
+        ),
+        (
+            "p/two/Helper.java",
+            "package p.two;\npublic class Helper {}\n",
+        ),
+        (
+            "p/one/Single.java",
+            "package p.one;\npublic class Single {}\n",
+        ),
+    ];
+    let kotlin = [
+        ("p/one/Helper.kt", "package p.one\n\nclass Helper\n"),
+        ("p/two/Helper.kt", "package p.two\n\nclass Helper\n"),
+        ("p/one/Single.kt", "package p.one\n\nclass Single\n"),
+    ];
+    let cases = [
+        (
+            "java",
+            java,
+            ("A.java", "class A { Helper h; Single s; }\n"),
+        ),
+        (
+            "kotlin",
+            kotlin,
+            ("A.kt", "class A(val h: Helper, val s: Single)\n"),
+        ),
+    ];
+    for (language, files, user) in cases {
+        for supported in [true, false] {
+            let mut caps = serde_json::from_str::<Value>(RESOLVING).unwrap();
+            caps["isPreferredSupport"] = json!(supported);
+            let mut session = ActionSession::open(language, &files, user, caps).await;
+            let single = session.list(2, position(user.1, "Single"), None).await;
+            let sole = action_titled(&single, "Import 'p.one.Single'");
+            assert_eq!(
+                sole.get("isPreferred").cloned(),
+                supported.then_some(json!(true)),
+                "{language}: {sole}"
+            );
+            let helper = session.list(3, position(user.1, "Helper"), None).await;
+            for title in ["Import 'p.one.Helper'", "Import 'p.two.Helper'"] {
+                let action = action_titled(&helper, title);
+                assert!(action.get("isPreferred").is_none(), "{language}: {action}");
+            }
+        }
+    }
+}
+
+/// The refresh every edit sends, which marks where the refreshes an edit
+/// causes end: the dispatcher sends an edit's inline value refresh in the
+/// same collection window as the refreshes its declaration change causes.
+const MARKER: &str = "workspace/inlineValue/refresh";
+
+/// Open `file` holding `texts[0]`, wait for the refreshes `indexed` that
+/// the client declares and indexing therefore sends, change its
+/// declarations to `texts[1]` and then `texts[2]` in a row, and return the
+/// methods of the refresh requests the server sends for the edits.
+///
+/// The client also declares the inline value refresh, the [`MARKER`]. Once
+/// the server has answered a request after both edits, every refresh they
+/// cause is sent or waits in one open collection window. A no-op change
+/// then joins that window or opens a later one, so the first marker after
+/// that answer comes no earlier than the edits' last refresh, and a second
+/// request's answer lets the rest of its window arrive. No wait is a fixed
+/// time, so a loaded machine only slows the test.
+async fn refreshes_after_a_declaration_change(
+    mut capabilities: Value,
+    file: &str,
+    texts: [&str; 3],
+    indexed: &[&str],
+) -> Vec<String> {
+    capabilities["workspace"]["inlineValue"] = json!({"refreshSupport": true});
+    let (mut client, _workspace, uris) = session_on(&[(file, texts[0])], capabilities).await;
+    let uri = &uris[0];
+    for method in indexed.iter().chain([&MARKER]) {
+        client.server_request(method).await;
+    }
+    client
+        .request(2, "workspace/symbol", json!({"query": ""}))
+        .await;
+    client.skipped.clear();
+    let change = |version: i32, text: &str| {
+        json!({
+            "textDocument": {"uri": uri, "version": version},
+            "contentChanges": [{"text": text}]
+        })
+    };
+    for (version, text) in [(2, texts[1]), (3, texts[2])] {
+        client
+            .notify("textDocument/didChange", change(version, text))
+            .await;
+    }
+    client
+        .request(3, "workspace/symbol", json!({"query": ""}))
+        .await;
+    let mut seen = std::mem::take(&mut client.skipped);
+    client
+        .notify("textDocument/didChange", change(4, texts[2]))
+        .await;
+    client.server_request(MARKER).await;
+    client
+        .request(4, "workspace/symbol", json!({"query": ""}))
+        .await;
+    seen.append(&mut client.skipped);
+    seen.iter()
+        .filter(|m| m.get("id").is_some())
+        .filter_map(|m| m["method"].as_str())
+        .filter(|method| method.ends_with("/refresh") && *method != MARKER)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// REQ-9927, ADR-0461: two declaration changes in a row send one semantic
+/// tokens refresh and one diagnostics refresh to a client that declares
+/// them, and none to one that doesn't.
+#[tokio::test]
+async fn a_declaration_change_sends_one_refresh_per_stale_feature() {
+    let java = [
+        "class A { void f() {} }\n",
+        "class A { void f() {} void g() {} }\n",
+        "class A { void f() {} void g() {} void h() {} }\n",
+    ];
+    let kotlin = [
+        "class A { fun f() {} }\n",
+        "class A { fun f() {} fun g() {} }\n",
+        "class A { fun f() {} fun g() {} fun h() {} }\n",
+    ];
+    let declaring = json!({
+        "textDocument": {"diagnostic": {}},
+        "workspace": {
+            "diagnostics": {"refreshSupport": true},
+            "semanticTokens": {"refreshSupport": true}
+        }
+    });
+    let expected = [
+        "workspace/diagnostic/refresh",
+        "workspace/semanticTokens/refresh",
+    ];
+    for (file, texts) in [("A.java", java), ("A.kt", kotlin)] {
+        let mut sent =
+            refreshes_after_a_declaration_change(declaring.clone(), file, texts, &expected).await;
+        sent.sort();
+        assert_eq!(sent, expected, "{file}");
+        let silent = refreshes_after_a_declaration_change(
+            json!({"textDocument": {"diagnostic": {}}}),
+            file,
+            texts,
+            &[],
+        )
+        .await;
+        assert!(silent.is_empty(), "{file}: {silent:?}");
+    }
+}
+
+/// ADR-0461: edits inside a body change no declaration another file reads,
+/// so they send no diagnostics or semantic tokens refresh, though they move
+/// every declaration after them, in Java and Kotlin.
+#[tokio::test]
+async fn a_body_edit_sends_no_declaration_refresh() {
+    let java = [
+        "class A { void f() { int a = 1; } int x = 1; }\n",
+        "class A { void f() { int a = 1; int b = 2; } int x = 1; }\n",
+        "class A { void f() { int a = 1; int b = 2; int c = 3; } int x = 1; }\n",
+    ];
+    let kotlin = [
+        "class A { fun f() { val a = 1 }\n val x = 1 }\n",
+        "class A { fun f() { val a = 1; val b = 2 }\n val x = 1 }\n",
+        "class A { fun f() { val a = 1; val b = 2; val c = 3 }\n val x = 1 }\n",
+    ];
+    let declaring = json!({
+        "textDocument": {"diagnostic": {}},
+        "workspace": {
+            "diagnostics": {"refreshSupport": true},
+            "semanticTokens": {"refreshSupport": true}
+        }
+    });
+    let indexed = [
+        "workspace/diagnostic/refresh",
+        "workspace/semanticTokens/refresh",
+    ];
+    for (file, texts) in [("A.java", java), ("A.kt", kotlin)] {
+        let sent =
+            refreshes_after_a_declaration_change(declaring.clone(), file, texts, &indexed).await;
+        assert!(sent.is_empty(), "{file}: {sent:?}");
+    }
+}
+
+/// REQ-9925: an offered action carries its diagnostic exactly as the
+/// client was sent it, code, severity and message, in Java and Kotlin.
+#[tokio::test]
+async fn an_action_carries_the_diagnostic_the_client_was_sent() {
+    for (language, helper, user, character) in [
+        (
+            "java",
+            ("p/Helper.java", "package p;\npublic class Helper {}\n"),
+            ("A.java", "class A { Helper h; }\n"),
+            11,
+        ),
+        (
+            "kotlin",
+            ("p/Helper.kt", "package p\n\nclass Helper\n"),
+            ("A.kt", "class A { val h: Helper? = null }\n"),
+            18,
+        ),
+    ] {
+        let (shown, listed) = shown_and_listed(language, &[helper], user, character).await;
+        let action = listed["result"]
+            .as_array()
+            .and_then(|actions| actions.iter().find(|a| a["title"] == "Import 'p.Helper'"))
+            .cloned()
+            .unwrap_or_else(|| panic!("{language}: {listed}"));
+        let sent = &action["diagnostics"][0];
+        assert!(
+            shown.as_array().is_some_and(|all| all.contains(sent)),
+            "{language}: {sent} isn't among {shown}"
+        );
+    }
+}
+
+/// REQ-9925: a code the configuration turns off offers no fix. J50001 is
+/// Java's; Kotlin gets the counterpart with K50001 (ADR-0464).
+#[tokio::test]
+async fn a_disabled_code_offers_no_fix() {
+    let config = (".vlie.toml", "[lint.rules]\n\"J50001\" = \"off\"\n");
+    let helper = ("p/Helper.java", "package p;\npublic class Helper {}\n");
+    // The unresolved name keeps a diagnostic shown once J50001 is off.
+    let user = ("A.java", "import p.Helper;\nclass A { Missing m; }\n");
+    let (shown, listed) = shown_and_listed("java", &[helper, config], user, 8).await;
+    assert!(
+        shown
+            .as_array()
+            .is_some_and(|all| all.iter().all(|d| d["code"] != "J50001")),
+        "{shown}"
+    );
+    assert!(
+        listed["result"].as_array().is_none_or(|actions| actions
+            .iter()
+            .all(|a| a["title"] != "Remove unused import 'p.Helper'")),
+        "{listed}"
+    );
+    // With the default configuration the same import offers its removal.
+    let (_, listed) = shown_and_listed("java", &[helper], user, 8).await;
+    assert!(
+        listed["result"].as_array().is_some_and(|actions| actions
+            .iter()
+            .any(|a| a["title"] == "Remove unused import 'p.Helper'")),
+        "{listed}"
+    );
+}
+
+/// REQ-9921, ADR-0456: a Java remove-import action listed, then resolved
+/// after a line is added above the import, deletes the import at its new
+/// place, not the text its old offsets now cover.
+#[tokio::test]
+async fn a_java_action_resolved_after_an_edit_edits_the_current_text() {
+    let (_, resolved) = action_round_trip(
+        "java",
+        ("p/Helper.java", "package p;\npublic class Helper {}\n"),
+        ("A.java", "import p.Helper;\nclass A {}\n"),
+        8,
+        "Remove unused import 'p.Helper'",
+        RESOLVING,
+        Some("// moved\nimport p.Helper;\nclass A {}\n"),
+    )
+    .await;
+    let edit = resolved["result"]["edit"]["changes"]
+        .as_object()
+        .and_then(|changes| changes.values().next())
+        .map(|edits| edits[0].clone())
+        .unwrap_or_else(|| panic!("{resolved}"));
+    assert_eq!(
+        edit["range"]["start"],
+        json!({"line": 1, "character": 0}),
+        "{edit}"
+    );
+    assert_eq!(
+        edit["range"]["end"],
+        json!({"line": 2, "character": 0}),
+        "{edit}"
+    );
+    assert_eq!(edit["newText"], "");
+}
+
+/// REQ-9921: an action resolved after an edit that removed what it fixes
+/// is refused as `ContentModified`, never applied to the changed text.
+#[tokio::test]
+async fn an_action_the_current_text_no_longer_offers_is_refused() {
+    let (_, resolved) = action_round_trip(
+        "java",
+        ("p/Helper.java", "package p;\npublic class Helper {}\n"),
+        ("A.java", "import p.Helper;\nclass A {}\n"),
+        8,
+        "Remove unused import 'p.Helper'",
+        RESOLVING,
+        Some("class A {}\n"),
+    )
+    .await;
+    assert_eq!(resolved["error"]["code"], -32801, "{resolved}");
+}
+
+/// REQ-9921: a Kotlin import action resolved after a line is added above
+/// it still imports the type, on the current text.
+#[tokio::test]
+async fn a_kotlin_action_resolved_after_an_edit_edits_the_current_text() {
+    let (_, resolved) = action_round_trip(
+        "kotlin",
+        ("p/Helper.kt", "package p\n\nclass Helper\n"),
+        ("A.kt", "class A { val h: Helper? = null }\n"),
+        18,
+        "Import 'p.Helper'",
+        RESOLVING,
+        Some("// moved\nclass A { val h: Helper? = null }\n"),
+    )
+    .await;
+    let text = first_new_text(&resolved);
+    assert!(text.contains("import p.Helper"), "{text:?}");
+}
+
+/// REQ-9921, REQ-9930: a Kotlin import action resolved after an edit that
+/// removed the name it imports is refused as `ContentModified`.
+#[tokio::test]
+async fn a_kotlin_action_the_current_text_no_longer_offers_is_refused() {
+    let (_, resolved) = action_round_trip(
+        "kotlin",
+        ("p/Helper.kt", "package p\n\nclass Helper\n"),
+        ("A.kt", "class A { val h: Helper? = null }\n"),
+        18,
+        "Import 'p.Helper'",
+        RESOLVING,
+        Some("class A\n"),
+    )
+    .await;
+    assert_eq!(resolved["error"]["code"], -32801, "{resolved}");
+}
+
+/// REQ-9921, REQ-9930: a Kotlin client that declares no `dataSupport`
+/// gets each action's edit with the list.
+#[tokio::test]
+async fn a_kotlin_client_without_data_support_gets_edits_in_the_list() {
+    let (action, _) = action_round_trip(
+        "kotlin",
+        ("p/Helper.kt", "package p\n\nclass Helper\n"),
+        ("A.kt", "class A { val h: Helper? = null }\n"),
+        18,
+        "Import 'p.Helper'",
+        r#"{
+            "resolveSupport": {"properties": ["edit"]},
+            "codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["quickfix"]}}
+        }"#,
+        None,
+    )
+    .await;
+    assert!(action.get("edit").is_some(), "{action}");
+}
+
+/// REQ-9921: a client that declares no `dataSupport` gets each action's
+/// edit with the list.
+#[tokio::test]
+async fn a_client_without_data_support_gets_edits_in_the_list() {
+    let (action, _) = action_round_trip(
+        "java",
+        ("p/Helper.java", "package p;\npublic class Helper {}\n"),
+        ("A.java", "class A { Helper h; }\n"),
+        11,
+        "Import 'p.Helper'",
+        r#"{
+            "resolveSupport": {"properties": ["edit"]},
+            "codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["quickfix"]}}
+        }"#,
+        None,
+    )
+    .await;
+    assert!(action.get("edit").is_some(), "{action}");
+}
+
+/// ADR-0448: a JDK supertype has a type hierarchy item in its library
+/// document, and the item alone leads on to that type's own supertypes.
+#[tokio::test]
+async fn the_type_hierarchy_crosses_into_the_jdk() {
+    let a_text = "class A extends java.util.AbstractList<String> { \
+                  public String get(int i) { return null; } public int size() { return 0; } }\n";
+    type_hierarchy_crosses_into_the_jdk("A.java", a_text).await;
+}
+
+/// REQ-9930: the same from a Kotlin class.
+#[tokio::test]
+async fn a_kotlin_type_hierarchy_crosses_into_the_jdk() {
+    let a_text = "class A : java.util.AbstractList<String>() { \
+                  override fun get(index: Int): String = \"\"\n  override val size: Int get() = 0 }\n";
+    type_hierarchy_crosses_into_the_jdk("A.kt", a_text).await;
+}
+
+/// Prepare the hierarchy of `A`, declared in `file` as `a_text`, and walk
+/// up through its JDK supertype.
+async fn type_hierarchy_crosses_into_the_jdk(file: &str, a_text: &str) {
+    if lacks("a JDK", vlie_stubs::detect_jdk().path().is_some()) {
+        return;
+    }
+    let capabilities = json!({"workspace": {"textDocumentContent": {}}});
+    let (mut client, _workspace, uris) = session_on(&[(file, a_text)], capabilities).await;
+    let a_uri = uris[0].clone();
+    let prepared = client
+        .request(
+            2,
+            "textDocument/prepareTypeHierarchy",
+            json!({"textDocument": {"uri": a_uri}, "position": position(a_text, "A ")}),
+        )
+        .await;
+    let item = prepared["result"][0].clone();
+    let supers = client
+        .request(3, "typeHierarchy/supertypes", json!({"item": item}))
+        .await;
+    let list = &supers["result"][0];
+    assert_eq!(list["name"], "AbstractList", "{supers}");
+    assert!(
+        list["uri"]
+            .as_str()
+            .is_some_and(|u| u.starts_with("vlie-lib:///")),
+        "{supers}"
+    );
+    let above = client
+        .request(4, "typeHierarchy/supertypes", json!({"item": list}))
+        .await;
+    let names: Vec<&str> = above["result"]
+        .as_array()
+        .map(|items| items.iter().filter_map(|i| i["name"].as_str()).collect())
+        .unwrap_or_default();
+    assert!(names.contains(&"AbstractCollection"), "{above}");
+}
+
+/// A Kotlin built-in supertype, which resolves to the JVM class it maps to,
+/// expands in the type hierarchy: `Comparable` above a Kotlin class answers
+/// its own supertype, `Object`, rather than nothing.
+#[tokio::test]
+async fn a_kotlin_builtin_supertype_expands_in_the_type_hierarchy() {
+    if lacks("a JDK", vlie_stubs::detect_jdk().path().is_some()) {
+        return;
+    }
+    let a_text = "class A : Comparable<A> {\n    override fun compareTo(other: A) = 0\n}\n";
+    let capabilities = json!({"workspace": {"textDocumentContent": {}}});
+    let (mut client, _workspace, uris) = session_on(&[("A.kt", a_text)], capabilities).await;
+    let prepared = client
+        .request(
+            2,
+            "textDocument/prepareTypeHierarchy",
+            json!({"textDocument": {"uri": uris[0]}, "position": position(a_text, "A ")}),
+        )
+        .await;
+    let item = prepared["result"][0].clone();
+    let supers = client
+        .request(3, "typeHierarchy/supertypes", json!({"item": item}))
+        .await;
+    let comparable = supers["result"]
+        .as_array()
+        .and_then(|items| items.iter().find(|i| i["name"] == "Comparable"))
+        .cloned()
+        .unwrap_or_else(|| panic!("{supers}"));
+    let above = client
+        .request(4, "typeHierarchy/supertypes", json!({"item": comparable}))
+        .await;
+    let names: Vec<&str> = above["result"]
+        .as_array()
+        .map(|items| items.iter().filter_map(|i| i["name"].as_str()).collect())
+        .unwrap_or_else(|| panic!("the built-in's item resolves: {above}"));
+    assert_eq!(names, ["Object"], "{above}");
+}
+
+/// References to a class come back from an unopened file too, and the
+/// declaration only when the client asks for it.
+#[tokio::test]
+async fn references_cross_files() {
+    let files = [
+        ("B.java", "class B {}\n"),
+        ("A.java", "class A { B one; B two; }\n"),
+    ];
+    let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
+    let (b_uri, a_uri) = (&uris[0], &uris[1]);
+    let ask = |include: bool| {
+        json!({
+            "textDocument": {"uri": b_uri},
+            "position": {"line": 0, "character": 6},
+            "context": {"includeDeclaration": include}
+        })
+    };
+    let found = client
+        .request(2, "textDocument/references", ask(false))
+        .await;
+    let starts: Vec<(&Value, &Value)> = found["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{found}"))
+        .iter()
+        .map(|l| (&l["uri"], &l["range"]["start"]["character"]))
+        .collect();
+    assert_eq!(
+        starts,
+        [(&json!(a_uri), &json!(10)), (&json!(a_uri), &json!(17))]
+    );
+    let with = client
+        .request(3, "textDocument/references", ask(true))
+        .await;
+    assert_eq!(with["result"].as_array().map(Vec::len), Some(3), "{with}");
+    // REQ-9827: a request with a partial result token gets its results
+    // through `$/progress`, one batch per file searched, and an empty
+    // final result.
+    let mut partial = ask(true);
+    partial["partialResultToken"] = json!("refs");
+    let streamed = client.request(4, "textDocument/references", partial).await;
+    assert_eq!(streamed["result"], json!([]), "{streamed}");
+    let mut batches = Vec::new();
+    while batches.iter().map(Vec::len).sum::<usize>() < 3 {
+        let progress = client.notification("$/progress").await;
+        assert_eq!(progress["params"]["token"], json!("refs"));
+        let batch = progress["params"]["value"].as_array().cloned();
+        batches.push(batch.unwrap_or_else(|| panic!("{progress}")));
+    }
+    let mut files: Vec<Vec<&Value>> = batches
+        .iter()
+        .map(|batch| batch.iter().map(|l| &l["uri"]).collect())
+        .collect();
+    files.sort_by_key(Vec::len);
+    assert_eq!(
+        files,
+        [vec![&json!(b_uri)], vec![&json!(a_uri), &json!(a_uri)]]
+    );
+}
+
+/// A prepared hierarchy item comes back from the client and still names
+/// its declaration: subtypes of a class, and the callers of a method.
+#[tokio::test]
+async fn hierarchy_items_round_trip() {
+    let text = "class A { void run() {} }\nclass B extends A { void go() { run(); } }\n";
+    let (mut client, _workspace, uris) = session_on(&[("A.java", text)], json!({})).await;
+    let a_uri = &uris[0];
+    let at = |line: u32, character: u32| json!({"textDocument": {"uri": a_uri}, "position": {"line": line, "character": character}});
+    let prepared = client
+        .request(2, "textDocument/prepareTypeHierarchy", at(0, 6))
+        .await;
+    let item = prepared["result"][0].clone();
+    assert_eq!(item["name"], json!("A"), "{prepared}");
+    let subtypes = client
+        .request(3, "typeHierarchy/subtypes", json!({"item": item}))
+        .await;
+    assert_eq!(subtypes["result"][0]["name"], json!("B"), "{subtypes}");
+
+    let prepared = client
+        .request(4, "textDocument/prepareCallHierarchy", at(0, 15))
+        .await;
+    let item = prepared["result"][0].clone();
+    assert_eq!(item["name"], json!("run"), "{prepared}");
+    let incoming = client
+        .request(5, "callHierarchy/incomingCalls", json!({"item": item}))
+        .await;
+    assert_eq!(
+        incoming["result"][0]["from"]["name"],
+        json!("go"),
+        "{incoming}"
+    );
+    assert_eq!(
+        incoming["result"][0]["fromRanges"][0]["start"],
+        json!({"line": 1, "character": 32})
+    );
+}
+
+/// REQ-9878: past the last parameter, `activeParameter` is `null` for a
+/// client that declares `noActiveParameterSupport` and absent otherwise.
+#[tokio::test]
+async fn signature_help_marks_no_parameter_past_the_end() {
+    let text = "class A { int one(int a) { return a; } int f() { return one(1, 2); } }\n";
+    let character = text.find("2)").unwrap() as u32;
+    for (declares, expected) in [(true, Some(json!(null))), (false, None)] {
+        let capability = json!({"textDocument": {"signatureHelp": {"signatureInformation": {
+            "noActiveParameterSupport": declares
+        }}}});
+        let (mut client, _workspace, uris) = session_on(&[("A.java", text)], capability).await;
+        let a_uri = &uris[0];
+        let help = client
+            .request(
+                2,
+                "textDocument/signatureHelp",
+                json!({"textDocument": {"uri": a_uri}, "position": {"line": 0, "character": character}}),
+            )
+            .await;
+        let signature = &help["result"]["signatures"][0];
+        assert_eq!(signature["label"], json!("one(int a)"), "{help}");
+        assert_eq!(
+            signature.get("activeParameter").cloned(),
+            expected,
+            "declares: {declares}"
+        );
+    }
+}
+
+/// REQ-8387: after an edit, `full/delta` against the last result answers
+/// with edits, and an id the server doesn't hold gets the whole result.
+#[tokio::test]
+async fn semantic_tokens_answer_a_delta() {
+    let text = "class A { int one; }\n";
+    let (mut client, _workspace, uris) = session_on(&[("A.java", text)], json!({})).await;
+    let a_uri = &uris[0];
+    let document = json!({"uri": a_uri});
+    let full = client
+        .request(
+            2,
+            "textDocument/semanticTokens/full",
+            json!({"textDocument": document}),
+        )
+        .await;
+    let data = full["result"]["data"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    // `class`, `A`, `int`, `one`: four groups of five.
+    assert_eq!(data.len(), 20, "{full}");
+    let id = full["result"]["resultId"].clone();
+
+    client
+        .notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument": {"uri": a_uri, "version": 2},
+                "contentChanges": [{
+                    "range": {"start": {"line": 0, "character": 18}, "end": {"line": 0, "character": 18}},
+                    "text": " int two;"
+                }]
+            }),
+        )
+        .await;
+    let delta = client
+        .request(
+            3,
+            "textDocument/semanticTokens/full/delta",
+            json!({"textDocument": document, "previousResultId": id}),
+        )
+        .await;
+    let edits = delta["result"]["edits"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(edits.len(), 1, "{delta}");
+    assert_eq!(edits[0]["deleteCount"], json!(0), "{delta}");
+    assert_eq!(
+        edits[0]["data"].as_array().map(Vec::len),
+        Some(10),
+        "{delta}"
+    );
+
+    let stale = client
+        .request(
+            4,
+            "textDocument/semanticTokens/full/delta",
+            json!({"textDocument": document, "previousResultId": "no such id"}),
+        )
+        .await;
+    assert!(stale["result"]["data"].is_array(), "{stale}");
+}
+
+/// REQ-8754: renaming a class edits every file that names it, versions the
+/// open one, and renames the class's file for a client that takes file
+/// renames.
+#[tokio::test]
+async fn rename_edits_every_file_and_moves_the_class_file() {
+    let workspace = tempfile::tempdir().unwrap();
+    let a = workspace.path().join("A.java");
+    let b = workspace.path().join("B.java");
+    let a_text = "class A { B field; }\n";
+    std::fs::write(&a, a_text).unwrap();
+    std::fs::write(&b, "class B {}\n").unwrap();
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let a_uri = vlie_lsp::uri::from_path(&a).0;
+    let b_uri = vlie_lsp::uri::from_path(&b).0;
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({"processId": null, "rootUri": root.0, "capabilities": {
+                "workspace": {"workspaceEdit": {"documentChanges": true, "resourceOperations": ["rename"]}}
+            }}),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": a_uri, "languageId": "java", "version": 7, "text": a_text}}),
+        )
+        .await;
+    let prepared = client
+        .request(
+            2,
+            "textDocument/prepareRename",
+            json!({"textDocument": {"uri": a_uri}, "position": {"line": 0, "character": 10}}),
+        )
+        .await;
+    assert_eq!(prepared["result"]["placeholder"], json!("B"), "{prepared}");
+
+    let renamed = client
+        .request(
+            3,
+            "textDocument/rename",
+            json!({"textDocument": {"uri": a_uri}, "position": {"line": 0, "character": 10}, "newName": "Bee"}),
+        )
+        .await;
+    let changes = renamed["result"]["documentChanges"]
+        .as_array()
+        .cloned()
+        .unwrap_or_else(|| panic!("{renamed}"));
+    let edit_of = |uri: &str| {
+        changes
+            .iter()
+            .find(|c| c["textDocument"]["uri"] == json!(uri))
+            .cloned()
+    };
+    let in_a = edit_of(&a_uri).unwrap_or_else(|| panic!("{renamed}"));
+    assert_eq!(in_a["textDocument"]["version"], json!(7));
+    assert_eq!(in_a["edits"][0]["newText"], json!("Bee"));
+    assert!(edit_of(&b_uri).is_some(), "{renamed}");
+    let moved = changes.iter().find(|c| c["kind"] == json!("rename"));
+    assert_eq!(
+        moved.map(|m| m["newUri"].clone()),
+        Some(json!(b_uri.replace("B.java", "Bee.java"))),
+        "{renamed}"
+    );
+}
+
+/// REQ-8775: the background collection that follows indexing ranks
+/// completion by the project's usage and writes the usage lists to the
+/// workspace store, and no request waits for it.
+#[tokio::test]
+async fn completion_ranks_by_usage_after_the_background_collection() {
+    let files = [
+        ("Edit.java", "class Edit {\n  void g(Api a) { a. }\n}\n"),
+        (
+            "Api.java",
+            "public class Api { public void alpha() {} public void beta() {} }\n",
+        ),
+        (
+            "User.java",
+            "class User { void f(Api a) { a.beta(); a.beta(); a.beta(); } }\n",
+        ),
+    ];
+    let (mut client, workspace, uris) = session_on(&files, json!({})).await;
+    let edit_uri = &uris[0];
+    let order = |found: &Value| -> Vec<String> {
+        found["result"]["items"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|i| i["label"].as_str().map(str::to_owned))
+            .filter(|l| l == "alpha" || l == "beta")
+            .collect()
+    };
+    let mut ranked = Vec::new();
+    for id in 2..60 {
+        let found = client
+            .request(
+                id,
+                "textDocument/completion",
+                json!({"textDocument": {"uri": edit_uri}, "position": {"line": 1, "character": 20}}),
+            )
+            .await;
+        ranked = order(&found);
+        if ranked.first().map(String::as_str) == Some("beta") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(ranked, ["beta", "alpha"]);
+    assert!(
+        workspace.path().join(".vlie/cache/index").exists(),
+        "the collection writes the usage lists to the workspace store"
+    );
+}
+
+/// A member completion replaces the typed prefix, and resolving it fills
+/// the documentation from the declaration's doc comment.
+#[tokio::test]
+async fn completion_resolves_documentation_lazily() {
+    let text =
+        "class A {\n  /** Counts. */\n  int count() { return 0; }\n  void f() { this.cou }\n}\n";
+    let (mut client, _workspace, uris) = session_on(&[("A.java", text)], json!({})).await;
+    let a_uri = &uris[0];
+    let found = client
+        .request(
+            2,
+            "textDocument/completion",
+            json!({"textDocument": {"uri": a_uri}, "position": {"line": 3, "character": 21}}),
+        )
+        .await;
+    let items = found["result"]["items"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let count = items
+        .iter()
+        .find(|i| i["label"] == json!("count"))
+        .cloned()
+        .unwrap_or_else(|| panic!("{found}"));
+    assert_eq!(
+        count["textEdit"]["range"]["start"],
+        json!({"line": 3, "character": 18})
+    );
+    assert!(count.get("documentation").is_none());
+    let resolved = client.request(3, "completionItem/resolve", count).await;
+    let doc = resolved["result"]["documentation"]["value"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(doc.contains("Counts."), "{resolved}");
+}
+
+/// ADR-0456: a Kotlin completion item names its symbol, so it resolves its
+/// documentation after the document has changed under it.
+#[tokio::test]
+async fn kotlin_completion_resolves_documentation_after_an_edit() {
+    let text = "class A {\n  /** Counts. */\n  fun count() = 0\n  fun f() { this.cou }\n}\n";
+    let (mut client, _workspace, uris) = session_on(&[("A.kt", text)], json!({})).await;
+    let a_uri = &uris[0];
+    let found = client
+        .request(
+            2,
+            "textDocument/completion",
+            json!({"textDocument": {"uri": a_uri}, "position": {"line": 3, "character": 20}}),
+        )
+        .await;
+    let count = found["result"]["items"]
+        .as_array()
+        .and_then(|items| items.iter().find(|i| i["label"] == json!("count")))
+        .cloned()
+        .unwrap_or_else(|| panic!("{found}"));
+    client
+        .notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument": {"uri": a_uri, "version": 2},
+                "contentChanges": [{"text": format!("// moved\n{text}")}]
+            }),
+        )
+        .await;
+    let resolved = client.request(3, "completionItem/resolve", count).await;
+    let doc = resolved["result"]["documentation"]["value"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(doc.contains("Counts."), "{resolved}");
+}
+
+/// A Java and a Kotlin workspace, each with a documented `Box`, a call with
+/// a literal argument and a local declared without a type.
+fn inlay_workspaces() -> [[(&'static str, &'static str); 2]; 2] {
+    [
+        [
+            (
+                "A.java",
+                "class A {\n  void take(int count) {}\n  void f() { var b = new Box(); take(3); }\n}\n",
+            ),
+            ("Box.java", "/** A box. */\nclass Box {}\n"),
+        ],
+        [
+            (
+                "A.kt",
+                "fun take(count: Int) {}\nfun f() {\n    val b = Box()\n    take(3)\n}\n",
+            ),
+            ("Box.kt", "/** A box. */\nclass Box\n"),
+        ],
+    ]
+}
+
+/// The inlay hints of the whole of `uri`.
+async fn inlay_hints_of(client: &mut TestClient, id: i64, uri: &str) -> Vec<Value> {
+    let listed = client
+        .request(
+            id,
+            "textDocument/inlayHint",
+            json!({
+                "textDocument": {"uri": uri},
+                "range": {"start": {"line": 0, "character": 0}, "end": {"line": 9, "character": 0}}
+            }),
+        )
+        .await;
+    listed["result"]
+        .as_array()
+        .cloned()
+        .unwrap_or_else(|| panic!("{listed}"))
+}
+
+/// A hint's label as one string.
+fn hint_label(hint: &Value) -> String {
+    hint["label"]
+        .as_array()
+        .map(|parts| parts.iter().filter_map(|p| p["value"].as_str()).collect())
+        .unwrap_or_default()
+}
+
+/// REQ-8481, REQ-9935, REQ-9938: a local gets its type and a literal
+/// argument its parameter's name, and resolving the type hint leads its
+/// `Box` part to the declaration and gives the documentation as its
+/// tooltip, in Java and Kotlin.
+#[tokio::test]
+async fn inlay_hints_show_types_and_names_and_resolve_to_declarations() {
+    let resolving = json!({"textDocument": {
+        "inlayHint": {"resolveSupport": {"properties": ["tooltip", "label.location"]}},
+        "hover": {"contentFormat": ["markdown"]}
+    }});
+    for files in inlay_workspaces() {
+        let (mut client, _workspace, uris) = session_on(&files, resolving.clone()).await;
+        let hints = inlay_hints_of(&mut client, 2, &uris[0]).await;
+        let labels: Vec<String> = hints.iter().map(hint_label).collect();
+        assert_eq!(labels, [": Box", "count:"], "{}: {hints:?}", files[0].0);
+        let typed = &hints[0];
+        assert_eq!(typed["kind"], 1);
+        assert_eq!(hints[1]["kind"], 2);
+        assert!(typed.get("tooltip").is_none(), "listed eagerly: {typed}");
+        let resolved = client.request(3, "inlayHint/resolve", typed.clone()).await;
+        let part = &resolved["result"]["label"][1];
+        assert_eq!(part["value"], "Box", "{resolved}");
+        assert_eq!(part["location"]["uri"], json!(uris[1]), "{resolved}");
+        let tooltip = resolved["result"]["tooltip"]["value"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(tooltip.contains("A box."), "{resolved}");
+    }
+}
+
+/// REQ-9938: a client that can't resolve a hint gets its locations in the
+/// list, in Java and Kotlin.
+#[tokio::test]
+async fn a_client_without_inlay_resolve_gets_locations_in_the_list() {
+    for files in inlay_workspaces() {
+        let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
+        let hints = inlay_hints_of(&mut client, 2, &uris[0]).await;
+        assert_eq!(
+            hints[0]["label"][1]["location"]["uri"],
+            json!(uris[1]),
+            "{}: {hints:?}",
+            files[0].0
+        );
+    }
+}
+
+/// REQ-9936, REQ-9937: turning parameter names off drops those hints and
+/// keeps the types, and a client that declares the refresh is asked to
+/// refresh, in Java and Kotlin.
+#[tokio::test]
+async fn a_settings_change_turns_a_hint_kind_off_and_refreshes() {
+    let refreshing = json!({"workspace": {"inlayHint": {"refreshSupport": true}}});
+    for files in inlay_workspaces() {
+        let (mut client, _workspace, uris) = session_on(&files, refreshing.clone()).await;
+        assert_eq!(inlay_hints_of(&mut client, 2, &uris[0]).await.len(), 2);
+        client.skipped.clear();
+        client
+            .notify(
+                "workspace/didChangeConfiguration",
+                json!({"settings": {"vlie": {"inlayHints": {"parameterNames": false}}}}),
+            )
+            .await;
+        let refresh = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            client.server_request("workspace/inlayHint/refresh"),
+        )
+        .await;
+        assert!(refresh.is_ok(), "{}: no refresh", files[0].0);
+        let labels: Vec<String> = inlay_hints_of(&mut client, 3, &uris[0])
+            .await
+            .iter()
+            .map(hint_label)
+            .collect();
+        assert_eq!(labels, [": Box"], "{}", files[0].0);
+    }
+}
+
+/// REQ-9853, REQ-9854: a debugger stopped on a line gets a lookup for each
+/// variable in scope up to it and none for one declared after it, and an
+/// edit asks a client that declares it to refresh, in Java and Kotlin.
+#[tokio::test]
+async fn inline_values_name_the_variables_in_scope_at_the_stop() {
+    let cases = [
+        (
+            "A.java",
+            "class A {\n  int f(int a) {\n    int b = a + 1;\n    int later = b;\n    return later;\n  }\n}\n",
+        ),
+        (
+            "A.kt",
+            "fun f(a: Int): Int {\n    val b = a + 1\n    val later = b\n    return later\n}\n",
+        ),
+    ];
+    let capabilities = json!({"workspace": {"inlineValue": {"refreshSupport": true}}});
+    for (file, text) in cases {
+        let (mut client, _workspace, uris) =
+            session_on(&[(file, text)], capabilities.clone()).await;
+        // Stopped on the line that declares `later`.
+        let line = text.lines().position(|l| l.contains("later =")).unwrap();
+        let listed = client
+            .request(
+                2,
+                "textDocument/inlineValue",
+                json!({
+                    "textDocument": {"uri": uris[0]},
+                    "range": {"start": {"line": 0, "character": 0}, "end": {"line": line, "character": 80}},
+                    "context": {"frameId": 1, "stoppedLocation": {
+                        "start": {"line": line, "character": 0},
+                        "end": {"line": line, "character": 80}
+                    }}
+                }),
+            )
+            .await;
+        let names: Vec<&str> = listed["result"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{file}: {listed}"))
+            .iter()
+            .filter_map(|v| v["variableName"].as_str())
+            .collect();
+        assert_eq!(names, ["a", "b", "a", "b"], "{file}: {listed}");
+        client.skipped.clear();
+        client
+            .notify(
+                "textDocument/didChange",
+                json!({
+                    "textDocument": {"uri": uris[0], "version": 2},
+                    "contentChanges": [{"text": format!("{text}\n")}]
+                }),
+            )
+            .await;
+        let refresh = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            client.server_request("workspace/inlineValue/refresh"),
+        )
+        .await;
+        assert!(refresh.is_ok(), "{file}: no refresh");
+    }
+}
+
+/// REQ-9844, REQ-9845: a color call gets its color, and a picked color
+/// comes back as an edit in the call's own form, in Java and Kotlin.
+#[tokio::test]
+async fn document_colors_and_their_presentations() {
+    let android = (
+        "android/graphics/Color.java",
+        "package android.graphics;\npublic class Color {\n  public static int argb(int a, int r, int g, int b) { return 0; }\n}\n",
+    );
+    let java = (
+        "A.java",
+        "import android.graphics.Color;\nclass A {\n  int f() { return Color.argb(255, 255, 0, 0); }\n}\n",
+    );
+    // One file, because Kotlin resolves a source top-level function in its
+    // own file only (BUG-0827); Compose itself comes from a library.
+    let kotlin = (
+        "A.kt",
+        "package androidx.compose.ui.graphics\nclass Color internal constructor(val bits: Boolean)\nfun Color(color: Long): Color = Color(true)\nfun f() { val a = Color(0xFFFF0000) }\n",
+    );
+    let cases: [(&[(&str, &str)], &str); 2] = [
+        (&[java, android], "255, 0, 0, 255"),
+        (&[kotlin], "0xFF0000FF"),
+    ];
+    for (files, blue) in cases {
+        let (mut client, _workspace, uris) = session_on(files, json!({})).await;
+        let listed = client
+            .request(
+                2,
+                "textDocument/documentColor",
+                json!({"textDocument": {"uri": uris[0]}}),
+            )
+            .await;
+        let colors = listed["result"]
+            .as_array()
+            .cloned()
+            .unwrap_or_else(|| panic!("{listed}"));
+        assert_eq!(colors.len(), 1, "{}: {listed}", files[0].0);
+        let color = &colors[0]["color"];
+        assert_eq!(
+            (color["red"].as_f64(), color["blue"].as_f64()),
+            (Some(1.0), Some(0.0))
+        );
+        let presented = client
+            .request(
+                3,
+                "textDocument/colorPresentation",
+                json!({
+                    "textDocument": {"uri": uris[0]},
+                    "range": colors[0]["range"],
+                    "color": {"red": 0.0, "green": 0.0, "blue": 1.0, "alpha": 1.0}
+                }),
+            )
+            .await;
+        assert_eq!(
+            presented["result"][0]["textEdit"]["newText"],
+            json!(blue),
+            "{}: {presented}",
+            files[0].0
+        );
+    }
+}
+
+/// The code lenses of `uri`.
+async fn lenses_of(client: &mut TestClient, id: i64, uri: &str) -> Vec<Value> {
+    let listed = client
+        .request(
+            id,
+            "textDocument/codeLens",
+            json!({"textDocument": {"uri": uri}}),
+        )
+        .await;
+    listed["result"]
+        .as_array()
+        .cloned()
+        .unwrap_or_else(|| panic!("{listed}"))
+}
+
+/// REQ-9837 to REQ-9841: an interface's lenses count its references and
+/// implementations, lazily for a client that resolves them and in the list
+/// for one that doesn't, each with a tooltip, and an edit asks a client
+/// that declares it to refresh, in Java and Kotlin.
+#[tokio::test]
+async fn code_lenses_count_references_and_implementations() {
+    let cases = [
+        [
+            ("Shape.java", "interface Shape { double area(); }\n"),
+            (
+                "Square.java",
+                "class Square implements Shape {\n  public double area() { return 1; }\n  Shape self() { return this; }\n}\n",
+            ),
+        ],
+        [
+            ("Shape.kt", "interface Shape { fun area(): Double }\n"),
+            (
+                "Square.kt",
+                "class Square : Shape {\n    override fun area() = 1.0\n    fun self(): Shape = this\n}\n",
+            ),
+        ],
+    ];
+    let lazy = json!({
+        "textDocument": {"codeLens": {"resolveSupport": {"properties": ["command"]}}},
+        "workspace": {"codeLens": {"refreshSupport": true}}
+    });
+    for files in cases {
+        let (mut client, _workspace, uris) = session_on(&files, lazy.clone()).await;
+        let lenses = lenses_of(&mut client, 2, &uris[0]).await;
+        // `Shape` and `area`, each counted twice.
+        assert_eq!(lenses.len(), 4, "{}: {lenses:?}", files[0].0);
+        assert!(
+            lenses.iter().all(|l| l.get("command").is_none()),
+            "{lenses:?}"
+        );
+        let mut titles = Vec::new();
+        for (n, lens) in lenses.iter().take(2).enumerate() {
+            let resolved = client
+                .request(3 + n as i64, "codeLens/resolve", lens.clone())
+                .await;
+            let command = &resolved["result"]["command"];
+            assert!(command["tooltip"].is_string(), "{resolved}");
+            titles.push(command["title"].as_str().unwrap_or_default().to_owned());
+        }
+        assert_eq!(
+            titles,
+            ["2 references", "1 implementation"],
+            "{}",
+            files[0].0
+        );
+        client.skipped.clear();
+        client
+            .notify(
+                "textDocument/didChange",
+                json!({
+                    "textDocument": {"uri": uris[0], "version": 2},
+                    "contentChanges": [{"text": format!("{}\n", files[0].1)}]
+                }),
+            )
+            .await;
+        // The save starts the count the refresh follows at once (SPC-0268).
+        client
+            .notify(
+                "textDocument/didSave",
+                json!({"textDocument": {"uri": uris[0]}}),
+            )
+            .await;
+        let refresh = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            client.server_request("workspace/codeLens/refresh"),
+        )
+        .await;
+        assert!(refresh.is_ok(), "{}: no refresh", files[0].0);
+
+        let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
+        let eager = lenses_of(&mut client, 2, &uris[0]).await;
+        assert_eq!(
+            eager[0]["command"]["title"], "2 references",
+            "{}: {eager:?}",
+            files[0].0
+        );
+    }
+}
+
+/// Wait for the usage collection to deliver its counts, which the server
+/// traces as it takes them.
+async fn usages_collected(client: &mut TestClient) {
+    let deadline = deadline();
+    loop {
+        let message = client
+            .receive_by(deadline, "the trace that the usage collection finished")
+            .await;
+        let finished = message.get("method") == Some(&json!("$/logTrace"))
+            && message["params"]["message"] == "usage collection finished";
+        client.skipped.push(message);
+        if finished {
+            return;
+        }
+    }
+}
+
+/// REQ-3988: an edit that cancels the usage collection leaves it to run
+/// again once edits pause, so it finishes with no save after the edit.
+#[tokio::test]
+async fn the_usage_collection_finishes_after_an_edit_without_a_save() {
+    // Enough calls that the collection the save starts still runs when
+    // the edit sent right behind the save lands.
+    let classes = 60;
+    let files: Vec<(String, String)> = (0..classes)
+        .map(|n| {
+            let next = (n + 1) % classes;
+            (
+                format!("C{n}.java"),
+                format!(
+                    "class C{n} {{ int f() {{ return new C{next}().f() + new C{next}().f(); }} }}\n"
+                ),
+            )
+        })
+        .collect();
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect();
+    let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
+    usages_collected(&mut client).await;
+    client.skipped.clear();
+    client
+        .notify(
+            "textDocument/didSave",
+            json!({"textDocument": {"uri": uris[0]}}),
+        )
+        .await;
+    client
+        .notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument": {"uri": uris[0], "version": 2},
+                "contentChanges": [{"text": format!("{}\n", files[0].1)}]
+            }),
+        )
+        .await;
+    usages_collected(&mut client).await;
+}
+
+/// REQ-9870: `executeCommandProvider` lists the registry, a registered
+/// command runs, and any other name gets `InvalidParams`.
+#[tokio::test]
+async fn commands_run_from_one_registry() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let (mut client, _server) = start();
+    let initialized = client
+        .request(
+            1,
+            "initialize",
+            json!({"processId": null, "rootUri": root.0, "capabilities": {}}),
+        )
+        .await;
+    let commands = &initialized["result"]["capabilities"]["executeCommandProvider"]["commands"];
+    assert_eq!(
+        commands,
+        &json!([
+            "vlie.sync",
+            "vlie.restart",
+            "vlie.showReferences",
+            "vlie.openBuildFile",
+            "vlie.explainActionKind",
+            "vlie.applyCodeAction"
+        ])
+    );
+    // REQ-9876: each code action kind has one documentation entry, whose
+    // command explains it.
+    let documentation =
+        initialized["result"]["capabilities"]["codeActionProvider"]["documentation"]
+            .as_array()
+            .cloned()
+            .unwrap_or_else(|| panic!("{initialized}"));
+    let kinds: Vec<&str> = documentation
+        .iter()
+        .filter_map(|d| d["kind"].as_str())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "quickfix",
+            "source.organizeImports",
+            "source.fixAll",
+            "refactor.rewrite"
+        ]
+    );
+    client.notify("initialized", json!({})).await;
+    assert_eq!(
+        initialized["result"]["capabilities"]["codeActionProvider"]["codeActionKinds"],
+        json!(kinds)
+    );
+    for (n, entry) in documentation.iter().enumerate() {
+        assert_eq!(entry["command"]["command"], "vlie.explainActionKind");
+        assert_eq!(entry["command"]["arguments"], json!([entry["kind"]]));
+        let command = &entry["command"];
+        let ran = client
+            .request(
+                10 + n as i64,
+                "workspace/executeCommand",
+                json!({"command": command["command"], "arguments": command["arguments"]}),
+            )
+            .await;
+        assert!(ran.get("error").is_none(), "{ran}");
+        let shown = client.notification("window/showMessage").await;
+        assert!(
+            shown["params"]["message"]
+                .as_str()
+                .is_some_and(|m| !m.is_empty()),
+            "{shown}"
+        );
+    }
+    let locations = json!([{"uri": root.0, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}}}]);
+    let shown = client
+        .request(
+            2,
+            "workspace/executeCommand",
+            json!({"command": "vlie.showReferences", "arguments": [root.0, {"line": 0, "character": 0}, locations]}),
+        )
+        .await;
+    assert_eq!(shown["result"], locations, "{shown}");
+    let unknown = client
+        .request(
+            3,
+            "workspace/executeCommand",
+            json!({"command": "vlie.nothing"}),
+        )
+        .await;
+    assert_eq!(unknown["error"]["code"], -32602, "{unknown}");
+}
+
+/// REQ-9956: an event the log keeps reaches a tracing client as
+/// `$/logTrace`, with its target and fields at `verbose`, and a client
+/// that traces at `off` gets none.
+#[tokio::test]
+async fn the_log_reaches_the_clients_trace() {
+    use tracing_subscriber::layer::SubscriberExt;
+    let (mut verbose, _a) = initialized_with(json!({"trace": "verbose"})).await;
+    let (mut silent, _b) = silent_session().await;
+    // The subscriber is this thread's alone, so no other test's event
+    // reaches these sessions. `logging::SESSIONS` is process-wide, though,
+    // so under `cargo test` the probe also reaches the sessions of tests
+    // running beside this one, which nextest's process per test rules out.
+    tracing::subscriber::with_default(
+        tracing_subscriber::registry().with(vlie_lsp::logging::ClientLog),
+        || tracing::warn!(probe = 7, "a probe warning"),
+    );
+    let deadline = deadline();
+    let logged = loop {
+        let logged = verbose.notification_by("$/logTrace", deadline).await;
+        if logged["params"]["message"] == "WARN a probe warning" {
+            break logged;
+        }
+    };
+    let detail = logged["params"]["verbose"].as_str().unwrap();
+    assert!(detail.contains("probe=7"), "{detail}");
+    assert!(
+        detail.starts_with(module_path!()),
+        "the target leads: {detail}"
+    );
+
+    silent.request(2, "shutdown", Value::Null).await;
+    assert!(
+        !silent.skipped.iter().any(|m| m["method"] == "$/logTrace"),
+        "nothing is traced at off"
+    );
+}
+
+/// REQ-8808: indexing reports "Indexing: N/M files" with the percentage of
+/// the files read, and ends once the workspace is indexed.
+#[tokio::test]
+async fn indexing_reports_the_files_it_read() {
+    let workspace = tempfile::tempdir().unwrap();
+    // Byte-identical files are indexed once, so each holds its own class.
+    for (name, text) in [
+        ("A.java", "class A {}\n"),
+        ("B.java", "class B {}\n"),
+        ("C.kt", "class C\n"),
+    ] {
+        std::fs::write(workspace.path().join(name), text).unwrap();
+    }
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "processId": null,
+                "rootUri": root.0,
+                "capabilities": {"window": {"workDoneProgress": true}}
+            }),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    let mut reports = Vec::new();
+    let deadline = deadline();
+    let ended = loop {
+        let progress = client.notification_by("$/progress", deadline).await;
+        let value = progress["params"]["value"].clone();
+        match value["kind"].as_str() {
+            Some("report") => reports.push((
+                value["message"].as_str().unwrap().to_owned(),
+                value["percentage"].as_u64().unwrap(),
+            )),
+            Some("end") => break value,
+            _ => {}
+        }
+    };
+    let counted: Vec<(&str, u64)> = reports
+        .iter()
+        .filter(|(message, _)| !message.contains(", "))
+        .map(|(message, percentage)| (message.as_str(), *percentage))
+        .collect();
+    assert_eq!(
+        counted,
+        [
+            ("Indexing: 0/3 files", 0),
+            ("Indexing: 1/3 files", 33),
+            ("Indexing: 2/3 files", 66),
+            ("Indexing: 3/3 files", 100),
+        ]
+    );
+    assert!(
+        reports
+            .iter()
+            .skip(counted.len())
+            .all(
+                |(message, percentage)| message.starts_with("Indexing: 3/3 files, ")
+                    && *percentage == 100
+            ),
+        "{reports:?}"
+    );
+    assert_eq!(ended["message"], "Indexed 3 files");
+}
+
+/// REQ-9957, REQ-9958, REQ-8260: the debug requests answer an open Java
+/// and Kotlin document, `null` for a document the server doesn't hold, and
+/// the session's metrics, and the `initialize` result lists them.
+#[tokio::test]
+async fn debug_requests_show_the_trees_and_the_metrics() {
+    let workspace = tempfile::tempdir().unwrap();
+    let java = workspace.path().join("A.java");
+    let kotlin = workspace.path().join("K.kt");
+    std::fs::write(&java, "class A { void f() {} }\n").unwrap();
+    std::fs::write(&kotlin, "class K { fun g() = 1 }\n").unwrap();
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let (mut client, _server) = start();
+    let initialized = client
+        .request(
+            1,
+            "initialize",
+            json!({"processId": null, "rootUri": root.0, "capabilities": {}}),
+        )
+        .await;
+    assert_eq!(
+        initialized["result"]["capabilities"]["experimental"]["vlie"]["requests"],
+        json!([
+            "vlie/syntaxTree",
+            "vlie/itemTree",
+            "vlie/metrics",
+            "vlie/textSearch"
+        ])
+    );
+    client.notify("initialized", json!({})).await;
+    for (path, language, class, function) in
+        [(&java, "java", "A", "f"), (&kotlin, "kotlin", "K", "g")]
+    {
+        let uri = vlie_lsp::uri::from_path(path).0;
+        let text = std::fs::read_to_string(path).unwrap();
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": text}}),
+            )
+            .await;
+        let syntax = client
+            .request(2, "vlie/syntaxTree", json!({"textDocument": {"uri": uri}}))
+            .await;
+        let syntax = syntax["result"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{syntax}"));
+        assert!(syntax.contains(&format!("\"{class}\"")), "{syntax}");
+        assert!(syntax.contains("@0.."), "each line has its range: {syntax}");
+        let items = client
+            .request(3, "vlie/itemTree", json!({"textDocument": {"uri": uri}}))
+            .await;
+        let items = items["result"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{items}"));
+        assert!(items.contains(&format!("\"{class}\"")), "{items}");
+        assert!(items.contains(&format!("\"{function}\"")), "{items}");
+    }
+    let missing = vlie_lsp::uri::from_path(&workspace.path().join("Missing.java")).0;
+    let none = client
+        .request(
+            4,
+            "vlie/syntaxTree",
+            json!({"textDocument": {"uri": missing}}),
+        )
+        .await;
+    assert_eq!(none["result"], Value::Null, "{none}");
+
+    let metrics = client.request(5, "vlie/metrics", Value::Null).await;
+    let metrics = &metrics["result"];
+    assert_eq!(metrics["availability"], "FullSemantic", "{metrics}");
+    assert_eq!(metrics["openDocuments"], 2, "{metrics}");
+    assert!(metrics["files"].as_u64().unwrap() >= 2, "{metrics}");
+    assert!(
+        !metrics["workCounts"].as_object().unwrap().is_empty(),
+        "{metrics}"
+    );
+    assert_eq!(
+        metrics["phaseTimesMs"],
+        Value::Null,
+        "phase spans stay off by default: {metrics}"
+    );
+}
+
+/// REQ-9950: writing a `.vlie.toml` that turns a code off asks the client
+/// to pull again and drops the code, and deleting the file brings it back,
+/// with no restart.
+#[tokio::test]
+async fn a_changed_vlie_toml_applies_without_a_restart() {
+    let files = [
+        ("A.java", "import p.Helper;\nclass A {}\n"),
+        ("p/Helper.java", "package p;\npublic class Helper {}\n"),
+    ];
+    let capabilities = json!({
+        "textDocument": {"diagnostic": {}},
+        "workspace": {"diagnostics": {"refreshSupport": true}}
+    });
+    let (mut client, workspace, uris) = session_on(&files, capabilities).await;
+    async fn codes(client: &mut TestClient, id: i64, uri: &str) -> Vec<String> {
+        let pulled = client
+            .request(
+                id,
+                "textDocument/diagnostic",
+                json!({"textDocument": {"uri": uri}}),
+            )
+            .await;
+        pulled["result"]["items"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{pulled}"))
+            .iter()
+            .filter_map(|d| d["code"].as_str().map(str::to_owned))
+            .collect()
+    }
+    let shown = codes(&mut client, 2, &uris[0]).await;
+    assert!(shown.contains(&"J50001".to_owned()), "{shown:?}");
+
+    let config = workspace.path().join(".vlie.toml");
+    let config_uri = vlie_lsp::uri::from_path(&config).0;
+    let changed = |kind: u32| json!({"changes": [{"uri": config_uri, "type": kind}]});
+    std::fs::write(&config, "[lint.rules]\n\"J50001\" = \"off\"\n").unwrap();
+    client.skipped.clear();
+    client
+        .notify("workspace/didChangeWatchedFiles", changed(1))
+        .await;
+    let refresh = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        client.server_request("workspace/diagnostic/refresh"),
+    )
+    .await;
+    assert!(refresh.is_ok(), "no diagnostic refresh");
+    let off = codes(&mut client, 3, &uris[0]).await;
+    assert!(!off.contains(&"J50001".to_owned()), "{off:?}");
+
+    std::fs::remove_file(&config).unwrap();
+    client
+        .notify("workspace/didChangeWatchedFiles", changed(3))
+        .await;
+    let back = codes(&mut client, 4, &uris[0]).await;
+    assert!(back.contains(&"J50001".to_owned()), "{back:?}");
+}
+
+/// REQ-1497: writing a `lombok.config` that flags `@Getter` reports it on
+/// the class that carries one, and deleting the file takes the report away,
+/// with no restart. A project with no build hides resolution diagnostics,
+/// so the plugin's own report shows what it read.
+#[tokio::test]
+async fn a_changed_lombok_config_applies_without_a_restart() {
+    let files = [
+        (
+            "p/A.java",
+            "package p;\n@lombok.Getter\nclass A {\n    int size;\n}\n",
+        ),
+        (
+            "lombok/Getter.java",
+            "package lombok;\npublic @interface Getter {}\n",
+        ),
+        (".vlie.toml", "[extensions]\nenable = [\"lombok\"]\n"),
+    ];
+    let capabilities = json!({
+        "textDocument": {"diagnostic": {}},
+        "workspace": {"diagnostics": {"refreshSupport": true}}
+    });
+    let (mut client, workspace, uris) = session_on(&files, capabilities).await;
+    async fn codes(client: &mut TestClient, id: i64, uri: &str) -> Vec<String> {
+        let pulled = client
+            .request(
+                id,
+                "textDocument/diagnostic",
+                json!({"textDocument": {"uri": uri}}),
+            )
+            .await;
+        pulled["result"]["items"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{pulled}"))
+            .iter()
+            .filter_map(|d| d["code"].as_str().map(str::to_owned))
+            .collect()
+    }
+    let before = codes(&mut client, 2, &uris[0]).await;
+    assert!(!before.contains(&"J33059".to_owned()), "{before:?}");
+
+    let config = workspace.path().join("p/lombok.config");
+    let config_uri = vlie_lsp::uri::from_path(&config).0;
+    let changed = |kind: u32| json!({"changes": [{"uri": config_uri, "type": kind}]});
+    client.skipped.clear();
+    std::fs::write(&config, "lombok.getter.flagUsage = ERROR\n").unwrap();
+    client
+        .notify("workspace/didChangeWatchedFiles", changed(1))
+        .await;
+    // The first analysis with the plugin's configuration can be slow on a
+    // loaded machine.
+    let refresh = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client.server_request("workspace/diagnostic/refresh"),
+    )
+    .await;
+    assert!(refresh.is_ok(), "no diagnostic refresh");
+    let flagged = codes(&mut client, 3, &uris[0]).await;
+    assert!(flagged.contains(&"J33059".to_owned()), "{flagged:?}");
+
+    std::fs::remove_file(&config).unwrap();
+    client
+        .notify("workspace/didChangeWatchedFiles", changed(3))
+        .await;
+    let back = codes(&mut client, 4, &uris[0]).await;
+    assert!(!back.contains(&"J33059".to_owned()), "{back:?}");
+}
+
+// Leave evidence that the server invoked the workspace build, then fail
+// immediately so the test can wait for the sync report without a real Gradle.
+fn install_recording_wrapper(root: &std::path::Path) -> std::path::PathBuf {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let wrapper = root.join("gradlew");
+        std::fs::write(
+            &wrapper,
+            "#!/bin/sh\necho ran > ran.marker\necho 'test Gradle wrapper ran' >&2\nexit 1\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    #[cfg(windows)]
+    std::fs::write(
+        root.join("gradlew.bat"),
+        "@echo ran > ran.marker\r\necho test Gradle wrapper ran 1>&2\r\nexit /b 1\r\n",
+    )
+    .unwrap();
+    root.join("ran.marker")
+}
+
+// The client sends each file event itself. Register its watchers so the
+// native fallback cannot deliver the same edit before the settings change.
+async fn build_file_session(trusted: bool) -> (TestClient, tempfile::TempDir) {
+    initialized_with(json!({
+        "capabilities": {"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}},
+        "initializationOptions": {"trusted": trusted},
+        "trace": "messages"
+    }))
+    .await
+}
+
+/// REQ-9824: a changed build file asks before it syncs, and syncs at once,
+/// with no question, once the user sets `vlie.sync` to `"automatic"`.
+#[tokio::test]
+async fn a_changed_build_file_asks_unless_the_user_opted_into_sync() {
+    let (mut client, workspace) = build_file_session(true).await;
+    let marker = install_recording_wrapper(workspace.path());
+    let build = workspace.path().join("build.gradle");
+    let changed = |n: u32| {
+        std::fs::write(&build, format!("plugins {{ id 'java' }}\n// {n}\n")).unwrap();
+        json!({"changes": [{"uri": vlie_lsp::uri::from_path(&build).0, "type": 2}]})
+    };
+    client
+        .notify("workspace/didChangeWatchedFiles", changed(1))
+        .await;
+    let asked = tokio::time::timeout(PATIENCE, client.server_request("window/showMessageRequest"))
+        .await
+        .expect("the server asks whether to sync");
+    assert!(
+        asked["params"]["message"]
+            .as_str()
+            .is_some_and(|m| m.starts_with("build.gradle changed")),
+        "{asked}"
+    );
+
+    assert!(!marker.exists(), "Ask must wait for the user to accept");
+    client
+        .notify(
+            "workspace/didChangeConfiguration",
+            json!({"settings": {"vlie": {"sync": "automatic"}}}),
+        )
+        .await;
+    // The server also watches the disk, so a file event it takes before the
+    // setting lands asks about whatever the file holds by then. The answer to
+    // a request shows the server took the setting, before the file changes.
+    client
+        .request(2, "workspace/symbol", json!({"query": ""}))
+        .await;
+    client.skipped.clear();
+    client
+        .notify("workspace/didChangeWatchedFiles", changed(2))
+        .await;
+    // The server traces a sync's start, whatever the build tool then does
+    // on this machine and however long it takes.
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        loop {
+            let traced = client.notification("$/logTrace").await;
+            if traced["params"]["message"]
+                .as_str()
+                .is_some_and(|m| m.starts_with("project sync of") && m.ends_with("started"))
+            {
+                return traced;
+            }
+        }
+    })
+    .await
+    .expect("an opted-in sync runs at once");
+    let ran = tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        loop {
+            let logged = client.notification("window/logMessage").await;
+            if logged["params"]["message"]
+                .as_str()
+                .is_some_and(|message| message.starts_with("project sync"))
+            {
+                return logged;
+            }
+        }
+    })
+    .await
+    .expect("the local Gradle wrapper reports its error");
+    // The wrapper's failure reaches the client as an error (REQ-9822).
+    assert_eq!(ran["params"]["type"], 1, "{ran}");
+    assert!(
+        ran["params"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("test Gradle wrapper ran")),
+        "{ran}"
+    );
+    assert!(
+        marker.is_file(),
+        "automatic sync must run the wrapper: {ran}"
+    );
+    assert!(
+        !client
+            .skipped
+            .iter()
+            .any(|m| m["method"] == "window/showMessageRequest"),
+        "the server asked although the user opted in: {:?}",
+        client.skipped
+    );
+}
+
+/// REQ-0756, REQ-0757: in an untrusted workspace, editing a build file neither
+/// prompts via `window/showMessageRequest` nor runs a wrapper script under
+/// either `Ask` or `Automatic`.
+#[tokio::test]
+async fn an_untrusted_workspace_neither_prompts_nor_syncs_on_build_file_edits() {
+    let (mut client, workspace) = build_file_session(false).await;
+    let root = workspace.path();
+    let marker = install_recording_wrapper(root);
+    let build = root.join("build.gradle.kts");
+    let notify_change = |n: u32| {
+        std::fs::write(&build, format!("plugins {{ java }}\n// {n}\n")).unwrap();
+        json!({"changes": [{"uri": vlie_lsp::uri::from_path(&build).0, "type": 2}]})
+    };
+
+    // Under default Ask mode: logs refusal and sends no prompt.
+    client
+        .notify("workspace/didChangeWatchedFiles", notify_change(1))
+        .await;
+    let refused_ask = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let logged = client.notification("window/logMessage").await;
+            if logged["params"]["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("this workspace isn't trusted"))
+            {
+                return logged;
+            }
+        }
+    })
+    .await
+    .expect("untrusted Ask mode must log trust refusal");
+    assert!(
+        !client
+            .skipped
+            .iter()
+            .any(|m| m["method"] == "window/showMessageRequest"),
+        "untrusted workspace must not prompt: {refused_ask}"
+    );
+    assert!(!marker.exists());
+
+    // Under Automatic mode: still refuses and runs no wrapper.
+    client
+        .notify(
+            "workspace/didChangeConfiguration",
+            json!({"settings": {"vlie": {"sync": "automatic"}}}),
+        )
+        .await;
+    client
+        .notify("workspace/didChangeWatchedFiles", notify_change(2))
+        .await;
+    let refused_auto = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let logged = client.notification("window/logMessage").await;
+            if logged["params"]["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("this workspace isn't trusted"))
+            {
+                return logged;
+            }
+        }
+    })
+    .await
+    .expect("untrusted Automatic mode must log trust refusal");
+    assert!(
+        !client
+            .skipped
+            .iter()
+            .any(|m| m["method"] == "window/showMessageRequest"),
+        "untrusted workspace must not prompt: {refused_auto}"
+    );
+    assert!(!marker.exists(), "untrusted wrapper must never execute");
+}
+
+/// REQ-9860 and REQ-9930 cover semicolon indentation in both languages.
+#[tokio::test]
+async fn typing_a_semicolon_indents_the_statement_line() {
+    for (name, text) in [
+        (
+            "A.java",
+            "class A {\n    void run() {\nint x = 1;\n    }\n}\n",
+        ),
+        ("A.kt", "class A {\n    fun run() {\nval x = 1;\n    }\n}\n"),
+    ] {
+        let (mut client, _workspace, uris) = session_on(&[(name, text)], json!({})).await;
+        let semicolon = client
+            .request(
+                2,
+                "textDocument/onTypeFormatting",
+                json!({
+                    "textDocument": {"uri": uris[0]},
+                    "position": {"line": 2, "character": 10},
+                    "ch": ";",
+                    "options": {"tabSize": 4, "insertSpaces": true},
+                }),
+            )
+            .await;
+        assert_eq!(
+            semicolon["result"],
+            json!([{"range": {"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": 0}}, "newText": "        "}]),
+            "{name}: {semicolon}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn on_type_uses_the_clients_tab_width_to_fit_arguments() {
+    let name = "x".repeat(108);
+    for (file, method) in [("A.java", "void run()"), ("A.kt", "fun run()")] {
+        let source = format!("class A {{\n\t{method} {{\n\t\tfoo(\n{name});\n\t}}\n}}\n");
+        let (mut client, _workspace, uris) = session_on(&[(file, &source)], json!({})).await;
+        for (size, indent) in [(2, "\t\t"), (4, "\t\t\t")] {
+            let edit = client
+                .request(
+                    size,
+                    "textDocument/onTypeFormatting",
+                    json!({
+                        "textDocument": {"uri": uris[0]},
+                        "position": {"line": 3, "character": 0},
+                        "ch": "\n",
+                        "options": {"tabSize": size, "insertSpaces": false}
+                    }),
+                )
+                .await;
+            assert_eq!(
+                edit["result"],
+                json!([{
+                    "range": {"start": {"line": 3, "character": 0}, "end": {"line": 3, "character": 0}},
+                    "newText": indent
+                }]),
+                "{file}, tabSize={size}: {edit}"
+            );
+        }
+    }
+}
+
+/// REQ-9860, REQ-9972: a newline after an opening brace indents the new
+/// line, and a `}` typed first on its line dedents it, in Java and Kotlin,
+/// through `textDocument/onTypeFormatting`.
+#[tokio::test]
+async fn typing_a_newline_or_a_brace_indents_the_line() {
+    let cases = [
+        ("A.java", "class A {\n    void run() {\n\n        }\n}\n"),
+        ("A.kt", "class A {\n    fun run() {\n\n        }\n}\n"),
+    ];
+    for (name, text) in cases {
+        let (mut client, _workspace, uris) = session_on(&[(name, text)], json!({})).await;
+        let options = json!({"tabSize": 4, "insertSpaces": true});
+        let newline = client
+            .request(
+                2,
+                "textDocument/onTypeFormatting",
+                json!({
+                    "textDocument": {"uri": uris[0]},
+                    "position": {"line": 2, "character": 0},
+                    "ch": "\n",
+                    "options": options,
+                }),
+            )
+            .await;
+        assert_eq!(
+            newline["result"],
+            json!([{"range": {"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": 0}}, "newText": "        "}]),
+            "{name}: {newline}"
+        );
+        let brace = client
+            .request(
+                3,
+                "textDocument/onTypeFormatting",
+                json!({
+                    "textDocument": {"uri": uris[0]},
+                    "position": {"line": 3, "character": 9},
+                    "ch": "}",
+                    "options": options,
+                }),
+            )
+            .await;
+        assert_eq!(
+            brace["result"],
+            json!([{"range": {"start": {"line": 3, "character": 0}, "end": {"line": 3, "character": 8}}, "newText": "    "}]),
+            "{name}: {brace}"
+        );
+    }
+}
+
+/// The column of byte `byte` of `line` in the position encoding `encoding`.
+fn column_in(line: &str, byte: usize, encoding: &str) -> usize {
+    let before = &line[..byte];
+    match encoding {
+        "utf-8" => before.len(),
+        "utf-32" => before.chars().count(),
+        _ => before.encode_utf16().count(),
+    }
+}
+
+/// REQ-9928, ADR-0441: every navigation answer on a line where a character
+/// outside the Basic Multilingual Plane comes before the name counts its
+/// columns in the encoding the session negotiated, because the three
+/// encodings differ there (the emoji is 4 bytes, 2 UTF-16 units and 1
+/// character) and a server that converts one request's columns by another
+/// encoding's rule lands the editor's cursor beside the name.
+///
+/// Definition, references, highlights and rename each name the same uses of
+/// `B`, and each range is the one the encoding counts.
+#[tokio::test]
+async fn navigation_counts_columns_in_the_negotiated_encoding() {
+    let first = "class A { String s = \"😀\"; B one; B two; }";
+    let text = format!("{first}\nclass B {{}}\n");
+    let uses: Vec<usize> = first
+        .match_indices("B one")
+        .map(|(i, _)| i)
+        .chain(first.match_indices("B two").map(|(i, _)| i))
+        .collect();
+    assert_eq!(uses.len(), 2);
+    for encoding in ["utf-16", "utf-8", "utf-32"] {
+        let capabilities = json!({
+            "general": {"positionEncodings": [encoding]},
+            "textDocument": {"definition": {"linkSupport": true}}
+        });
+        let (mut client, _workspace, uris) = session_on(&[("A.java", &text)], capabilities).await;
+        let uri = &uris[0];
+        let col = |byte: usize| column_in(first, byte, encoding);
+        let range_of = |byte: usize, len: usize| {
+            json!({"start": {"line": 0, "character": col(byte)},
+                   "end": {"line": 0, "character": col(byte + len)}})
+        };
+        let at = |byte: usize| json!({"textDocument": {"uri": uri}, "position": {"line": 0, "character": col(byte)}});
+
+        let defined = client
+            .request(2, "textDocument/definition", at(uses[0]))
+            .await;
+        let link = &defined["result"][0];
+        assert_eq!(
+            link["originSelectionRange"],
+            range_of(uses[0], 1),
+            "{encoding}: {defined}"
+        );
+        assert_eq!(
+            link["targetSelectionRange"],
+            json!({"start": {"line": 1, "character": 6}, "end": {"line": 1, "character": 7}}),
+            "{encoding}: {defined}"
+        );
+
+        let mut params = at(uses[1]);
+        params["context"] = json!({"includeDeclaration": false});
+        let referenced = client.request(3, "textDocument/references", params).await;
+        let mut found: Vec<Value> = referenced["result"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{encoding}: {referenced}"))
+            .iter()
+            .map(|l| l["range"].clone())
+            .collect();
+        found.sort_by_key(|r| r["start"]["character"].as_u64());
+        assert_eq!(
+            found,
+            [range_of(uses[0], 1), range_of(uses[1], 1)],
+            "{encoding}: {referenced}"
+        );
+
+        let highlighted = client
+            .request(4, "textDocument/documentHighlight", at(uses[1]))
+            .await;
+        let mut marked: Vec<Value> = highlighted["result"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{encoding}: {highlighted}"))
+            .iter()
+            .filter(|h| h["range"]["start"]["line"] == 0)
+            .map(|h| h["range"].clone())
+            .collect();
+        marked.sort_by_key(|r| r["start"]["character"].as_u64());
+        assert_eq!(
+            marked,
+            [range_of(uses[0], 1), range_of(uses[1], 1)],
+            "{encoding}: {highlighted}"
+        );
+
+        let mut params = at(uses[0]);
+        params["newName"] = json!("Bee");
+        let renamed = client.request(5, "textDocument/rename", params).await;
+        let mut edits: Vec<Value> = renamed["result"]["changes"][uri]
+            .as_array()
+            .unwrap_or_else(|| panic!("{encoding}: {renamed}"))
+            .iter()
+            .filter(|e| e["range"]["start"]["line"] == 0)
+            .map(|e| e["range"].clone())
+            .collect();
+        edits.sort_by_key(|r| r["start"]["character"].as_u64());
+        assert_eq!(
+            edits,
+            [range_of(uses[0], 1), range_of(uses[1], 1)],
+            "{encoding}: {renamed}"
+        );
+    }
+}
+
+/// REQ-9930, REQ-9859, REQ-9831, REQ-1425: full document formatting, single-
+/// and multi-range formatting, and save-time formatting (`willSaveWaitUntil`)
+/// work identically across Java and Kotlin documents.
+#[tokio::test]
+async fn formatting_range_formatting_and_format_on_save_work_in_java_and_kotlin() {
+    let cases = [
+        (
+            "A.java",
+            "class A {\n    void f() {\n        int   a=1;\n        int   b=2;\n        int   c=3;\n    }\n}\n",
+            "class A {\n    void f() {\n        int a = 1;\n        int b = 2;\n        int c = 3;\n    }\n}\n",
+            "        int a = 1;",
+            "        int c = 3;",
+        ),
+        (
+            "A.kt",
+            "class A {\n    fun f() {\n        val   a=1\n        val   b=2\n        val   c=3\n    }\n}\n",
+            "class A {\n    fun f() {\n        val a = 1\n        val b = 2\n        val c = 3\n    }\n}\n",
+            "        val a = 1",
+            "        val c = 3",
+        ),
+    ];
+
+    for (name, source, expected_full, expected_first, expected_third) in cases {
+        let (mut client, _workspace, uris) = session_on(&[(name, source)], json!({})).await;
+        let options = json!({"tabSize": 4, "insertSpaces": true});
+
+        // Full document formatting returns whole-document edit.
+        let full = client
+            .request(
+                2,
+                "textDocument/formatting",
+                json!({"textDocument": {"uri": uris[0]}, "options": options}),
+            )
+            .await;
+        let full_edits = full["result"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{name}: {full}"));
+        assert_eq!(full_edits.len(), 1, "{name}: {full}");
+        assert_eq!(full_edits[0]["newText"], expected_full, "{name}: {full}");
+
+        // Single-range formatting edits only the first statement.
+        let r0 = json!({"start": {"line": 2, "character": 8}, "end": {"line": 2, "character": 16}});
+        let r2 = json!({"start": {"line": 4, "character": 8}, "end": {"line": 4, "character": 16}});
+        let single_0 = client
+            .request(
+                3,
+                "textDocument/rangeFormatting",
+                json!({"textDocument": {"uri": uris[0]}, "range": r0, "options": options}),
+            )
+            .await;
+        let single_2 = client
+            .request(
+                4,
+                "textDocument/rangeFormatting",
+                json!({"textDocument": {"uri": uris[0]}, "range": r2, "options": options}),
+            )
+            .await;
+        assert_eq!(
+            single_0["result"][0]["newText"], expected_first,
+            "{name}: {single_0}"
+        );
+        assert_eq!(
+            single_2["result"][0]["newText"], expected_third,
+            "{name}: {single_2}"
+        );
+
+        // Multi-range formatting matches the individual rangeFormatting edits (REQ-9859).
+        let multi = client
+            .request(
+                5,
+                "textDocument/rangesFormatting",
+                json!({"textDocument": {"uri": uris[0]}, "ranges": [r0, r2], "options": options}),
+            )
+            .await;
+        assert_eq!(
+            multi["result"],
+            json!([single_0["result"][0], single_2["result"][0]]),
+            "{name}: {multi}"
+        );
+
+        // Distinct selections can expand to partially overlapping statements.
+        let overlap = client
+            .request(
+                8,
+                "textDocument/rangesFormatting",
+                json!({"textDocument": {"uri": uris[0]}, "ranges": [
+                    {"start": r0["start"], "end": {"line": 3, "character": 11}},
+                    {"start": {"line": 3, "character": 13}, "end": r2["end"]}
+                ], "options": options}),
+            )
+            .await;
+        let combined = expected_full
+            .lines()
+            .skip(2)
+            .take(3)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(overlap["result"].as_array().unwrap().len(), 1, "{overlap}");
+        assert_eq!(
+            overlap["result"][0]["newText"], combined,
+            "{name}: {overlap}"
+        );
+
+        // willSaveWaitUntil returns null while vlie.formatOnSave is false (default).
+        let before_enable = client
+            .request(
+                6,
+                "textDocument/willSaveWaitUntil",
+                json!({"textDocument": {"uri": uris[0]}, "reason": 1}),
+            )
+            .await;
+        assert_eq!(
+            before_enable["result"],
+            Value::Null,
+            "{name}: {before_enable}"
+        );
+
+        // Enabling vlie.formatOnSave makes willSaveWaitUntil return whole-document edits (REQ-9831).
+        client
+            .notify(
+                "workspace/didChangeConfiguration",
+                json!({"settings": {"vlie": {"formatOnSave": true}}}),
+            )
+            .await;
+        let on_save = client
+            .request(
+                7,
+                "textDocument/willSaveWaitUntil",
+                json!({"textDocument": {"uri": uris[0]}, "reason": 1}),
+            )
+            .await;
+        let save_edits = on_save["result"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{name}: {on_save}"));
+        assert_eq!(save_edits.len(), 1, "{name}: {on_save}");
+        assert_eq!(save_edits[0]["newText"], expected_full, "{name}: {on_save}");
+    }
+}

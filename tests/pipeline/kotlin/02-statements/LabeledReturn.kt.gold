@@ -1,0 +1,353 @@
+## Source
+fun outer() {
+    listOf(1, 2, 3).forEach label@{
+        if (it == 2) return@label
+        println(it)
+    }
+}
+
+fun outerNoValue(): String {
+    run {
+        return@run
+    }
+    return "ok"
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        5  "outer"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        6  "listOf"
+L_PAREN                      1  "("
+INT_LITERAL                  1  "1"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "2"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "3"
+R_PAREN                      1  ")"
+DOT                          1  "."
+IDENT                        7  "forEach"
+WHITESPACE                   1  " "
+IDENT                        5  "label"
+AT                           1  "@"
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+KT_IF_KW                     2  "if"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        2  "it"
+WHITESPACE                   1  " "
+EQ_EQ                        2  "=="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "2"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+KT_RETURN_KW                 6  "return"
+AT                           1  "@"
+IDENT                        5  "label"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        7  "println"
+L_PAREN                      1  "("
+IDENT                        2  "it"
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                       12  "outerNoValue"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        3  "run"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+KT_RETURN_KW                 6  "return"
+AT                           1  "@"
+IDENT                        3  "run"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         2  "ok"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "outer"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_CALL_EXPR
+        KT_DOT_EXPR
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "    "
+                IDENT "listOf"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              KT_VALUE_ARG
+                KT_LITERAL_EXPR
+                  INT_LITERAL "1"
+              COMMA ","
+              KT_VALUE_ARG
+                KT_LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "2"
+              COMMA ","
+              KT_VALUE_ARG
+                KT_LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "3"
+              R_PAREN ")"
+          DOT "."
+          KT_NAME_REF
+            IDENT "forEach"
+        KT_LABELED_EXPR
+          KT_NAME
+            WHITESPACE " "
+            IDENT "label"
+          AT "@"
+          KT_LAMBDA_EXPR
+            L_BRACE "{"
+            KT_BLOCK
+              KT_IF_EXPR
+                NEWLINE "\n"
+                WHITESPACE "        "
+                KT_IF_KW "if"
+                WHITESPACE " "
+                L_PAREN "("
+                KT_BINARY_EXPR
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      IDENT "it"
+                  WHITESPACE " "
+                  EQ_EQ "=="
+                  KT_LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "2"
+                R_PAREN ")"
+                KT_JUMP_EXPR
+                  WHITESPACE " "
+                  KT_RETURN_KW "return"
+                  KT_LABEL
+                    AT "@"
+                    KT_NAME_REF
+                      IDENT "label"
+              KT_CALL_EXPR
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    IDENT "println"
+                KT_VALUE_ARG_LIST
+                  L_PAREN "("
+                  KT_VALUE_ARG
+                    KT_NAME_EXPR
+                      KT_NAME_REF
+                        IDENT "it"
+                  R_PAREN ")"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "outerNoValue"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "String"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_CALL_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "run"
+        KT_LAMBDA_EXPR
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_BLOCK
+            KT_JUMP_EXPR
+              NEWLINE "\n"
+              WHITESPACE "        "
+              KT_RETURN_KW "return"
+              KT_LABEL
+                AT "@"
+                KT_NAME_REF
+                  IDENT "run"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_STRING_TEMPLATE_EXPR
+          WHITESPACE " "
+          STRING_TEMPLATE_START "\""
+          STRING_TEMPLATE_PART "ok"
+          STRING_TEMPLATE_END "\""
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (outer)
+Body {
+  params: []
+  labels: [
+    Idx::<Label>(0) = "label"
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 49..83, kind: KT_IF_EXPR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 25..26, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 27..29, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(3) }) @Some(CstPtr { range: 30..32, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(method: "listOf", args: [Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1), Idx::<Expr<'_>>(2)], type_args: []) @Some(CstPtr { range: 13..33, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["it"] }) @Some(CstPtr { range: 62..64, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 67..69, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::BinaryOp(Idx::<Expr<'_>>(4), Eq, Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 62..69, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Return(target: Some(Idx::<Label>(0))) @Some(CstPtr { range: 70..83, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::If(Idx::<Expr<'_>>(6), Idx::<Expr<'_>>(7), None) @Some(CstPtr { range: 49..83, kind: KT_IF_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Path(Path { segments: ["it"] }) @Some(CstPtr { range: 100..102, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::Call(method: "println", args: [Idx::<Expr<'_>>(9)], type_args: []) @Some(CstPtr { range: 83..103, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: Some(Idx::<Expr<'_>>(10)), ) @Some(CstPtr { range: 49..103, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(12) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(11)) @Some(CstPtr { range: 48..109, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(13) = Expr::Call(recv: Idx::<Expr<'_>>(3), method: "forEach", args: [Idx::<Expr<'_>>(12)], type_args: []) @Some(CstPtr { range: 13..109, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(13)), ) @Some(CstPtr { range: 11..111, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(14))
+}
+
+## Scopes (outer)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (outerNoValue)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 141..176, kind: KT_CALL_EXPR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Return(target: None) @Some(CstPtr { range: 151..170, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(0)), ) @Some(CstPtr { range: 151..170, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(2) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 149..176, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(method: "run", args: [Idx::<Expr<'_>>(2)], type_args: []) @Some(CstPtr { range: 141..176, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: String("ok") }) @None
+    Idx::<Expr<'_>>(5) = Expr::StringConcat([Idx::<Expr<'_>>(4)]) @Some(CstPtr { range: 187..192, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Return(value: Idx::<Expr<'_>>(5), target: None) @Some(CstPtr { range: 176..192, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: Some(Idx::<Expr<'_>>(6)), ) @Some(CstPtr { range: 139..194, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(7))
+}
+
+## Scopes (outerNoValue)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: outer
+  25..26      "1"                   Literal             Int
+  27..29      " 2"                  Literal             Int
+  30..32      " 3"                  Literal             Int
+  13..33      ""                    Call                List<Int>
+  62..64      "it"                  Path                <error>
+  67..69      " 2"                  Literal             Int
+  62..69      "it == 2"             BinaryOp            Boolean
+  70..83      " return@label"       Return              Nothing
+  49..83      ""                    If                  Unit
+  100..102    "it"                  Path                <error>
+  83..103     ""                    Call                Unit
+  49..103     ""                    Block               Unit
+  48..109     "{"                   Lambda              () -> Unit
+  13..109     ""                    Call                Unit
+  11..111     " {"                  Block               Unit
+
+## Inference: outerNoValue
+  151..170    ""                    Return              Nothing
+  151..170    ""                    Block               Nothing
+  149..176    " {"                  Lambda              () -> Unit
+  141..176    ""                    Call                Unit
+  <no range>  <?>                   Literal             String
+  187..192    " \"ok\""             StringConcat        String
+  176..192    ""                    Return              Nothing
+  139..194    " {"                  Block               Nothing
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

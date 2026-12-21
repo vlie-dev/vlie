@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=04161c27d305288f compiler.err.not.loop.label@5:25
+class Foo {
+    void f(int[] values) {
+        A: B: for (int v : values) {
+            if (v == 2) continue A;
+//                      ^^^^^^^^^^^ J19009 continue-to-outer-of-two-labels
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J19009    JNotLoopLabel                        'A' labels no loop, so 'continue A' has nothing to continue. Label the loop instead, or use 'break'.  5:25..5:36    "continue A;"

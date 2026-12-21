@@ -1,0 +1,35 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Bridges `vlie-project` (project/build-tool detection) and `vlie-vfs` (file content,
+//! watching, change pipeline) into the Salsa workspace (`vlie-salsa`).
+//!
+//! Two entry points cover the whole lifecycle:
+//! - [`bootstrap_workspace`] — one-time initial population, run at `vlie check`/`vlie fmt`
+//!   startup, or on LSP `initialized`.
+//! - [`apply_validated_changes`] — incremental updates from a running `ChangePipeline`,
+//!   run on every main-loop tick after the initial bootstrap.
+
+mod bootstrap;
+mod changes;
+mod config;
+mod extensions;
+mod layout;
+mod placement;
+
+pub use bootstrap::{
+    BootstrapReport, ClasspathScan, ClasspathWarning, DiscoveredWorkspace, SourceLayout,
+    UnreadableToolchain, WorkspaceScan, apply_classpath, apply_workspace_scan, bootstrap_classpath,
+    bootstrap_classpath_roots, bootstrap_workspace, discover_workspace, scan_classpath,
+    scan_workspace,
+};
+pub use changes::{
+    ChangeSummary, PendingChanges, apply_disk_changes, apply_validated_changes, apply_watch_changes,
+};
+pub use config::{apply_language_versions, diagnostics_config};
+pub use extensions::{
+    ConfigNames, ExtensionConfig, PROJECT_EXTENSIONS_DIR, RefusedExtension, apply_extensions,
+    collect_extensions, read_extension_config,
+};
+
+pub use placement::{Discovery, discover_sources, place_arrivals, reconcile_membership};

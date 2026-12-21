@@ -1,0 +1,24 @@
+## Source
+//! verdict: javac 25.0.5 reject h=23777ea162d8cf9b compiler.err.return.before.superclass.initialized@6:20 compiler.err.cant.ref.before.ctor.called@8:9 compiler.err.cant.ref.before.ctor.called@13:20
+class A {
+    int x;
+    void m() {}
+    A(int v) {
+        if (v < 0) return;
+//                 ^^^^^^^ J24006 return-in-prologue
+        m();
+//      ^ J24002 instance-method-call-in-prologue
+        super();
+    }
+    A() {
+        Object o = this;
+//                 ^^^^ J24002 this-in-prologue
+        super();
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J24006    ReturnBeforeConstructorInvocation    'return' isn't allowed before the explicit constructor invocation. Move it after 'this(...)' or 'super(...)'.  6:20..6:27    "return;"
+J24002    ReferenceBeforeConstructorCalled     'm' may only be referenced after an explicit constructor invocation. Move the read after the 'super()'/'this()' call.  8:9..8:10     "m"
+J24002    ReferenceBeforeConstructorCalled     'this' may only be referenced after an explicit constructor invocation. Move the read after the 'super()'/'this()' call.  13:20..13:24  "this"

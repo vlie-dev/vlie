@@ -1,0 +1,6 @@
+## Source
+08
+
+## Lexer
+INT_LITERAL                  2  "08"
+NEWLINE                      1  "\n"

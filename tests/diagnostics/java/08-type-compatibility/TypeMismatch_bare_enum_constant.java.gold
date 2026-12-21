@@ -1,0 +1,38 @@
+## Source
+//! tests: J08001 bare-enum-constant
+//! verdict: javac 25.0.5 reject h=d6f7ec8bbc295f19 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@7:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:29 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@28:30
+enum Color {
+    RED {
+        @Override
+        Color next() {
+            int fromBody = GREEN;
+//                         ^ J08001 bare-enum-constant
+            return GREEN;
+        }
+    },
+    GREEN {
+        @Override
+        Color next() {
+            return RED;
+        }
+    };
+
+    abstract Color next();
+
+    int rank() {
+        String fromMethod = RED;
+//                          ^ J08001 bare-enum-constant
+        return 0;
+    }
+
+    static class Nested {
+        Integer fromNested = GREEN;
+//                           ^ J08001 bare-enum-constant
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J08001    TypeMismatch                         Incompatible types: 'Color' cannot be converted to 'int'. Convert the value, or change the declared type.  7:28..7:33    "GREEN"
+J08001    TypeMismatch                         Incompatible types: 'Color' cannot be converted to 'String'. Convert the value, or change the declared type.  22:29..22:32  "RED"
+J08001    TypeMismatch                         Incompatible types: 'Color' cannot be converted to 'Integer'. Convert the value, or change the declared type.  28:30..28:35  "GREEN"

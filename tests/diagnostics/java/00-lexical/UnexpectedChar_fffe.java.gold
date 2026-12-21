@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=455d87ca2f62eeb4 compiler.err.implicit.class.does.not.have.main.method@2:1 compiler.err.illegal.char@2:9
+int x = ￾;
+     // ^ J00001 noncharacter-code-point
+//~^^ J14025
+
+## Diagnostics
+  (count: 2)
+J14025    ImplicitClassWithoutMain             A compact source file needs a main method, 'void main()' or 'void main(String[] args)', to start from. Declare one.  2:1..2:4      "int"
+J00001    JUnexpectedChar                      This character is not valid in Java source here. Remove it, or replace it with a valid identifier, operator, or whitespace.  2:9..2:10     "￾"

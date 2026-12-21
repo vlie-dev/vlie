@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=a59c2857f0f783cd compiler.err.ref.ambiguous@2:88
+class A {} class B {} class T { static void f(A a) {} static void f(B b) {} void g() { f(null); } }
+                                                                                    // ^^^^^^^ J11006 null-argument
+
+## Diagnostics
+  (count: 1)
+J11006    AmbiguousMethodInvocation            Reference to 'f' is ambiguous: two overloads match. Add a cast to select one.  2:88..2:95    "f(null)"

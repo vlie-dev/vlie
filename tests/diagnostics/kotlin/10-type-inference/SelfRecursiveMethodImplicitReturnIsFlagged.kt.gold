@@ -1,0 +1,9 @@
+## Source
+class C {
+    fun size() = size()
+            // ^^^^^^^^ K10001 member-self-recursion
+}
+
+## Diagnostics
+  (count: 1)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'size' depends on itself. Declare an explicit return type.  2:16..2:24    "= size()"

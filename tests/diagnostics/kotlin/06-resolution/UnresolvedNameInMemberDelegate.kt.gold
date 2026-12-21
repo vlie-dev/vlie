@@ -1,0 +1,28 @@
+## Source
+// A class's initialization sees its own primary constructor's parameters,
+// and neither a member function's local nor another class's constructor
+// parameter.
+class Holder(val value: Int) {
+    operator fun getValue(thisRef: Any?, property: Any?): Int = value
+}
+
+class C(given: Int) {
+    fun m(): Int {
+        val local = 1
+        return local
+    }
+    val p: Int by Holder(given)
+    val q: Int by Holder(local)
+                      // ^^^^^ K06004
+}
+
+class D(other: Int) {
+    val r: Int by Holder(other)
+    val s: Int by Holder(given)
+                      // ^^^^^ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K06004    KUnresolvedReference                 Unresolved reference 'local'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  14:26..14:31  "local"
+K06004    KUnresolvedReference                 Unresolved reference 'given'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  20:26..20:31  "given"

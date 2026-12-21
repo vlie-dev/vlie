@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3eea179fa3b22d06 compiler.err.illegal.text.block.open@2:28 compiler.err.illegal.text.block.open@4:4
+class A { String s = """   extra spaces
+                  // ^^^^^^ J00019 content-after-spaces
+"""; }
+//~^ J00019
+
+## Diagnostics
+  (count: 2)
+J00019    JIllegalTextBlockOpen                A text-block opener """ must be followed only by optional whitespace and then a line break (JLS §3.10.6). Move the content to the next line.  2:22..2:28    """"   "
+          reported  2:28
+J00019    JIllegalTextBlockOpen                A text-block opener """ must be followed only by optional whitespace and then a line break (JLS §3.10.6). Move the content to the next line.  4:1..4:4      """""
+          reported  4:4

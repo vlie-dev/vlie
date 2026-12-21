@@ -1,0 +1,13 @@
+## Source
+// ===== file: lib.kt =====
+package p
+object Config {
+    val n: Int = 1
+}
+// ===== file: main.kt =====
+import p.Config.*
+//~^ K03004
+
+## Diagnostics
+  (count: 1)
+K03004    KCannotAllUnderImportFromSingleton   Cannot import on demand from object 'Config'. Import its members individually.  7:1..7:18     "import p.Config.*"

@@ -1,0 +1,154 @@
+## Source
+enum class A {
+    X {
+        override val test: String
+            get() = "OK"
+    };
+    abstract val test: String
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IDENT                        4  "enum"
+WHITESPACE                   1  " "
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "A"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        1  "X"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        8  "override"
+WHITESPACE                   1  " "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        4  "test"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+IDENT                        3  "get"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         2  "OK"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        8  "abstract"
+WHITESPACE                   1  " "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        4  "test"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "enum"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "A"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_ENUM_ENTRY
+        KT_NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "X"
+        KT_CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_PROPERTY_DECL
+            KT_MODIFIER_LIST
+              NEWLINE "\n"
+              WHITESPACE "        "
+              IDENT "override"
+            WHITESPACE " "
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "test"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "String"
+            KT_GETTER
+              NEWLINE "\n"
+              WHITESPACE "            "
+              IDENT "get"
+              KT_PARAM_LIST
+                L_PAREN "("
+                R_PAREN ")"
+              WHITESPACE " "
+              EQ "="
+              KT_STRING_TEMPLATE_EXPR
+                WHITESPACE " "
+                STRING_TEMPLATE_START "\""
+                STRING_TEMPLATE_PART "OK"
+                STRING_TEMPLATE_END "\""
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+        SEMICOLON ";"
+      KT_PROPERTY_DECL
+        KT_MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "abstract"
+        WHITESPACE " "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "test"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

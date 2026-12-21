@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=bf2daf8822ce9394 compiler.err.unexpected.mref@2:26 compiler.err.expected@2:31
+class Foo { Runnable r = Baz::++; }
+                           // ^^ J01034 operator-after-double-colon
+//~^^ J06004
+
+## Diagnostics
+  (count: 2)
+J06004    UnresolvedName                       Cannot find symbol 'Baz'. Check the spelling, import the type, or declare the variable.  2:26..2:29    "Baz"
+J01034    JUnexpectedAfterMethodRef            This token cannot appear after '::' in a method reference. Provide a valid method name.  2:31..2:33    "++"

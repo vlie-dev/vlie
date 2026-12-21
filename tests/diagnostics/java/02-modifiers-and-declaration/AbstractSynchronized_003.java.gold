@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=c5cd1c20cac8c3e2 compiler.err.does.not.override.abstract@2:1 compiler.err.illegal.combination.of.modifiers@2:39
+class Bar { abstract synchronized int compute(); }
+                  // ^^^^^^^^^^^^ J02013 abstract-synchronized-method
+//~^^ J13008
+
+## Diagnostics
+  (count: 2)
+J13008    AbstractMethodNotImplemented         'Bar' is not abstract and does not override abstract method 'compute' in 'Bar'. Implement 'compute', or declare 'Bar' abstract.  2:1..2:10     "class Bar"
+J02013    JAbstractSynchronized                A method cannot be both 'abstract' (no body) and 'synchronized' (acquires a monitor). Remove one of the modifiers.  2:22..2:34    "synchronized"
+          reported  2:39

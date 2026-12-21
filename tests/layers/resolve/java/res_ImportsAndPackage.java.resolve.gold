@@ -1,0 +1,50 @@
+## Source
+// ===== file: lib/Helper.java =====
+package com.example.lib;
+
+public class Helper {
+    public static int CONST;
+}
+
+// ===== file: app/Sibling.java =====
+package com.example.app;
+
+class Sibling {
+}
+
+// ===== file: app/Main.java =====
+package com.example.app;
+
+import com.example.lib.Helper;
+
+class Main {
+    void test() {
+        Helper h = null;
+        Sibling s = null;
+        int c = Helper.CONST;
+        Object u = Unknown;
+    }
+}
+
+## FileImportMap
+language: Java
+package: com.example.app
+
+explicit:
+  Helper -> Type(<resolved>)
+
+on_demand:
+  Package(java.lang)
+
+## Resolution
+Helper -> Type
+Helper.CONST -> Member(#0)
+Unknown -> <unresolved>
+
+## VisibleNames (Value)
+  test (Member(#0))
+
+## VisibleNames (Type)
+  Helper (Type)
+  Main (Type)
+  Sibling (Type)

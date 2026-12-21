@@ -1,0 +1,27 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3fa14892ef258260 compiler.err.incorrect.receiver.type@7:25 compiler.err.incorrect.receiver.type@9:33 compiler.err.incorrect.receiver.type@11:39 compiler.err.incorrect.receiver.type@13:38
+import java.util.List;
+
+class Receivers {
+    @interface A {}
+
+    void array(Receivers[] this) {}
+//             ^ J01097 array-receiver-type
+    void twoDimensions(Receivers[][] this) {}
+//                     ^ J01097 array-receiver-type
+    void annotatedDimension(Receivers @A [] this) {}
+//                          ^ J01097 array-receiver-type
+    void parameterized(java.util.List<String> this) {}
+//                     ^ J01097 parameterized-receiver-type
+}
+
+## Diagnostics
+  (count: 4)
+J01097    JIncorrectReceiverType               A receiver parameter's type must be the class that declares the method, 'Receivers'. Change its type to 'Receivers'.  7:16..7:27    "Receivers[]"
+          reported  7:25
+J01097    JIncorrectReceiverType               A receiver parameter's type must be the class that declares the method, 'Receivers'. Change its type to 'Receivers'.  9:24..9:37    "Receivers[][]"
+          reported  9:33
+J01097    JIncorrectReceiverType               A receiver parameter's type must be the class that declares the method, 'Receivers'. Change its type to 'Receivers'.  11:29..11:44  "Receivers @A []"
+          reported  11:39
+J01097    JIncorrectReceiverType               A receiver parameter's type must be the class that declares the method, 'Receivers'. Change its type to 'Receivers'.  13:24..13:46  "java.util.List<String>"
+          reported  13:38

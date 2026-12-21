@@ -1,0 +1,45 @@
+## Source
+//! tests: J32006 inferred-type
+//! verdict: javac 25.0.5 accept h=8dd59b3208e63fd9 compiler.warn.attempt.to.use.value.based.where.identity.expected@9:34 compiler.warn.attempt.to.use.value.based.where.identity.expected@11:9 compiler.warn.attempt.to.use.value.based.where.identity.expected@11:38 compiler.warn.attempt.to.use.value.based.where.identity.expected@11:41 compiler.warn.attempt.to.use.value.based.where.identity.expected@15:9 compiler.warn.attempt.to.use.value.based.where.identity.expected@17:14 compiler.warn.attempt.to.use.value.based.where.identity.expected@20:17 compiler.warn.attempt.to.use.value.based.where.identity.expected@20:53 compiler.warn.attempt.to.use.value.based.where.identity.expected@23:17 compiler.warn.attempt.to.use.value.based.where.identity.expected@23:65
+import java.lang.ref.WeakReference;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+class InferredTypes {
+    void body(Integer boxed, List<? extends WeakReference<Integer>> list) {
+    //~^ J32006 written-declared-type
+        var local = new WeakReference<>(boxed);
+        //~^ J32006 inferred-type
+        //~^^ J32006 inferred-type
+        //~^^^ J32006 argument-to-identity-parameter
+        var captured = list.get(0);
+        //~^ J32006 inferred-type
+        for (var each : list) {
+        //~^ J32006 inferred-type
+        }
+        Consumer<WeakReference<Integer>> implicit = x -> {};
+        //~^ J32006 written-declared-type
+        //~^^ J32006 inferred-type
+        Function<Integer, WeakReference<Integer>> constructor = WeakReference::new;
+        //~^ J32006 written-declared-type
+        //~^^ J32006 inferred-type
+    }
+}
+
+## Diagnostics
+  (count: 10)
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  9:30..9:68    "List<? extends WeakReference<Integer>>"
+          reported  9:34
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  11:9..11:18   "var local"
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  11:25..11:40  "WeakReference<>"
+          reported  11:38
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  11:41..11:46  "boxed"
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  15:9..15:21   "var captured"
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  17:14..17:22  "var each"
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  20:9..20:41   "Consumer<WeakReference<Integer>>"
+          reported  20:17
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  20:53..20:54  "x"
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  23:9..23:50   "Function<Integer, WeakReference<Integer>>"
+          reported  23:17
+J32006    ValueBasedWhereIdentityExpected      Value-based class 'Integer' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.  23:65..23:78  "WeakReference"

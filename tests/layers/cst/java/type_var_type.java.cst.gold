@@ -1,0 +1,30 @@
+## Source
+class C {
+    var v;
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        VAR_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "var"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "v"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5c38a062d4f01041 compiler.err.cyclic.annotation.element@2:18
+@interface X { Y y(); } @interface Y { X x(); }
+            // ^ J15001
+
+## Diagnostics
+  (count: 1)
+J15001    CyclicAnnotationElement              The type of element 'y' is cyclic. An annotation element cannot have its own (or a mutually-referencing) annotation type.  2:16..2:19    "Y y"

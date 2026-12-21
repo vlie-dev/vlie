@@ -1,0 +1,35 @@
+## Source
+fun negativeElse(x: CharSequence?): Int {
+    if (x is String) {
+        return x.length
+    } else {
+        return x.length //~ K12004 else-stays-nullable
+    }
+}
+
+fun negativeExit(x: CharSequence?) {
+    if (x is String) return
+    x.length //~ K12004 exit-stays-nullable
+}
+
+fun negated(x: Any?): Int {
+    if (x !is String) return 0
+    return x.length
+}
+
+open class Message
+class Failure(val code: Int) : Message()
+
+fun failureCode(message: Message): Int {
+    if (message is Failure) {
+        return message.code
+    } else {
+        return message.code //~ K06004 excluded-subclass-member
+    }
+}
+
+## Diagnostics
+  (count: 3)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'CharSequence?'. Use '?.', assert non-null with '!!', or guard with a null check.  5:16..5:17    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'CharSequence?'. Use '?.', assert non-null with '!!', or guard with a null check.  11:5..11:6    "x"
+K06004    KUnresolvedReference                 Unresolved reference 'code'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  26:16..26:28  "message.code"

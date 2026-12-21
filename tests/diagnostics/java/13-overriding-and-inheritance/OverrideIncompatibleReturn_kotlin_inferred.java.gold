@@ -1,0 +1,16 @@
+## Source
+// ===== file: Base.kt =====
+open class Base {
+    open fun count() = 1
+    open fun ok() = 2
+}
+// ===== file: Child.java =====
+class Child extends Base {
+    public long count() { return 1; } //~ J13004 inferred-primitive-return
+    public int ok() { return 2; }
+}
+
+## Diagnostics
+  (count: 1)
+J13004    OverrideIncompatibleReturn           Return type is not compatible with the overridden method. Use a subtype of the overridden return type.  8:17..8:22    "count"
+          related  3:14..3:19  "overridden method"

@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=80b6102777e23c77 compiler.err.illegal.char@2:11 compiler.err.premature.eof@4:1
+class A { # }
+       // ^ J00001 ascii-character-starting-no-token
+
+## Diagnostics
+  (count: 1)
+J00001    JUnexpectedChar                      This character is not valid in Java source here. Remove it, or replace it with a valid identifier, operator, or whitespace.  2:11..2:12    "#"

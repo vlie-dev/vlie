@@ -1,0 +1,11 @@
+## Source
+object Registry
+
+fun make() {
+    val x = Registry()
+         // ^^^^^^^^^^ K14035
+}
+
+## Diagnostics
+  (count: 1)
+K14035    KObjectOrInterfaceInstantiated       An 'object' or 'interface' cannot be instantiated with a call. Remove the call, or reference the 'Registry' directly.  4:13..4:23    "Registry()"

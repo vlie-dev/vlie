@@ -1,0 +1,90 @@
+## Source
+class C {
+    void m() {
+        var v = x instanceof String s when s.length() > 5;
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            VAR_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              IDENT "var"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "v"
+              WHITESPACE " "
+              EQ "="
+              INSTANCEOF_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "x"
+                WHITESPACE " "
+                INSTANCEOF_KW "instanceof"
+                TYPE_PATTERN
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "String"
+                  NAME
+                    WHITESPACE " "
+                    IDENT "s"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                WHITESPACE " "
+                IDENT "when"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "s"
+          ERROR
+            DOT "."
+          EXPR_STMT
+            BINARY_EXPR
+              CALL_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    IDENT "length"
+                ARG_LIST
+                  L_PAREN "("
+                  R_PAREN ")"
+              WHITESPACE " "
+              GT ">"
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "5"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

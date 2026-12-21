@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+enum class E(val n: Int) { A(1) }
+
+## Diagnostics
+  (count: 0)

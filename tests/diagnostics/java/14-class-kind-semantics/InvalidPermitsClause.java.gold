@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=221e2eb02a276788 compiler.err.invalid.permits.clause(compiler.misc.must.not.be.same.class,-)@2:28
+sealed interface S permits S {}
+                        // ^ J14015 permits-itself
+
+## Diagnostics
+  (count: 1)
+J14015    InvalidPermitsClause                 Invalid permits entry 'S': it must be a distinct direct subtype that extends or implements the sealed type. Remove or fix the entry.  2:28..2:29    "S"

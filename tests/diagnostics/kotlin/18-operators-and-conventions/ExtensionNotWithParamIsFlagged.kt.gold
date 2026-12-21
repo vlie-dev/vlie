@@ -1,0 +1,9 @@
+## Source
+class E
+
+operator fun E.not(x: Boolean): Boolean = x
+               // ^^^^^^^^^^^^ K18002
+
+## Diagnostics
+  (count: 1)
+K18002    KInapplicableOperatorModifier        'operator' function 'not' must declare 0 value parameter(s), but has 1. Match the operator's arity, or remove 'operator'.  3:19..3:31    "(x: Boolean)"

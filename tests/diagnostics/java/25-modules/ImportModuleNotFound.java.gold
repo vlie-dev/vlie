@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=c228d4cd356985d9 compiler.err.import.module.not.found@2:1
+import module no.such.mod;
+//~^ J25011 unknown-module-from-unnamed-module
+class C {}
+
+## Diagnostics
+  (count: 1)
+J25011    ImportModuleNotFound                 Imported module 'no.such.mod' not found. Add it to the module path, or correct the name.  2:1..2:27     "import module no.such.mod;"

@@ -1,0 +1,713 @@
+## Source
+class C {
+    void m() {
+        class Statements {
+    void controlFlow() {
+        if (x > 0) {
+            y = 1;
+        } else {
+            y = -1;
+        }
+
+        for (int i = 0; i < 10; i++) {
+            sum += i;
+        }
+
+        for (String item : items) {
+            process(item);
+        }
+
+        while (running) {
+            tick();
+        }
+
+        do {
+            attempt();
+        } while (!done);
+    }
+
+    void exceptionHandling() {
+        try (var conn = getConnection(); var stmt = conn.createStatement()) {
+            stmt.execute(sql);
+        } catch (IOException | SQLException e) {
+            log(e);
+        } finally {
+            cleanup();
+        }
+    }
+
+    String switchExpr(int x) {
+        return switch (x) {
+            case 1 -> "one";
+            case 2 -> "two";
+            default -> "other";
+        };
+    }
+
+    void jumps() {
+        outer:
+        for (int i = 0; i < 10; i++) {
+            if (i == 5) break outer;
+            if (i == 3) continue;
+        }
+        assert x > 0 : "positive";
+        throw new RuntimeException();
+    }
+}
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          CLASS_DECL
+            MODIFIER_LIST
+            NEWLINE "\n"
+            WHITESPACE "        "
+            CLASS_KW "class"
+            NAME
+              WHITESPACE " "
+              IDENT "Statements"
+            CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              METHOD_DECL
+                MODIFIER_LIST
+                NEWLINE "\n"
+                WHITESPACE "    "
+                VOID_KW "void"
+                NAME
+                  WHITESPACE " "
+                  IDENT "controlFlow"
+                PARAM_LIST
+                  L_PAREN "("
+                  R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  IF_STMT
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    IF_KW "if"
+                    WHITESPACE " "
+                    L_PAREN "("
+                    BINARY_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          IDENT "x"
+                      WHITESPACE " "
+                      GT ">"
+                      LITERAL_EXPR
+                        WHITESPACE " "
+                        INT_LITERAL "0"
+                    R_PAREN ")"
+                    BLOCK
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      EXPR_STMT
+                        ASSIGN_EXPR
+                          NAME_EXPR
+                            NAME_REF
+                              NEWLINE "\n"
+                              WHITESPACE "            "
+                              IDENT "y"
+                          WHITESPACE " "
+                          EQ "="
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            INT_LITERAL "1"
+                        SEMICOLON ";"
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      R_BRACE "}"
+                    WHITESPACE " "
+                    ELSE_KW "else"
+                    BLOCK
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      EXPR_STMT
+                        ASSIGN_EXPR
+                          NAME_EXPR
+                            NAME_REF
+                              NEWLINE "\n"
+                              WHITESPACE "            "
+                              IDENT "y"
+                          WHITESPACE " "
+                          EQ "="
+                          UNARY_EXPR
+                            WHITESPACE " "
+                            MINUS "-"
+                            LITERAL_EXPR
+                              INT_LITERAL "1"
+                        SEMICOLON ";"
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      R_BRACE "}"
+                  FOR_STMT
+                    NEWLINE "\n"
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    FOR_KW "for"
+                    WHITESPACE " "
+                    L_PAREN "("
+                    LOCAL_VAR_DECL
+                      PRIMITIVE_TYPE
+                        INT_KW "int"
+                      DECLARATOR
+                        NAME
+                          WHITESPACE " "
+                          IDENT "i"
+                        WHITESPACE " "
+                        EQ "="
+                        LITERAL_EXPR
+                          WHITESPACE " "
+                          INT_LITERAL "0"
+                    SEMICOLON ";"
+                    BINARY_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "i"
+                      WHITESPACE " "
+                      LT "<"
+                      LITERAL_EXPR
+                        WHITESPACE " "
+                        INT_LITERAL "10"
+                    SEMICOLON ";"
+                    POSTFIX_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "i"
+                      PLUS_PLUS "++"
+                    R_PAREN ")"
+                    BLOCK
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      EXPR_STMT
+                        ASSIGN_EXPR
+                          NAME_EXPR
+                            NAME_REF
+                              NEWLINE "\n"
+                              WHITESPACE "            "
+                              IDENT "sum"
+                          WHITESPACE " "
+                          PLUS_EQ "+="
+                          NAME_EXPR
+                            NAME_REF
+                              WHITESPACE " "
+                              IDENT "i"
+                        SEMICOLON ";"
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      R_BRACE "}"
+                  FOR_EACH_STMT
+                    NEWLINE "\n"
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    FOR_KW "for"
+                    WHITESPACE " "
+                    L_PAREN "("
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "String"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "item"
+                    WHITESPACE " "
+                    COLON ":"
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "items"
+                    R_PAREN ")"
+                    BLOCK
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      EXPR_STMT
+                        CALL_EXPR
+                          NAME_EXPR
+                            NAME_REF
+                              NEWLINE "\n"
+                              WHITESPACE "            "
+                              IDENT "process"
+                          ARG_LIST
+                            L_PAREN "("
+                            NAME_EXPR
+                              NAME_REF
+                                IDENT "item"
+                            R_PAREN ")"
+                        SEMICOLON ";"
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      R_BRACE "}"
+                  WHILE_STMT
+                    NEWLINE "\n"
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    WHILE_KW "while"
+                    WHITESPACE " "
+                    L_PAREN "("
+                    NAME_EXPR
+                      NAME_REF
+                        IDENT "running"
+                    R_PAREN ")"
+                    BLOCK
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      EXPR_STMT
+                        CALL_EXPR
+                          NAME_EXPR
+                            NAME_REF
+                              NEWLINE "\n"
+                              WHITESPACE "            "
+                              IDENT "tick"
+                          ARG_LIST
+                            L_PAREN "("
+                            R_PAREN ")"
+                        SEMICOLON ";"
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      R_BRACE "}"
+                  DO_WHILE_STMT
+                    NEWLINE "\n"
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    DO_KW "do"
+                    BLOCK
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      EXPR_STMT
+                        CALL_EXPR
+                          NAME_EXPR
+                            NAME_REF
+                              NEWLINE "\n"
+                              WHITESPACE "            "
+                              IDENT "attempt"
+                          ARG_LIST
+                            L_PAREN "("
+                            R_PAREN ")"
+                        SEMICOLON ";"
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      R_BRACE "}"
+                    WHITESPACE " "
+                    WHILE_KW "while"
+                    WHITESPACE " "
+                    L_PAREN "("
+                    UNARY_EXPR
+                      BANG "!"
+                      NAME_EXPR
+                        NAME_REF
+                          IDENT "done"
+                    R_PAREN ")"
+                    SEMICOLON ";"
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  R_BRACE "}"
+              METHOD_DECL
+                MODIFIER_LIST
+                NEWLINE "\n"
+                NEWLINE "\n"
+                WHITESPACE "    "
+                VOID_KW "void"
+                NAME
+                  WHITESPACE " "
+                  IDENT "exceptionHandling"
+                PARAM_LIST
+                  L_PAREN "("
+                  R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  TRY_STMT
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    TRY_KW "try"
+                    RESOURCE_LIST
+                      WHITESPACE " "
+                      L_PAREN "("
+                      LOCAL_VAR_DECL
+                        VAR_TYPE
+                          IDENT "var"
+                        DECLARATOR
+                          NAME
+                            WHITESPACE " "
+                            IDENT "conn"
+                          WHITESPACE " "
+                          EQ "="
+                          CALL_EXPR
+                            NAME_EXPR
+                              NAME_REF
+                                WHITESPACE " "
+                                IDENT "getConnection"
+                            ARG_LIST
+                              L_PAREN "("
+                              R_PAREN ")"
+                      SEMICOLON ";"
+                      LOCAL_VAR_DECL
+                        VAR_TYPE
+                          WHITESPACE " "
+                          IDENT "var"
+                        DECLARATOR
+                          NAME
+                            WHITESPACE " "
+                            IDENT "stmt"
+                          WHITESPACE " "
+                          EQ "="
+                          CALL_EXPR
+                            FIELD_ACCESS_EXPR
+                              NAME_EXPR
+                                NAME_REF
+                                  WHITESPACE " "
+                                  IDENT "conn"
+                              DOT "."
+                              NAME_REF
+                                IDENT "createStatement"
+                            ARG_LIST
+                              L_PAREN "("
+                              R_PAREN ")"
+                      R_PAREN ")"
+                    BLOCK
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      EXPR_STMT
+                        CALL_EXPR
+                          FIELD_ACCESS_EXPR
+                            NAME_EXPR
+                              NAME_REF
+                                NEWLINE "\n"
+                                WHITESPACE "            "
+                                IDENT "stmt"
+                            DOT "."
+                            NAME_REF
+                              IDENT "execute"
+                          ARG_LIST
+                            L_PAREN "("
+                            NAME_EXPR
+                              NAME_REF
+                                IDENT "sql"
+                            R_PAREN ")"
+                        SEMICOLON ";"
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      R_BRACE "}"
+                    CATCH_CLAUSE
+                      WHITESPACE " "
+                      CATCH_KW "catch"
+                      WHITESPACE " "
+                      L_PAREN "("
+                      MODIFIER_LIST
+                      CLASS_TYPE
+                        NAME_REF
+                          IDENT "IOException"
+                      WHITESPACE " "
+                      PIPE "|"
+                      CLASS_TYPE
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "SQLException"
+                      NAME
+                        WHITESPACE " "
+                        IDENT "e"
+                      R_PAREN ")"
+                      BLOCK
+                        WHITESPACE " "
+                        L_BRACE "{"
+                        EXPR_STMT
+                          CALL_EXPR
+                            NAME_EXPR
+                              NAME_REF
+                                NEWLINE "\n"
+                                WHITESPACE "            "
+                                IDENT "log"
+                            ARG_LIST
+                              L_PAREN "("
+                              NAME_EXPR
+                                NAME_REF
+                                  IDENT "e"
+                              R_PAREN ")"
+                          SEMICOLON ";"
+                        NEWLINE "\n"
+                        WHITESPACE "        "
+                        R_BRACE "}"
+                    FINALLY_CLAUSE
+                      WHITESPACE " "
+                      FINALLY_KW "finally"
+                      BLOCK
+                        WHITESPACE " "
+                        L_BRACE "{"
+                        EXPR_STMT
+                          CALL_EXPR
+                            NAME_EXPR
+                              NAME_REF
+                                NEWLINE "\n"
+                                WHITESPACE "            "
+                                IDENT "cleanup"
+                            ARG_LIST
+                              L_PAREN "("
+                              R_PAREN ")"
+                          SEMICOLON ";"
+                        NEWLINE "\n"
+                        WHITESPACE "        "
+                        R_BRACE "}"
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  R_BRACE "}"
+              METHOD_DECL
+                MODIFIER_LIST
+                CLASS_TYPE
+                  NAME_REF
+                    NEWLINE "\n"
+                    NEWLINE "\n"
+                    WHITESPACE "    "
+                    IDENT "String"
+                NAME
+                  WHITESPACE " "
+                  IDENT "switchExpr"
+                PARAM_LIST
+                  L_PAREN "("
+                  PARAM
+                    PRIMITIVE_TYPE
+                      INT_KW "int"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "x"
+                  R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  RETURN_STMT
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    RETURN_KW "return"
+                    SWITCH_EXPR
+                      WHITESPACE " "
+                      SWITCH_KW "switch"
+                      WHITESPACE " "
+                      L_PAREN "("
+                      NAME_EXPR
+                        NAME_REF
+                          IDENT "x"
+                      R_PAREN ")"
+                      SWITCH_BODY
+                        WHITESPACE " "
+                        L_BRACE "{"
+                        SWITCH_RULE
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          CASE_KW "case"
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            INT_LITERAL "1"
+                          WHITESPACE " "
+                          ARROW "->"
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            STRING_LITERAL "\"one\""
+                          SEMICOLON ";"
+                        SWITCH_RULE
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          CASE_KW "case"
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            INT_LITERAL "2"
+                          WHITESPACE " "
+                          ARROW "->"
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            STRING_LITERAL "\"two\""
+                          SEMICOLON ";"
+                        SWITCH_RULE
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          DEFAULT_KW "default"
+                          WHITESPACE " "
+                          ARROW "->"
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            STRING_LITERAL "\"other\""
+                          SEMICOLON ";"
+                        NEWLINE "\n"
+                        WHITESPACE "        "
+                        R_BRACE "}"
+                    SEMICOLON ";"
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  R_BRACE "}"
+              METHOD_DECL
+                MODIFIER_LIST
+                NEWLINE "\n"
+                NEWLINE "\n"
+                WHITESPACE "    "
+                VOID_KW "void"
+                NAME
+                  WHITESPACE " "
+                  IDENT "jumps"
+                PARAM_LIST
+                  L_PAREN "("
+                  R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  LABELED_STMT
+                    NAME
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      IDENT "outer"
+                    COLON ":"
+                    FOR_STMT
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      FOR_KW "for"
+                      WHITESPACE " "
+                      L_PAREN "("
+                      LOCAL_VAR_DECL
+                        PRIMITIVE_TYPE
+                          INT_KW "int"
+                        DECLARATOR
+                          NAME
+                            WHITESPACE " "
+                            IDENT "i"
+                          WHITESPACE " "
+                          EQ "="
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            INT_LITERAL "0"
+                      SEMICOLON ";"
+                      BINARY_EXPR
+                        NAME_EXPR
+                          NAME_REF
+                            WHITESPACE " "
+                            IDENT "i"
+                        WHITESPACE " "
+                        LT "<"
+                        LITERAL_EXPR
+                          WHITESPACE " "
+                          INT_LITERAL "10"
+                      SEMICOLON ";"
+                      POSTFIX_EXPR
+                        NAME_EXPR
+                          NAME_REF
+                            WHITESPACE " "
+                            IDENT "i"
+                        PLUS_PLUS "++"
+                      R_PAREN ")"
+                      BLOCK
+                        WHITESPACE " "
+                        L_BRACE "{"
+                        IF_STMT
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          IF_KW "if"
+                          WHITESPACE " "
+                          L_PAREN "("
+                          BINARY_EXPR
+                            NAME_EXPR
+                              NAME_REF
+                                IDENT "i"
+                            WHITESPACE " "
+                            EQ_EQ "=="
+                            LITERAL_EXPR
+                              WHITESPACE " "
+                              INT_LITERAL "5"
+                          R_PAREN ")"
+                          BREAK_STMT
+                            WHITESPACE " "
+                            BREAK_KW "break"
+                            NAME_REF
+                              WHITESPACE " "
+                              IDENT "outer"
+                            SEMICOLON ";"
+                        IF_STMT
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          IF_KW "if"
+                          WHITESPACE " "
+                          L_PAREN "("
+                          BINARY_EXPR
+                            NAME_EXPR
+                              NAME_REF
+                                IDENT "i"
+                            WHITESPACE " "
+                            EQ_EQ "=="
+                            LITERAL_EXPR
+                              WHITESPACE " "
+                              INT_LITERAL "3"
+                          R_PAREN ")"
+                          CONTINUE_STMT
+                            WHITESPACE " "
+                            CONTINUE_KW "continue"
+                            SEMICOLON ";"
+                        NEWLINE "\n"
+                        WHITESPACE "        "
+                        R_BRACE "}"
+                  ASSERT_STMT
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    ASSERT_KW "assert"
+                    BINARY_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "x"
+                      WHITESPACE " "
+                      GT ">"
+                      LITERAL_EXPR
+                        WHITESPACE " "
+                        INT_LITERAL "0"
+                    WHITESPACE " "
+                    COLON ":"
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      STRING_LITERAL "\"positive\""
+                    SEMICOLON ";"
+                  THROW_STMT
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    THROW_KW "throw"
+                    NEW_EXPR
+                      WHITESPACE " "
+                      NEW_KW "new"
+                      CLASS_TYPE
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "RuntimeException"
+                      ARG_LIST
+                        L_PAREN "("
+                        R_PAREN ")"
+                    SEMICOLON ";"
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  R_BRACE "}"
+              NEWLINE "\n"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

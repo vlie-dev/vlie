@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=33cd96107f243501 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@3:20 compiler.err.array.dimension.missing@3:29
+class Arrays {
+    int[] values = new int[];
+//~^ J01079 neither-size-nor-initializer
+//~^^ J08001 array-creation-without-a-size
+}
+
+## Diagnostics
+  (count: 2)
+J01079    JArrayDimensionMissing               An array creation needs a size for its first dimension or an initializer. Add one.  3:20..3:29    "new int[]"
+          reported  3:29
+J08001    TypeMismatch                         Incompatible types: 'int' cannot be converted to 'int[]'. Convert the value, or change the declared type.  3:20..3:29    "new int[]"

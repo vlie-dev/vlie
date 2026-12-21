@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=cd2e022eef13227c compiler.err.cant.ref.before.ctor.called@2:32
+class A { int n; A() { int k = n; super(); } }
+                            // ^ J24002 field-read-before-super
+
+## Diagnostics
+  (count: 1)
+J24002    ReferenceBeforeConstructorCalled     'n' may only be referenced after an explicit constructor invocation. Move the read after the 'super()'/'this()' call.  2:32..2:33    "n"

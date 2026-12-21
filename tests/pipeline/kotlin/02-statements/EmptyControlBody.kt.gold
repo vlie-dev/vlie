@@ -1,0 +1,247 @@
+## Source
+fun test(xs: List<Int>, cond: Boolean) {
+    if (cond);
+    while (cond);
+    for (x in xs);
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        4  "test"
+L_PAREN                      1  "("
+IDENT                        2  "xs"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        4  "List"
+LT                           1  "<"
+IDENT                        3  "Int"
+GT                           1  ">"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        4  "cond"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        7  "Boolean"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_IF_KW                     2  "if"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        4  "cond"
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_WHILE_KW                  5  "while"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        4  "cond"
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_FOR_KW                    3  "for"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+KT_IN_KW                     2  "in"
+WHITESPACE                   1  " "
+IDENT                        2  "xs"
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "test"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "xs"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "List"
+          KT_TYPE_ARG_LIST
+            LT "<"
+            KT_TYPE_PROJECTION
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "Int"
+            GT ">"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "cond"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Boolean"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_IF_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_IF_KW "if"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_NAME_EXPR
+          KT_NAME_REF
+            IDENT "cond"
+        R_PAREN ")"
+      SEMICOLON ";"
+      KT_WHILE_STMT
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_WHILE_KW "while"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_NAME_EXPR
+          KT_NAME_REF
+            IDENT "cond"
+        R_PAREN ")"
+      SEMICOLON ";"
+      KT_FOR_STMT
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FOR_KW "for"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_PARAM
+          KT_NAME
+            IDENT "x"
+        WHITESPACE " "
+        KT_IN_KW "in"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "xs"
+        R_PAREN ")"
+      SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (test)
+Body {
+  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "xs" @Some(CstPtr { range: 9..22, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "cond" @Some(CstPtr { range: 23..37, kind: KT_PARAM })
+    Idx::<Binding<'_>>(2) = "$iter" @None
+    Idx::<Binding<'_>>(3) = "x" @Some(CstPtr { range: 83..84, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..22, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 23..37, kind: KT_PARAM })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @None
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 83..84, kind: KT_PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 40..54, kind: KT_IF_EXPR })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(7)) @None
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(4)) @None
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 55..72, kind: KT_WHILE_STMT })
+    Idx::<Stmt<'_>>(4) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(12)), mut: false) @None
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(18)) @None
+    Idx::<Stmt<'_>>(6) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(14)), mut: false) @None
+    Idx::<Stmt<'_>>(7) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
+    Idx::<Stmt<'_>>(8) = Stmt::Expr(Idx::<Expr<'_>>(20)) @None
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["cond"] }) @Some(CstPtr { range: 49..53, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [], tail: None, ) @None
+    Idx::<Expr<'_>>(2) = Expr::If(Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1), None) @Some(CstPtr { range: 40..54, kind: KT_IF_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["cond"] }) @Some(CstPtr { range: 67..71, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [], tail: None, ) @None
+    Idx::<Expr<'_>>(5) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(6) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(3)) @None
+    Idx::<Expr<'_>>(7) = Expr::If(Idx::<Expr<'_>>(6), Idx::<Expr<'_>>(5), None) @None
+    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @None
+    Idx::<Expr<'_>>(9) = Expr::Loop(body: Idx::<Expr<'_>>(8), ) @Some(CstPtr { range: 55..72, kind: KT_WHILE_STMT })
+    Idx::<Expr<'_>>(10) = Expr::Path(Path { segments: ["xs"] }) @Some(CstPtr { range: 87..90, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Block(stmts: [], tail: None, ) @None
+    Idx::<Expr<'_>>(12) = Expr::Call(recv: Idx::<Expr<'_>>(10), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(13) = Expr::LocalRef(Idx::<Binding<'_>>(2)) @None
+    Idx::<Expr<'_>>(14) = Expr::Call(recv: Idx::<Expr<'_>>(13), method: "next", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(15) = Expr::Call(recv: Idx::<Expr<'_>>(13), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(16) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(17) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(15)) @None
+    Idx::<Expr<'_>>(18) = Expr::If(Idx::<Expr<'_>>(17), Idx::<Expr<'_>>(16), None) @None
+    Idx::<Expr<'_>>(19) = Expr::Block(stmts: [Idx::<Stmt<'_>>(5), Idx::<Stmt<'_>>(6), Idx::<Stmt<'_>>(7)], tail: None, ) @None
+    Idx::<Expr<'_>>(20) = Expr::Loop(body: Idx::<Expr<'_>>(19), ) @None
+    Idx::<Expr<'_>>(21) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4), Idx::<Stmt<'_>>(8)], tail: None, ) @Some(CstPtr { range: 73..91, kind: KT_FOR_STMT })
+    Idx::<Expr<'_>>(22) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(3)], tail: Some(Idx::<Expr<'_>>(21)), ) @Some(CstPtr { range: 38..94, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(22))
+}
+
+## Scopes (test)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(1) = For (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(3)])
+}
+
+## Inference: test
+  49..53      "cond"                Path                Boolean
+  <no range>  <?>                   Block               Unit
+  40..54      ""                    If                  Unit
+  67..71      "cond"                Path                Boolean
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  55..72      ""                    Loop                Unit
+  87..90      " xs"                 Path                List<Int>
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Call                Iterator<Int>
+  <no range>  <?>                   LocalRef            Iterator<Int>
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  73..91      ""                    Block               Unit
+  38..94      " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

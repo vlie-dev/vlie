@@ -1,0 +1,34 @@
+## Source
+//! tests: J08009 value-not-converted
+//! tests: J08009 block-without-return-for-value-target
+//! verdict: javac 25.0.5 reject h=62ce6ce0c32a7076 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@12:36 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@15:20 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@18:34 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@20:39
+import java.util.function.Supplier;
+
+class Lambdas {
+    interface Counter {
+        Integer count();
+    }
+
+    void run() {
+        Counter expression = () -> "";
+//~^ J08009 value-not-converted
+        Counter block = () -> {
+            return "x";
+//~^ J08009 value-not-converted
+        };
+        Supplier<String> empty = () -> { };
+//~^ J08009 block-without-return-for-value-target
+        Supplier<String> statements = () -> {
+//~^ J08009 block-without-return-for-value-target
+            int x = 1;
+            x++;
+        };
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J08009    LambdaBodyIncompatible               Bad return type in lambda expression: 'String' cannot be converted to 'Integer'. Return what the target's function type expects.  12:36..12:38  """"
+J08009    LambdaBodyIncompatible               Bad return type in lambda expression: 'String' cannot be converted to 'Integer'. Return what the target's function type expects.  15:20..15:23  ""x""
+J08009    LambdaBodyIncompatible               Bad return type in lambda expression: missing return value. Return what the target's function type expects.  18:34..18:43  "() -> { }"
+J08009    LambdaBodyIncompatible               Bad return type in lambda expression: missing return value. Return what the target's function type expects.  20:39..24:10  "() -> {\n//~^ J08009 block-without-return-for-value-target\n            int x = 1;\n            x++;\n        }"

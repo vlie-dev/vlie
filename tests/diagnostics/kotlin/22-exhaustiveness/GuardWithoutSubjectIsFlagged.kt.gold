@@ -1,0 +1,10 @@
+## Source
+fun f(v: Any) = when {
+    is String if v.length > 0 -> 1
+ // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ K22007
+    else -> 0
+}
+
+## Diagnostics
+  (count: 1)
+K22007    KWhenStructureError                  This 'when' is structurally invalid. A comma-separated condition needs a subject, and a guard cannot stand without one.  2:5..2:35     "is String if v.length > 0 -> 1"

@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+fun String.twice(): String = repeat(2)
+
+## Diagnostics
+  (count: 0)

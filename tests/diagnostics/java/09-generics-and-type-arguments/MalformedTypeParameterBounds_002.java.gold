@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=6445786a661d243e compiler.err.type.var.may.not.be.followed.by.other.bounds@2:26
+class C<A, B extends A & Runnable> {}
+                  // ^ J09009 class-type-parameter
+
+## Diagnostics
+  (count: 1)
+J09009    MalformedTypeParameterBounds         Type variable 'A' may not be followed by other bounds. Put the class or interface bound first.  2:22..2:34    "A & Runnable"

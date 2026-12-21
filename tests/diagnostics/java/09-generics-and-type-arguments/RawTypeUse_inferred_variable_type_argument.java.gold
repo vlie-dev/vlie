@@ -1,0 +1,43 @@
+## Source
+//! tests: J09010 raw-argument-of-inferred-variable-type
+//! xlint: rawtypes
+//! verdict: javac 25.0.5 accept h=341c2a31b943c4ea compiler.warn.raw.class.use@20:30 compiler.warn.raw.class.use@22:28 compiler.warn.raw.class.use@22:45 compiler.warn.raw.class.use@25:33 compiler.warn.raw.class.use@25:48 compiler.warn.raw.class.use@28:14 compiler.warn.raw.class.use@28:41
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+// The type javac infers for a bare lambda parameter or a `var` enhanced
+// `for` variable has a raw argument, directly, nested or as a wildcard's
+// bound.
+class Spec<T> {
+    void supplier(Function<String, T> f) {}
+}
+
+class Registry {
+    <T> void register(Class<T> c, Consumer<Spec<T>> customizer) {}
+
+    void m() {
+        register(List.class, spec -> spec.supplier(s -> null));
+        //~^ J09010 raw-argument-of-inferred-variable-type
+        Consumer<List<List<List>>> nested = l -> {};
+        //~^ J09010 raw-argument-of-inferred-variable-type
+        //~^^ J09010 raw-argument-of-inferred-variable-type
+        Consumer<List<? extends List>> bound = w -> {};
+        //~^ J09010 raw-argument-of-inferred-variable-type
+        //~^^ J09010 raw-argument-of-inferred-variable-type
+        for (var x : new ArrayList<List<List>>()) {}
+        //~^ J09010 raw-argument-of-inferred-variable-type
+        //~^^ J09010 raw-argument-of-inferred-variable-type
+    }
+}
+
+## Diagnostics
+  (count: 7)
+J09010    RawTypeUse                           Generic type 'java.util.List' is used raw, without type arguments. Give its type arguments, or '<?>' when any will do.  20:30..20:34  "spec"
+J09010    RawTypeUse                           Generic type 'java.util.List' is used raw, without type arguments. Give its type arguments, or '<?>' when any will do.  22:28..22:32  "List"
+J09010    RawTypeUse                           Generic type 'java.util.List' is used raw, without type arguments. Give its type arguments, or '<?>' when any will do.  22:45..22:46  "l"
+J09010    RawTypeUse                           Generic type 'java.util.List' is used raw, without type arguments. Give its type arguments, or '<?>' when any will do.  25:33..25:37  "List"
+J09010    RawTypeUse                           Generic type 'java.util.List' is used raw, without type arguments. Give its type arguments, or '<?>' when any will do.  25:48..25:49  "w"
+J09010    RawTypeUse                           Generic type 'java.util.List' is used raw, without type arguments. Give its type arguments, or '<?>' when any will do.  28:14..28:17  "var"
+J09010    RawTypeUse                           Generic type 'java.util.List' is used raw, without type arguments. Give its type arguments, or '<?>' when any will do.  28:41..28:45  "List"

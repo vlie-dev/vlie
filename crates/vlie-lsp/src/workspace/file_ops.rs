@@ -1,0 +1,226 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! File-operation edit builders for `willCreateFiles` and `willRenameFiles`.
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use gen_lsp_types::{CreateFilesParams, RenameFilesParams, WorkspaceEdit};
+use serde_json::json;
+use vlie_vfs::Vfs;
+
+use crate::server::ServerState;
+use crate::uri;
+
+/// The package a source file at `path` belongs to, from the source root
+/// that holds it.
+pub fn package_of(source_roots: &[PathBuf], path: &Path) -> Option<String> {
+    let root = source_roots
+        .iter()
+        .filter(|root| path.starts_with(root))
+        .max_by_key(|root| root.components().count())?;
+    let relative = path.parent()?.strip_prefix(root).ok()?;
+    let segments: Vec<String> = relative
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    let valid = segments.iter().all(|s| {
+        let mut chars = s.chars();
+        chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+            && chars.all(|c| c.is_alphanumeric() || c == '_')
+    });
+    valid.then(|| segments.join("."))
+}
+
+/// The text a new source file at `path` starts with (REQ-9867): its package
+/// declaration and, for Java, a class named after the file.
+pub fn new_file_text(source_roots: &[PathBuf], path: &Path) -> Option<String> {
+    let package = package_of(source_roots, path);
+    let stem = path.file_stem()?.to_str()?;
+    let mut text = String::new();
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("java") => {
+            // A file named for no legal class gets no class, so it still
+            // parses; the user names the class.
+            let class = vlie_service::rename::is_identifier(stem, vlie_common::Language::Java);
+            if let Some(package) = package.filter(|p| !p.is_empty()) {
+                let _ = writeln!(text, "package {package};");
+                if class {
+                    text.push('\n');
+                }
+            }
+            if class {
+                let _ = writeln!(text, "public class {stem} {{\n}}");
+            }
+        }
+        Some("kt") => {
+            let package = package.filter(|p| !p.is_empty())?;
+            let _ = writeln!(text, "package {package}");
+        }
+        _ => return None,
+    }
+    Some(text)
+}
+
+/// The edit `willCreateFiles` answers with: each new, empty source file
+/// created with its starting text. The edit creates the file itself, with
+/// `ignoreIfExists`, because the client applies it before it creates the
+/// file; a client that can't create files in an edit gets none.
+pub(super) fn will_create(state: &ServerState, params: CreateFilesParams) -> Option<WorkspaceEdit> {
+    // A created file travels in `documentChanges` alone.
+    let creates = state
+        .client
+        .filter()
+        .negotiated()
+        .takes_resource_operation("create");
+    if !creates {
+        return None;
+    }
+    let mut changes = Vec::new();
+    for file in params.files {
+        let Some(path) = uri::to_path(&file.uri) else {
+            continue;
+        };
+        let empty = std::fs::metadata(&path).map_or(true, |m| m.len() == 0);
+        if !empty {
+            continue;
+        }
+        let Some(text) = new_file_text(&state.source_roots, &path) else {
+            continue;
+        };
+        changes.push(
+            json!({"kind": "create", "uri": file.uri.0, "options": {"ignoreIfExists": true}}),
+        );
+        changes.push(json!({
+            "textDocument": {"uri": file.uri.0, "version": null},
+            "edits": [{
+                "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}},
+                "newText": text
+            }]
+        }));
+    }
+    if changes.is_empty() {
+        return None;
+    }
+    serde_json::from_value(json!({"documentChanges": changes})).ok()
+}
+
+/// One moved workspace file: its id, the package its new directory implies
+/// where the directory changes, and its new name where the name does.
+pub(super) type Moved = (vlie_common::FileId, Option<String>, Option<String>);
+
+/// The moves `willRenameFiles` asks about, as the workspace files they
+/// move: each file at or under an old path, with the package its new
+/// directory implies where the directory changes and its new name where
+/// the name does. `None` when a moved file's new directory implies no
+/// package, so no edit can follow the move.
+pub(super) fn file_moves(state: &ServerState, params: &RenameFilesParams) -> Option<Vec<Moved>> {
+    let mut moves = Vec::new();
+    for file in &params.files {
+        let (Some(old), Some(new)) = (uri::to_path(&file.old_uri), uri::to_path(&file.new_uri))
+        else {
+            continue;
+        };
+        // The VFS keeps canonical paths, which a client's URI may not spell.
+        let canonical_old = Vfs::canonical_path(&old);
+        let moved: Vec<PathBuf> = state
+            .vfs
+            .all_files()
+            .map(|id| state.vfs.file_path(id).to_path_buf())
+            .filter(|p| p.starts_with(&canonical_old))
+            .collect();
+        for path in moved {
+            let Some(id) = state.vfs.lookup(&path) else {
+                continue;
+            };
+            let (source, target) = match path.strip_prefix(&canonical_old) {
+                Ok(rest) if !rest.as_os_str().is_empty() => (old.join(rest), new.join(rest)),
+                _ => (old.clone(), new.clone()),
+            };
+            let package =
+                if source.parent() == target.parent() {
+                    None
+                } else {
+                    Some(package_of(&state.source_roots, &target).or_else(|| {
+                        package_of(&state.source_roots, &Vfs::canonical_path(&target))
+                    })?)
+                };
+            let stem = (source.file_stem() != target.file_stem())
+                .then(|| target.file_stem()?.to_str().map(str::to_owned))
+                .flatten();
+            if package.is_some() || stem.is_some() {
+                moves.push((id, package, stem));
+            }
+        }
+    }
+    Some(moves)
+}
+
+/// Build the edit that renames each type and moves each package, if the
+/// requested moves can be made whole (REQ-9865, REQ-9866).
+pub(super) fn moved_files_edit(
+    db: &vlie_salsa::VlieDatabase,
+    moves: &[Moved],
+    cx: &crate::edits::EditContext,
+) -> Option<WorkspaceEdit> {
+    let moves: Vec<vlie_service::file_moves::FileMove> = moves
+        .iter()
+        .filter_map(|(id, package, stem)| {
+            Some(vlie_service::file_moves::FileMove {
+                file: db.lookup_file(*id)?,
+                package: package.as_deref().map(Into::into),
+                stem: stem.as_deref().map(Into::into),
+            })
+        })
+        .collect();
+    if moves.is_empty() {
+        return None;
+    }
+    let transaction = vlie_service::file_moves::moved_files(db, &moves).ok()?;
+    crate::edits::to_workspace_edit(db, &transaction, cx).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// REQ-9867: a new file starts with the package its directory implies,
+    /// and a Java file with a class named after it.
+    #[test]
+    fn a_new_file_starts_with_its_package_and_class() {
+        let roots = [
+            PathBuf::from("/w/src/main/java"),
+            PathBuf::from("/w/src/main/kotlin"),
+        ];
+        assert_eq!(
+            new_file_text(&roots, Path::new("/w/src/main/java/com/acme/Foo.java")).as_deref(),
+            Some("package com.acme;\n\npublic class Foo {\n}\n")
+        );
+        assert_eq!(
+            new_file_text(&roots, Path::new("/w/src/main/java/Top.java")).as_deref(),
+            Some("public class Top {\n}\n")
+        );
+        assert_eq!(
+            new_file_text(&roots, Path::new("/w/src/main/kotlin/com/acme/Util.kt")).as_deref(),
+            Some("package com.acme\n")
+        );
+        assert_eq!(
+            package_of(&roots, Path::new("/w/src/main/java/1bad/X.java")),
+            None
+        );
+        // A file whose name is no class name gets its package alone, so the
+        // new file parses.
+        for stem in ["bad-name", "class"] {
+            assert_eq!(
+                new_file_text(
+                    &roots,
+                    &PathBuf::from(format!("/w/src/main/java/com/acme/{stem}.java"))
+                )
+                .as_deref(),
+                Some("package com.acme;\n"),
+                "{stem}"
+            );
+        }
+    }
+}

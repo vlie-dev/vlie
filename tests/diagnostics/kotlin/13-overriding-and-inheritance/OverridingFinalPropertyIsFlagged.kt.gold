@@ -1,0 +1,13 @@
+## Source
+open class Holder {
+    val fixed: Int = 0
+}
+
+class Sub : Holder() {
+    override val fixed: Int = 1
+              // ^^^^^ K13004
+}
+
+## Diagnostics
+  (count: 1)
+K13004    KOverridingFinalMember               'fixed' in 'Holder' is final and cannot be overridden. Mark the super member 'open', or remove 'override'.  6:18..6:23    "fixed"

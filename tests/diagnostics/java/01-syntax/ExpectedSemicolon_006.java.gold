@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=2e2cd4b8779e4917 compiler.err.module.decl.sb.in.module-info.java@2:1 compiler.err.expected@2:30
+module m { requires java.base }
+//                           ^ J01001 module-directive
+//~^^ J25033
+
+## Diagnostics
+  (count: 2)
+J25033    ModuleDeclarationOutsideModuleInfo   A module declaration belongs in a file named 'module-info.java'. Move it there.  2:1..2:7      "module"
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  2:30..2:30    ""

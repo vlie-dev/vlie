@@ -1,0 +1,11 @@
+## Source
+class Box {
+    fun open(): Int = 0
+}
+
+fun use(b: Box?): Int = b.open()
+                     // ^ K12004
+
+## Diagnostics
+  (count: 1)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Box?'. Use '?.', assert non-null with '!!', or guard with a null check.  5:25..5:26    "b"

@@ -1,0 +1,9 @@
+## Source
+fun outer() {
+    infix fun local(x: Int): Int = x
+                // ^^^^^^^^ K18004
+}
+
+## Diagnostics
+  (count: 1)
+K18004    KInapplicableInfixModifier           'infix' function 'local' must be a member or extension function that takes a single value parameter.  2:20..2:28    "(x: Int)"

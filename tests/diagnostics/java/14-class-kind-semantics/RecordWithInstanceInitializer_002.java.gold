@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7382dc81642ac2fa compiler.err.instance.initializer.not.allowed.in.records@2:28 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@2:30
+record Box(int w, int h) { { validate(); } }
+                        // ^ J14005
+//~^^ J06005
+
+## Diagnostics
+  (count: 2)
+J14005    JRecordWithInstanceInitializer       instance initializers not allowed in records        2:28..2:43    "{ validate(); }"
+J06005    UnresolvedMethod                     Cannot find method 'validate'. Check the name, the argument types, or the receiver's type.  2:30..2:40    "validate()"

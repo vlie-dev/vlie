@@ -1,0 +1,11 @@
+## Source
+fun <out T> pick(x: T): T = x
+  // ^^^ K09004
+
+fun <in T> consume(x: T) {}
+  // ^^ K09004
+
+## Diagnostics
+  (count: 2)
+K09004    KVarianceOnTypeParameterNotAllowed   Variance modifier 'in'/'out' is not allowed on the type parameter of a function or property. Declaration-site variance can only be used on classes and interfaces.  1:6..1:9      "out"
+K09004    KVarianceOnTypeParameterNotAllowed   Variance modifier 'in'/'out' is not allowed on the type parameter of a function or property. Declaration-site variance can only be used on classes and interfaces.  4:6..4:8      "in"

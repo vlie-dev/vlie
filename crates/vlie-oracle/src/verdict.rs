@@ -1,0 +1,1023 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! `cargo xtask verdict` — record javac's verdict in each Java diagnostics
+//! fixture's `//! verdict:` header line (ADR-0401).
+//!
+//! Each fixture is compiled alone (REQ-9427), at the release its `//! release:`
+//! line states or the latest Java release (REQ-9426), by the JDK whose version
+//! `tests/oracle/reference.toml` pins, through `tools/javac-verdict`, which
+//! reports each diagnostic with its source's full path, so two embedded files
+//! of one name stay apart. The command rewrites only the fixture's header: it
+//! writes one verdict line and, when that line is new, moves each `//! at:`
+//! position down with the code. It reports each verdict that changed and each
+//! recorded key no descriptor maps (REQ-9428). Kotlin fixtures are skipped,
+//! because Kotlin conformance is postponed.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result, bail};
+use clap::Args;
+use rayon::prelude::*;
+use vlie_common::{
+    FixtureFile, JavaVersion, Language, Verdict, VerdictDiagnostic, carries_javac_verdict,
+    fixture_source_hash, split_multi_file_fixture,
+};
+use walkdir::WalkDir;
+
+use crate::oracle::{KeyMap, workspace_root};
+
+/// The prefix of every header line.
+const HEADER: &str = "//!";
+/// The header key this command owns.
+const VERDICT_KEY: &str = "//! verdict:";
+/// The line that opens a stated edit, which the verdict leaves out, as the
+/// harness analyzes only the text before it first.
+const AFTER_EDIT: &str = "// ===== after edit";
+/// The packages the helper reads diagnostics' arguments and the
+/// documentation-comment message tables from.
+pub(crate) const EXPORTS: [&str; 5] = [
+    "jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED",
+    "jdk.compiler/com.sun.tools.javac.code=ALL-UNNAMED",
+    "jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED",
+    "jdk.compiler/com.sun.tools.javac.resources=ALL-UNNAMED",
+    "jdk.javadoc/jdk.javadoc.internal.doclint.resources=ALL-UNNAMED",
+];
+
+/// The helper's path under the workspace root.
+pub(crate) const HELPER: &str = "tools/javac-verdict/JavacVerdict.java";
+
+#[derive(Args)]
+pub struct VerdictArgs {
+    /// Fixtures, or directories of fixtures, to record verdicts for.
+    #[arg(required = true)]
+    paths: Vec<PathBuf>,
+    /// The `java` launcher of the reference JDK. Defaults to
+    /// `$JAVA_HOME/bin/java`, then `java` on `PATH`.
+    #[arg(long)]
+    java: Option<PathBuf>,
+    /// Report what would change and write nothing.
+    #[arg(long)]
+    dry_run: bool,
+}
+
+/// What capturing one fixture's verdict did.
+enum Outcome {
+    Unchanged {
+        keys: Vec<String>,
+    },
+    Changed {
+        /// The fixture's new bytes.
+        text: Vec<u8>,
+        keys: Vec<String>,
+    },
+    /// A Kotlin fixture, or a Java one embedding a Kotlin file.
+    Skipped,
+}
+
+pub fn run(args: &VerdictArgs) -> Result<()> {
+    let root = workspace_root()?;
+    let pinned = crate::jdk::pinned_version(&root)?;
+    let java = find_java(args.java.as_deref())?;
+    let version = java_version(&java)?;
+    if version != pinned {
+        bail!(
+            "{} is version {version}, and tests/oracle/reference.toml pins {pinned}; pass the reference JDK's java with --java",
+            java.display(),
+        );
+    }
+    let helper = root.join(HELPER);
+    let work = root.join("target/oracle/verdict");
+    if work.exists() {
+        fs::remove_dir_all(&work).with_context(|| format!("clearing {}", work.display()))?;
+    }
+
+    let mut fixtures = Vec::new();
+    for path in &args.paths {
+        for entry in WalkDir::new(path).sort_by_file_name() {
+            let entry = entry.with_context(|| format!("reading {}", path.display()))?;
+            let ext = entry.path().extension().and_then(|e| e.to_str());
+            if matches!(ext, Some("java" | "kt")) {
+                fixtures.push(entry.path().to_path_buf());
+            }
+        }
+    }
+    if fixtures.is_empty() {
+        bail!("no .java or .kt fixtures under the given paths");
+    }
+
+    let processors = crate::jdk::pinned_processors(&root)?;
+    let tool = Tool {
+        java: &java,
+        helper: &helper,
+        version: &version,
+        processors: &processors,
+    };
+    let outcomes: Vec<(PathBuf, Result<Outcome>)> = fixtures
+        .par_iter()
+        .enumerate()
+        .map(|(index, fixture)| {
+            let dir = work.join(index.to_string());
+            (fixture.clone(), capture(fixture, &dir, &tool))
+        })
+        .collect();
+
+    let key_map = KeyMap::from_descriptors();
+    let (mut unchanged, mut changed, mut skipped) = (0, 0, 0);
+    let mut unmapped = BTreeSet::new();
+    let mut failures = Vec::new();
+    for (fixture, outcome) in outcomes {
+        let shown = fixture.strip_prefix(&root).unwrap_or(&fixture).display();
+        match outcome {
+            Ok(Outcome::Unchanged { keys }) => {
+                unchanged += 1;
+                unmapped.extend(
+                    keys.into_iter()
+                        .filter(|k| key_map.codes_narrowed(k, None, None).is_none()),
+                );
+            }
+            Ok(Outcome::Skipped) => skipped += 1,
+            Ok(Outcome::Changed { text, keys }) => {
+                changed += 1;
+                println!("changed: {shown}");
+                unmapped.extend(
+                    keys.into_iter()
+                        .filter(|k| key_map.codes_narrowed(k, None, None).is_none()),
+                );
+                if !args.dry_run {
+                    fs::write(&fixture, text)
+                        .with_context(|| format!("writing {}", fixture.display()))?;
+                }
+            }
+            Err(error) => failures.push(format!("{shown}: {error:#}")),
+        }
+    }
+    println!(
+        "verdict: javac {version}; {changed} changed, {unchanged} unchanged, {skipped} Kotlin skipped{}",
+        if args.dry_run {
+            " (dry run, nothing written)"
+        } else {
+            ""
+        }
+    );
+    if !unmapped.is_empty() {
+        println!("keys no descriptor maps ({}):", unmapped.len());
+        for key in &unmapped {
+            println!("  {key}");
+        }
+    }
+    if !failures.is_empty() {
+        bail!(
+            "{} fixture(s) failed:\n{}",
+            failures.len(),
+            failures.join("\n")
+        );
+    }
+    Ok(())
+}
+
+/// The reference JDK and the helper it runs.
+struct Tool<'a> {
+    java: &'a Path,
+    helper: &'a Path,
+    version: &'a str,
+    /// The processor coordinates `reference.toml` pins, by extension id.
+    processors: &'a std::collections::BTreeMap<String, String>,
+}
+
+/// Compiles one fixture and returns its text with the new verdict line.
+fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
+    if fixture.extension().and_then(|e| e.to_str()) == Some("kt") {
+        return Ok(Outcome::Skipped);
+    }
+    let raw = fs::read(fixture).with_context(|| format!("reading {}", fixture.display()))?;
+    // ADR-0546: a fixture's body may hold bytes no UTF-8 decoder reads, which
+    // javac compiles as they stand. The header is text; the body's bytes are
+    // kept, and the text below reads them lossily only to find markers.
+    let header_bytes: usize = raw
+        .split_inclusive(|&b| b == b'\n')
+        .take_while(|line| line.starts_with(HEADER.as_bytes()))
+        .map(<[u8]>::len)
+        .sum();
+    let raw_body: Option<&[u8]> = std::str::from_utf8(&raw)
+        .is_err()
+        .then(|| &raw[header_bytes..]);
+    if std::str::from_utf8(&raw[..header_bytes]).is_err() {
+        bail!("the fixture's `//!` header is no UTF-8");
+    }
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let header_len = lines.iter().take_while(|l| l.starts_with(HEADER)).count();
+    let kept: Vec<&str> = lines[..header_len]
+        .iter()
+        .copied()
+        .filter(|l| !l.starts_with(VERDICT_KEY))
+        .collect();
+    // One verdict line ends the header; when that changes the header's
+    // length, every position below it moves by the difference.
+    let delta = (kept.len() + 1) as isize - header_len as isize;
+    let mut header: Vec<String> = kept.iter().map(|l| shift_at(l, delta)).collect();
+    let release = header.iter().find_map(|l| {
+        l.strip_prefix("//! release:")
+            .and_then(|v| v.trim().parse::<u8>().ok())
+    });
+    // `source:` compiles at a source level with the JDK's own classes, as an
+    // option javac refuses beside `--release` needs (ADR-0545).
+    let source = header.iter().find_map(|l| {
+        l.strip_prefix("//! source:")
+            .and_then(|v| v.trim().parse::<u8>().ok())
+    });
+    let preview = header.iter().any(|l| {
+        l.strip_prefix("//! preview:")
+            .is_some_and(|v| v.trim() == "true")
+    });
+    // `xlint:` turns on javac lint categories, as the gold harness does.
+    let xlint: Vec<String> = header
+        .iter()
+        .filter_map(|l| l.strip_prefix("//! xlint:"))
+        .flat_map(|v| {
+            v.split([',', ' '])
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    // `options:` passes javac's module options, as the gold harness reads
+    // them (ADR-0535).
+    let mut options: Vec<String> = header
+        .iter()
+        .filter_map(|l| l.strip_prefix("//! options:"))
+        .flat_map(|v| v.split_whitespace().map(str::to_string).collect::<Vec<_>>())
+        .collect();
+    // `processors:` runs each named bundled plugin's processor from the
+    // archive `reference.toml` pins, as a build with it on the processor
+    // path does (ADR-0686).
+    let processor_ids: Vec<&str> = header
+        .iter()
+        .filter_map(|l| l.strip_prefix("//! processors:"))
+        .flat_map(|v| v.split([',', ' ']).map(str::trim))
+        .filter(|id| !id.is_empty())
+        .collect();
+    if !processor_ids.is_empty() {
+        let archives = processor_ids
+            .iter()
+            .map(|id| {
+                let coordinate = tool.processors.get(*id).with_context(|| {
+                    format!("tests/oracle/reference.toml pins no processor for {id:?}")
+                })?;
+                crate::jdk::local_archive(coordinate)
+            })
+            .collect::<Result<Vec<PathBuf>>>()?;
+        let joined = std::env::join_paths(&archives).context("joining the processor path")?;
+        options.push("-proc:full".to_string());
+        options.push("-processorpath".to_string());
+        options.push(joined.to_string_lossy().into_owned());
+    }
+    // `module-options:` gives one build module's compilation options of its
+    // own, after the fixture's, as the gold harness reads them.
+    let mut module_options: Vec<(String, Vec<String>)> = Vec::new();
+    for value in header
+        .iter()
+        .filter_map(|l| l.strip_prefix("//! module-options:"))
+    {
+        let mut words = value.split_whitespace().map(str::to_string);
+        let module = words
+            .next()
+            .context("`module-options:` names a build module")?;
+        module_options.push((module, words.collect()));
+    }
+    let placeholder_index = header.len();
+    header.push(format!("{VERDICT_KEY} pending\n"));
+    let body: String = lines[header_len..].concat();
+    let draft = format!("{}{body}", header.concat());
+
+    let analyzed = match draft
+        .match_indices(AFTER_EDIT)
+        .find(|(i, _)| *i == 0 || draft.as_bytes()[i - 1] == b'\n')
+    {
+        Some((start, _)) => &draft[..start],
+        None => draft.as_str(),
+    };
+    let files = split_multi_file_fixture(analyzed, Language::Java);
+    if !carries_javac_verdict(&files) {
+        return Ok(Outcome::Skipped);
+    }
+    // The draft's bytes: its header and the fixture's own body bytes.
+    let draft_bytes: Vec<u8> = match raw_body {
+        Some(body) => {
+            if files.len() != 1 || analyzed.len() != draft.len() {
+                bail!(
+                    "a fixture whose bytes are no UTF-8 holds one file and states no edit, \
+                     because its markers are text"
+                );
+            }
+            [header.concat().as_bytes(), body].concat()
+        }
+        None => draft.clone().into_bytes(),
+    };
+    // A file under `modulepath/<jar>/` compiles into a JAR on the module
+    // path, as the gold harness builds it, and is no source of the
+    // fixture's own compilation.
+    // A file under `classpath/<jar>/` compiles into a JAR on the class path,
+    // and one under `patcharchive/<module>/` into a JAR patched into that
+    // module.
+    let (jar_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
+        files.into_iter().partition(FixtureFile::in_archive);
+    // A file under `patchmodule/<module>/` is patched into that module, as
+    // the gold harness places it (ADR-0547); javac runs in the fixture's
+    // root, so the directory is relative to it.
+    options.extend(vlie_common::patch_module_args(&files));
+    // A file under `sourcepath/` lies on the source path, which javac reads
+    // on demand, and is no source javac is given (ADR-0570).
+    let (source_path_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
+        files.into_iter().partition(FixtureFile::on_source_path);
+
+    // A `classfiles/<path>.class` file is a class file put on the class path
+    // as its bytes are, as the gold harness puts it.
+    let (class_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) = files
+        .into_iter()
+        .partition(|f| f.class_path_class().is_some());
+    let class_dir = dir.join("classfiles");
+    for (path, bytes) in class_files.iter().filter_map(|f| f.class_path_class()) {
+        let target = class_dir.join(path);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&target, bytes)?;
+    }
+    let src = dir.join("src");
+    let out = dir.join("out");
+    // A project file, such as a `lombok.config`, lies beside the sources,
+    // where a processor reads it, and is no source javac is given.
+    let (project_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
+        files.into_iter().partition(FixtureFile::is_project_file);
+    for file in &project_files {
+        let path = src.join(file.name.as_deref().unwrap_or_default());
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&path, &file.content)?;
+    }
+    fs::create_dir_all(&out)?;
+    let jars = build_module_path(&jar_files, dir, tool)?;
+    let mut class_path = build_class_path(&jar_files, dir, tool)?;
+    for (module, jar) in build_patch_archives(&jar_files, dir, tool)? {
+        options.push("--patch-module".to_string());
+        options.push(format!("{module}={}", jar.display()));
+    }
+    if !class_files.is_empty() {
+        class_path.push(class_dir);
+    }
+    if !source_path_files.is_empty() {
+        let source_path = src.join(vlie_common::SOURCE_PATH_DIR);
+        for file in &source_path_files {
+            let path = src.join(file.name.as_deref().unwrap_or_default());
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&path, &file.content)?;
+        }
+        options.push("-sourcepath".to_string());
+        options.push(source_path.to_string_lossy().into_owned());
+    }
+    let fixture_name = fixture
+        .file_name()
+        .context("a fixture path has a file name")?
+        .to_string_lossy()
+        .into_owned();
+    let mut written = Vec::new();
+    for file in &files {
+        let name = file.name.clone().unwrap_or_else(|| fixture_name.clone());
+        let path = src.join(&name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        match raw_body {
+            Some(_) => fs::write(&path, &draft_bytes)?,
+            None => fs::write(&path, &file.content)?,
+        }
+        let path = fs::canonicalize(&path)?;
+        written.push((path, file.first_line));
+    }
+    // `module-source-path: none` compiles every file in javac's
+    // single-module mode, as the gold harness then reads the fixture.
+    let no_module_source_path = header
+        .iter()
+        .any(|l| l.strip_prefix("//! module-source-path:").map(str::trim) == Some("none"));
+    let modular = !no_module_source_path
+        && files.iter().any(|f| {
+            f.name
+                .as_deref()
+                .is_some_and(|n| n.contains('/') && n.ends_with("/module-info.java"))
+        });
+
+    let release = release.unwrap_or(JavaVersion::LATEST.0);
+    let javac = Javac {
+        tool,
+        release,
+        source,
+        preview,
+        xlint: &xlint,
+        options: &options,
+        class_path: &class_path,
+        root: &src,
+        module_source_path: modular.then_some(src.as_path()),
+    };
+    let reported = match build_modules(&files) {
+        // A fixture that declares its build-module graph compiles one module
+        // at a time, each against only the modules it depends on, because
+        // that is what keeps a type of an unrelated module out of reach.
+        Some(order) => {
+            let mut reported = String::new();
+            for (module, deps) in order {
+                let module_out = out.join(module_dir(module));
+                fs::create_dir_all(&module_out)?;
+                let classpath: Vec<PathBuf> =
+                    deps.iter().map(|d| out.join(module_dir(d))).collect();
+                let sources: Vec<&Path> = files
+                    .iter()
+                    .zip(&written)
+                    .filter(|(f, _)| f.module_id.as_deref() == Some(module))
+                    .map(|(_, (p, _))| p.as_path())
+                    .collect();
+                // A build module whose descriptor names a module a dependency
+                // declares too is that module's second source root, such as a
+                // test root with its own `module-info.java`, which a build
+                // compiles patched into the dependency's classes.
+                // A dependency compiled from the module source path holds its
+                // classes in a directory named for the module.
+                let patch = declared_module(&files, module).and_then(|name| {
+                    deps.iter()
+                        .find(|d| declared_module(&files, d) == Some(name))
+                        .map(|d| {
+                            let classes = out.join(module_dir(d));
+                            let per_module = classes.join(name);
+                            (
+                                name,
+                                if per_module.is_dir() {
+                                    per_module
+                                } else {
+                                    classes
+                                },
+                            )
+                        })
+                });
+                // A patched compile has no module source path, so each
+                // dependency declaring another module is read from the module
+                // path, where its descriptor's `requires` can name it.
+                let mut module_path: Vec<PathBuf> = match &patch {
+                    Some((name, _)) => deps
+                        .iter()
+                        .filter(|d| declared_module(&files, d).is_some_and(|m| m != *name))
+                        .map(|d| out.join(module_dir(d)))
+                        .collect(),
+                    None => Vec::new(),
+                };
+                module_path.extend(jars.iter().cloned());
+                let patch = patch.as_ref().map(|(name, dir)| (*name, dir.as_path()));
+                let own: &[String] = module_options
+                    .iter()
+                    .find(|(m, _)| m == module)
+                    .map_or(&[], |(_, words)| words.as_slice());
+                reported.push_str(&javac.run(
+                    &module_out,
+                    &classpath,
+                    &module_path,
+                    &sources,
+                    patch,
+                    own,
+                )?);
+            }
+            reported
+        }
+        None => {
+            if !module_options.is_empty() {
+                bail!(
+                    "`module-options:` needs every file to name its build module and the \
+                     modules it depends on, as `// MODULE: :app -> :lib` does"
+                );
+            }
+            let sources: Vec<&Path> = written.iter().map(|(p, _)| p.as_path()).collect();
+            javac.run(&out, &[], &jars, &sources, None, &[])?
+        }
+    };
+
+    let mut diagnostics = Vec::new();
+    for line in reported.lines() {
+        let cells: Vec<&str> = line.split('\t').collect();
+        let [source, row, column, kind, key, fragment, symbol] = cells[..] else {
+            bail!("unexpected helper line {line:?}");
+        };
+        if !matches!(kind, "ERROR" | "WARNING" | "MANDATORY_WARNING") {
+            continue;
+        }
+        let row: usize = row.parse().unwrap_or(0);
+        let column: usize = column.parse().unwrap_or(0);
+        let first_line = written
+            .iter()
+            .find(|(p, _)| p.as_os_str() == source)
+            .map(|(_, first)| *first);
+        let line = match (first_line, row) {
+            (Some(first), row) if row > 0 => first + row,
+            _ => 0,
+        };
+        let present = |s: &str| (s != "-").then(|| s.to_string());
+        diagnostics.push(VerdictDiagnostic {
+            line,
+            column,
+            key: key.to_string(),
+            fragment: present(fragment),
+            kind: present(symbol),
+        });
+    }
+    diagnostics.sort();
+    let accepts = !diagnostics
+        .iter()
+        .any(|d| d.key.starts_with("compiler.err."));
+    let keys = diagnostics.iter().map(|d| d.key.clone()).collect();
+    let verdict = Verdict {
+        compiler: "javac".to_string(),
+        version: tool.version.to_string(),
+        accepts,
+        source_hash: fixture_source_hash(&draft_bytes),
+        diagnostics,
+    };
+    header[placeholder_index] = format!("{VERDICT_KEY} {}\n", verdict.render());
+    let new_text: Vec<u8> = match raw_body {
+        Some(body) => [header.concat().as_bytes(), body].concat(),
+        None => format!("{}{body}", header.concat()).into_bytes(),
+    };
+    if new_text == raw {
+        Ok(Outcome::Unchanged { keys })
+    } else {
+        Ok(Outcome::Changed {
+            text: new_text,
+            keys,
+        })
+    }
+}
+
+/// Compiles each module path JAR of a fixture, from its `modulepath/<jar>/`
+/// files, into `<jar>.jar` under `dir`, with the reference JDK's `javac` and
+/// `jar`, and returns the module path entry that holds them: none when the
+/// fixture has no such file.
+fn build_module_path(files: &[FixtureFile], dir: &Path, tool: &Tool<'_>) -> Result<Vec<PathBuf>> {
+    // Each JAR compiles after the fixture JARs it requires, with them on its
+    // module path.
+    let jars = vlie_common::module_path_jars(files);
+    if jars.is_empty() {
+        return Ok(Vec::new());
+    }
+    let bin = tool
+        .java
+        .parent()
+        .context("the java launcher has a directory")?;
+    let module_path = dir.join("modulepath");
+    fs::create_dir_all(&module_path)?;
+    for (name, files) in jars {
+        let src = dir.join("modulepath-src").join(name);
+        let classes = dir.join("modulepath-classes").join(name);
+        fs::create_dir_all(&classes)?;
+        let mut sources = Vec::new();
+        for file in files {
+            let path = src.join(file.module_path_relative().unwrap_or_default());
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&path, &file.content)?;
+            sources.push(path);
+        }
+        let output = Command::new(bin.join("javac"))
+            .arg("--module-path")
+            .arg(&module_path)
+            .arg("-d")
+            .arg(&classes)
+            .args(&sources)
+            .output()
+            .with_context(|| format!("running {}", bin.join("javac").display()))?;
+        if !output.status.success() {
+            bail!(
+                "compiling module path JAR {name} failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        let output = Command::new(bin.join("jar"))
+            .arg("--create")
+            .arg("--file")
+            .arg(module_path.join(format!("{name}.jar")))
+            .arg("-C")
+            .arg(&classes)
+            .arg(".")
+            .output()
+            .with_context(|| format!("running {}", bin.join("jar").display()))?;
+        if !output.status.success() {
+            bail!(
+                "packing module path JAR {name} failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+    }
+    Ok(vec![module_path])
+}
+
+/// Compiles each class path JAR of a fixture, from its `classpath/<jar>/`
+/// files, into `<jar>.jar` under `dir`, with the reference JDK's `javac` and
+/// `jar`, and returns the JARs, as the gold harness builds them.
+fn build_class_path(files: &[FixtureFile], dir: &Path, tool: &Tool<'_>) -> Result<Vec<PathBuf>> {
+    let bin = tool
+        .java
+        .parent()
+        .context("the java launcher has a directory")?;
+    let mut built = Vec::new();
+    for (name, files) in vlie_common::class_path_jars(files) {
+        let src = dir.join("classpath-src").join(name);
+        let classes = dir.join("classpath-classes").join(name);
+        let manifest = dir.join("classpath-manifests").join(name);
+        let mut has_manifest = false;
+        fs::create_dir_all(&classes)?;
+        let mut sources = Vec::new();
+        for file in files {
+            // A file that isn't a Java source, as a service entry, goes into
+            // the JAR as it is, a `.class` entry from its hexadecimal bytes,
+            // and the JAR's manifest is its own, as the gold harness builds
+            // it.
+            let relative = file.class_path_relative().unwrap_or_default();
+            let resource = !relative.ends_with(".java");
+            let bytes = if resource {
+                file.class_path_resource()
+                    .with_context(|| format!("{relative} spells no hexadecimal bytes"))?
+            } else {
+                file.content.clone().into_bytes()
+            };
+            let path = if relative == vlie_common::JAR_MANIFEST {
+                has_manifest = true;
+                manifest.clone()
+            } else if resource {
+                classes.join(relative)
+            } else {
+                src.join(relative)
+            };
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&path, bytes)?;
+            if !resource {
+                sources.push(path);
+            }
+        }
+        if !sources.is_empty() {
+            let output = Command::new(bin.join("javac"))
+                .arg("-d")
+                .arg(&classes)
+                .args(&sources)
+                .output()
+                .with_context(|| format!("running {}", bin.join("javac").display()))?;
+            if !output.status.success() {
+                bail!(
+                    "compiling class path JAR {name} failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                );
+            }
+        }
+        let jar = dir.join("classpath").join(format!("{name}.jar"));
+        fs::create_dir_all(dir.join("classpath"))?;
+        let mut jar_tool = Command::new(bin.join("jar"));
+        jar_tool.arg("--create").arg("--file").arg(&jar);
+        if has_manifest {
+            jar_tool.arg("--manifest").arg(&manifest);
+        }
+        let output = jar_tool
+            .arg("-C")
+            .arg(&classes)
+            .arg(".")
+            .output()
+            .with_context(|| format!("running {}", bin.join("jar").display()))?;
+        if !output.status.success() {
+            bail!(
+                "packing class path JAR {name} failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        built.push(jar);
+    }
+    Ok(built)
+}
+
+/// Compiles each patch archive of a fixture, from its
+/// `patcharchive/<module>/` files, into `<module>.jar` under `dir`, with the
+/// reference JDK's `javac` and `jar`, and returns each module with its JAR,
+/// as the gold harness builds them.
+fn build_patch_archives(
+    files: &[FixtureFile],
+    dir: &Path,
+    tool: &Tool<'_>,
+) -> Result<Vec<(String, PathBuf)>> {
+    let bin = tool
+        .java
+        .parent()
+        .context("the java launcher has a directory")?;
+    let mut built = Vec::new();
+    for (module, files) in vlie_common::patch_archives(files) {
+        let src = dir.join("patcharchive-src").join(module);
+        let classes = dir.join("patcharchive-classes").join(module);
+        fs::create_dir_all(&classes)?;
+        let mut sources = Vec::new();
+        for file in files {
+            let path = src.join(file.patch_archive_relative().unwrap_or_default());
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&path, &file.content)?;
+            sources.push(path);
+        }
+        // The sources compile into the module they patch.
+        let mut patch = std::ffi::OsString::from(format!("{module}="));
+        patch.push(&src);
+        let output = Command::new(bin.join("javac"))
+            .arg("--patch-module")
+            .arg(patch)
+            .arg("-d")
+            .arg(&classes)
+            .args(&sources)
+            .output()
+            .with_context(|| format!("running {}", bin.join("javac").display()))?;
+        if !output.status.success() {
+            bail!(
+                "compiling the patch archive of {module} failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        let jar = dir.join("patcharchive").join(format!("{module}.jar"));
+        fs::create_dir_all(dir.join("patcharchive"))?;
+        let output = Command::new(bin.join("jar"))
+            .arg("--create")
+            .arg("--file")
+            .arg(&jar)
+            .arg("-C")
+            .arg(&classes)
+            .arg(".")
+            .output()
+            .with_context(|| format!("running {}", bin.join("jar").display()))?;
+        if !output.status.success() {
+            bail!(
+                "packing the patch archive of {module} failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        built.push((module.to_string(), jar));
+    }
+    Ok(built)
+}
+
+/// One javac configuration a fixture compiles under.
+struct Javac<'a> {
+    tool: &'a Tool<'a>,
+    release: u8,
+    /// The source level that replaces `--release`, compiled with
+    /// `-source N -target N`.
+    source: Option<u8>,
+    preview: bool,
+    /// The javac lint categories to turn on, passed as `-Xlint:<categories>`.
+    xlint: &'a [String],
+    /// The fixture's `options:` words, javac's module options, and the
+    /// `--patch-module` its `patchmodule/` files ask for.
+    options: &'a [String],
+    /// The JARs the fixture's `classpath/` files compile into, on every
+    /// compilation's class path.
+    class_path: &'a [PathBuf],
+    /// The fixture's root, where javac runs, so a relative directory in
+    /// `options` reads as the gold harness reads it.
+    root: &'a Path,
+    module_source_path: Option<&'a Path>,
+}
+
+impl Javac<'_> {
+    /// Compiles `sources` into `out` with `classpath` and `module_path`,
+    /// returning the helper's report, one diagnostic a line. With `patch`, the
+    /// sources compile as a single module patched into the named module's
+    /// classes in that directory, as `--patch-module` does, rather than from
+    /// the module source path. `own` holds the options of the build module
+    /// the sources are of, after the fixture's.
+    fn run(
+        &self,
+        out: &Path,
+        classpath: &[PathBuf],
+        module_path: &[PathBuf],
+        sources: &[&Path],
+        patch: Option<(&str, &Path)>,
+        own: &[String],
+    ) -> Result<String> {
+        let mut command = Command::new(self.tool.java);
+        for export in EXPORTS {
+            command.arg("--add-exports").arg(export);
+        }
+        command.current_dir(self.root).arg(self.tool.helper).args([
+            "-proc:none",
+            "-Xmaxerrs",
+            "100000",
+            "-Xmaxwarns",
+            "100000",
+        ]);
+        match self.source {
+            Some(source) => {
+                let level = source.to_string();
+                command.args(["-source", &level, "-target", &level]);
+            }
+            None => {
+                command.arg("--release").arg(self.release.to_string());
+            }
+        }
+        command.arg("-d").arg(out);
+        if self.preview {
+            command.arg("--enable-preview");
+        }
+        // A category that starts with `-` is a javac option of its own, such
+        // as `-XDfind=diamond` or `-Xdoclint`, and every other one is an
+        // `-Xlint` category.
+        let (option_lints, categories): (Vec<&String>, Vec<&String>) =
+            self.xlint.iter().partition(|c| c.starts_with('-'));
+        if !categories.is_empty() {
+            let categories: Vec<&str> = categories.iter().map(|c| c.as_str()).collect();
+            command.arg(format!("-Xlint:{}", categories.join(",")));
+        }
+        command.args(option_lints);
+        command.args(self.options);
+        command.args(own);
+        match patch {
+            Some((module, classes)) => {
+                let mut value = std::ffi::OsString::from(format!("{module}="));
+                value.push(classes);
+                command.arg("--patch-module").arg(value);
+            }
+            None => {
+                if let Some(path) = self.module_source_path {
+                    command.arg("--module-source-path").arg(path);
+                }
+            }
+        }
+        let classpath: Vec<&PathBuf> = classpath.iter().chain(self.class_path).collect();
+        if !classpath.is_empty() {
+            command
+                .arg("-classpath")
+                .arg(std::env::join_paths(classpath)?);
+        }
+        if !module_path.is_empty() {
+            command
+                .arg("--module-path")
+                .arg(std::env::join_paths(module_path)?);
+        }
+        command.arg("--");
+        command.args(sources);
+        let output = command
+            .output()
+            .with_context(|| format!("running {}", self.tool.java.display()))?;
+        if !output.status.success() {
+            bail!(
+                "the javac helper failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+}
+
+/// The fixture's build modules in dependency order, each with the modules it
+/// depends on, when every file names a module and states its dependencies.
+/// `None` when the fixture declares no graph, or only part of one, because a
+/// module whose edges are unstated sees every other module and so compiles
+/// with them in one pass.
+fn build_modules(files: &[FixtureFile]) -> Option<Vec<(&str, Vec<&str>)>> {
+    let mut modules: Vec<(&str, Vec<&str>)> = Vec::new();
+    for file in files {
+        let id = file.module_id.as_deref()?;
+        let deps = file.module_deps.as_ref()?;
+        if !modules.iter().any(|(m, _)| *m == id) {
+            modules.push((id, deps.iter().map(String::as_str).collect()));
+        }
+    }
+    let mut order: Vec<(&str, Vec<&str>)> = Vec::new();
+    while !modules.is_empty() {
+        let ready = modules
+            .iter()
+            .position(|(_, deps)| deps.iter().all(|d| order.iter().any(|(m, _)| m == d)))?;
+        order.push(modules.remove(ready));
+    }
+    Some(order)
+}
+
+/// The name of the module that build module `id`'s `module-info.java`
+/// declares, the dotted name after its `module` keyword.
+fn declared_module<'a>(files: &'a [FixtureFile], id: &str) -> Option<&'a str> {
+    let descriptor = files.iter().find(|f| {
+        f.module_id.as_deref() == Some(id)
+            && f.name
+                .as_deref()
+                .is_some_and(|n| n.ends_with("module-info.java"))
+    })?;
+    let mut words = descriptor
+        .content
+        .split(|c: char| c.is_whitespace() || c == '{')
+        .filter(|w| !w.is_empty());
+    words.find(|w| *w == "module")?;
+    words.next()
+}
+
+/// A directory name for build module `id`, which may hold `:` and `/`.
+fn module_dir(id: &str) -> String {
+    let name: String = id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    format!("module_{name}")
+}
+
+/// Moves each position of a `//! at:` line by `delta` lines, because a header
+/// line added or removed moves the code below it; any other line is
+/// unchanged.
+fn shift_at(line: &str, delta: isize) -> String {
+    let Some(value) = line.strip_prefix("//! at:") else {
+        return line.to_string();
+    };
+    if delta == 0 {
+        return line.to_string();
+    }
+    let shifted: Vec<String> = value
+        .split([',', ' '])
+        .filter(|e| !e.trim().is_empty())
+        .map(|entry| {
+            let entry = entry.trim();
+            match entry.split_once('@').and_then(|(code, pos)| {
+                let (l, c) = pos.split_once(':')?;
+                Some((code, l.parse::<usize>().ok()?, c))
+            }) {
+                Some((code, l, c)) => format!("{code}@{}:{c}", l.saturating_add_signed(delta)),
+                None => entry.to_string(),
+            }
+        })
+        .collect();
+    format!("//! at: {}\n", shifted.join(" "))
+}
+
+/// The reference JDK's `java` launcher.
+fn find_java(given: Option<&Path>) -> Result<PathBuf> {
+    if let Some(path) = given {
+        return Ok(path.to_path_buf());
+    }
+    if let Some(home) = std::env::var_os("JAVA_HOME") {
+        let java = Path::new(&home).join("bin/java");
+        if java.is_file() {
+            return Ok(java);
+        }
+    }
+    Ok(PathBuf::from("java"))
+}
+
+/// The version `java -version` prints, such as `25.0.5`.
+fn java_version(java: &Path) -> Result<String> {
+    let output = Command::new(java)
+        .arg("-version")
+        .output()
+        .with_context(|| format!("running {} -version — is a JDK installed?", java.display()))?;
+    let text = String::from_utf8_lossy(&output.stderr);
+    text.split('"')
+        .nth(1)
+        .map(str::to_string)
+        .with_context(|| format!("no version in {:?}", text.trim()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn at_positions_move_down_with_the_code() {
+        assert_eq!(
+            shift_at("//! at: J00019@3:5, J01001@7:1\n", 1),
+            "//! at: J00019@4:5 J01001@8:1\n"
+        );
+        assert_eq!(shift_at("//! expect: none\n", 1), "//! expect: none\n");
+        assert_eq!(shift_at("//! at: J00019@3:5\n", 0), "//! at: J00019@3:5\n");
+    }
+
+    #[test]
+    fn a_build_module_declares_the_module_its_descriptor_names() {
+        let files = split_multi_file_fixture(
+            "// ===== file: m/module-info.java =====\n\
+             // MODULE: :main ->\n\
+             open module a.b{ exports p; }\n\
+             // ===== file: m/p/A.java =====\n\
+             // MODULE: :main ->\n\
+             package p;\n\
+             // ===== file: t/p/T.java =====\n\
+             // MODULE: :test -> :main\n\
+             package p;\n",
+            Language::Java,
+        );
+        assert_eq!(declared_module(&files, ":main"), Some("a.b"));
+        assert_eq!(declared_module(&files, ":test"), None);
+    }
+}

@@ -1,0 +1,20 @@
+## Source
+//! verdict: javac 25.0.5 reject h=28def4a5b60d0a13 compiler.err.try.with.resources.expr.effectively.final.var@5:14
+class T {
+    void m() {
+        R ac = new R();
+        try (ac) {
+//           ^^ J21010 reassigned-resource-variable
+            ac = null;
+        }
+    }
+}
+class R implements AutoCloseable {
+    @Override
+    public void close() {
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J21010    TryResourceNotEffectivelyFinal       Variable 'ac' is used as a try-with-resources resource, so it must be final or effectively final. Stop reassigning it, or declare the resource in the 'try'.  5:14..5:16    "ac"

@@ -1,0 +1,13 @@
+## Source
+fun b(cond: Boolean) {
+    outer@ while (cond) {
+        while (cond) {
+            return@outer
+               // ^^^^^^ K19006
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K19006    KNotAFunctionLabel                   This label names a loop, not a function, so it cannot be a 'return' target. Use a plain 'return', or label a function literal instead.  4:19..4:25    "@outer"

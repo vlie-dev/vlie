@@ -1,0 +1,314 @@
+## Source
+class C {
+    void m() {
+        class T<X> {
+    class U<Y> extends T<X> {
+        <B> U() {
+            <Object>super();
+        }
+        U(int i) {
+            <Object>this();
+        }
+    }
+}
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "C"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+VOID_KW                      4  "void"
+WHITESPACE                   1  " "
+IDENT                        1  "m"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "T"
+LT                           1  "<"
+IDENT                        1  "X"
+GT                           1  ">"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                        1  "U"
+LT                           1  "<"
+IDENT                        1  "Y"
+GT                           1  ">"
+WHITESPACE                   1  " "
+EXTENDS_KW                   7  "extends"
+WHITESPACE                   1  " "
+IDENT                        1  "T"
+LT                           1  "<"
+IDENT                        1  "X"
+GT                           1  ">"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+LT                           1  "<"
+IDENT                        1  "B"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        1  "U"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+LT                           1  "<"
+IDENT                        6  "Object"
+GT                           1  ">"
+SUPER_KW                     5  "super"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        1  "U"
+L_PAREN                      1  "("
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        1  "i"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+LT                           1  "<"
+IDENT                        6  "Object"
+GT                           1  ">"
+THIS_KW                      4  "this"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          CLASS_DECL
+            MODIFIER_LIST
+            NEWLINE "\n"
+            WHITESPACE "        "
+            CLASS_KW "class"
+            NAME
+              WHITESPACE " "
+              IDENT "T"
+            TYPE_PARAM_LIST
+              LT "<"
+              TYPE_PARAM
+                NAME
+                  IDENT "X"
+              GT ">"
+            CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              CLASS_DECL
+                MODIFIER_LIST
+                NEWLINE "\n"
+                WHITESPACE "    "
+                CLASS_KW "class"
+                NAME
+                  WHITESPACE " "
+                  IDENT "U"
+                TYPE_PARAM_LIST
+                  LT "<"
+                  TYPE_PARAM
+                    NAME
+                      IDENT "Y"
+                  GT ">"
+                WHITESPACE " "
+                EXTENDS_KW "extends"
+                SUPER_CLASS
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "T"
+                    TYPE_ARG_LIST
+                      LT "<"
+                      TYPE_ARG
+                        CLASS_TYPE
+                          NAME_REF
+                            IDENT "X"
+                      GT ">"
+                CLASS_BODY
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  CONSTRUCTOR_DECL
+                    MODIFIER_LIST
+                    TYPE_PARAM_LIST
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      LT "<"
+                      TYPE_PARAM
+                        NAME
+                          IDENT "B"
+                      GT ">"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "U"
+                    PARAM_LIST
+                      L_PAREN "("
+                      R_PAREN ")"
+                    BLOCK
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      EXPR_STMT
+                        CALL_EXPR
+                          TYPE_ARG_LIST
+                            NEWLINE "\n"
+                            WHITESPACE "            "
+                            LT "<"
+                            TYPE_ARG
+                              CLASS_TYPE
+                                NAME_REF
+                                  IDENT "Object"
+                            GT ">"
+                          SUPER_KW "super"
+                          ARG_LIST
+                            L_PAREN "("
+                            R_PAREN ")"
+                        SEMICOLON ";"
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      R_BRACE "}"
+                  CONSTRUCTOR_DECL
+                    MODIFIER_LIST
+                    NAME
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      IDENT "U"
+                    PARAM_LIST
+                      L_PAREN "("
+                      PARAM
+                        PRIMITIVE_TYPE
+                          INT_KW "int"
+                        NAME
+                          WHITESPACE " "
+                          IDENT "i"
+                      R_PAREN ")"
+                    BLOCK
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      EXPR_STMT
+                        CALL_EXPR
+                          TYPE_ARG_LIST
+                            NEWLINE "\n"
+                            WHITESPACE "            "
+                            LT "<"
+                            TYPE_ARG
+                              CLASS_TYPE
+                                NAME_REF
+                                  IDENT "Object"
+                            GT ">"
+                          THIS_KW "this"
+                          ARG_LIST
+                            L_PAREN "("
+                            R_PAREN ")"
+                        SEMICOLON ";"
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      R_BRACE "}"
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  R_BRACE "}"
+              NEWLINE "\n"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (C.m)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 24..197, kind: CLASS_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 24..197, kind: CLASS_DECL })
+    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 22..203, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(1))
+  local_classes: [
+    [0] "T" methods: []
+    [1] "U" methods: [U, U]
+  ]
+}
+
+## Scopes (C.m)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: C.m
+  24..197     ""                    Block               Unit
+  22..203     " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

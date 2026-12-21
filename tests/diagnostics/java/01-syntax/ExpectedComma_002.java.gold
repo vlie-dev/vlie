@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8206d382e4a3b562 compiler.err.expected@2:28 compiler.err.class.method.or.field.expected@2:36
+class Foo { int[] arr = { 1 2 3 }; }
+                         // ^ J01005 array-initializer
+
+## Diagnostics
+  (count: 1)
+J01005    JExpectedComma                       A comma is required to separate elements in this list. Add ',' between the items.  2:29..2:30    "2"
+          reported  2:28

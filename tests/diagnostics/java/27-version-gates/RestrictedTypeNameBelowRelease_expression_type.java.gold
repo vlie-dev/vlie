@@ -1,0 +1,34 @@
+## Source
+//! tests: J27015 restricted-name-as-an-expression-type
+//! release: 9
+//! verdict: javac 25.0.5 accept h=ff9feb078476807f compiler.warn.restricted.type.not.allowed@7:7 compiler.warn.restricted.type.not.allowed@12:15 compiler.warn.restricted.type.not.allowed@14:43 compiler.warn.restricted.type.not.allowed@16:40 compiler.warn.restricted.type.not.allowed@18:42 compiler.warn.restricted.type.not.allowed@20:17
+import java.util.ArrayList;
+import java.util.function.Supplier;
+
+class var {}
+//~^ J27015 type-declared-with-restricted-name
+
+class Expressions {
+    Object make(Object[] values) {
+        var[] one = new var[1];
+        //~^ J27015 restricted-name-as-an-expression-type
+        Supplier<Object> list = ArrayList<var>::new;
+        //~^ J27015 restricted-name-as-an-expression-type
+        Object created = new ArrayList<var>();
+        //~^ J27015 restricted-name-as-an-expression-type
+        boolean test = values instanceof var[];
+        //~^ J27015 restricted-name-as-an-expression-type
+        return (var[]) values;
+        //~^ J27015 restricted-name-as-an-expression-type
+    }
+}
+
+## Diagnostics
+  (count: 6)
+J27015    RestrictedTypeNameBelowRelease       'var' names a type here, which a later release forbids: it is a restricted identifier from Java 10 ('var') or 14 ('yield'). Choose another name.  7:7..7:10     "var"
+J27015    RestrictedTypeNameBelowRelease       'var' names a type here, which a later release forbids: it is a restricted identifier from Java 10 ('var') or 14 ('yield'). Choose another name.  12:9..12:12   "var"
+          reported  12:15
+J27015    RestrictedTypeNameBelowRelease       'var' names a type here, which a later release forbids: it is a restricted identifier from Java 10 ('var') or 14 ('yield'). Choose another name.  14:43..14:46  "var"
+J27015    RestrictedTypeNameBelowRelease       'var' names a type here, which a later release forbids: it is a restricted identifier from Java 10 ('var') or 14 ('yield'). Choose another name.  16:40..16:43  "var"
+J27015    RestrictedTypeNameBelowRelease       'var' names a type here, which a later release forbids: it is a restricted identifier from Java 10 ('var') or 14 ('yield'). Choose another name.  18:42..18:45  "var"
+J27015    RestrictedTypeNameBelowRelease       'var' names a type here, which a later release forbids: it is a restricted identifier from Java 10 ('var') or 14 ('yield'). Choose another name.  20:17..20:20  "var"

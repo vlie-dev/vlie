@@ -1,0 +1,7 @@
+## Source
+object O(x: Int)
+     // ^^^^^^^^ K14005
+
+## Diagnostics
+  (count: 1)
+K14005    KConstructorInObjectOrInterface      An 'object' or 'interface' cannot declare a constructor. Remove the constructor.  1:9..1:17     "(x: Int)"

@@ -1,0 +1,16 @@
+## Source
+//! tests: J01101 value-without-name-among-several
+//! verdict: javac 25.0.5 reject h=b3cd9ccd12a19e62 compiler.err.annotation.value.must.be.name.value@9:8
+@interface Label {
+    String value() default "";
+
+    String color() default "";
+}
+
+@Label("x", color = "red")
+//     ^^^ J01101 value-without-name-among-several
+class Labelled {}
+
+## Diagnostics
+  (count: 1)
+J01101    JAnnotationValueMustBeNameValue      Each element of an annotation with several elements is 'name = value', with a simple name. Name this element.  9:8..9:11     ""x""

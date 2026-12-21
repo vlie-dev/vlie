@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+fun f(s: String?) = s?.length
+
+## Diagnostics
+  (count: 0)

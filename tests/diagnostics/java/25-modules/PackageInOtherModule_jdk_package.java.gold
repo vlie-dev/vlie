@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=c323fd6474585080 compiler.err.package.in.other.module@2:1
+package java.util;
+//~^ J25016 jdk-package-in-unnamed-module
+class Extra {}
+
+## Diagnostics
+  (count: 1)
+J25016    PackageInOtherModule                 Package 'java.util' is also exported by module 'java.base', which this module reads. Rename the package, or stop reading 'java.base'.  2:1..2:19     "package java.util;"

@@ -1,0 +1,11 @@
+## Source
+class Consumer<in T>
+
+fun suppressed() = @kotlin.Suppress("UNKNOWN", "REDUNDANT_PROJECTION") (null as Consumer<in String>?)
+
+fun visible() = (null as Consumer<in String>?)
+//~^ K09018 unannotated-expression
+
+## Diagnostics
+  (count: 1)
+K09018    KRedundantProjection                 Projection 'in' is redundant: type parameter 'T' is already declared 'in'. Remove the projection.  5:35..5:44    "in String"

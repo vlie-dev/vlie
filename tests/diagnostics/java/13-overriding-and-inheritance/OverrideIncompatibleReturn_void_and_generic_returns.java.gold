@@ -1,0 +1,32 @@
+## Source
+//! tests: J13004 void-return-replaced
+//! tests: J13004 generic-return-with-other-arguments
+//! verdict: javac 25.0.5 reject h=6adff7850ebef8fc compiler.err.override.incompatible.ret(compiler.misc.cant.override,-)@15:9 compiler.err.override.incompatible.ret(compiler.misc.cant.override,-)@20:19
+import java.util.List;
+
+class Base {
+    void run() {}
+
+    List<String> names() {
+        return null;
+    }
+}
+
+class Derived extends Base {
+    int run() {
+//      ^^^ J13004 void-return-replaced
+        return 0;
+    }
+
+    List<Integer> names() {
+//                ^^^^^ J13004 generic-return-with-other-arguments
+        return null;
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J13004    OverrideIncompatibleReturn           Return type is not compatible with the overridden method. Use a subtype of the overridden return type.  15:9..15:12   "run"
+          related  7:10..7:13  "overridden method"
+J13004    OverrideIncompatibleReturn           Return type is not compatible with the overridden method. Use a subtype of the overridden return type.  20:19..20:24  "names"
+          related  9:18..9:23  "overridden method"

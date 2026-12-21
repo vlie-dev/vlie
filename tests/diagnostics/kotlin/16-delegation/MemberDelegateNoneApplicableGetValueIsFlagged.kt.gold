@@ -1,0 +1,13 @@
+## Source
+object Cell {
+    operator fun getValue(thisRef: Int): Int = 1
+}
+
+class Holder {
+    val x by Cell
+          // ^^^^ K16007
+}
+
+## Diagnostics
+  (count: 1)
+K16007    KDelegatedPropertyMemberOperatorContract  Delegate operator 'getValue' on this class-level property: no applicable 'getValue' function was found on the delegate.  6:14..6:18    "Cell"

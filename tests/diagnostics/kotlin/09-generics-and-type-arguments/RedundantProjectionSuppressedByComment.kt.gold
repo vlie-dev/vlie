@@ -1,0 +1,12 @@
+## Source
+class Consumer<in T>
+
+// noinspection K09018
+fun f(): Consumer<in String>? = null
+
+fun g(): Consumer<in String>? = null
+//                ^^^^^^^^^ K09018 unsuppressed-sibling
+
+## Diagnostics
+  (count: 1)
+K09018    KRedundantProjection                 Projection 'in' is redundant: type parameter 'T' is already declared 'in'. Remove the projection.  6:19..6:28    "in String"

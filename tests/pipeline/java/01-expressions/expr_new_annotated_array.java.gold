@@ -1,0 +1,417 @@
+## Source
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Target;
+
+class NewAnnotatedArray {
+    Object[] a = new @NonNull Object @A [2] @B [3];
+    int[] b = new int @C [10];
+}
+
+@Target(ElementType.TYPE_USE) @interface NonNull {}
+@Target(ElementType.TYPE_USE) @interface A {}
+@Target(ElementType.TYPE_USE) @interface B {}
+@Target(ElementType.TYPE_USE) @interface C {}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IMPORT_KW                    6  "import"
+WHITESPACE                   1  " "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "lang"
+DOT                          1  "."
+IDENT                       10  "annotation"
+DOT                          1  "."
+IDENT                       11  "ElementType"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+IMPORT_KW                    6  "import"
+WHITESPACE                   1  " "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        4  "lang"
+DOT                          1  "."
+IDENT                       10  "annotation"
+DOT                          1  "."
+IDENT                        6  "Target"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       17  "NewAnnotatedArray"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        6  "Object"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+NEW_KW                       3  "new"
+WHITESPACE                   1  " "
+AT                           1  "@"
+IDENT                        7  "NonNull"
+WHITESPACE                   1  " "
+IDENT                        6  "Object"
+WHITESPACE                   1  " "
+AT                           1  "@"
+IDENT                        1  "A"
+WHITESPACE                   1  " "
+L_BRACKET                    1  "["
+INT_LITERAL                  1  "2"
+R_BRACKET                    1  "]"
+WHITESPACE                   1  " "
+AT                           1  "@"
+IDENT                        1  "B"
+WHITESPACE                   1  " "
+L_BRACKET                    1  "["
+INT_LITERAL                  1  "3"
+R_BRACKET                    1  "]"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+NEW_KW                       3  "new"
+WHITESPACE                   1  " "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+AT                           1  "@"
+IDENT                        1  "C"
+WHITESPACE                   1  " "
+L_BRACKET                    1  "["
+INT_LITERAL                  2  "10"
+R_BRACKET                    1  "]"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+AT                           1  "@"
+IDENT                        6  "Target"
+L_PAREN                      1  "("
+IDENT                       11  "ElementType"
+DOT                          1  "."
+IDENT                        8  "TYPE_USE"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+AT                           1  "@"
+INTERFACE_KW                 9  "interface"
+WHITESPACE                   1  " "
+IDENT                        7  "NonNull"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+AT                           1  "@"
+IDENT                        6  "Target"
+L_PAREN                      1  "("
+IDENT                       11  "ElementType"
+DOT                          1  "."
+IDENT                        8  "TYPE_USE"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+AT                           1  "@"
+INTERFACE_KW                 9  "interface"
+WHITESPACE                   1  " "
+IDENT                        1  "A"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+AT                           1  "@"
+IDENT                        6  "Target"
+L_PAREN                      1  "("
+IDENT                       11  "ElementType"
+DOT                          1  "."
+IDENT                        8  "TYPE_USE"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+AT                           1  "@"
+INTERFACE_KW                 9  "interface"
+WHITESPACE                   1  " "
+IDENT                        1  "B"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+AT                           1  "@"
+IDENT                        6  "Target"
+L_PAREN                      1  "("
+IDENT                       11  "ElementType"
+DOT                          1  "."
+IDENT                        8  "TYPE_USE"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+AT                           1  "@"
+INTERFACE_KW                 9  "interface"
+WHITESPACE                   1  " "
+IDENT                        1  "C"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "lang"
+    DOT "."
+    NAME_REF
+      IDENT "annotation"
+    DOT "."
+    NAME_REF
+      IDENT "ElementType"
+    SEMICOLON ";"
+  IMPORT_DECL
+    NEWLINE "\n"
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "lang"
+    DOT "."
+    NAME_REF
+      IDENT "annotation"
+    DOT "."
+    NAME_REF
+      IDENT "Target"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "NewAnnotatedArray"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        ARRAY_TYPE
+          CLASS_TYPE
+            NAME_REF
+              NEWLINE "\n"
+              WHITESPACE "    "
+              IDENT "Object"
+          DIMENSIONS
+            L_BRACKET "["
+            R_BRACKET "]"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "a"
+          WHITESPACE " "
+          EQ "="
+          NEW_ARRAY_EXPR
+            WHITESPACE " "
+            NEW_KW "new"
+            CLASS_TYPE
+              ANNOTATION
+                WHITESPACE " "
+                AT "@"
+                NAME_REF
+                  IDENT "NonNull"
+              NAME_REF
+                WHITESPACE " "
+                IDENT "Object"
+            ANNOTATION
+              WHITESPACE " "
+              AT "@"
+              NAME_REF
+                IDENT "A"
+            WHITESPACE " "
+            L_BRACKET "["
+            LITERAL_EXPR
+              INT_LITERAL "2"
+            R_BRACKET "]"
+            ANNOTATION
+              WHITESPACE " "
+              AT "@"
+              NAME_REF
+                IDENT "B"
+            WHITESPACE " "
+            L_BRACKET "["
+            LITERAL_EXPR
+              INT_LITERAL "3"
+            R_BRACKET "]"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        ARRAY_TYPE
+          PRIMITIVE_TYPE
+            NEWLINE "\n"
+            WHITESPACE "    "
+            INT_KW "int"
+          DIMENSIONS
+            L_BRACKET "["
+            R_BRACKET "]"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "b"
+          WHITESPACE " "
+          EQ "="
+          NEW_ARRAY_EXPR
+            WHITESPACE " "
+            NEW_KW "new"
+            PRIMITIVE_TYPE
+              WHITESPACE " "
+              INT_KW "int"
+            ANNOTATION
+              WHITESPACE " "
+              AT "@"
+              NAME_REF
+                IDENT "C"
+            WHITESPACE " "
+            L_BRACKET "["
+            LITERAL_EXPR
+              INT_LITERAL "10"
+            R_BRACKET "]"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "Target"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          FIELD_ACCESS_EXPR
+            NAME_EXPR
+              NAME_REF
+                IDENT "ElementType"
+            DOT "."
+            NAME_REF
+              IDENT "TYPE_USE"
+        R_PAREN ")"
+    WHITESPACE " "
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "NonNull"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "Target"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          FIELD_ACCESS_EXPR
+            NAME_EXPR
+              NAME_REF
+                IDENT "ElementType"
+            DOT "."
+            NAME_REF
+              IDENT "TYPE_USE"
+        R_PAREN ")"
+    WHITESPACE " "
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "A"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "Target"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          FIELD_ACCESS_EXPR
+            NAME_EXPR
+              NAME_REF
+                IDENT "ElementType"
+            DOT "."
+            NAME_REF
+              IDENT "TYPE_USE"
+        R_PAREN ")"
+    WHITESPACE " "
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "B"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "Target"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          FIELD_ACCESS_EXPR
+            NAME_EXPR
+              NAME_REF
+                IDENT "ElementType"
+            DOT "."
+            NAME_REF
+              IDENT "TYPE_USE"
+        R_PAREN ")"
+    WHITESPACE " "
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+  ElementType -> Type(<resolved>)
+  Target -> Type(<resolved>)
+
+on_demand:
+  Package(java.lang)

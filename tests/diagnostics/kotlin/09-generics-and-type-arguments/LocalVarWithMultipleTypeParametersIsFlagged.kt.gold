@@ -1,0 +1,9 @@
+## Source
+fun g() {
+    var <A, B> count: Int = 1
+     // ^^^^^^ K09005
+}
+
+## Diagnostics
+  (count: 1)
+K09005    KLocalVariableWithTypeParameters     A local variable cannot declare type parameters. Remove the type parameters.  2:9..2:15     "<A, B>"

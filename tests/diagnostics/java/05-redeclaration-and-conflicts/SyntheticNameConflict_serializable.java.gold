@@ -1,0 +1,16 @@
+## Source
+//! tests: J05016 serializable-inner-class
+//! verdict: javac 25.0.5 reject h=22c64fa6e726d4ae compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@8:5
+import java.io.Serializable;
+class Outer {
+    static class Holder {
+        Outer this$0 = null;
+    }
+    class Kept extends Holder implements Serializable {
+//  ^^^^^ J05016 serializable-inner-class
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J05016    SyntheticNameConflict                This inner class keeps its enclosing instance in a field named 'this$0', and 'Outer.Holder', which it extends, declares a field of that name and type, so the class can't be compiled. Rename that field.  8:5..8:10     "class"

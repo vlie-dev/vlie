@@ -1,0 +1,31 @@
+//! tests: J23001 lombok-sneaky-throws-exempts-the-body
+//! processors: lombok
+//! expect: none
+//! verdict: javac 25.0.5 accept h=a6d26d757f417268
+// ===== file: lombok/Lombok.java =====
+package lombok;
+public final class Lombok { public static RuntimeException sneakyThrow(Throwable t) { return null; } }
+// ===== file: lombok/SneakyThrows.java =====
+package lombok;
+public @interface SneakyThrows { Class<? extends Throwable>[] value() default java.lang.Throwable.class; }
+// ===== file: p/Sneaky.java =====
+package p;
+
+import java.io.IOException;
+import lombok.SneakyThrows;
+
+class Sneaky {
+    @SneakyThrows
+    void run() {
+        throw new IOException();
+    }
+
+    @SneakyThrows(IOException.class)
+    Sneaky() {
+        throw new IOException();
+    }
+
+    void caller() {
+        run();
+    }
+}

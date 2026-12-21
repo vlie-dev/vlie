@@ -1,0 +1,318 @@
+## Source
+class MethodRefParameterized {
+    interface Factory { Object make(); }
+    interface ArrayFactory { Object make(int i); }
+
+    void test() {
+        Factory f1 = Foo<String>::new;
+        Factory f2 = Foo<?>::new;
+        ArrayFactory a1 = Foo<?>[]::new;
+        ArrayFactory a2 = Foo<? extends String>[]::new;
+        Factory f3 = Foo<Integer>::valueOf;
+    }
+}
+class Foo<T> { Foo() {} static <T> Foo<T> valueOf() { return null; } }
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "MethodRefParameterized"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      INTERFACE_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        INTERFACE_KW "interface"
+        NAME
+          WHITESPACE " "
+          IDENT "Factory"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          METHOD_DECL
+            MODIFIER_LIST
+            CLASS_TYPE
+              NAME_REF
+                WHITESPACE " "
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "make"
+            PARAM_LIST
+              L_PAREN "("
+              R_PAREN ")"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      INTERFACE_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        INTERFACE_KW "interface"
+        NAME
+          WHITESPACE " "
+          IDENT "ArrayFactory"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          METHOD_DECL
+            MODIFIER_LIST
+            CLASS_TYPE
+              NAME_REF
+                WHITESPACE " "
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "make"
+            PARAM_LIST
+              L_PAREN "("
+              PARAM
+                PRIMITIVE_TYPE
+                  INT_KW "int"
+                NAME
+                  WHITESPACE " "
+                  IDENT "i"
+              R_PAREN ")"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "test"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Factory"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "f1"
+              WHITESPACE " "
+              EQ "="
+              METHOD_REF_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "Foo"
+                TYPE_ARG_LIST
+                  LT "<"
+                  TYPE_ARG
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "String"
+                  GT ">"
+                COLON_COLON "::"
+                NEW_KW "new"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Factory"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "f2"
+              WHITESPACE " "
+              EQ "="
+              METHOD_REF_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "Foo"
+                TYPE_ARG_LIST
+                  LT "<"
+                  TYPE_ARG
+                    WILDCARD_TYPE
+                      QUESTION "?"
+                  GT ">"
+                COLON_COLON "::"
+                NEW_KW "new"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "ArrayFactory"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "a1"
+              WHITESPACE " "
+              EQ "="
+              METHOD_REF_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "Foo"
+                TYPE_ARG_LIST
+                  LT "<"
+                  TYPE_ARG
+                    WILDCARD_TYPE
+                      QUESTION "?"
+                  GT ">"
+                L_BRACKET "["
+                R_BRACKET "]"
+                COLON_COLON "::"
+                NEW_KW "new"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "ArrayFactory"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "a2"
+              WHITESPACE " "
+              EQ "="
+              METHOD_REF_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "Foo"
+                TYPE_ARG_LIST
+                  LT "<"
+                  TYPE_ARG
+                    WILDCARD_TYPE
+                      QUESTION "?"
+                      WHITESPACE " "
+                      EXTENDS_KW "extends"
+                      CLASS_TYPE
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "String"
+                  GT ">"
+                L_BRACKET "["
+                R_BRACKET "]"
+                COLON_COLON "::"
+                NEW_KW "new"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Factory"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "f3"
+              WHITESPACE " "
+              EQ "="
+              METHOD_REF_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "Foo"
+                TYPE_ARG_LIST
+                  LT "<"
+                  TYPE_ARG
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "Integer"
+                  GT ">"
+                COLON_COLON "::"
+                NAME_REF
+                  IDENT "valueOf"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    TYPE_PARAM_LIST
+      LT "<"
+      TYPE_PARAM
+        NAME
+          IDENT "T"
+      GT ">"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        NAME
+          WHITESPACE " "
+          IDENT "Foo"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+          WHITESPACE " "
+          STATIC_KW "static"
+        TYPE_PARAM_LIST
+          WHITESPACE " "
+          LT "<"
+          TYPE_PARAM
+            NAME
+              IDENT "T"
+          GT ">"
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "Foo"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "T"
+            GT ">"
+        NAME
+          WHITESPACE " "
+          IDENT "valueOf"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            LITERAL_EXPR
+              WHITESPACE " "
+              NULL_LITERAL "null"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

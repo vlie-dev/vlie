@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=bbcb3fabffe60ec9 compiler.err.illegal.start.of.type@2:26
+record Foo(int x) { @Bar }
+                 // ^ J01041 annotation-without-member
+
+## Diagnostics
+  (count: 1)
+J01041    JUnexpectedInRecordBody              This token cannot appear directly in a record body. Remove it or wrap it in a valid record member.  2:21..2:25    "@Bar"
+          reported  2:26

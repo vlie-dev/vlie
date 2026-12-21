@@ -1,0 +1,39 @@
+## Source
+//! verdict: javac 25.0.5 reject h=4e7fb17c956b6cb8 compiler.err.cant.resolve.args(-,kindname.constructor)@19:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@19:21 compiler.err.cant.resolve.args(-,kindname.constructor)@22:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:28 compiler.err.cant.resolve.args(-,kindname.constructor)@25:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@25:29
+class Pair {
+    <T> Pair(T first, Integer second) {
+    }
+}
+
+class Holder<T> {
+    Holder(T value) {
+    }
+}
+
+class Counter<T> {
+    Counter(Integer start) {
+    }
+}
+
+class Factory {
+    void make() {
+        new Pair(1, "two") {};
+//      ^ J11015 generic-constructor-concrete-parameter
+//                  ^ J11003
+        new Holder<String>(1) {};
+//      ^ J11015 parameterized-class
+//                         ^ J11003
+        new Counter<String>("one") {};
+//      ^ J11015 parameterized-class
+//                          ^ J11003
+    }
+}
+
+## Diagnostics
+  (count: 6)
+J11015    AnonymousClassConstructorNotFound    The anonymous class has no constructor taking (int, String), because the constructor of 'Pair' it would call rejects an argument. Fix that argument.  19:9..19:27   "new Pair(1, "two")"
+J11003    ArgumentTypeMismatch                 Argument 2 of 'Pair' requires 'Integer' but 'String' was passed. Convert the argument, or pick a matching overload.  19:21..19:26  ""two""
+J11015    AnonymousClassConstructorNotFound    The anonymous class has no constructor taking (int), because the constructor of 'Holder' it would call rejects an argument. Fix that argument.  22:9..22:30   "new Holder<String>(1)"
+J11003    ArgumentTypeMismatch                 Argument 1 of 'Holder' requires 'String' but 'int' was passed. Convert the argument, or pick a matching overload.  22:28..22:29  "1"
+J11015    AnonymousClassConstructorNotFound    The anonymous class has no constructor taking (String), because the constructor of 'Counter' it would call rejects an argument. Fix that argument.  25:9..25:35   "new Counter<String>("one")"
+J11003    ArgumentTypeMismatch                 Argument 1 of 'Counter' requires 'Integer' but 'String' was passed. Convert the argument, or pick a matching overload.  25:29..25:34  ""one""

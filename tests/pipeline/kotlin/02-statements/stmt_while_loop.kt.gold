@@ -1,0 +1,194 @@
+## Source
+fun f() {
+    fun f() { while (x > 0) x = x - 1 }
+}
+
+## Diagnostics
+  (count: 2)
+K06004    KUnresolvedReference                 Unresolved reference 'x'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:22..2:23    "x"
+K06004    KUnresolvedReference                 Unresolved reference 'x'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:33..2:34    "x"
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        1  "f"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+KT_WHILE_KW                  5  "while"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+GT                           1  ">"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "0"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+MINUS                        1  "-"
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+WHITESPACE                   1  " "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "f"
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_WHILE_STMT
+            WHITESPACE " "
+            KT_WHILE_KW "while"
+            WHITESPACE " "
+            L_PAREN "("
+            KT_BINARY_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  IDENT "x"
+              WHITESPACE " "
+              GT ">"
+              KT_LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "0"
+            R_PAREN ")"
+            KT_BINARY_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "x"
+              WHITESPACE " "
+              EQ "="
+              KT_BINARY_EXPR
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "x"
+                WHITESPACE " "
+                MINUS "-"
+                KT_LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "1"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "f" @Some(CstPtr { range: 9..49, kind: KT_FUN_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..49, kind: KT_FUN_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(10)) @None
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(7)) @None
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(14)), mut: false) @Some(CstPtr { range: 9..49, kind: KT_FUN_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 31..32, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 34..36, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Gt, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 31..36, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 37..39, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 41..43, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 45..47, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::BinaryOp(Idx::<Expr<'_>>(4), Sub, Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 41..47, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Assign(Idx::<Expr<'_>>(3), Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 37..47, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(9) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(2)) @None
+    Idx::<Expr<'_>>(10) = Expr::If(Idx::<Expr<'_>>(9), Idx::<Expr<'_>>(8), None) @None
+    Idx::<Expr<'_>>(11) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @None
+    Idx::<Expr<'_>>(12) = Expr::Loop(body: Idx::<Expr<'_>>(11), ) @Some(CstPtr { range: 23..47, kind: KT_WHILE_STMT })
+    Idx::<Expr<'_>>(13) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(12)), ) @Some(CstPtr { range: 21..49, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(14) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(13)) @Some(CstPtr { range: 9..49, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(15) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 7..51, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(15))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+}
+
+## Inference: f
+  31..32      "x"                   Path                <error>
+  34..36      " 0"                  Literal             Int
+  31..36      "x > 0"               BinaryOp            Boolean
+  41..43      " x"                  Path                <error>
+  45..47      " 1"                  Literal             Int
+  41..47      " x - 1"              BinaryOp            <error>
+  37..47      " x = x - 1"          Assign              Unit
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  23..47      " while (x > 0) x = x - 1"  Loop                Unit
+  21..49      " { while (x > 0) x = x - 1 }"  Block               Unit
+  9..49       ""                    Lambda              () -> Unit
+  7..51       " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

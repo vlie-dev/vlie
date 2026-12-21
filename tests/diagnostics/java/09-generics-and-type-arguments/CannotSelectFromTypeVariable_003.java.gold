@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=13aec8f97bd9c592 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@2:26
+class C<E> { void f() { E.staticMethod(); } }
+                     // ^ J09001
+
+## Diagnostics
+  (count: 1)
+J09001    CannotSelectFromTypeVariable         Cannot select from the type variable 'E'. Type variables are erased at runtime — pass a 'Class<T>' instead.  2:25..2:39    "E.staticMethod"

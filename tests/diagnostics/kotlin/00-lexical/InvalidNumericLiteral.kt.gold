@@ -1,0 +1,7 @@
+## Source
+val n = 0x
+     // ^^ K00011
+
+## Diagnostics
+  (count: 1)
+K00011    KInvalidNumericLiteral               invalid numeric literal                             1:9..1:11     "0x"

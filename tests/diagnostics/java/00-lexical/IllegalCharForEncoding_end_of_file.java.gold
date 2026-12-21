@@ -1,0 +1,11 @@
+## Source
+//! tests: J00033 truncated-at-end-of-file
+//! at: J00033@6:4
+//! verdict: javac 25.0.5 reject h=ae7ad1b2e2ec98da compiler.err.illegal.char.for.encoding@6:4
+class IllegalCharForEncodingEndOfFile {
+}
+// �
+
+## Diagnostics
+  (count: 1)
+J00033    IllegalCharForEncoding               The bytes F09F98 don't encode a character in UTF-8, so the file reads U+FFFD here. Save the file as UTF-8, or compile it with the encoding it is written in.  6:4..6:5      "�"

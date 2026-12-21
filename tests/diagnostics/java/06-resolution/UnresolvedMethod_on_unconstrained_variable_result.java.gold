@@ -1,0 +1,14 @@
+## Source
+//! tests: J06005 method-missing-on-unconstrained-variable-result
+//! verdict: javac 25.0.5 reject h=53d1c36716069c6b compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@7:15
+class T {
+    static <X> X make() { return null; }
+
+    void f() {
+        make().foo(); //~ J06005 method-missing-on-unconstrained-variable-result
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J06005    UnresolvedMethod                     Cannot find method 'foo'. Check the name, the argument types, or the receiver's type.  7:9..7:21     "make().foo()"

@@ -1,0 +1,701 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Validating disk events against the VFS: the one rule every disk route
+//! follows, the change pipeline's and the language server's alike.
+//!
+//! Validation has two steps, so a caller with requests to answer does the
+//! first away from the thread that owns the VFS. [`DiskStage::read`] does
+//! all of a batch's disk work with a [`DiskReader`] alone: it walks each
+//! created directory and reads each source file the events name.
+//! [`Vfs::apply_disk_stage`] then reads nothing: it expands the events to
+//! the files they affect (an excluded path or a file over the size limit is
+//! never interned), coalesces them to one per canonical path, drops those
+//! for a file an editor overlay holds, and compares what was read with what
+//! the VFS held, so an unchanged file makes no change (REQ-1094).
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_common::{ContentHash, FileId, Undecodable};
+use walkdir::WalkDir;
+
+use crate::debouncer::coalesce;
+use crate::reader::{DiskRead, DiskReader};
+use crate::registry::FileDurability;
+use crate::types::{ChangeKind, FileLanguage, RawFileEvent};
+use crate::vfs::Vfs;
+
+/// A file change that has passed content-hash validation and is ready for Salsa.
+pub struct ValidatedChange {
+    pub file: FileId,
+    pub new_content: Arc<str>,
+    pub new_hash: ContentHash,
+    pub kind: ChangeKind,
+    pub language: FileLanguage,
+    /// Logical `/`-separated path (see [`vlie_common::logical_path`]); consumed
+    /// by the workspace layer to set `SourceFile::path` on file creation.
+    pub path: smol_str::SmolStr,
+    pub durability: FileDurability,
+    /// The byte sequences the new content's encoding couldn't map, `None`
+    /// for an editor's text (REQ-8271).
+    pub undecodable: Option<Arc<Undecodable>>,
+}
+
+/// What validating one batch of disk events gave.
+#[derive(Default)]
+pub struct DiskValidation {
+    /// The changes the batch makes, at most one per file.
+    pub changes: Vec<ValidatedChange>,
+    /// How many events changed nothing: repeats of one path, events for a
+    /// file an overlay holds, and rereads of unchanged content.
+    pub deduplicated: u64,
+}
+
+/// What the disk held for one batch of raw disk events, read ahead of the
+/// thread that owns the [`Vfs`], which [`Vfs::apply_disk_stage`] validates
+/// without reading the disk again.
+pub struct DiskStage {
+    /// The events in arrival order, by canonical path, each created
+    /// directory walked.
+    events: Vec<Staged>,
+    /// What reading each source file the events name gave, by canonical
+    /// path.
+    reads: FxHashMap<PathBuf, io::Result<DiskRead>>,
+    /// The paths a later validation settled, which this stage leaves as
+    /// the VFS holds them.
+    settled: Vec<PathBuf>,
+}
+
+/// One raw event as [`DiskStage::read`] prepared it.
+enum Staged {
+    /// A created or modified file, or a deleted path.
+    Path {
+        event: RawFileEvent,
+        /// Whether the path is a source file the reader admits, so the VFS
+        /// takes it when it doesn't hold it yet.
+        admitted: bool,
+    },
+    /// A created directory with what a walk of it found.
+    Rescan { dir: PathBuf, walk: Walk },
+}
+
+impl DiskStage {
+    /// Do the disk work of validating `events`, in arrival order, with
+    /// `reader` alone: canonicalize each path, walk each created directory
+    /// without following links or entering a directory `reader` prunes, and
+    /// read each source file once.
+    ///
+    /// It needs no [`Vfs`], so it runs on any thread. A read made here is
+    /// as old as this call, so the caller applies stages in the order it
+    /// made them.
+    pub fn read(reader: &DiskReader, events: &[RawFileEvent]) -> Self {
+        let mut stage = DiskStage {
+            events: Vec::with_capacity(events.len()),
+            reads: FxHashMap::default(),
+            settled: Vec::new(),
+        };
+        for RawFileEvent { path, kind } in events {
+            let path = Vfs::canonical_path(path);
+            match kind {
+                ChangeKind::Created if path.is_dir() => {
+                    let walk = source_files_under(&path, reader);
+                    for file in &walk.files {
+                        stage.read_once(reader, file);
+                    }
+                    stage.events.push(Staged::Rescan { dir: path, walk });
+                }
+                ChangeKind::Modified if path.is_dir() => {}
+                ChangeKind::Deleted => stage.events.push(Staged::Path {
+                    event: RawFileEvent { path, kind: *kind },
+                    admitted: false,
+                }),
+                ChangeKind::Created | ChangeKind::Modified => {
+                    let source = FileLanguage::from_path(&path) != FileLanguage::Unknown;
+                    if source {
+                        stage.read_once(reader, &path);
+                    }
+                    stage.events.push(Staged::Path {
+                        admitted: source && reader.admits_path(&path),
+                        event: RawFileEvent { path, kind: *kind },
+                    });
+                }
+            }
+        }
+        stage
+    }
+
+    /// Leave every file at or under `path` as the VFS holds it when this
+    /// stage is applied: a caller that validated a later event for `path`
+    /// while the stage waited calls this, because what the stage read
+    /// there is older than what the VFS holds now.
+    pub fn leave(&mut self, path: &Path) {
+        self.settled.push(Vfs::canonical_path(path));
+    }
+
+    fn read_once(&mut self, reader: &DiskReader, path: &Path) {
+        if !self.reads.contains_key(path) {
+            self.reads.insert(path.to_path_buf(), reader.read(path));
+        }
+    }
+}
+
+impl Vfs {
+    /// Validate a batch of raw disk `events`, in arrival order, into the
+    /// changes it makes, each file's durability given by `durability`:
+    /// [`DiskStage::read`] followed by [`Self::apply_disk_stage`], for a
+    /// caller that may read the disk on the thread that owns the VFS.
+    pub fn validate_disk_events(
+        &mut self,
+        events: &[RawFileEvent],
+        durability: impl Fn(&Path) -> FileDurability,
+    ) -> DiskValidation {
+        let stage = DiskStage::read(&self.disk_reader(), events);
+        self.apply_disk_stage(stage, durability)
+    }
+
+    /// Validate what `stage` read into the changes its events make, each
+    /// file's durability given by `durability`, without reading the disk.
+    ///
+    /// - A created directory, as a new tree or a rescan of a root after a
+    ///   watcher error reports it, names every source file the walk found
+    ///   under it: a file the VFS holds is verified as `Modified`, any
+    ///   other is `Created`. When the walk completed without an error, a
+    ///   file the VFS holds under the directory that the walk didn't find
+    ///   is `Deleted`, so a rescan repairs a missed deletion. A modified
+    ///   directory changes no file's text.
+    /// - A deleted path the VFS holds no file at names every file the VFS
+    ///   holds under it.
+    /// - A created or modified file the VFS doesn't hold is taken only when
+    ///   its language is known, the reader admits its path, and its read
+    ///   found it within the size limit, so neither an excluded path nor an
+    ///   oversized file is ever interned (REQ-1089, REQ-1090). A file the
+    ///   VFS holds that was read over the limit leaves as a deleted one
+    ///   does, and comes back as `Created` once it is read within it.
+    ///
+    /// The events then coalesce to one per canonical path, as
+    /// [`coalesce`] collapses them, and an event for a file an editor
+    /// overlay holds now, whatever it held when the stage was read, is
+    /// dropped (REQ-1085), as is one for a path [`DiskStage::leave`]
+    /// named. A deletion the VFS accepts marks the file deleted, so the
+    /// next report of it is a repeat.
+    pub fn apply_disk_stage(
+        &mut self,
+        stage: DiskStage,
+        durability: impl Fn(&Path) -> FileDurability,
+    ) -> DiskValidation {
+        let DiskStage {
+            events,
+            mut reads,
+            settled,
+        } = stage;
+        let expanded = self.expand(events);
+        let count = expanded.len() as u64;
+        let events = coalesce(expanded);
+        let mut validation = DiskValidation {
+            changes: Vec::with_capacity(events.len()),
+            deduplicated: count.saturating_sub(events.len() as u64),
+        };
+        for event in events {
+            if self.held(&event.path).is_some_and(|f| self.has_overlay(f))
+                || settled.iter().any(|path| event.path.starts_with(path))
+            {
+                validation.deduplicated += 1;
+                continue;
+            }
+            let durability = durability(&event.path);
+            let read = reads.remove(&event.path);
+            match self.validate(event, read, durability) {
+                Some(change) => validation.changes.push(change),
+                None => validation.deduplicated += 1,
+            }
+        }
+        validation
+    }
+
+    /// Each staged event as the file events it stands for, a path the VFS
+    /// must not intern left out.
+    fn expand(&self, events: Vec<Staged>) -> Vec<RawFileEvent> {
+        let mut out = Vec::with_capacity(events.len());
+        for staged in events {
+            let (event, admitted) = match staged {
+                Staged::Rescan { dir, walk } => {
+                    self.rescan(&dir, &walk, &mut out);
+                    continue;
+                }
+                Staged::Path { event, admitted } => (event, admitted),
+            };
+            let held = self.held(&event.path);
+            match event.kind {
+                ChangeKind::Deleted if held.is_none() => {
+                    out.extend(self.known_under(&event.path).map(|path| RawFileEvent {
+                        path,
+                        kind: ChangeKind::Deleted,
+                    }));
+                }
+                ChangeKind::Deleted => out.push(event),
+                ChangeKind::Created | ChangeKind::Modified => {
+                    if admitted || held.is_some_and(|f| !self.is_deleted(f)) {
+                        out.push(event);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The events a rescan of the directory `dir` makes: every admitted
+    /// source file `walk` found under it, and a deletion of each file the
+    /// VFS holds under it that a complete walk didn't find.
+    fn rescan(&self, dir: &Path, walk: &Walk, out: &mut Vec<RawFileEvent>) {
+        let found: FxHashSet<&Path> = walk.files.iter().map(PathBuf::as_path).collect();
+        if walk.complete {
+            out.extend(
+                self.known_under(dir)
+                    .filter(|path| !found.contains(path.as_path()))
+                    .map(|path| RawFileEvent {
+                        path,
+                        kind: ChangeKind::Deleted,
+                    }),
+            );
+        }
+        for path in &walk.files {
+            let known = self.held(path).is_some_and(|f| !self.is_deleted(f));
+            out.push(RawFileEvent {
+                path: path.clone(),
+                kind: if known {
+                    ChangeKind::Modified
+                } else {
+                    ChangeKind::Created
+                },
+            });
+        }
+    }
+
+    /// The canonical path of every file the VFS holds, deleted ones left
+    /// out, at or under `dir`.
+    fn known_under<'a>(&'a self, dir: &'a Path) -> impl Iterator<Item = PathBuf> + 'a {
+        self.all_files()
+            .map(|id| self.file_path(id))
+            .filter(move |path| path.starts_with(dir))
+            .map(Path::to_path_buf)
+    }
+
+    /// The change one coalesced event makes, given what the stage read at
+    /// its path, or `None` for none.
+    fn validate(
+        &mut self,
+        event: RawFileEvent,
+        read: Option<io::Result<DiskRead>>,
+        durability: FileDurability,
+    ) -> Option<ValidatedChange> {
+        let RawFileEvent { path, kind } = event;
+        if kind == ChangeKind::Deleted {
+            return self.delete(&path, durability);
+        }
+        // The stage reads source files only, so a file the VFS holds under
+        // another name, as an editor opened it, is read here.
+        let read = match read.unwrap_or_else(|| self.disk_reader().read(&path)) {
+            Ok(read) => read,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                return self.delete(&path, durability);
+            }
+            Err(_) => return None,
+        };
+        if read == DiskRead::TooLarge {
+            // REQ-1089: no file over the limit is interned, and one the VFS
+            // holds leaves as a deleted one does.
+            return self.delete(&path, durability);
+        }
+        let known = self.held(&path);
+        let file = known.unwrap_or_else(|| {
+            let language = FileLanguage::from_path(&path);
+            self.intern_canonical(path.clone(), language)
+        });
+        let arrived = known.is_none() || self.is_deleted(file);
+        let old_hash = self.content_hash(file);
+        let old_undecodable = self.undecodable(file);
+        self.install(file, read);
+        let unchanged = !old_hash.is_unknown()
+            && old_hash == self.content_hash(file)
+            && old_undecodable == self.undecodable(file);
+        if !arrived && unchanged {
+            return None;
+        }
+        Some(ValidatedChange {
+            file,
+            new_content: self.content(file),
+            new_hash: self.content_hash(file),
+            kind: if arrived {
+                ChangeKind::Created
+            } else {
+                ChangeKind::Modified
+            },
+            language: self.language(file),
+            path: vlie_common::logical_path(&path),
+            durability,
+            undecodable: self.undecodable(file),
+        })
+    }
+
+    /// Mark the file the VFS holds at `path` deleted and return the
+    /// deletion, or `None` when it holds none or holds it as deleted.
+    fn delete(&mut self, path: &Path, durability: FileDurability) -> Option<ValidatedChange> {
+        let file = self.held(path)?;
+        if self.is_deleted(file) {
+            return None;
+        }
+        self.mark_deleted(file);
+        Some(ValidatedChange {
+            file,
+            new_content: Arc::from(""),
+            new_hash: ContentHash::UNKNOWN,
+            kind: ChangeKind::Deleted,
+            language: self.language(file),
+            path: vlie_common::logical_path(path),
+            durability,
+            undecodable: None,
+        })
+    }
+}
+
+/// Whether the file at `path` is a Java, Kotlin or Groovy source file the
+/// reader admits.
+fn admitted_source(reader: &DiskReader, path: &Path) -> bool {
+    FileLanguage::from_path(path) != FileLanguage::Unknown && reader.admits_path(path)
+}
+
+/// What walking a directory for source files found.
+struct Walk {
+    /// The admitted source files, by canonical path.
+    files: Vec<PathBuf>,
+    /// Whether every entry under the directory was read.
+    complete: bool,
+}
+
+/// Every admitted source file under the directory `dir`, by canonical path,
+/// without following symbolic links or entering a directory `reader`
+/// prunes.
+fn source_files_under(dir: &Path, reader: &DiskReader) -> Walk {
+    let mut walk = Walk {
+        files: Vec::new(),
+        complete: true,
+    };
+    let entries = WalkDir::new(dir)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|entry| {
+            entry.depth() == 0 || !entry.file_type().is_dir() || !reader.prunes(entry.path())
+        });
+    for entry in entries {
+        match entry {
+            Ok(entry) if entry.file_type().is_file() => {
+                let path = Vfs::canonical_path(entry.path());
+                if admitted_source(reader, &path) {
+                    walk.files.push(path);
+                }
+            }
+            Ok(_) => {}
+            Err(_) => walk.complete = false,
+        }
+    }
+    walk
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::exclusion::ExclusionSet;
+
+    fn java(dir: &Path, name: &str, text: &str) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        Vfs::canonical_path(&path)
+    }
+
+    fn event(path: &Path, kind: ChangeKind) -> RawFileEvent {
+        RawFileEvent {
+            path: path.to_path_buf(),
+            kind,
+        }
+    }
+
+    fn validate(vfs: &mut Vfs, events: impl AsRef<[RawFileEvent]>) -> Vec<(PathBuf, ChangeKind)> {
+        vfs.validate_disk_events(events.as_ref(), |_| FileDurability::Medium)
+            .changes
+            .into_iter()
+            .map(|c| (vfs.file_path(c.file).to_path_buf(), c.kind))
+            .collect()
+    }
+
+    fn loaded(vfs: &mut Vfs, path: &Path) -> FileId {
+        let file = vfs.intern_file(path, FileLanguage::Java);
+        vfs.load_file(file).unwrap();
+        file
+    }
+
+    /// SPC-0140: a rescan of a directory brings every file under it into
+    /// line with the disk, deletions included, and an overlay keeps its
+    /// file out of it.
+    #[test]
+    fn a_rescan_reports_new_changed_and_missing_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let kept = java(root, "src/Kept.java", "class Kept {}");
+        let edited = java(root, "src/Edited.java", "class Edited {}");
+        let gone = java(root, "src/Gone.java", "class Gone {}");
+        let open = java(root, "src/Open.java", "class Open {}");
+        let mut vfs = Vfs::new();
+        for path in [&kept, &edited, &gone, &open] {
+            loaded(&mut vfs, path);
+        }
+        let open_id = vfs.lookup(&open).unwrap();
+        vfs.set_overlay(open_id, "class Open { int x; }");
+        std::fs::write(&edited, "class Edited { int y; }").unwrap();
+        std::fs::remove_file(&gone).unwrap();
+        std::fs::remove_file(&open).unwrap();
+        let added = java(root, "src/Added.java", "class Added {}");
+
+        let mut changes = validate(&mut vfs, vec![event(root, ChangeKind::Created)]);
+        changes.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut expected = vec![
+            (added, ChangeKind::Created),
+            (edited, ChangeKind::Modified),
+            (gone, ChangeKind::Deleted),
+        ];
+        expected.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(changes, expected);
+        assert!(!vfs.is_deleted(open_id));
+    }
+
+    /// REQ-1085, REQ-8255: a stage reads the disk without the VFS, and the
+    /// overlay an editor set between the read and its application keeps the
+    /// file out of the changes, while the rest of the stage applies.
+    #[test]
+    fn an_overlay_set_after_the_stage_was_read_keeps_its_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let opened = java(root, "Opened.java", "class Opened {}");
+        let saved = java(root, "Saved.java", "class Saved {}");
+        let mut vfs = Vfs::new();
+        let opened_id = loaded(&mut vfs, &opened);
+        loaded(&mut vfs, &saved);
+        std::fs::write(&opened, "class Opened { int disk; }").unwrap();
+        std::fs::write(&saved, "class Saved { int disk; }").unwrap();
+
+        let stage = DiskStage::read(&vfs.disk_reader(), &[event(root, ChangeKind::Created)]);
+        vfs.set_overlay(opened_id, "class Opened { int editor; }");
+        let validation = vfs.apply_disk_stage(stage, |_| FileDurability::Medium);
+
+        let changed: Vec<&Path> = validation
+            .changes
+            .iter()
+            .map(|c| vfs.file_path(c.file))
+            .collect();
+        assert_eq!(changed, [saved.as_path()]);
+        assert_eq!(&*vfs.content(opened_id), "class Opened { int editor; }");
+    }
+
+    /// A stage leaves a file a later event settled while the stage waited,
+    /// so its older read never replaces the newer text, nor deletes a file
+    /// created since its walk.
+    #[test]
+    fn a_stage_leaves_what_a_later_event_settled() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let edited = java(root, "Edited.java", "class Edited {}");
+        let other = java(root, "Other.java", "class Other {}");
+        let mut vfs = Vfs::new();
+        let edited_id = loaded(&mut vfs, &edited);
+        loaded(&mut vfs, &other);
+        std::fs::write(&edited, "class Edited { int staged; }").unwrap();
+        std::fs::write(&other, "class Other { int staged; }").unwrap();
+        let mut stage = DiskStage::read(&vfs.disk_reader(), &[event(root, ChangeKind::Created)]);
+
+        std::fs::write(&edited, "class Edited { int later; }").unwrap();
+        let created = java(root, "Created.java", "class Created {}");
+        let later = validate(
+            &mut vfs,
+            vec![
+                event(&edited, ChangeKind::Modified),
+                event(&created, ChangeKind::Created),
+            ],
+        );
+        assert_eq!(later.len(), 2);
+        stage.leave(&edited);
+        stage.leave(&created);
+        let staged = vfs
+            .apply_disk_stage(stage, |_| FileDurability::Medium)
+            .changes;
+
+        let changed: Vec<&Path> = staged.iter().map(|c| vfs.file_path(c.file)).collect();
+        assert_eq!(changed, [other.as_path()]);
+        assert_eq!(&*vfs.content(edited_id), "class Edited { int later; }");
+        assert!(!vfs.is_deleted(vfs.lookup(&created).unwrap()));
+    }
+
+    /// REQ-1089, REQ-1090: a rescan never interns a file under an excluded
+    /// directory, and a created file there is dropped before interning.
+    #[test]
+    fn an_excluded_path_is_never_interned() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let hidden = java(root, ".git/Hidden.java", "class Hidden {}");
+        let built = java(root, "build/classes/Built.java", "class Built {}");
+        let source = java(root, "src/A.java", "class A {}");
+        let mut vfs = Vfs::new();
+
+        let changes = validate(
+            &mut vfs,
+            vec![
+                event(root, ChangeKind::Created),
+                event(&hidden, ChangeKind::Created),
+                event(&built, ChangeKind::Modified),
+            ],
+        );
+        assert_eq!(changes, vec![(source, ChangeKind::Created)]);
+        assert!(vfs.lookup(&hidden).is_none());
+        assert!(vfs.lookup(&built).is_none());
+    }
+
+    /// REQ-1090: a file a configured exclusion glob covers is never
+    /// interned, by a direct event or by a rescan of its directory.
+    #[test]
+    fn a_file_a_configured_glob_excludes_is_never_interned() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let scratch = java(root, "scratch/Draft.java", "class Draft {}");
+        let source = java(root, "src/A.java", "class A {}");
+        let mut exclusions = ExclusionSet::new();
+        exclusions.add_project_ignores(["scratch/".to_string()]);
+        let mut vfs = Vfs::new().with_exclusion_set(exclusions);
+
+        let changes = validate(
+            &mut vfs,
+            vec![
+                event(&scratch, ChangeKind::Created),
+                event(root, ChangeKind::Created),
+            ],
+        );
+        assert_eq!(changes, vec![(source, ChangeKind::Created)]);
+        assert!(vfs.lookup(&scratch).is_none());
+    }
+
+    /// REQ-1089: a source over the size limit gets no id, whether a direct
+    /// event or a rescan of its directory reports it.
+    #[test]
+    fn a_file_over_the_size_limit_is_never_interned() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let big = java(root, "Big.java", "class Big { /* past the limit */ }");
+        let small = java(root, "S.java", "class S {}");
+        let mut vfs = Vfs::new().with_max_file_size(16);
+
+        let direct = validate(
+            &mut vfs,
+            vec![
+                event(&big, ChangeKind::Created),
+                event(&big, ChangeKind::Modified),
+            ],
+        );
+        assert_eq!(direct, vec![]);
+        assert!(vfs.lookup(&big).is_none(), "a direct event interned it");
+
+        let rescanned = validate(&mut vfs, vec![event(root, ChangeKind::Created)]);
+        assert_eq!(rescanned, vec![(small, ChangeKind::Created)]);
+        assert!(vfs.lookup(&big).is_none(), "a rescan interned it");
+    }
+
+    /// REQ-1089, REQ-1094: a held file that grows past the size limit
+    /// leaves once, as a deletion, reports nothing while it stays over the
+    /// limit, and comes back under its id when it shrinks.
+    #[test]
+    fn a_held_file_that_outgrows_the_limit_leaves_until_it_shrinks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let path = java(root, "G.java", "class G {}");
+        let mut vfs = Vfs::new().with_max_file_size(16);
+        let file = loaded(&mut vfs, &path);
+
+        std::fs::write(&path, "class G { /* past the limit */ }").unwrap();
+        let grown = validate(&mut vfs, vec![event(&path, ChangeKind::Modified)]);
+        assert_eq!(grown, vec![(path.clone(), ChangeKind::Deleted)]);
+        assert!(vfs.is_deleted(file));
+        assert_eq!(vfs.all_files().count(), 0);
+
+        let again = validate(
+            &mut vfs,
+            vec![
+                event(&path, ChangeKind::Modified),
+                event(root, ChangeKind::Created),
+            ],
+        );
+        assert_eq!(again, vec![], "a file still over the limit is a touch");
+
+        std::fs::write(&path, "class G{int x;}").unwrap();
+        let shrunk = vfs.validate_disk_events(&[event(&path, ChangeKind::Modified)], |_| {
+            FileDurability::Medium
+        });
+        assert_eq!(shrunk.changes.len(), 1);
+        assert_eq!(shrunk.changes[0].file, file);
+        assert_eq!(shrunk.changes[0].kind, ChangeKind::Created);
+        assert_eq!(&*shrunk.changes[0].new_content, "class G{int x;}");
+    }
+
+    /// A trusted root's files arrive even where an exclusion covers them,
+    /// as bootstrap indexes a synced build's generated sources.
+    #[test]
+    fn a_trusted_root_admits_an_excluded_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let generated = java(root, "out/gen/G.java", "class G {}");
+        let mut vfs = Vfs::new();
+        vfs.set_trusted_roots([root.join("out/gen")]);
+        let changes = validate(&mut vfs, vec![event(root, ChangeKind::Created)]);
+        assert_eq!(changes, vec![(generated, ChangeKind::Created)]);
+    }
+
+    /// REQ-8259, REQ-8266: a rename chain in one report, `B` to `C` and `A`
+    /// to `B`, validates each destination once, with `B`'s new text.
+    #[test]
+    fn a_rename_chain_validates_each_path_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let a = java(root, "A.java", "class A {}");
+        let b = java(root, "B.java", "class B {}");
+        let mut vfs = Vfs::new();
+        let a_id = loaded(&mut vfs, &a);
+        let b_id = loaded(&mut vfs, &b);
+        std::fs::rename(&b, root.join("C.java")).unwrap();
+        std::fs::rename(&a, &b).unwrap();
+        let c = Vfs::canonical_path(&root.join("C.java"));
+
+        let validation = vfs.validate_disk_events(
+            &[
+                event(&b, ChangeKind::Deleted),
+                event(&c, ChangeKind::Created),
+                event(&a, ChangeKind::Deleted),
+                event(&b, ChangeKind::Created),
+            ],
+            |_| FileDurability::Medium,
+        );
+        let changes: Vec<(FileId, ChangeKind, String)> = validation
+            .changes
+            .iter()
+            .map(|c| (c.file, c.kind, c.new_content.to_string()))
+            .collect();
+        assert_eq!(changes.len(), 3, "{changes:?}");
+        assert!(changes.contains(&(b_id, ChangeKind::Modified, "class A {}".into())));
+        assert!(changes.contains(&(a_id, ChangeKind::Deleted, String::new())));
+        let c_id = vfs.lookup(&c).unwrap();
+        assert!(changes.contains(&(c_id, ChangeKind::Created, "class B {}".into())));
+    }
+}

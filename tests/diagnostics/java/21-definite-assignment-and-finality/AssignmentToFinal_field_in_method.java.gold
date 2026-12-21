@@ -1,0 +1,24 @@
+## Source
+//! verdict: javac 25.0.5 reject h=715f70690938a699 compiler.err.cant.assign.val.to.var@8:9 compiler.err.cant.assign.val.to.var@12:9 compiler.err.cant.assign.val.to.var@14:13
+class T {
+    final int i = 0;
+    static final int K = 1;
+    final int blank;
+    T() {
+        blank = 1;
+        K = 2;
+//      ^ J21006 constant-field-assigned-in-constructor
+    }
+    void m(T other) {
+        i = 3;
+//      ^ J21006 final-field-assigned-in-method
+        this.blank = 4;
+//      ^^^^^^^^^^ J21006 final-field-assigned-in-method
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J21006    AssignmentToFinal                    Cannot assign to final variable 'K'. Remove 'final', or assign only once at initialization.  8:9..8:10     "K"
+J21006    AssignmentToFinal                    Cannot assign to final variable 'i'. Remove 'final', or assign only once at initialization.  12:9..12:10   "i"
+J21006    AssignmentToFinal                    Cannot assign to final variable 'blank'. Remove 'final', or assign only once at initialization.  14:9..14:19   "this.blank"

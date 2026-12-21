@@ -1,0 +1,18 @@
+## Source
+//! verdict: javac 25.0.5 reject h=bf2402d9e43f5efc compiler.err.cant.apply.diamond.1(compiler.misc.diamond,-)@10:16
+// A poly conditional's arms, `Integer` and `String`, infer `T` as their
+// least upper bound, an intersection no program can write.
+class AnonymousConditional {
+    static class Box<T> {
+        Box(T t) {}
+    }
+
+    void make(boolean flag) {
+        new Box<>(flag ? 1 : "s") {};
+        //~^ J10001 anonymous-poly-conditional-intersection
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J10001    DiamondInferenceFailure              Cannot infer type arguments for the diamond '<>'. Supply explicit type arguments.  10:9..10:37   "new Box<>(flag ? 1 : "s") {}"

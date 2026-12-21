@@ -1,0 +1,20 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f1d4088eaa9a9423 compiler.err.not.def.public.cant.access@10:27 compiler.err.not.def.public.cant.access@12:9
+// ===== file: shop/Cart.java =====
+package shop;
+
+class Cart { }
+// ===== file: app/App.java =====
+package app;
+
+class App {
+    Object cart = new shop.Cart();
+//~^ J04006 package-private-type-by-qualified-name
+    shop.Cart field;
+//~^ J04006 package-private-type-by-qualified-name
+}
+
+## Diagnostics
+  (count: 2)
+J04006    InaccessibleType                     'Cart' has package-private access and cannot be used here. Widen its visibility, or reference it from within its declaring package.  10:23..10:32  "shop.Cart"
+J04006    InaccessibleType                     'Cart' has package-private access and cannot be used here. Widen its visibility, or reference it from within its declaring package.  12:5..12:14   "shop.Cart"

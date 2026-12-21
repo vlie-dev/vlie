@@ -1,0 +1,20 @@
+## Source
+//! verdict: javac 25.0.5 reject h=89f7a04335ff8de3 compiler.err.var.might.not.have.been.initialized@5:61 compiler.err.var.might.not.have.been.initialized@11:42
+class T {
+    void readInCatch() {
+        int x;
+        try { x = 1; } catch (RuntimeException e) { int y = x; }
+//                                                          ^ J21001 read-in-catch-after-try
+    }
+
+    void readInFinally() {
+        int x;
+        try { x = 1; } finally { int y = x; }
+//                                       ^ J21001 read-in-finally-after-try
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J21001    VariableMightNotBeInitialized        Variable 'x' might not have been initialized. Ensure it is assigned on every path before it is read.  5:61..5:62    "x"
+J21001    VariableMightNotBeInitialized        Variable 'x' might not have been initialized. Ensure it is assigned on every path before it is read.  11:42..11:43  "x"

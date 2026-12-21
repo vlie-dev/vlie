@@ -1,0 +1,7 @@
+## Source
+val n = 10ul
+     // ^^^^ K00034
+
+## Diagnostics
+  (count: 1)
+K00034    KWrongLongSuffix                     use 'L' instead of 'l' for a long literal suffix    1:9..1:13     "10ul"

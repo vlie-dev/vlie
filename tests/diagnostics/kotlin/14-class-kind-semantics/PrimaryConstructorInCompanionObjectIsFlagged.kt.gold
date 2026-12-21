@@ -1,0 +1,9 @@
+## Source
+class C {
+    companion object Factory constructor()
+                          // ^^^^^^^^^^^ K14005
+}
+
+## Diagnostics
+  (count: 1)
+K14005    KConstructorInObjectOrInterface      An 'object' or 'interface' cannot declare a constructor. Remove the constructor.  2:30..2:41    "constructor"

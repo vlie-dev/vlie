@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+interface I {
+    fun f()
+}
+
+## Diagnostics
+  (count: 0)

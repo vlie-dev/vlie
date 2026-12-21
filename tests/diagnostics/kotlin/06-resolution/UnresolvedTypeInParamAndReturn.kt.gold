@@ -1,0 +1,13 @@
+## Source
+fun handle(input: Widget, count: Int): Report {
+               // ^^^^^^ K06001
+                                    // ^^^^^^ K06001
+    val n: Int = count
+}
+//~^ K20001
+
+## Diagnostics
+  (count: 3)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Widget' in type position. Import the type, add the dependency, or correct the name.  1:19..1:25    "Widget"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Report' in type position. Import the type, add the dependency, or correct the name.  1:40..1:46    "Report"
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'handle' return a 'Report'. Add a 'return' on the fall-through path.  5:1..5:2      "}"

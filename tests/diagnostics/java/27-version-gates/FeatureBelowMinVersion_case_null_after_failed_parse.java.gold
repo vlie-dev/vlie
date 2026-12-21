@@ -1,0 +1,19 @@
+## Source
+//! release: 20
+//! tests: J27014 case-null-after-failed-parse
+//! verdict: javac 25.0.5 reject h=250540da12ee8fd9 compiler.err.feature.not.supported.in.source(compiler.misc.feature.case.null,-)@8:27 compiler.err.illegal.start.of.expr@10:21
+// javac checks `case null` while it attributes, which it never does once
+// the parse failed.
+class T {
+    void f(String s) {
+        switch (s) { case null: break; default: break; }
+//~^ J27014
+        int x = 1 + ;
+//~^ J01008
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J27014    JFeatureBelowMinVersion              'case null' requires Java 21 or newer. Raise the release, or rewrite the code without it.  8:27..8:31    "null"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  10:21..10:22  ";"

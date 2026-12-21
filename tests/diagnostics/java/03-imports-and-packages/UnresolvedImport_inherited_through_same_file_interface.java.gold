@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=11092af8270a6fbb compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@3:14
+package p;
+import p.Impl.Token;
+//~^ J03001 member-type-inherited-through-a-class-of-the-same-file
+interface Holder { class Token {} }
+class Impl implements Holder {}
+
+## Diagnostics
+  (count: 1)
+J03001    UnresolvedImport                     Cannot resolve import 'p.Impl.Token'. Check the name and spelling, add the dependency that provides it, or remove the import.  3:1..3:21     "import p.Impl.Token;"

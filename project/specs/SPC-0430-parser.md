@@ -1,0 +1,302 @@
+---
+id: SPC-0430
+artifact: spec
+status: live
+revised: 2026-12-20
+states:
+  [
+    REQ-1680,
+    REQ-1681,
+    REQ-1682,
+    REQ-1683,
+    REQ-1684,
+    REQ-1685,
+    REQ-1686,
+    REQ-1687,
+    REQ-1688,
+    REQ-1690,
+    REQ-1691,
+    REQ-1692,
+    REQ-1693,
+    REQ-8052,
+    REQ-8057,
+    REQ-8058,
+    REQ-8059,
+    REQ-8060,
+    REQ-8061,
+    REQ-8062,
+    REQ-8063,
+    REQ-8064,
+    REQ-8065,
+    REQ-8066,
+    REQ-8068,
+    REQ-8069,
+    REQ-8070,
+    REQ-8072,
+    REQ-8073,
+    REQ-8075,
+    REQ-8076,
+    REQ-8077,
+    REQ-8081,
+    REQ-8082,
+    REQ-8083,
+    REQ-8090,
+    REQ-8092,
+    REQ-8093,
+    REQ-8094,
+    REQ-8095,
+    REQ-8097,
+    REQ-8098,
+    REQ-8099,
+    REQ-8100,
+    REQ-8101,
+    REQ-8102,
+    REQ-8103,
+    REQ-8104,
+    REQ-8105,
+    REQ-8106,
+    REQ-8107,
+    REQ-8108,
+    REQ-8109,
+    REQ-8110,
+    REQ-8111,
+    REQ-8112,
+    REQ-8113,
+    REQ-8114,
+    REQ-8115,
+    REQ-8116,
+    REQ-8117,
+    REQ-8118,
+    REQ-8127,
+    REQ-8140,
+    REQ-8141,
+    REQ-8157,
+    REQ-8158,
+    REQ-8159,
+    REQ-9002,
+  ]
+---
+
+# The event-based Java and Kotlin parser
+
+## Status
+
+| Aspect         | Current state                                                                                                                                                                                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation | Java 25 and Kotlin 2.4 grammars, diet mode, and body-level incremental reparse are implemented; `Language::KotlinScript` routes to `parse_kotlin` under `KT_SOURCE_FILE`, and `queries::parse_with` routes `Language::Java` files to `parse_java`            |
+| Owning crate   | `vlie-parser` (`crates/vlie-parser/src/parser/`)                                                                                                                                                                                                             |
+| Related specs  | `SPC-0400` (parsing pipeline), `SPC-0410` (lexer), `SPC-0440` (error recovery), `SPC-0450` (TreeSink and CST), `SPC-0460` (CST validator), `SPC-0470` (parse queries), `SPC-0170` (subtree reparse), `SPC-0180` (language versions), `SPC-0830` (benchmarks) |
+| Open issues    | #746 (Kotlin scripts), #1010 (open-body recovery at access modifiers), #1012 (Kotlin 2.4 parsing and newline continuation), #1042 (body-level CST subtree reparse), #643 (filename dispatch for `module-info.java`)                                          |
+
+## Scope
+
+The parser converts the filtered stream of meaningful tokens into a flat sequence of parser events without allocating tree nodes (`REQ-1680`). It owns the Java 25 grammar (through JEP 511 `import module`), the Kotlin 2.4 grammar (`KotlinVersion::LATEST`, `SPC-0180`), typed parser diagnostics, diet mode, and body-level incremental reparsing. Error recovery budgets belong to `SPC-0440`, event-to-CST construction belongs to `SPC-0450`, and Salsa parse queries belong to `SPC-0470`.
+
+Both the Java and Kotlin parsers are hand-written recursive-descent parsers with Pratt expression parsing sharing one `Parser` core (`crates/vlie-parser/src/parser/core.rs`). Hand-written recursive descent with Pratt parsing is chosen over parser generators (`lalrpop`) or Tree-sitter because IDE-grade error recovery, contextual and soft keywords, and Kotlin newline sensitivity require direct control over grammar recovery and lookahead. The higher maintenance cost is mitigated by shared event, marker, and token-set infrastructure and reference-compiler corpus conformance tests.
+
+Deterministic CI work-count gating lives in `crates/vlie-testsuite/tests/counts.rs`, and local parser throughput and keystroke measurements run via `cargo xtask bench parse`, `cargo xtask bench keystroke`, and `cargo xtask bench compare` (`SPC-0830`, targeting 100 MB/s parser throughput).
+
+## Boundary
+
+Public entry points in `crates/vlie-parser/src/parser/mod.rs`:
+
+| Function                                                                                                 | Purpose                                                            |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `parse_java(source, mode) -> Parse<JavaFile>`                                                            | Parse a Java source file                                           |
+| `parse_java_module(source) -> Parse<JavaFile>`                                                           | Parse `module-info.java`, always in `ParseMode::Full` (`REQ-1682`) |
+| `parse_kotlin(source, mode) -> Parse<KotlinFile>`                                                        | Parse a Kotlin source file                                         |
+| `parse_java_expr`, `parse_java_type`, `parse_java_type_params`, `parse_kotlin_expr`, `parse_kotlin_type` | Sub-grammar entry points for testing                               |
+| `parse_java_raw`, `parse_kotlin_raw`                                                                     | Event-only parsers returning event count for parser benchmarking   |
+
+In `queries::parse_with` (`crates/vlie-parser/src/queries.rs`), `Language::KotlinScript` routes to `parse_kotlin` (producing `KT_SOURCE_FILE`) and `Language::Java` routes to `parse_java` (building inline `MODULE_DECL` through `parse_type_declaration`), while callers that dispatch by filename (such as `vlie-corpus`) invoke `parse_java_module` directly.
+
+`ParseMode` controls body expansion:
+
+| `ParseMode` | Behavior                                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `Full`      | Every body is expanded into CST nodes (default)                                                                          |
+| `Diet`      | Method and function bodies become `BLOCK_STUB` or `EXPRESSION_BODY_STUB`; structural declarations stay full (`REQ-1681`) |
+
+`Parse<T: AstNode>` holds a `rowan::GreenNode` and `Arc<[Diagnostic]>` and exposes `tree -> T`, `green -> &GreenNode`, `errors -> &[Diagnostic]`, and `ok -> bool`. `VlieLang` implements `rowan::Language` over `SyntaxKind`, defining `SyntaxNode`, `SyntaxToken`, `AstNode`, `JavaFile` (`SOURCE_FILE`), and `KotlinFile` (`KT_SOURCE_FILE`).
+
+## Behaviour
+
+### Token source
+
+`TokenSource<'t>` (`crates/vlie-parser/src/parser/token_source.rs`) makes one pass over raw lexer tokens, recording cumulative byte offsets (with an end sentinel) and the raw indices of non-trivia tokens (`!tok.kind.is_trivia`). Trivia comprises `WHITESPACE`, `NEWLINE`, `LINE_COMMENT`, `BLOCK_COMMENT`, `DOC_COMMENT`, `SHEBANG`, and `BOM`. Raw tokens remain accessible for trivia attachment by `TreeSink`.
+
+| Method                                                   | Result                                                                 |
+| -------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `kind_at(pos)`                                           | Kind of meaningful token `pos`, or `EOF` past the end                  |
+| `text_at(pos)`                                           | Source slice of meaningful token `pos`                                 |
+| `range_at(pos)`                                          | `Option<(u32, u32)>` byte span of meaningful token `pos`               |
+| `len`                                                    | Count of meaningful tokens                                             |
+| `raw_index(pos)`                                         | Raw token index of meaningful token `pos`                              |
+| `adjacent(pos)`                                          | `true` if no trivia lies between meaningful tokens `pos` and `pos + 1` |
+| `has_newline_before(pos)`                                | `true` if trivia between `pos - 1` and `pos` contains `NEWLINE`        |
+| `raw_len`, `raw_kind(i)`, `raw_text(i)`, `raw_offset(i)` | Raw token stream accessors                                             |
+
+### Parser core
+
+`Parser<'t>` (`crates/vlie-parser/src/parser/core.rs`) holds:
+
+- Cursor and output: `source: TokenSource<'t>`, `pos`, `events: Vec<Event>`, `fuel: Cell<u32>` (default 256), `pending_split: Option<SyntaxKind>`, `mode: ParseMode`
+- Language/nesting context: `newline_depth` (Kotlin; `0` means newlines are significant), `no_inferred_lambda` (Java `when` guards), `no_trailing_lambda` (Kotlin delegation), `class_body_depth`, `function_body_depth`, `class_body_inside_function_depth`, `method_body_required`, `implicit_no_body_depth`
+- Diagnostic state: `error_count` (capped at `MAX_ERRORS_PER_FILE = 100`), `premature_eof_emitted`, `context_error_code` (Kotlin), `last_error_offset`, `frontier: Option<ErrorFrontier>` (Java)
+
+Core operations:
+
+| Method                                                          | Behavior                                                                                                                     |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `current`                                                       | Kind of current token (or `pending_split`); decrements fuel and returns `EOF` at zero fuel                                   |
+| `nth(n)`                                                        | Kind `n` meaningful tokens ahead without consuming fuel                                                                      |
+| `at(kind)`, `at_ident(text)`, `nth_is_ident(n, text)`, `at_end` | Lookahead predicates (`at_ident` / `nth_is_ident` match contextual/soft keywords by text)                                    |
+| `current_text`, `nth_text(n)`                                   | Source text of the current or `n`th token                                                                                    |
+| `bump` / `bump_any`                                             | Consume token, emit `Event::Token`, advance lexer-fault frontier, reset fuel to 256                                          |
+| `bump_remap(kind)`                                              | Consume current token under a remapped `SyntaxKind`                                                                          |
+| `bump_split(consumed, remainder)`                               | Split Java `>>` / `>>>` by emitting `n_raw_tokens: 0` for `consumed` and storing `remainder` in `pending_split`              |
+| `eat(kind)`                                                     | Consume and return `true` if `at(kind)`                                                                                      |
+| `checkpoint` / `rollback(cp)`                                   | Snapshot and restore `pos`, `events.len`, `pending_split`, error counters/offsets, and `ErrorFrontier` state for speculation |
+| `refuel`                                                        | Reset fuel to 256 after detecting exhaustion                                                                                 |
+| `depth_exceeded(kind)`                                          | Report `JInternalLimit` / `KInternalLimit` and wrap remaining tokens up to `;` or closing delimiter in `ERROR`               |
+
+Java and Kotlin share one parser infrastructure (`Parser`, `Marker`, `Event`, `TokenSource`, `TreeSink`) rather than per-language machinery because both require identical lossless green-tree construction; sharing avoids duplicating structural machinery and keeps invariant fixes (fuel, error budget, checkpoint rollback, trivia attachment, losslessness) in one place. As an accepted trade-off, `Parser` carries language-specific hooks used by only one language (`bump_split` for Java `>>`/`>>>`, `newline_depth`/`context_error_code`/`no_trailing_lambda` for Kotlin, `ErrorFrontier`/`no_inferred_lambda` for Java), and any change to shared invariants (`Parser` fuel, error budget, rollback, or `TreeSink`) must pass both Java and Kotlin parser suites. Splitting the shared infrastructure is warranted only if Kotlin's newline significance or another language's grammar forces changes to `Parser` or `TreeSink` that break or measurably slow the Java parser, or if the two parsers diverge until most of the shared API becomes language-specific.
+
+### Events and markers
+
+`Event` (`crates/vlie-parser/src/parser/event.rs`):
+
+| Variant       | Fields                                                                                                      | Meaning                                                                                                                 |
+| ------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `Start`       | `kind`, `forward_parent: Option<u32>`                                                                       | Open a composite node; `forward_parent` points to a later wrapping `Start`                                              |
+| `Token`       | `kind`, `n_raw_tokens: u8`                                                                                  | Consume a token (`1` normally; `0` for the first half of a `bump_split` token)                                          |
+| `Finish`      | none                                                                                                        | Close the innermost open node                                                                                           |
+| `Placeholder` | none                                                                                                        | Reserved slot pushed by `p.start`, overwritten by `complete` or skipped on `abandon`                                    |
+| `Error`       | `offset: Option<u32>`, `kind`, `expected: Box<[SyntaxKind]>`, `span: ErrorSpan`, `reported_at: Option<u32>` | Typed diagnostic with optional expected tokens, span shape (`NextToken`, `Over(end)`, `Point`), and javac report offset |
+
+`Marker` and `CompletedMarker` (`crates/vlie-parser/src/parser/marker.rs`):
+
+- `p.start` returns a `#[must_use]` `Marker`.
+- `complete(p, kind)` overwrites the `Placeholder` with `Start`, pushes `Finish`, and returns a `CompletedMarker`.
+- `abandon(p)` leaves the `Placeholder` (skipped by `TreeSink`) and clears any dangling `forward_parent` if created by `precede`.
+- Dropping an uncompleted `Marker` panics in debug builds unless the thread is already panicking (`REQ-1684`).
+- `CompletedMarker::precede(p)` wraps a completed node in a new parent for Pratt left-recursion; `change_kind(p, kind)` rewrites the `Start` event's kind in place.
+
+### Token sets
+
+`TokenSet` (`crates/vlie-parser/src/parser/token_set.rs` including `token_set_impl.rs`) is a 640-bit bitset (`[u64; 10]`) covering `SyntaxKind` values `0x0000..0x0280`, constructed with `TokenSet::new` or `token_set![...]` and combined via `union`. Operators (`0x0300+`) and keywords (`0x0400+`) fall outside its range (`contains` returns `false`), so grammar rules test them with `p.at(kind)` or `p.at_ident(text)`. Keywords spelled the same in both languages (such as `class` and `if`) have distinct `SyntaxKind` variants (`CLASS_KW` vs. `KT_CLASS_KW`) outside `TokenSet`, so shared code matches both variants or calls `is_keyword`.
+
+### Diagnostics
+
+Every parser diagnostic names a typed `DiagnosticKind` variant (`REQ-1683`):
+
+| Code range         | Language | Category                              |
+| ------------------ | -------- | ------------------------------------- |
+| `J01001–J01026`    | Java     | Expected token                        |
+| `J01027–J01064`    | Java     | Unexpected token                      |
+| `J01053`, `J01054` | Java     | Premature EOF, missing type           |
+| `K01001–K01019`    | Kotlin   | Expected token                        |
+| `K01020–K01049`    | Kotlin   | Unexpected token                      |
+| `K01050–K01071`    | Kotlin   | Structural and type-expression errors |
+
+- **Java error reporting**: `parse_java`, `parse_java_module`, and `parse_java_raw` enable `ErrorFrontier` via `report_one_error_per_fault(lexer::java::lexer_faults(..))` so errors at or before the furthest fault (or inside a lexer-faulted token) are suppressed and loops resynchronize via `java::recovery::resync_after_fault`. Helpers include `error_diagnostic`, `error_at_token`, `error_after_previous`, `error_found_at`, `error_reported_at`, `error_before_current`, `missing_token_diagnostic`, `error_and_bump_diagnostic`, and `expect_diagnostic` (which emits `JPrematureEOF` once at EOF).
+- **Kotlin error reporting**: each parser calling `kt_expect` sets `p.context_error_code` first and restores it afterward (`REQ-1685`). `kt_expect` and `context_kind` panic if no context code is set; `kt_expect_in` temporarily overrides it; `kt_expect_block_close(had_content)` emits the context code or `KExpectedRBrace` at EOF once; `error_context_diagnostic(fallback)` falls back when unset.
+- **Missing-body diagnostics**: the Java parser emits `J02016 JIllegalMethodBody` in both diet and full mode for a concrete, non-abstract, non-native method outside an interface/annotation body (`java/declarations/01_modifiers_and_annotations.rs:12-19`, `04_class_body_and_members.rs:533-540`). The Kotlin parser emits `K02024 KConcreteFunctionWithoutBody` in both modes for a named function that lacks a required body (`REQ-5674`). Both parsers wrap the missing-body site in an `ERROR` node. Abstract-with-body (`J02006`) and native-with-body (`J02007`) are reported by syntax analysis (`SPC-0460`).
+
+### Java grammar
+
+The operand of a method reference such as `int::new` is a primitive type. The validator reports that a constructor reference requires a reference type. Array dimensions in a class literal or method reference can carry annotations. A bare primitive in value position and an annotated type without a class literal or method reference use `ERROR` recovery so lowering can map a missing expression to the fault.
+
+Entry point `java::declarations::parse_compilation_unit(p)` under `crates/vlie-parser/src/parser/java/`:
+
+- Modules: `declarations/01_modifiers_and_annotations.rs`–`08_helpers.rs`, `expressions/01_binding_powers.rs`–`05_expression_parsers.rs`, `statements/01_public_api.rs`–`04_disambiguation_helpers.rs`, `types/00_prelude.rs`–`03_speculation.rs`, `patterns.rs`, `recovery.rs`, `module_info.rs`.
+- **Declarations**: compilation unit (`package`, `import`, `import static`, JEP 511 `import module`, stray-semicolon handling before imports), `CLASS_DECL`, `INTERFACE_DECL`, `ENUM_DECL`, `RECORD_DECL`, `ANNOTATION_DECL`, `permits` clauses, implicit classes (`CLASS_DECL` wrapping `CLASS_BODY`), inline `MODULE_DECL`, methods, constructors, compact record constructors, and fields with multi-declarator fields wrapped in one `FIELD_DECL` holding one `DECLARATOR` per variable (`REQ-8064`). `sealed`, `non-sealed`, `record`, and `permits` act as keywords only contextually (`REQ-8065`). Declaration annotations attach through `MODIFIER_LIST` (`REQ-8066`); annotations between method type parameters and result stay on the result type node (wrapping `void` in `PRIMITIVE_TYPE`), while annotations between constructor type parameters and name report `J01048` in an `ERROR` node.
+- **Types**: 8 primitives, `void`, annotated array dimensions, qualified/generic/inner types (`Outer<T>.Inner<U>`), type parameters, and wildcards `?`, `? extends T`, `? super T` (`REQ-8057`). Generic closing splits `>>` and `>>>` with `bump_split` (handling triple-nested generics like `A<B<C<D>>>`), leaving them as shift operators in expressions (`REQ-8052`).
+- **Statements**: blocks, local variables (including `var` as contextual type, `final`, multi-declarators), `if`, `for`, enhanced `for`, `while`, `do`-`while`, `switch`, try-with-resources, `return`, `throw`, `break`, `continue`, `assert`, `synchronized`, labeled, `yield`, local types, empty, and expression statements (`REQ-8068`, `REQ-8058`). `looks_like_local_var` disambiguates `Foo<Bar> x` from `Foo < Bar` (`REQ-8069`). `looks_like_yield_stmt` distinguishes `yield` statements from expression statements (`yield++`, `yield[0]`, `yield = x`) by checking follower tokens rather than switch-body nesting (`REQ-1692`, `REQ-8070`).
+- **Expressions**: Pratt parser covering all 15 Java precedence levels (`REQ-8059`). `parse_paren_or_cast_or_lambda` combines `analyze_parens`, `looks_like_lambda` / `looks_like_explicit_lambda`, and `looks_like_cast` to distinguish casts, parenthesized expressions, and lambdas (`REQ-8060`). At a `when` guard's own level (`no_inferred_lambda`), `x ->`, `(x) ->`, and `(x, y) ->` are not parsed as lambdas so `->` terminates the guard, while ` ->` and explicitly typed lambdas remain lambdas; nested delimiters clear the flag. Supports both parameter-list (including varargs `(String a, String... rest)`) and single-identifier lambdas (`REQ-8061`), arrow and colon `switch` expressions (`REQ-8062`), and method references including explicit type arguments (`Type::<T>method`, `REQ-8063`).
+- **Speculative parsing and lookahead**: multi-token Java ambiguities (cast vs. parenthesized expression vs. lambda, `<` type arguments vs. comparison, `>>`/`>>>` generic close vs. shift, generic local variable vs. expression statement, switch pattern vs. constant label) use targeted `checkpoint`/`rollback` speculation and lookahead heuristics rather than single-token lookahead (which misparses common Java syntax) or unbounded backtracking (which makes parse work unpredictable). Ambiguous constructs can be scanned twice, and heuristic routers (such as switch case labels and statement lookahead) can misroute unanticipated shapes; because `Parser` fuel resets to 256 on every `bump`, bounded speculation relies on explicit token caps (100 tokens in `looks_like_lambda`, 200 tokens in `skip_type_args_speculative` and `skip_type_args`) and delimiter bailouts rather than fuel alone. Revisit bounded speculation if a conformance corpus file exposes an ambiguity requiring unbounded lookahead, or if profiling shows speculative re-parsing dominating parse time on files with dense casts, lambdas, or generics.
+- **Patterns**: type patterns, nested record patterns, and unnamed patterns in `instanceof` and `switch` labels (`REQ-8072`), plus `when` guards (`REQ-8073`).
+- **Modules**: `module_info::parse_module_file` parses `[open] module Name { ... }` with `requires [static] [transitive]`, `exports ... [to ...]`, `opens ... [to ...]`, `uses`, and `provides ... with ...` (`REQ-8075`). All 10 restricted module keywords (`module`, `open`, `requires`, `exports`, `opens`, `uses`, `provides`, `to`, `with`, `transitive`) are lexed as `IDENT` and matched by text (`at_ident`/`current_text`), while `static` remains `STATIC_KW`; `transitive` followed by `;` or `.` is parsed as a module name rather than a modifier (JLS 7.7.1). Dispatching `module-info.java` to `parse_java_module` by filename avoids speculative lookahead over contextual `IDENT` tokens, at the cost of requiring callers to supply the filename and failing to recognize module declarations in unsaved or differently named buffers.
+
+Java infix binding powers (`java/expressions/01_binding_powers.rs`):
+
+| Level                    | Operators                                 | Left BP | Right BP |
+| ------------------------ | ----------------------------------------- | ------- | -------- |
+| Assignment (right-assoc) | `= += -= *= /= %= &= \|= ^= <<= >>= >>>=` | 2       | 1        |
+| Ternary                  | `?`                                       | 4       | 3        |
+| Logical OR               | `\|\|`                                    | 6       | 7        |
+| Logical AND              | `&&`                                      | 8       | 9        |
+| Bitwise OR               | `\|`                                      | 10      | 11       |
+| Bitwise XOR              | `^`                                       | 12      | 13       |
+| Bitwise AND              | `&`                                       | 14      | 15       |
+| Equality                 | `== !=`                                   | 16      | 17       |
+| Relational               | `< > <= >= instanceof`                    | 18      | 19       |
+| Shift                    | `<< >> >>>`                               | 20      | 21       |
+| Additive                 | `+ -`                                     | 22      | 23       |
+| Multiplicative           | `* / %`                                   | 24      | 25       |
+| Prefix / postfix         | `PREFIX_BP = 27`                          | —       | 27       |
+
+### Kotlin grammar
+
+Entry point `kotlin::declarations::parse_source_file(p)` under `crates/vlie-parser/src/parser/kotlin/`:
+
+- Modules: `newlines.rs`, `declarations/01_source_file.rs`–`10_init_block.rs`, `expressions/01_public_api.rs`–`09_label.rs`, `statements/00_block_and_dispatch.rs`–`04_control_body.rs`, `types/01_public_api.rs`–`07_disambiguation.rs`.
+- **Newline significance**: `disable_newlines`, `enable_newlines`, `with_disabled_newlines`, and `with_newlines_reset` track `newline_depth` inside ``, `[]`, `<>`, and `${ ... }` interpolations (`REQ-8090`, `REQ-8116`). In the Pratt loop (`expressions/02_pratt_loop.rs`), a significant newline ends an expression unless `is_allow_newline_op` (`expressions/06_helpers.rs`) accepts the next token: `.`, `?.`, `:`, `as`, `as?`, `?:`, `&&`, or `||` (`REQ-1686`). `in`, `!in`, `is`, `!is`, `::`, arithmetic operators, and brackets do not continue across newlines (`REQ-1687`, `REQ-8097`).
+- **Declarations**: `@file:` annotations, optional `package`, `import ... [as Alias]`, classes, interfaces, objects, companion objects, data/enum/sealed/value classes (`REQ-8107`), functions and properties with separate extension receiver types (`REQ-8108`), type aliases, secondary constructors, `init` blocks (`REQ-8109`), full soft-keyword modifier and use-site annotation set (`REQ-8110`), primary constructor `val`/`var` properties (`REQ-8111`), contextual soft keywords (`REQ-8117`), and contextual `get`/`set` property accessors (`REQ-8118`). For named receiver types, both functions and properties attach a trailing `?` to `KT_NULLABLE_TYPE` inside `KT_RECEIVER_TYPE`. The parser splits a fused `?.` so the dot separates the receiver from the member name. `looks_like_paren_receiver` preserves `KT_DESTRUCTURING_DECL` for `val (a, b)\n a` and `val (a, b) by ...` (`REQ-1688`).
+- **Types**: user types, nullable types (extra `?` nests `KT_NULLABLE_TYPE` and emits `K12012`), function types with optional receiver (`A.(B) -> C`, `suspend T.(A) -> B`), parenthesized types, and definitely-non-null types (`T & Any`, `REQ-8092`), `in`/`out` variance and `*` star projections (`REQ-8093`), and `where` constraint lists (`REQ-8094`).
+- **Expressions**: Pratt loop covering all 14 Kotlin precedence levels (`REQ-8095`) with prefix parsing, postfix suffixes (calls, indexing, member/safe access, `!!` postfix non-null `REQ-8101`, same-line trailing lambdas unless `no_trailing_lambda` `REQ-8098`), infix calls interrupted by newlines (`REQ-8099`), type-operand `as`/`as?`/`is`/`!is` and expression-operand `in`/`!in` (`REQ-8100`), `when` with/without subject and guards (`REQ-8102`), `if`-`else` expressions (`REQ-8103`), `try`/`catch`/`finally` expressions (`REQ-8104`), object literals, lambdas, jumps (`REQ-8105`), labeled expressions (`this@label`, `super@label`, `REQ-8106`), and string templates (`$name`, `${expr}`, nested and multi-line, `REQ-8115`).
+- **Statements**: `for`/`while`/`do`-`while` loops including destructuring (`REQ-8112`), assignments and compound assignments (`REQ-8113`), positional destructuring (`val (a, b) = pair`, `REQ-8114`), and Kotlin 2.4 name-based destructuring in `statements/03_destructuring.rs`, `statements/00_block_and_dispatch.rs` and `expressions/06_helpers.rs`: `[x, y]` (`REQ-8157`), `(val first, val second) = expr` (`REQ-8158`), and `(name = property)` (`REQ-8159`). Each entry is a `KT_DESTRUCTURING_COMPONENT` inside the `KT_DESTRUCTURING_DECL`, in declarations, `for` loops and lambda parameters alike, so a soft keyword before `]` or `)` (`{ [index, value] -> ... }`) is the entry name, not a modifier. A statement starting with `(` or `[` followed by optional annotations, modifier keywords and `val`/`var` is a full-form destructuring declaration (`(@Ann val a, var b: String = second) = x`, `[val a, var b] = x`) and entries may span lines; a parenthesized annotated expression (`(@Ann x as T)`) or collection literal (`[x, y]`) is an expression. `val (a, b)` followed by an identifier on a new line or by `by` stays a `KT_DESTRUCTURING_DECL` rather than a parenthesized receiver type (`REQ-1688`).
+
+Kotlin infix binding powers (`kotlin/expressions/05_infix_binding_power.rs`):
+
+| Level          | Operators           | Left BP | Right BP | `InfixKind` |
+| -------------- | ------------------- | ------- | -------- | ----------- |
+| Assignment     | `= += -= *= /= %=`  | 2       | 1        | `Regular`   |
+| Disjunction    | `\|\|`              | 6       | 7        | `Regular`   |
+| Conjunction    | `&&`                | 8       | 9        | `Regular`   |
+| Equality       | `== != === !==`     | 10      | 11       | `Regular`   |
+| Comparison     | `< > <= >=`         | 12      | 13       | `Regular`   |
+| Named checks   | `is !is`            | 14      | 15       | `TypeOp`    |
+| Named checks   | `in !in`            | 14      | 15       | `InCheck`   |
+| Elvis          | `?:`                | 16      | 17       | `Elvis`     |
+| Infix call     | non-keyword `IDENT` | 18      | 19       | `InfixCall` |
+| Range          | `.. ..<`            | 20      | 21       | `Range`     |
+| Additive       | `+ -`               | 22      | 23       | `Regular`   |
+| Multiplicative | `* / %`             | 24      | 25       | `Regular`   |
+| Type cast      | `as as?`            | 26      | 27       | `TypeOp`    |
+
+### Diet mode
+
+| Stub node              | Replaces  | Scope                                                                                                                                 |
+| ---------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `BLOCK_STUB`           | `{ ... }` | Java method/constructor bodies and static/instance initializers; Kotlin non-inline function, constructor, `init`, and accessor bodies |
+| `EXPRESSION_BODY_STUB` | `= expr`  | Kotlin non-inline expression bodies                                                                                                   |
+
+Abstract methods and bodyless declarations produce no stub (`REQ-1690`). Kotlin `inline fun` bodies (both block and expression bodies) stay parsed in full in `ParseMode::Diet` (`REQ-1691`) because call sites need inline bodies for inlining and non-local return analysis. `diet_skip_block` matches braces into `BLOCK_STUB`.
+
+Kotlin expression bodies and property delegates share a diet scanner that tracks `()`, `[]`, and `{}` nesting. If the first token after `=` or `by` is a declaration keyword that cannot start an expression, such as `val` or `class`, the scanner leaves that token for the enclosing declaration list. After the first token it stops at newline-delimited declaration boundaries, so an expression such as `object : T {}` can start on the next line and `::class` can continue an expression. At the outer level, `;`, an unmatched closer, or EOF also ends the stub. A declaration after an empty body or delegate stays available to item-tree extraction (`REQ-3002`).
+
+### Incremental reparse
+
+`crates/vlie-parser/src/parser/reparse.rs` implements body-level CST reparsing for single open-document edits (`REQ-1693`):
+
+1. `find_reparse_boundary` locates the innermost reparse-boundary ancestor whose brace interior (`{`..`}` excluding the braces themselves) strictly contains the edit range.
+2. `parse_body` re-lexes only that body's edited text, verifies that delimiters pair strictly inside the body (`delimiters_pair_within_body`), parses with the matching body entry point (`java::statements::parse_body`, `kotlin::statements::parse_block`, or `diet_skip_block`), and checks that the green node has the expected kind and exact byte length.
+3. `incremental_reparse` splices the replacement green node into the old tree via `SyntaxNode::replace_with`, verifies total byte length (and full text equality in debug builds), and merges/shifts diagnostics outside the body with the body's new diagnostics (`REQ-8081`).
+4. Any edit outside a reparse boundary (such as signatures, imports, or field initializers) or any failed guard returns `None`, falling back to a full parse (`REQ-8082`).
+
+Reparse boundaries by mode:
+
+| `ParseMode` | Java                                           | Kotlin                                                    |
+| ----------- | ---------------------------------------------- | --------------------------------------------------------- |
+| `Full`      | `BLOCK` of `METHOD_DECL` or `CONSTRUCTOR_DECL` | `KT_BLOCK` of `KT_FUN_DECL` or `KT_SECONDARY_CONSTRUCTOR` |
+| `Diet`      | `BLOCK_STUB`                                   | `BLOCK_STUB`, and `KT_BLOCK` of an `inline` `KT_FUN_DECL` |
+
+### Grammar coverage and fixture contract
+
+- **Per-form CST fixture contract**: every Java and Kotlin grammar form carries a requirement in `SPC-0410` or `SPC-0430` and at least one pinned layer gold fixture under `tests/layers/cst/<lang>/` (or `tests/layers/lexer/<lang>/` / a lexer unit test). Lossless tree verification cannot detect a misshaped CST, and the conformance corpus requires a download (excluded from pull-request CI per `REQ-9401`) and cannot isolate which grammar form regressed.
+- **Contextual and soft keyword contract**: contextual and soft keyword lists in both parsers are part of the compatibility contract so existing code can keep using those words as identifiers outside their contextual positions.
+
+## Failure paths
+
+Malformed or incomplete source tokens produce error nodes and recovery diagnostics without panicking; deeply nested syntax respects parser recursion limits and emits structured diagnostics rather than exhausting the stack. Salsa cancellation unwinds cleanly out of parse queries without corrupting cached syntax trees.

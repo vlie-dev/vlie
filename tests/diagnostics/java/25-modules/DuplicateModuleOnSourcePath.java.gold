@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b71ae66d785d6fa5 compiler.err.duplicate.module@5:1 compiler.err.module.name.mismatch@5:8
+// ===== file: a/module-info.java =====
+module a {}
+// ===== file: b/module-info.java =====
+module a {}
+//~^ J25036 two-directories-declare-one-module
+//~^^ J25006 directory-name-differs
+
+## Diagnostics
+  (count: 2)
+J25036    DuplicateModuleOnSourcePath          Module 'a' is declared in another directory of the module source path too. Keep one declaration of it.  5:1..5:7      "module"
+J25006    ModuleNameMismatch                   Module name 'a' does not match the expected name 'b' derived from its location. Rename the module declaration to match its directory.  5:8..5:9      "a"

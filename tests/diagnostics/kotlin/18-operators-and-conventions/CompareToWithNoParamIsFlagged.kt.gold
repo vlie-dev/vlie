@@ -1,0 +1,9 @@
+## Source
+class D {
+    operator fun compareTo(): Int = 0
+                       // ^^ K18002
+}
+
+## Diagnostics
+  (count: 1)
+K18002    KInapplicableOperatorModifier        'operator' function 'compareTo' must declare 1 value parameter(s), but has 0. Match the operator's arity, or remove 'operator'.  2:27..2:29    "()"

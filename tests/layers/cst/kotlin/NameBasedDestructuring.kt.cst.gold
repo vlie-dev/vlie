@@ -1,0 +1,541 @@
+## Source
+annotation class Ann
+
+data class Source(val first: Int, val second: String)
+
+fun followForms(a: Int, b: Int, delegate: Int) {
+    val (a, b)
+    a
+    val (c, d) by delegate
+}
+
+fun softKeywordBracketLambda(block: (Pair<Int, Int>) -> Int) {
+    block { [index, value] -> index + value }
+}
+
+fun annotatedFullForm(source: Source) {
+    (@Ann val a, @Ann var b: String = second) = source
+}
+
+fun bracketedFullForm(source: Source) {
+    [val a, var b: String] = source
+    [@Ann val c, var d] = source
+}
+
+fun multiLineFullForm(source: Source) {
+    (
+        val x,
+        val y
+    ) = source
+}
+
+fun expressions(source: Source) {
+    val annotated = (@Ann source as Source)
+    val collection = [source, annotated]
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "annotation"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Ann"
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      NEWLINE "\n"
+      NEWLINE "\n"
+      IDENT "data"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Source"
+    KT_PRIMARY_CONSTRUCTOR
+      KT_CLASS_PARAM_LIST
+        L_PAREN "("
+        KT_CLASS_PARAM
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "first"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+        COMMA ","
+        KT_CLASS_PARAM
+          WHITESPACE " "
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "second"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "String"
+        R_PAREN ")"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "followForms"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "a"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "b"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "delegate"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_DESTRUCTURING_DECL
+          WHITESPACE " "
+          L_PAREN "("
+          KT_DESTRUCTURING_COMPONENT
+            KT_NAME
+              IDENT "a"
+          COMMA ","
+          KT_DESTRUCTURING_COMPONENT
+            KT_NAME
+              WHITESPACE " "
+              IDENT "b"
+          R_PAREN ")"
+      KT_NAME_EXPR
+        KT_NAME_REF
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "a"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_DESTRUCTURING_DECL
+          WHITESPACE " "
+          L_PAREN "("
+          KT_DESTRUCTURING_COMPONENT
+            KT_NAME
+              IDENT "c"
+          COMMA ","
+          KT_DESTRUCTURING_COMPONENT
+            KT_NAME
+              WHITESPACE " "
+              IDENT "d"
+          R_PAREN ")"
+        KT_PROPERTY_DELEGATE
+          WHITESPACE " "
+          IDENT "by"
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "delegate"
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "softKeywordBracketLambda"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "block"
+        COLON ":"
+        KT_FUNCTION_TYPE
+          KT_PARAM_LIST
+            WHITESPACE " "
+            L_PAREN "("
+            KT_PARAM
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "Pair"
+                KT_TYPE_ARG_LIST
+                  LT "<"
+                  KT_TYPE_PROJECTION
+                    KT_USER_TYPE
+                      KT_NAME_REF
+                        IDENT "Int"
+                  COMMA ","
+                  KT_TYPE_PROJECTION
+                    KT_USER_TYPE
+                      KT_NAME_REF
+                        WHITESPACE " "
+                        IDENT "Int"
+                  GT ">"
+            R_PAREN ")"
+          WHITESPACE " "
+          ARROW "->"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_CALL_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "block"
+        KT_LAMBDA_EXPR
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_LAMBDA_PARAM_LIST
+            KT_LAMBDA_PARAM
+              KT_DESTRUCTURING_DECL
+                WHITESPACE " "
+                L_BRACKET "["
+                KT_DESTRUCTURING_COMPONENT
+                  KT_NAME
+                    IDENT "index"
+                COMMA ","
+                KT_DESTRUCTURING_COMPONENT
+                  KT_NAME
+                    WHITESPACE " "
+                    IDENT "value"
+                R_BRACKET "]"
+          WHITESPACE " "
+          ARROW "->"
+          KT_BLOCK
+            KT_BINARY_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "index"
+              WHITESPACE " "
+              PLUS "+"
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "value"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "annotatedFullForm"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "source"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Source"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        KT_DESTRUCTURING_DECL
+          NEWLINE "\n"
+          WHITESPACE "    "
+          L_PAREN "("
+          KT_DESTRUCTURING_COMPONENT
+            KT_MODIFIER_LIST
+              KT_ANNOTATION
+                AT "@"
+                KT_ANNOTATION_ENTRY
+                  KT_NAME_REF
+                    IDENT "Ann"
+              WHITESPACE " "
+              KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "a"
+          COMMA ","
+          KT_DESTRUCTURING_COMPONENT
+            KT_MODIFIER_LIST
+              KT_ANNOTATION
+                WHITESPACE " "
+                AT "@"
+                KT_ANNOTATION_ENTRY
+                  KT_NAME_REF
+                    IDENT "Ann"
+              WHITESPACE " "
+              KT_VAR_KW "var"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "b"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "String"
+            WHITESPACE " "
+            EQ "="
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "second"
+          R_PAREN ")"
+        WHITESPACE " "
+        EQ "="
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "source"
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "bracketedFullForm"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "source"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Source"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        KT_DESTRUCTURING_DECL
+          NEWLINE "\n"
+          WHITESPACE "    "
+          L_BRACKET "["
+          KT_DESTRUCTURING_COMPONENT
+            KT_MODIFIER_LIST
+              KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "a"
+          COMMA ","
+          KT_DESTRUCTURING_COMPONENT
+            KT_MODIFIER_LIST
+              WHITESPACE " "
+              KT_VAR_KW "var"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "b"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "String"
+          R_BRACKET "]"
+        WHITESPACE " "
+        EQ "="
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "source"
+      KT_PROPERTY_DECL
+        KT_DESTRUCTURING_DECL
+          NEWLINE "\n"
+          WHITESPACE "    "
+          L_BRACKET "["
+          KT_DESTRUCTURING_COMPONENT
+            KT_MODIFIER_LIST
+              KT_ANNOTATION
+                AT "@"
+                KT_ANNOTATION_ENTRY
+                  KT_NAME_REF
+                    IDENT "Ann"
+              WHITESPACE " "
+              KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "c"
+          COMMA ","
+          KT_DESTRUCTURING_COMPONENT
+            KT_MODIFIER_LIST
+              WHITESPACE " "
+              KT_VAR_KW "var"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "d"
+          R_BRACKET "]"
+        WHITESPACE " "
+        EQ "="
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "source"
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "multiLineFullForm"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "source"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Source"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        KT_DESTRUCTURING_DECL
+          NEWLINE "\n"
+          WHITESPACE "    "
+          L_PAREN "("
+          KT_DESTRUCTURING_COMPONENT
+            KT_MODIFIER_LIST
+              NEWLINE "\n"
+              WHITESPACE "        "
+              KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "x"
+          COMMA ","
+          KT_DESTRUCTURING_COMPONENT
+            KT_MODIFIER_LIST
+              NEWLINE "\n"
+              WHITESPACE "        "
+              KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "y"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_PAREN ")"
+        WHITESPACE " "
+        EQ "="
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "source"
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "expressions"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "source"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Source"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "annotated"
+        WHITESPACE " "
+        EQ "="
+        KT_PAREN_EXPR
+          WHITESPACE " "
+          L_PAREN "("
+          KT_AS_EXPR
+            KT_ANNOTATED_EXPR
+              KT_ANNOTATION
+                AT "@"
+                KT_ANNOTATION_ENTRY
+                  KT_NAME_REF
+                    IDENT "Ann"
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "source"
+            WHITESPACE " "
+            KT_AS_KW "as"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Source"
+          R_PAREN ")"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "collection"
+        WHITESPACE " "
+        EQ "="
+        KT_COLLECTION_LITERAL_EXPR
+          WHITESPACE " "
+          L_BRACKET "["
+          KT_NAME_EXPR
+            KT_NAME_REF
+              IDENT "source"
+          COMMA ","
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "annotated"
+          R_BRACKET "]"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

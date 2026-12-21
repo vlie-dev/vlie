@@ -1,0 +1,551 @@
+## Source
+fun inCheck(x: Int, range: IntRange): Boolean {
+    return x in range
+}
+
+fun notInCheck(x: Int, range: IntRange): Boolean {
+    return x !in range
+}
+
+fun inWhen(x: Any): String {
+    return when (x) {
+        in listOf(1, 2, 3) -> "small"
+        !in listOf(4, 5, 6) -> "other"
+        else -> "medium"
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        7  "inCheck"
+L_PAREN                      1  "("
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        5  "range"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        8  "IntRange"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        7  "Boolean"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+KT_IN_KW                     2  "in"
+WHITESPACE                   1  " "
+IDENT                        5  "range"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                       10  "notInCheck"
+L_PAREN                      1  "("
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        5  "range"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        8  "IntRange"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        7  "Boolean"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+BANG                         1  "!"
+KT_IN_KW                     2  "in"
+WHITESPACE                   1  " "
+IDENT                        5  "range"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        6  "inWhen"
+L_PAREN                      1  "("
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Any"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+KT_WHEN_KW                   4  "when"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        1  "x"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+KT_IN_KW                     2  "in"
+WHITESPACE                   1  " "
+IDENT                        6  "listOf"
+L_PAREN                      1  "("
+INT_LITERAL                  1  "1"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "2"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "3"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         5  "small"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+BANG                         1  "!"
+KT_IN_KW                     2  "in"
+WHITESPACE                   1  " "
+IDENT                        6  "listOf"
+L_PAREN                      1  "("
+INT_LITERAL                  1  "4"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "5"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "6"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         5  "other"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+KT_ELSE_KW                   4  "else"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         6  "medium"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "inCheck"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "x"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "range"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "IntRange"
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Boolean"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_IN_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "x"
+          WHITESPACE " "
+          KT_IN_KW "in"
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "range"
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "notInCheck"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "x"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "range"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "IntRange"
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Boolean"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_IN_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "x"
+          WHITESPACE " "
+          BANG "!"
+          KT_IN_KW "in"
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "range"
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "inWhen"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "x"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Any"
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "String"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_WHEN_EXPR
+          WHITESPACE " "
+          KT_WHEN_KW "when"
+          KT_WHEN_SUBJECT
+            WHITESPACE " "
+            L_PAREN "("
+            KT_NAME_EXPR
+              KT_NAME_REF
+                IDENT "x"
+            R_PAREN ")"
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_WHEN_ENTRY
+            KT_WHEN_CONDITION
+              NEWLINE "\n"
+              WHITESPACE "        "
+              KT_IN_KW "in"
+              KT_CALL_EXPR
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "listOf"
+                KT_VALUE_ARG_LIST
+                  L_PAREN "("
+                  KT_VALUE_ARG
+                    KT_LITERAL_EXPR
+                      INT_LITERAL "1"
+                  COMMA ","
+                  KT_VALUE_ARG
+                    KT_LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "2"
+                  COMMA ","
+                  KT_VALUE_ARG
+                    KT_LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "3"
+                  R_PAREN ")"
+            WHITESPACE " "
+            ARROW "->"
+            KT_STRING_TEMPLATE_EXPR
+              WHITESPACE " "
+              STRING_TEMPLATE_START "\""
+              STRING_TEMPLATE_PART "small"
+              STRING_TEMPLATE_END "\""
+          KT_WHEN_ENTRY
+            KT_WHEN_CONDITION
+              NEWLINE "\n"
+              WHITESPACE "        "
+              BANG "!"
+              KT_IN_KW "in"
+              KT_CALL_EXPR
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "listOf"
+                KT_VALUE_ARG_LIST
+                  L_PAREN "("
+                  KT_VALUE_ARG
+                    KT_LITERAL_EXPR
+                      INT_LITERAL "4"
+                  COMMA ","
+                  KT_VALUE_ARG
+                    KT_LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "5"
+                  COMMA ","
+                  KT_VALUE_ARG
+                    KT_LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "6"
+                  R_PAREN ")"
+            WHITESPACE " "
+            ARROW "->"
+            KT_STRING_TEMPLATE_EXPR
+              WHITESPACE " "
+              STRING_TEMPLATE_START "\""
+              STRING_TEMPLATE_PART "other"
+              STRING_TEMPLATE_END "\""
+          KT_WHEN_ENTRY
+            NEWLINE "\n"
+            WHITESPACE "        "
+            KT_ELSE_KW "else"
+            WHITESPACE " "
+            ARROW "->"
+            KT_STRING_TEMPLATE_EXPR
+              WHITESPACE " "
+              STRING_TEMPLATE_START "\""
+              STRING_TEMPLATE_PART "medium"
+              STRING_TEMPLATE_END "\""
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (inCheck)
+Body {
+  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 12..18, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "range" @Some(CstPtr { range: 19..35, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 12..18, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 19..35, kind: KT_PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 58..60, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["range"] }) @Some(CstPtr { range: 63..69, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), In, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 58..69, kind: KT_IN_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Return(value: Idx::<Expr<'_>>(2), target: None) @Some(CstPtr { range: 47..69, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(3)), ) @Some(CstPtr { range: 45..71, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (inCheck)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+}
+
+## HIR (notInCheck)
+Body {
+  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 88..94, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "range" @Some(CstPtr { range: 95..111, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 88..94, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 95..111, kind: KT_PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 134..136, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["range"] }) @Some(CstPtr { range: 140..146, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), NotIn, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 134..146, kind: KT_IN_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Return(value: Idx::<Expr<'_>>(2), target: None) @Some(CstPtr { range: 123..146, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(3)), ) @Some(CstPtr { range: 121..148, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (notInCheck)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+}
+
+## HIR (inWhen)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 161..167, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 161..167, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(4)) @None
+    Idx::<Pat<'_>>(2) = Pat::Literal(Idx::<Expr<'_>>(10)) @None
+    Idx::<Pat<'_>>(3) = Pat::Wild @None
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 196..197, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 219..220, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 221..223, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Int(3) }) @Some(CstPtr { range: 224..226, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Call(method: "listOf", args: [Idx::<Expr<'_>>(1), Idx::<Expr<'_>>(2), Idx::<Expr<'_>>(3)], type_args: []) @Some(CstPtr { range: 211..227, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: String("small") }) @None
+    Idx::<Expr<'_>>(6) = Expr::StringConcat([Idx::<Expr<'_>>(5)]) @Some(CstPtr { range: 230..238, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Literal(Literal { kind: Int(4) }) @Some(CstPtr { range: 258..259, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Literal(Literal { kind: Int(5) }) @Some(CstPtr { range: 260..262, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Literal(Literal { kind: Int(6) }) @Some(CstPtr { range: 263..265, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::Call(method: "listOf", args: [Idx::<Expr<'_>>(7), Idx::<Expr<'_>>(8), Idx::<Expr<'_>>(9)], type_args: []) @Some(CstPtr { range: 250..266, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Literal(Literal { kind: String("other") }) @None
+    Idx::<Expr<'_>>(12) = Expr::StringConcat([Idx::<Expr<'_>>(11)]) @Some(CstPtr { range: 269..277, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(13) = Expr::Literal(Literal { kind: String("medium") }) @None
+    Idx::<Expr<'_>>(14) = Expr::StringConcat([Idx::<Expr<'_>>(13)]) @Some(CstPtr { range: 293..302, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(15) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(6), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(12), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(14), falls_through: false }]) @Some(CstPtr { range: 189..308, kind: KT_WHEN_EXPR })
+    Idx::<Expr<'_>>(16) = Expr::Return(value: Idx::<Expr<'_>>(15), target: None) @Some(CstPtr { range: 178..308, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(17) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(16)), ) @Some(CstPtr { range: 176..310, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(17))
+}
+
+## Scopes (inWhen)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = When (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## Inference: inCheck
+  58..60      " x"                  Path                Int
+  63..69      " range"              Path                IntRange
+  58..69      " x in range"         BinaryOp            Boolean
+  47..69      ""                    Return              Nothing
+  45..71      " {"                  Block               Nothing
+
+## Inference: notInCheck
+  134..136    " x"                  Path                Int
+  140..146    " range"              Path                IntRange
+  134..146    " x !in range"        BinaryOp            Boolean
+  123..146    ""                    Return              Nothing
+  121..148    " {"                  Block               Nothing
+
+## Inference: inWhen
+  196..197    "x"                   Path                Any
+  219..220    "1"                   Literal             Int
+  221..223    " 2"                  Literal             Int
+  224..226    " 3"                  Literal             Int
+  211..227    " listOf(1, 2, 3)"    Call                List<Int>
+  <no range>  <?>                   Literal             String
+  230..238    " \"small\""          StringConcat        String
+  258..259    "4"                   Literal             Int
+  260..262    " 5"                  Literal             Int
+  263..265    " 6"                  Literal             Int
+  250..266    " listOf(4, 5, 6)"    Call                List<Int>
+  <no range>  <?>                   Literal             String
+  269..277    " \"other\""          StringConcat        String
+  <no range>  <?>                   Literal             String
+  293..302    " \"medium\""         StringConcat        String
+  189..308    " when (x) {"         Match               String
+  178..308    ""                    Return              Nothing
+  176..310    " {"                  Block               Nothing
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

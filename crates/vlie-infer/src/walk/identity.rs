@@ -1,0 +1,342 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! J32006 ValueBasedWhereIdentityExpected where a body gives a value-based
+//! class to what expects an object with identity through a type or an
+//! argument that inference decides: javac's `Check.checkRequiresIdentity`
+//! at an implicitly typed variable, a diamond creation, an argument of a
+//! call, a method's explicit type arguments and a method reference's
+//! target type (`Attr.visitVarDef`, `visitNewClass`, `visitApply`,
+//! `visitReference`).
+//!
+//! A type the source writes out is the CST check `RequiresIdentityTypeCheck`'s
+//! concern, because javac reads it as written. Runs as a post-pass over the
+//! typed body, reading the completed expression and binding types and the
+//! call, constructor and method reference resolutions, and the sites
+//! lowering records for them.
+
+use rowan::{TextRange, TextSize};
+use smol_str::SmolStr;
+use vlie_common::{Diagnostic, DiagnosticKind, Language};
+use vlie_def::CONSTRUCTOR_NAME;
+use vlie_hir::{Expr, ExprId, JavacSite};
+use vlie_salsa::TypeId;
+use vlie_types::{InferTy, Type, TypeArg, TypeKind};
+
+use crate::context::InferenceContext;
+use crate::identity::{
+    is_value_based_class, param_requires_identity, type_param_requires_identity,
+    value_based_where_identity_expected,
+};
+
+const KIND: DiagnosticKind = DiagnosticKind::ValueBasedWhereIdentityExpected;
+
+pub(crate) fn check_requires_identity(ctx: &mut InferenceContext<'_>) {
+    if ctx.fim().language != Language::Java || !ctx.check_enabled(KIND) {
+        return;
+    }
+    vlie_common::counters::record_check(KIND);
+    let mut out = Vec::new();
+    implicit_variables(ctx, &mut out);
+    for (id, expr) in ctx.bwsm.body.exprs.iter() {
+        match expr {
+            Expr::Call {
+                args, method_name, ..
+            } => {
+                let resolved = ctx
+                    .in_progress
+                    .call_resolutions
+                    .get(id)
+                    .copied()
+                    .flatten()
+                    .or_else(|| ctx.in_progress.constructor_resolutions.get(&id).copied());
+                if let Some((owner, index)) = resolved {
+                    let name = if matches!(method_name.as_str(), "this" | "super") {
+                        CONSTRUCTOR_NAME
+                    } else {
+                        method_name.as_str()
+                    };
+                    arguments(ctx, owner, index, args, &mut out);
+                    explicit_type_arguments(ctx, id, owner, index, name, &mut out);
+                }
+            }
+            Expr::New { args, diamond, .. } => {
+                if let Some(&(owner, index)) = ctx.in_progress.constructor_resolutions.get(&id) {
+                    arguments(ctx, owner, index, args, &mut out);
+                    explicit_type_arguments(ctx, id, owner, index, CONSTRUCTOR_NAME, &mut out);
+                }
+                if *diamond && let InferTy::Resolved(ty) = ctx.expr_ty(id) {
+                    diamond_creation(ctx, id, ty, 1, &mut out);
+                }
+            }
+            Expr::NewAnonymous {
+                args,
+                anonymous_type_id,
+                ..
+            } => {
+                let constructor = ctx.in_progress.constructor_resolutions.get(&id).copied();
+                if let Some((owner, index)) = constructor {
+                    arguments(ctx, owner, index, args, &mut out);
+                    explicit_type_arguments(ctx, id, owner, index, CONSTRUCTOR_NAME, &mut out);
+                }
+                let extended =
+                    crate::supertypes::anonymous_class_superclass(ctx.db, *anonymous_type_id);
+                if let Some(extended) = extended {
+                    // The creation names the class, and the anonymous class
+                    // extends it, so javac reads a diamond's inferred type
+                    // twice (`visitNewClass`, `attribClass`).
+                    if crate::supertypes::is_diamond_anonymous(ctx.db, *anonymous_type_id) {
+                        diamond_creation(ctx, id, extended, 2, &mut out);
+                    }
+                    if let Some((owner, index)) = constructor {
+                        anonymous_super_call(ctx, id, extended, owner, index, &mut out);
+                    }
+                }
+            }
+            Expr::MethodRef { .. } => method_reference(ctx, id, &mut out),
+            _ => {}
+        }
+    }
+    ctx.in_progress.diagnostics.extend(out);
+}
+
+/// The diagnostic for the value-based class `found`, reported by javac at
+/// `at` within `range`.
+fn diagnostic(
+    ctx: &InferenceContext<'_>,
+    range: TextRange,
+    at: TextSize,
+    found: Type<'_>,
+) -> Diagnostic {
+    let name = ctx.type_printer().display_type(found);
+    Diagnostic::with_args(KIND, range, [SmolStr::new(name)]).with_reported_at(at)
+}
+
+/// The diagnostic for `found` at the javac site `site`.
+fn site_diagnostic(ctx: &InferenceContext<'_>, site: JavacSite, found: Type<'_>) -> Diagnostic {
+    diagnostic(ctx, site.range, site.at, found)
+}
+
+/// Each local variable, `for` variable, resource and lambda parameter the
+/// body declares without a type, `var x` or a lambda's `x`, whose inferred
+/// type gives a value-based class to a type parameter that requires
+/// identity. javac reports it at the declaration's first token, with the
+/// declaration's own `@SuppressWarnings` left out of the lint that decides
+/// (`Attr.visitVarDef` checks with the enclosing environment's).
+fn implicit_variables(ctx: &InferenceContext<'_>, out: &mut Vec<Diagnostic>) {
+    let source_map = &ctx.bwsm.source_map;
+    for (binding, _) in ctx.bwsm.body.bindings.iter() {
+        let Some(variable) = ctx.java_sites().implicit_variables.get(&binding) else {
+            continue;
+        };
+        let Some(InferTy::Resolved(ty)) = ctx.binding_types.get(&binding).cloned() else {
+            continue;
+        };
+        let Some(found) = value_based_where_identity_expected(ctx.db, ctx.view, ty) else {
+            continue;
+        };
+        let first = variable.first_token;
+        let range = source_map
+            .binding_names
+            .get(binding)
+            .map_or(first, |name| TextRange::new(first.start(), name.end()));
+        out.push(
+            diagnostic(ctx, range, first.start(), found).with_suppression_at(variable.scope_start),
+        );
+    }
+}
+
+/// Each argument of the call of the method or constructor at `index` of
+/// `owner` whose type is a value-based class, passed to a parameter marked
+/// `@jdk.internal.RequiresIdentity`; an argument past the last parameter
+/// is passed to it, as to a variable-arity one (`Check.checkRequiresIdentity`).
+fn arguments<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    index: u32,
+    args: &[ExprId<'db>],
+    out: &mut Vec<Diagnostic>,
+) {
+    let Some(arity) = parameter_count(ctx, owner, index) else {
+        return;
+    };
+    if arity == 0 {
+        return;
+    }
+    for (position, &arg) in args.iter().enumerate() {
+        let param = position.min(arity - 1);
+        if !param_requires_identity(ctx.db, ctx.file, owner, index, param) {
+            continue;
+        }
+        let InferTy::Resolved(ty) = ctx.expr_ty(arg) else {
+            continue;
+        };
+        if !is_value_based_class(ctx.db, ctx.view, ty) {
+            continue;
+        }
+        // The body model drops parentheses, which javac's tree keeps and
+        // reports at.
+        let Some(&site) = ctx.java_sites().argument_sites.get(&arg) else {
+            continue;
+        };
+        out.push(site_diagnostic(ctx, site, ty));
+    }
+}
+
+/// How many parameters the method or constructor at `index` of `owner`
+/// declares.
+fn parameter_count(ctx: &InferenceContext<'_>, owner: TypeId<'_>, index: u32) -> Option<usize> {
+    let decl = ctx.type_decl(owner);
+    decl.member_param_count(ctx.db, index)
+        .or_else(|| match decl.member(ctx.db, index)?.kind {
+            vlie_def::MemberDeclKind::Method { params, .. }
+            | vlie_def::MemberDeclKind::Constructor { params, .. } => Some(params.len()),
+            _ => None,
+        })
+}
+
+/// Each explicit type argument of the call, creation or method reference
+/// `id` that is a value-based class given to a type parameter of the
+/// method or constructor `name` at `index` of `owner` marked
+/// `@jdk.internal.RequiresIdentity` (`Check.checkIfTypeParamsRequiresIdentity`).
+fn explicit_type_arguments<'db>(
+    ctx: &InferenceContext<'db>,
+    id: ExprId<'db>,
+    owner: TypeId<'db>,
+    index: u32,
+    name: &str,
+    out: &mut Vec<Diagnostic>,
+) {
+    let Some(arguments) = ctx.java_sites().explicit_type_arguments.get(&id) else {
+        return;
+    };
+    let type_params = vlie_def::method_type_param_owner(ctx.db, ctx.file, owner, index, name);
+    for argument in arguments.iter() {
+        if !type_param_requires_identity(ctx.db, ctx.view, type_params, argument.index) {
+            continue;
+        }
+        let ty = super::resolve::resolve_type_ref_in_body_scope(
+            ctx,
+            &argument.type_ref,
+            ctx.expr_position(id),
+        );
+        if !is_value_based_class(ctx.db, ctx.view, ty) {
+            continue;
+        }
+        out.push(site_diagnostic(ctx, argument.site, ty));
+    }
+}
+
+/// A diamond creation `id` whose inferred class type `ty` gives a
+/// value-based class to a type parameter that requires identity, reported
+/// `times` times at the diamond's `<`.
+fn diamond_creation<'db>(
+    ctx: &InferenceContext<'db>,
+    id: ExprId<'db>,
+    ty: Type<'db>,
+    times: usize,
+    out: &mut Vec<Diagnostic>,
+) {
+    let Some(found) = value_based_where_identity_expected(ctx.db, ctx.view, ty) else {
+        return;
+    };
+    let Some(class_type) = ctx
+        .java_sites()
+        .creations
+        .get(&id)
+        .and_then(|c| c.class_type)
+    else {
+        return;
+    };
+    for _ in 0..times {
+        out.push(site_diagnostic(ctx, class_type, found));
+    }
+}
+
+/// The call of the superclass constructor at `index` of `owner` that the
+/// constructor javac gives the anonymous class created by `id` makes,
+/// passing its own parameters, which take the types of that constructor's
+/// parameters as a member of the extended class type `extended`: one of
+/// them that is a value-based class, passed to a parameter marked
+/// `@jdk.internal.RequiresIdentity`, is reported at the class body, where
+/// javac places that constructor (`Attr.visitNewClass`).
+fn anonymous_super_call<'db>(
+    ctx: &InferenceContext<'db>,
+    id: ExprId<'db>,
+    extended: Type<'db>,
+    owner: TypeId<'db>,
+    index: u32,
+    out: &mut Vec<Diagnostic>,
+) {
+    let Some(declared) = super::candidate::Candidate::of(
+        ctx,
+        &vlie_resolve::ResolvedName::Member {
+            owner,
+            member_index: index,
+        },
+        super::candidate::Site::Declared,
+    ) else {
+        return;
+    };
+    let declared = declared.params;
+    let Some((body, at)) = ctx
+        .java_sites()
+        .creations
+        .get(&id)
+        .and_then(|c| c.class_body)
+    else {
+        return;
+    };
+    // The extended class's arguments, each a type and never a wildcard,
+    // which a creation's class type can't have (JLS 15.9).
+    let args: Option<Vec<Type<'db>>> = match extended.kind(ctx.db) {
+        TypeKind::Applied { base, args, .. } if *base == owner => args
+            .iter()
+            .map(|a| match a {
+                TypeArg::Invariant(t) => Some(*t),
+                _ => None,
+            })
+            .collect(),
+        _ => None,
+    };
+    let Some(args) = args else {
+        return;
+    };
+    for (param, declared) in declared.into_iter().enumerate() {
+        if !param_requires_identity(ctx.db, ctx.file, owner, index, param) {
+            continue;
+        }
+        let ty = crate::context::substitute_owner_type_params(ctx.db, owner, declared, &args, None);
+        if !is_value_based_class(ctx.db, ctx.view, ty) {
+            continue;
+        }
+        out.push(diagnostic(ctx, body, at, ty));
+    }
+}
+
+/// A method reference `id` whose target type gives a value-based class to a
+/// type parameter that requires identity, reported at its qualifier, and
+/// each explicit type argument that is a value-based class given to a type
+/// parameter of the method it refers to that requires identity
+/// (`Attr.visitReference`).
+fn method_reference<'db>(ctx: &InferenceContext<'db>, id: ExprId<'db>, out: &mut Vec<Diagnostic>) {
+    let Some(site) = ctx.java_sites().method_refs.get(&id) else {
+        return;
+    };
+    if let InferTy::Resolved(target) = ctx.expr_ty(id)
+        && let Some(found) = value_based_where_identity_expected(ctx.db, ctx.view, target)
+        && let Some(qualifier) = site.qualifier
+    {
+        out.push(site_diagnostic(ctx, qualifier, found));
+    }
+    if let Some(Some((owner, index))) = ctx.in_progress.method_ref_resolutions.get(id).copied()
+        && let Expr::MethodRef { method_name, .. } = &ctx.bwsm.body.exprs[id]
+    {
+        let name = if method_name.as_str() == "new" {
+            CONSTRUCTOR_NAME
+        } else {
+            method_name.as_str()
+        };
+        explicit_type_arguments(ctx, id, owner, index, name, out);
+    }
+}

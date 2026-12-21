@@ -1,0 +1,18 @@
+## Source
+//! tests: J29006 arguments-infer-alike
+//! xlint: -XDfind=method
+//! verdict: javac 25.0.5 accept h=7225e9ba4897ae33 compiler.warn.method.redundant.typeargs@10:37
+class Calls {
+    <Z> Z same(Z z) {
+        return z;
+    }
+
+    void run() {
+        Object s = this.<String>same("");
+//~^ J29006 arguments-infer-alike
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J29006    RedundantMethodTypeArguments         These type arguments are the ones inference infers from the call's arguments. Remove them.  10:37..10:38  "("

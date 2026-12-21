@@ -1,0 +1,56 @@
+## Source
+?. ?: !! === !==
+
+## Diagnostics
+  (count: 5)
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:1..1:3      "?."
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:4..1:6      "?:"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:7..1:9      "!!"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:10..1:13    "==="
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:14..1:17    "!=="
+
+## Lexer
+SAFE_DOT                     2  "?."
+WHITESPACE                   1  " "
+ELVIS                        2  "?:"
+WHITESPACE                   1  " "
+BANG_BANG                    2  "!!"
+WHITESPACE                   1  " "
+EQ_EQ_EQ                     3  "==="
+WHITESPACE                   1  " "
+BANG_EQ_EQ                   3  "!=="
+
+## CST
+KT_SOURCE_FILE
+  ERROR
+    SAFE_DOT "?."
+  ERROR
+    WHITESPACE " "
+    ELVIS "?:"
+  ERROR
+    WHITESPACE " "
+    BANG_BANG "!!"
+  ERROR
+    WHITESPACE " "
+    EQ_EQ_EQ "==="
+  ERROR
+    WHITESPACE " "
+    BANG_EQ_EQ "!=="
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

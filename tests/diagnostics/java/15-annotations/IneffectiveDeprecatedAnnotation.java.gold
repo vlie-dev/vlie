@@ -1,0 +1,20 @@
+## Source
+//! tests: J15017 deprecated-on-local-or-parameter
+//! xlint: deprecation
+//! verdict: javac 25.0.5 accept h=f826a89849464160 compiler.warn.deprecated.annotation.has.no.effect(-,kindname.variable)@5:30 compiler.warn.deprecated.annotation.has.no.effect(-,kindname.variable)@7:25 compiler.warn.deprecated.annotation.has.no.effect(-,kindname.variable)@9:30
+class Holder {
+    void run(@Deprecated int p) {
+        //~^ J15017 deprecated-on-local-or-parameter
+        @Deprecated int local = p;
+        //~^ J15017 deprecated-on-local-or-parameter
+        for (@Deprecated int i = 0; i < local; i++) {
+            //~^ J15017 deprecated-on-local-or-parameter
+        }
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J15017    IneffectiveDeprecatedAnnotation      '@Deprecated' has no effect on a parameter. Remove it.  5:30..5:31    "p"
+J15017    IneffectiveDeprecatedAnnotation      '@Deprecated' has no effect on a local variable. Remove it.  7:25..7:30    "local"
+J15017    IneffectiveDeprecatedAnnotation      '@Deprecated' has no effect on a local variable. Remove it.  9:30..9:31    "i"

@@ -1,0 +1,219 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The Kotlin language features Vlie's checks depend on, and the set of
+//! them a compilation turns on or off by name or by opt-in flag.
+
+use crate::KotlinVersion;
+
+/// What kind of change a [`KotlinFeature`] is, which decides whether
+/// kotlinc's `-progressive` mode turns it on early.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum KotlinFeatureKind {
+    /// A language bug fix, which `-progressive` enables before its
+    /// release.
+    BugFix,
+    /// A language feature, which only its own opt-in enables before its
+    /// release.
+    Language,
+}
+
+/// One Kotlin language feature a check depends on.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct KotlinFeature {
+    /// The feature's `LanguageFeature` name, as `-XXLanguage:+Name` spells
+    /// it.
+    pub name: &'static str,
+    /// The language version that turns it on by default, or `None` while no
+    /// released language version does.
+    pub since: Option<KotlinVersion>,
+    /// Whether it is a bug fix or a language feature.
+    pub kind: KotlinFeatureKind,
+    /// The `-X` flag kotlinc accepts as an opt-in to it, if it has one.
+    pub opt_in_flag: Option<&'static str>,
+}
+
+/// The Kotlin language features a descriptor's level (REQ-3418) or a
+/// version gate depends on. A feature nothing Vlie reports depends on has
+/// no entry.
+pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
+    KotlinFeature {
+        name: "ForbidParenthesizedLhsInAssignments",
+        since: None,
+        kind: KotlinFeatureKind::BugFix,
+        opt_in_flag: None,
+    },
+    KotlinFeature {
+        name: "WhenGuards",
+        since: Some(KotlinVersion::V2_2),
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: Some("-Xwhen-guards"),
+    },
+    KotlinFeature {
+        name: "NestedTypeAliases",
+        since: Some(KotlinVersion::V2_3),
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: Some("-Xnested-type-aliases"),
+    },
+    KotlinFeature {
+        name: "ContextParameters",
+        since: Some(KotlinVersion::V2_4),
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: Some("-Xcontext-parameters"),
+    },
+    KotlinFeature {
+        name: "ContextReceivers",
+        since: None,
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: Some("-Xcontext-receivers"),
+    },
+];
+
+const _: () = assert!(KOTLIN_FEATURES.len() <= u64::BITS as usize);
+
+/// The [`KOTLIN_FEATURES`] entry named `name`.
+pub fn kotlin_feature(name: &str) -> Option<&'static KotlinFeature> {
+    KOTLIN_FEATURES.iter().find(|f| f.name == name)
+}
+
+/// The Kotlin language features a compilation turns on or off: by name, as
+/// kotlinc's `-XXLanguage:+Feature` and `-XXLanguage:-Feature` do, or by an
+/// opt-in flag such as `-Xwhen-guards`, for the features of
+/// [`KOTLIN_FEATURES`].
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct KotlinFeatures {
+    /// The features turned on, one bit per [`KOTLIN_FEATURES`] entry.
+    on: u64,
+    /// The features turned off, one bit per [`KOTLIN_FEATURES`] entry.
+    off: u64,
+}
+
+impl KotlinFeatures {
+    /// The features kotlinc's arguments `args` turn on or off, the last
+    /// argument naming a feature winning, as kotlinc reads them. An argument
+    /// naming a feature no check depends on changes nothing.
+    pub fn from_compiler_args<S: AsRef<str>>(args: &[S]) -> Self {
+        // Progressive mode opts into versioned bug fixes early. A feature
+        // without a release version still requires an explicit switch.
+        // Named switches take precedence regardless of argument order.
+        let mut features = Self::default();
+        if args.iter().any(|arg| arg.as_ref() == "-progressive") {
+            for f in KOTLIN_FEATURES {
+                if f.kind == KotlinFeatureKind::BugFix && f.since.is_some() {
+                    features = features.with(f.name, true);
+                }
+            }
+        }
+        for arg in args {
+            let arg = arg.as_ref();
+            if let Some(setting) = arg.strip_prefix("-XXLanguage:") {
+                match (setting.strip_prefix('+'), setting.strip_prefix('-')) {
+                    (Some(name), _) => features = features.with(name, true),
+                    (_, Some(name)) => features = features.with(name, false),
+                    _ => {}
+                }
+            } else if let Some(f) = Self::opt_in(arg) {
+                features = features.with(f.name, true);
+            }
+        }
+        features
+    }
+
+    /// The feature the kotlinc opt-in flag `arg` enables, if it is one.
+    pub fn opt_in(arg: &str) -> Option<&'static KotlinFeature> {
+        KOTLIN_FEATURES.iter().find(|f| f.opt_in_flag == Some(arg))
+    }
+
+    /// These features with `feature` turned on or off; unchanged when no
+    /// check depends on `feature`.
+    pub fn with(self, feature: &str, on: bool) -> Self {
+        let Some(index) = KOTLIN_FEATURES.iter().position(|f| f.name == feature) else {
+            return self;
+        };
+        let bit = 1u64 << index;
+        if on {
+            Self {
+                on: self.on | bit,
+                off: self.off & !bit,
+            }
+        } else {
+            Self {
+                on: self.on & !bit,
+                off: self.off | bit,
+            }
+        }
+    }
+
+    /// Whether `feature` is turned on by name or by its opt-in flag.
+    pub fn explicitly_enabled(self, feature: &str) -> bool {
+        KOTLIN_FEATURES
+            .iter()
+            .position(|f| f.name == feature)
+            .is_some_and(|index| self.on & (1u64 << index) != 0)
+    }
+
+    /// Whether `feature` is enabled for code at the language version
+    /// `language`: turned on by name or opt-in, or on by default from a
+    /// version at most `language` and not turned off by name.
+    pub fn enabled(self, feature: &str, language: KotlinVersion) -> bool {
+        let Some(index) = KOTLIN_FEATURES.iter().position(|f| f.name == feature) else {
+            return false;
+        };
+        let bit = 1u64 << index;
+        if self.on & bit != 0 {
+            return true;
+        }
+        self.off & bit == 0
+            && KOTLIN_FEATURES[index]
+                .since
+                .is_some_and(|since| language >= since)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compiler_arguments_turn_kotlin_features_on_and_off() {
+        let feature = "ForbidParenthesizedLhsInAssignments";
+        let on = KotlinFeatures::from_compiler_args(&[
+            "-XXLanguage:+ForbidParenthesizedLhsInAssignments",
+        ]);
+        assert!(on.enabled(feature, KotlinVersion::LATEST));
+        let off_again = KotlinFeatures::from_compiler_args(&[
+            "-XXLanguage:+ForbidParenthesizedLhsInAssignments",
+            "-XXLanguage:-ForbidParenthesizedLhsInAssignments",
+        ]);
+        assert!(!off_again.enabled(feature, KotlinVersion::LATEST));
+        let progressive = KotlinFeatures::from_compiler_args(&["-progressive"]);
+        assert!(!progressive.enabled(feature, KotlinVersion::LATEST));
+        let explicit = KotlinFeatures::from_compiler_args(&[
+            "-XXLanguage:+ForbidParenthesizedLhsInAssignments",
+            "-progressive",
+        ]);
+        assert!(explicit.enabled(feature, KotlinVersion::LATEST));
+        let unrelated =
+            KotlinFeatures::from_compiler_args(&["-XXLanguage:+NoSuchFeature", "-progressive"]);
+        assert_eq!(unrelated, KotlinFeatures::default());
+    }
+
+    /// An opt-in flag enables its feature below the release that makes it
+    /// stable; `-progressive` enables no language feature.
+    #[test]
+    fn opt_in_flags_enable_language_features_early() {
+        let at_2_1 = KotlinVersion::new(2, 1);
+        let guards = KotlinFeatures::from_compiler_args(&["-Xwhen-guards"]);
+        assert!(guards.enabled("WhenGuards", at_2_1));
+        assert!(guards.explicitly_enabled("WhenGuards"));
+        assert!(!KotlinFeatures::default().enabled("WhenGuards", at_2_1));
+        assert!(KotlinFeatures::default().enabled("WhenGuards", KotlinVersion::V2_2));
+        let progressive = KotlinFeatures::from_compiler_args(&["-progressive"]);
+        assert!(!progressive.enabled("WhenGuards", at_2_1));
+        let named = KotlinFeatures::from_compiler_args(&["-XXLanguage:+ContextParameters"]);
+        assert!(named.enabled("ContextParameters", at_2_1));
+        let receivers = KotlinFeatures::from_compiler_args(&["-Xcontext-receivers"]);
+        assert!(receivers.explicitly_enabled("ContextReceivers"));
+        assert!(!receivers.enabled("ContextParameters", at_2_1));
+    }
+}

@@ -1,0 +1,19 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8273862538cd09ab compiler.err.already.defined(-,kindname.method)@7:9 compiler.err.name.clash.same.erasure@11:10
+import java.util.List;
+
+class Methods {
+    void run(int n) {}
+
+    int run(int m) { return m; }
+//      ^ J05007 same-parameter-types-other-names-and-return
+    void each(List<String> names) {}
+
+    void each(List<Integer> numbers) {}
+//       ^ J13009
+}
+
+## Diagnostics
+  (count: 2)
+J05007    MethodAlreadyDefined                 This class already declares 'run' with the same parameter types. Remove one, or change its parameters.  7:9..7:12     "run"
+J13009    NameClashSameErasure                 Name clash: both 'each' methods have the same erasure. Rename one, or change the parameter types.  11:10..11:14  "each"

@@ -1,0 +1,44 @@
+## Source
+"hello $name"
+
+## Diagnostics
+  (count: 4)
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:1..1:2      """
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:2..1:8      "hello "
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:8..1:13     "$name"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:13..1:14    """
+
+## Lexer
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         6  "hello "
+STRING_REF                   5  "$name"
+STRING_TEMPLATE_END          1  """
+
+## CST
+KT_SOURCE_FILE
+  ERROR
+    STRING_TEMPLATE_START "\""
+  ERROR
+    STRING_TEMPLATE_PART "hello "
+  ERROR
+    STRING_REF "$name"
+  ERROR
+    STRING_TEMPLATE_END "\""
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

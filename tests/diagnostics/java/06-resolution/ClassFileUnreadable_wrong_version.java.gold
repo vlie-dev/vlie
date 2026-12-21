@@ -1,0 +1,25 @@
+## Source
+//! tests: J06009 class-file-two-major-versions-newer
+//! verdict: javac 25.0.5 reject h=29b691fbf62c3147 compiler.err.cant.access(compiler.misc.bad.class.file.header,-)@17:16
+// A class built for Java 27, major version 71, which javac 25 rejects as a
+// bad class file at each use, keeping the class.
+// ===== file: classfiles/Lib.class =====
+cafebabe00000047000f0a000200030700040c000500060100106a6176612f6c
+616e672f4f626a6563740100063c696e69743e0100032829560700080100034c
+6962010004436f646501000f4c696e654e756d6265725461626c650100016601
+000328294901000a536f7572636546696c650100084c69622e6a617661002100
+070002000000000002000100050006000100090000001d00010001000000052a
+b70001b100000001000a000000060001000000010009000b000c000100090000
+001a000100000000000204ac00000001000a000000060001000000010001000d
+00000002000e
+// ===== file: Use.java =====
+class Use {
+    int read() {
+        return Lib.f();
+//             ^^^ J06009 class-file-two-major-versions-newer
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J06009    ClassFileUnreadable                  Class 'Lib' can't be used, because javac can't read its class file: class file has wrong version 71.0, should be 69.0. Rebuild or replace the archive that holds it.  17:16..17:19  "Lib"

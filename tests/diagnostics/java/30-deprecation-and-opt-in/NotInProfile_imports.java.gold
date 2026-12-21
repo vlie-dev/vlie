@@ -1,0 +1,27 @@
+## Source
+//! tests: J30005 class-of-a-static-or-on-demand-import
+//! release: 8
+//! compilation: J33005 J33006 J33007
+//! options: -profile compact1
+//! verdict: javac 25.0.5 reject h=f05b8cc0466f46cc compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.err.not.in.profile@6:23 compiler.err.not.in.profile@9:16
+import static java.awt.Frame.NORMAL;
+//~^ J30005 class-of-a-static-or-on-demand-import
+import java.awt.*;
+import java.awt.Frame.*;
+//~^ J30005 class-of-a-static-or-on-demand-import
+import java.util.List;
+
+class NotInProfile_imports {
+    int x = NORMAL;
+    List<String> names;
+}
+
+## Diagnostics
+  (count: 2)
+J30005    NotInProfile                         'java.awt.Frame' is not in profile 'compact1', which this compilation is limited to. Use a class of that profile, or compile for a larger one.  6:23..6:29    ".Frame"
+J30005    NotInProfile                         'java.awt.Frame' is not in profile 'compact1', which this compilation is limited to. Use a class of that profile, or compile for a larger one.  9:16..9:22    ".Frame"
+
+## Compilation diagnostics
+J33005 Source level 8 is obsolete, and a future javac will refuse it. Compile at a newer level.
+J33006 Target level 8 is obsolete, and a future javac will refuse it. Compile for a newer release.
+J33007 This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.

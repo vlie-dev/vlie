@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8b09a93f4687353d compiler.err.expected@2:30
+class Foo { void bar() throws { } }
+                           // ^ J01007 empty-throws-clause
+
+## Diagnostics
+  (count: 1)
+J01007    JExpectedType                        A type name is required here (e.g. a class or interface name). Provide a valid type.  2:31..2:32    "{"
+          reported  2:30

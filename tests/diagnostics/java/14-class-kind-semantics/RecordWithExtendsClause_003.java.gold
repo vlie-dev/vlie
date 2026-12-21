@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=38dd7f3546690548 compiler.err.expected@2:35
+record Triple(int a, int b, int c) extends Comparable {}
+                                // ^^^^^^^^^^^^^^^^^^ J14002 extends-interface
+
+## Diagnostics
+  (count: 1)
+J14002    JRecordWithExtendsClause             'extends' not allowed here                          2:36..2:54    "extends Comparable"
+          reported  2:35

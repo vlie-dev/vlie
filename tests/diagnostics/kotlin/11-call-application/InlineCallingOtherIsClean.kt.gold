@@ -1,0 +1,10 @@
+## Source
+//! expect: none
+fun helper() {}
+
+inline fun f() {
+    helper()
+}
+
+## Diagnostics
+  (count: 0)

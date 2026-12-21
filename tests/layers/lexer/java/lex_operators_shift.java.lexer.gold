@@ -1,0 +1,10 @@
+## Source
+<< >> >>>
+
+## Lexer
+LT_LT                        2  "<<"
+WHITESPACE                   1  " "
+GT_GT                        2  ">>"
+WHITESPACE                   1  " "
+GT_GT_GT                     3  ">>>"
+NEWLINE                      1  "\n"

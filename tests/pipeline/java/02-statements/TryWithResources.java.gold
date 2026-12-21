@@ -1,0 +1,291 @@
+## Source
+import java.io.*;
+class TryWithResources {
+    int readFile(String path) throws Exception {
+        try (BufferedReader r = new BufferedReader(new FileReader(path))) {
+            return r.read();
+        }
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IMPORT_KW                    6  "import"
+WHITESPACE                   1  " "
+IDENT                        4  "java"
+DOT                          1  "."
+IDENT                        2  "io"
+DOT                          1  "."
+STAR                         1  "*"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       16  "TryWithResources"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+INT_KW                       3  "int"
+WHITESPACE                   1  " "
+IDENT                        8  "readFile"
+L_PAREN                      1  "("
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+IDENT                        4  "path"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+THROWS_KW                    6  "throws"
+WHITESPACE                   1  " "
+IDENT                        9  "Exception"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+TRY_KW                       3  "try"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                       14  "BufferedReader"
+WHITESPACE                   1  " "
+IDENT                        1  "r"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+NEW_KW                       3  "new"
+WHITESPACE                   1  " "
+IDENT                       14  "BufferedReader"
+L_PAREN                      1  "("
+NEW_KW                       3  "new"
+WHITESPACE                   1  " "
+IDENT                       10  "FileReader"
+L_PAREN                      1  "("
+IDENT                        4  "path"
+R_PAREN                      1  ")"
+R_PAREN                      1  ")"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+RETURN_KW                    6  "return"
+WHITESPACE                   1  " "
+IDENT                        1  "r"
+DOT                          1  "."
+IDENT                        4  "read"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "io"
+    DOT "."
+    STAR "*"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "TryWithResources"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "readFile"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "String"
+            NAME
+              WHITESPACE " "
+              IDENT "path"
+          R_PAREN ")"
+        WHITESPACE " "
+        THROWS_KW "throws"
+        THROWS_LIST
+          CLASS_TYPE
+            NAME_REF
+              WHITESPACE " "
+              IDENT "Exception"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          TRY_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            TRY_KW "try"
+            RESOURCE_LIST
+              WHITESPACE " "
+              L_PAREN "("
+              LOCAL_VAR_DECL
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "BufferedReader"
+                DECLARATOR
+                  NAME
+                    WHITESPACE " "
+                    IDENT "r"
+                  WHITESPACE " "
+                  EQ "="
+                  NEW_EXPR
+                    WHITESPACE " "
+                    NEW_KW "new"
+                    CLASS_TYPE
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "BufferedReader"
+                    ARG_LIST
+                      L_PAREN "("
+                      NEW_EXPR
+                        NEW_KW "new"
+                        CLASS_TYPE
+                          NAME_REF
+                            WHITESPACE " "
+                            IDENT "FileReader"
+                        ARG_LIST
+                          L_PAREN "("
+                          NAME_EXPR
+                            NAME_REF
+                              IDENT "path"
+                          R_PAREN ")"
+                      R_PAREN ")"
+              R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              RETURN_STMT
+                NEWLINE "\n"
+                WHITESPACE "            "
+                RETURN_KW "return"
+                CALL_EXPR
+                  FIELD_ACCESS_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "r"
+                    DOT "."
+                    NAME_REF
+                      IDENT "read"
+                  ARG_LIST
+                    L_PAREN "("
+                    R_PAREN ")"
+                SEMICOLON ";"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (TryWithResources.readFile)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "path" @Some(CstPtr { range: 60..71, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "r" @Some(CstPtr { range: 119..164, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 60..71, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 119..164, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Named { qualifier: [], name: Name("BufferedReader"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(2)), mut: false) @Some(CstPtr { range: 119..164, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 167..196, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(6)) @None
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(12)) @None
+    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(14)) @None
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(16)) @Some(CstPtr { range: 91..206, kind: TRY_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["path"] }) @Some(CstPtr { range: 158..162, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::New(Named { qualifier: [], name: Name("FileReader"), type_args: [], qualifier_args: [], nullable: Unknown }, [Idx::<Expr<'_>>(0)], []) @Some(CstPtr { range: 143..163, kind: NEW_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::New(Named { qualifier: [], name: Name("BufferedReader"), type_args: [], qualifier_args: [], nullable: Unknown }, [Idx::<Expr<'_>>(1)], []) @Some(CstPtr { range: 123..164, kind: NEW_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["r"] }) @Some(CstPtr { range: 186..188, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Call(recv: Idx::<Expr<'_>>(3), method: "read", args: [], type_args: []) @Some(CstPtr { range: 186..195, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Return(value: Idx::<Expr<'_>>(4), target: None) @Some(CstPtr { range: 167..196, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 165..206, kind: BLOCK })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(2)], tail: None, ) @None
+    Idx::<Expr<'_>>(8) = Expr::LocalRef(Idx::<Binding<'_>>(1)) @None
+    Idx::<Expr<'_>>(9) = Expr::Literal(Literal { kind: Null }) @None
+    Idx::<Expr<'_>>(10) = Expr::BinaryOp(Idx::<Expr<'_>>(8), Ne, Idx::<Expr<'_>>(9)) @None
+    Idx::<Expr<'_>>(11) = Expr::LocalRef(Idx::<Binding<'_>>(1)) @None
+    Idx::<Expr<'_>>(12) = Expr::Call(recv: Idx::<Expr<'_>>(11), method: "close", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(13) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3)], tail: None, ) @None
+    Idx::<Expr<'_>>(14) = Expr::If(Idx::<Expr<'_>>(10), Idx::<Expr<'_>>(13), None) @None
+    Idx::<Expr<'_>>(15) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4)], tail: None, ) @None
+    Idx::<Expr<'_>>(16) = Expr::Try(Idx::<Expr<'_>>(7), [], Some(Idx::<Expr<'_>>(15))) @Some(CstPtr { range: 91..206, kind: TRY_STMT })
+    Idx::<Expr<'_>>(17) = Expr::Block(stmts: [Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 89..212, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(17))
+}
+
+## Scopes (TryWithResources.readFile)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = TryResource (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+}
+
+## Inference: TryWithResources.readFile
+  158..162    "path"                Path                String!
+  143..163    "new FileReader(path)"  New                 FileReader
+  123..164    " new BufferedReader(new FileReader(path))"  New                 BufferedReader
+  186..188    " r"                  Path                BufferedReader!
+  186..195    " r.read()"           Call                Int
+  167..196    ""                    Return              Nothing
+  165..206    " {"                  Block               Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   LocalRef            BufferedReader!
+  <no range>  <?>                   Literal             Nothing!
+  <no range>  <?>                   BinaryOp            Boolean
+  <no range>  <?>                   LocalRef            BufferedReader
+  <no range>  <?>                   Call                Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  91..206     ""                    Try                 Unit
+  89..212     " {"                  Block               Unit
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.io)
+  Package(java.lang)

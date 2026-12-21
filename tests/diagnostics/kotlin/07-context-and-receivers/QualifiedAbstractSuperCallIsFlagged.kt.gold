@@ -1,0 +1,19 @@
+## Source
+interface A {
+    fun f()
+}
+
+interface B {
+    fun f() {}
+}
+
+class C : A, B {
+    override fun f() {
+        super<A>.f()
+     // ^^^^^^^^^^^^ K07005
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K07005    KAbstractMemberAccessedDirectly      Abstract function 'f' cannot be called directly through 'super' — there is no implementation to call. Call a concrete implementation instead.  11:9..11:21   "super<A>.f()"

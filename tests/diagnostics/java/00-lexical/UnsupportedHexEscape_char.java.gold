@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=97d4fc7dcc5f2f87 compiler.err.illegal.esc.char@2:22
+class A { char c = '\x2'; }
+                // ^^^^^ J00024 x-in-char-literal
+
+## Diagnostics
+  (count: 1)
+J00024    JUnsupportedHexEscape                Java has no \x escape. Use \uXXXX for Unicode code points, e.g. \u0041 for 'A'.  2:20..2:25    "'\x2'"

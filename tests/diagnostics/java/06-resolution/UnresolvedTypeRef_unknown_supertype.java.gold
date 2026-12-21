@@ -1,0 +1,21 @@
+## Source
+//! tests: J06007 unknown-supertype
+//! verdict: javac 25.0.5 reject h=36355a52ade1b55b compiler.err.cant.resolve(-,kindname.class)@3:22 compiler.err.cant.resolve(-,kindname.class)@7:25 compiler.err.cant.resolve(-,kindname.class)@11:23
+class Widget extends MissingBase implements java.io.Serializable {
+                  // ^^^^^^^^^^^ J06007 unknown-supertype
+}
+
+interface Shape extends MissingShape {
+                     // ^^^^^^^^^^^^ J06007 unknown-supertype
+}
+
+enum Color implements MissingColor {
+                   // ^^^^^^^^^^^^ J06007 unknown-supertype
+    RED
+}
+
+## Diagnostics
+  (count: 3)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'MissingBase'. Import it, add the dependency, or correct the name.  3:22..3:33    "MissingBase"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'MissingShape'. Import it, add the dependency, or correct the name.  7:25..7:37    "MissingShape"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'MissingColor'. Import it, add the dependency, or correct the name.  11:23..11:35  "MissingColor"

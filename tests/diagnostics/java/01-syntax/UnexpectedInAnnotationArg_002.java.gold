@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=87ebc54d1519daaa compiler.err.cant.resolve(-,kindname.class)@2:2 compiler.err.illegal.start.of.expr@2:6 compiler.err.illegal.start.of.expr@2:8
+@Foo(>>) class Bar { }
+  // ^^ J01035 operator-as-element-value
+//~^^ J06007 unresolved-annotation-type
+
+## Diagnostics
+  (count: 2)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Foo'. Import it, add the dependency, or correct the name.  2:2..2:5      "Foo"
+J01035    JUnexpectedInAnnotationArg           This token cannot appear in an annotation argument. Provide a valid constant expression or annotation.  2:6..2:8      ">>"

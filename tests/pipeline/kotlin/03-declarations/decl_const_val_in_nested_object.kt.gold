@@ -1,0 +1,108 @@
+## Source
+object Outer {
+    object Inner {
+        const val x: Int = 1
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_OBJECT_KW                 6  "object"
+WHITESPACE                   1  " "
+IDENT                        5  "Outer"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_OBJECT_KW                 6  "object"
+WHITESPACE                   1  " "
+IDENT                        5  "Inner"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        5  "const"
+WHITESPACE                   1  " "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "x"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_OBJECT_DECL
+    KT_OBJECT_KW "object"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Outer"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_OBJECT_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_OBJECT_KW "object"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "Inner"
+        KT_CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_PROPERTY_DECL
+            KT_MODIFIER_LIST
+              NEWLINE "\n"
+              WHITESPACE "        "
+              IDENT "const"
+            WHITESPACE " "
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "x"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Int"
+            WHITESPACE " "
+            EQ "="
+            KT_LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "1"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

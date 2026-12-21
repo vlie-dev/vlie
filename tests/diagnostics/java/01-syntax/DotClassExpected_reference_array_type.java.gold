@@ -1,0 +1,21 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5a3166ddc1673a0e compiler.err.unexpected.type@3:24 compiler.err.dot.class.expected@3:27 compiler.err.unexpected.type@6:34 compiler.err.dot.class.expected@6:39
+class Values {
+    Object one = String[] + 3;
+//               ^ J01089 reference-array-type-as-a-value
+//               ^ J08006 reference-array-type-as-a-value
+    Object two = java.lang.String[][] + 3;
+//               ^ J01089 reference-array-type-as-a-value
+//               ^ J08006 reference-array-type-as-a-value
+}
+
+## Diagnostics
+  (count: 4)
+J01089    JDotClassExpected                    A type here needs '.class' to form a class literal. Add '.class', or use a value.  3:18..3:26    "String[]"
+          reported  3:27
+J08006    UnexpectedType                       Unexpected type: 'String[]' is a type, but a value is required here. Reference a static member, or use '.class'.  3:18..3:26    "String[]"
+          reported  3:24
+J01089    JDotClassExpected                    A type here needs '.class' to form a class literal. Add '.class', or use a value.  6:18..6:38    "java.lang.String[][]"
+          reported  6:39
+J08006    UnexpectedType                       Unexpected type: 'java.lang.String[][]' is a type, but a value is required here. Reference a static member, or use '.class'.  6:18..6:38    "java.lang.String[][]"
+          reported  6:34

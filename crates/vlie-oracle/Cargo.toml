@@ -1,0 +1,36 @@
+[package]
+name = "vlie-oracle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Compares vlie check with javac and kotlinc on the same files"
+
+[[bin]]
+name = "vlie-oracle"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-common = { path = "../vlie-common" }
+vlie-project = { path = "../vlie-project" }
+vlie-salsa = { path = "../vlie-salsa" }
+vlie-stubs = { path = "../vlie-stubs" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+flate2 = "1"
+rayon = "1"
+rustc-hash = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = "0.10"
+tar = "0.4"
+toml = "1"
+ureq = "3"
+walkdir = "2"
+
+[dev-dependencies]
+tempfile = "3"

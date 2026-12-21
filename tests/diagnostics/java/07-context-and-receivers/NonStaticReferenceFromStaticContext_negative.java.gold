@@ -1,0 +1,8 @@
+## Source
+//! tests: J07001 explicit-instance-receiver
+//! expect: none
+//! verdict: javac 25.0.5 accept h=41596fed51673c5f
+class A { int n; void m() {} static int f() { return new A().n; } static void g() { new A().m(); } }
+
+## Diagnostics
+  (count: 0)

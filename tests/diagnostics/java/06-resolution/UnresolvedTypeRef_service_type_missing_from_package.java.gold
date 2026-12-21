@@ -1,0 +1,16 @@
+## Source
+//! verdict: javac 25.0.5 reject h=fe1b3bf5f4478f8c compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@4:19 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@6:47
+// ===== file: m/module-info.java =====
+module m {
+    uses java.util.Nope;
+//~^ J06007 service-type-missing-from-existing-package
+    provides java.lang.Runnable with java.lang.Nope;
+//~^ J06007 service-type-missing-from-existing-package
+}
+
+## Diagnostics
+  (count: 2)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Nope'. Import it, add the dependency, or correct the name.  4:20..4:24    "Nope"
+          reported  4:19
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Nope'. Import it, add the dependency, or correct the name.  6:48..6:52    "Nope"
+          reported  6:47

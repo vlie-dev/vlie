@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=33bbaf4e79f691ce compiler.err.initializer.must.be.able.to.complete.normally@2:11
+class C { { while (true) {} } }
+       // ^^^^^^^^^^^^^^^^^^^ J20002 infinite-loop
+
+## Diagnostics
+  (count: 1)
+J20002    InitializerCannotCompleteNormally    This initializer block cannot complete normally. Remove the always-throwing or infinite-loop path so control can reach its end.  2:11..2:30    "{ while (true) {} }"

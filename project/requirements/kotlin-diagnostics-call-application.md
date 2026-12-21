@@ -1,0 +1,104 @@
+---
+artifact: requirements
+topic: kotlin-diagnostics-call-application
+revised: 2026-12-19
+---
+
+# Kotlin Diagnostics Call Application requirements
+
+## REQ-6101
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a call inside a Kotlin inline function resolves to that same enclosing function, the type inference MUST report K11001 RecursionInInline at the call.
+
+## REQ-6102
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When no candidate of a scope-resolved Kotlin call, none having vararg or defaulted parameters, has a fixed parameter count equal to the argument count, the type inference MUST report K11002 InvalidArgumentCount.
+
+## REQ-6103
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When at least one candidate of a scope-resolved Kotlin call matches its arity and none passes loose applicability on the argument types, the type inference MUST report K11003 InapplicableCandidate.
+
+## REQ-6104
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/11-call-application/UnknownNamedArgumentIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/UnknownNamedArgumentOnMemberIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/UnknownNamedArgumentSecondArgIsFlagged.kt]
+
+When a named argument's label matches no declared parameter of the single Kotlin candidate of a call, the type inference MUST report K11004 UnknownNamedArgument.
+
+## REQ-6105
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/11-call-application/ArgumentPassedTwiceByNameIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/ArgumentPassedTwiceOnMemberIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/ArgumentPassedTwicePositionalThenNamedIsFlagged.kt]
+
+When a named argument in a Kotlin call targets a parameter already bound by a positional or another named argument, the type inference MUST report K11005 ArgumentPassedTwice.
+
+## REQ-6106
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/11-call-application/NamedArgumentsNotAllowedOnJavaMethodIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/NamedArgumentsNotAllowedOnJavaMethodSecondArgIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/NamedArgumentsNotAllowedOnJavaMethodViaInterfaceIsFlagged.kt]
+
+When a Kotlin call passes a named argument to a candidate declared in a Java source file, the type inference MUST report K11006 NamedArgumentsNotAllowed.
+
+## REQ-6107
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalOnMemberIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalThreeArgsIsFlagged.kt]
+
+When a positional argument follows a named argument in a Kotlin call, the type inference MUST report K11007 MixingNamedAndPositionalArguments at the positional argument.
+
+## REQ-6108
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/11-call-application/NonVarargSpreadFixedParamIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/NonVarargSpreadIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/NonVarargSpreadOnMemberIsFlagged.kt]
+
+When a spread argument in a Kotlin call to a single resolvable candidate falls outside that candidate's vararg parameter, the type inference MUST report K11008 NonVarargSpread.
+
+## REQ-6109
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/11-call-application/SpreadOfNullableArrayFixedThenVarargIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/SpreadOfNullableArrayIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/SpreadOfNullableArrayOnMemberIsFlagged.kt]
+
+When a spread argument targeting a Kotlin candidate's vararg parameter has a nullable array type, the type inference MUST report K11009 SpreadOfNullableArray.
+
+## REQ-6110
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/11-call-application/TailRecursionInTryIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/TailRecursionInTryMemberFunctionIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/TailRecursionInTryNoReturnIsFlagged.kt]
+
+When a tailrec Kotlin function calls itself inside a try block, the flow analysis MUST report K11010 TailRecursionInTry.

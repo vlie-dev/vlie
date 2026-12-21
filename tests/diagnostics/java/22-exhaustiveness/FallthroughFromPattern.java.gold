@@ -1,0 +1,22 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e85b83eb743950a5 compiler.err.flows.through.from.pattern@5:18 compiler.err.flows.through.from.pattern@12:29
+class T {
+    void a(Object o) {
+        switch (o) {
+            case String str:
+//               ^^^^^^^^^^ J22010 empty-binding-group-falls-into-next
+            default: break;
+        }
+    }
+    void b(Integer i) {
+        switch (i) {
+            case Integer x, null -> {}
+//                          ^^^^ J22010 binding-pattern-with-other-labels
+        }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J22010    FallthroughFromPattern               This pattern declares variables, but control falls from it into the next label, where they have no value. Give the case its own statements, or remove the variables.  5:18..5:28    "String str"
+J22010    FallthroughFromPattern               This pattern declares variables, but control falls from it into the next label, where they have no value. Give the case its own statements, or remove the variables.  12:29..12:33  "null"

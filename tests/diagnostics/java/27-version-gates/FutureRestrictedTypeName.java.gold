@@ -1,0 +1,21 @@
+## Source
+//! tests: J27016 type-named-by-a-future-restricted-identifier
+//! release: 15
+//! verdict: javac 25.0.5 accept h=0fcda59475366f35 compiler.warn.restricted.type.not.allowed.preview@5:11 compiler.warn.restricted.type.not.allowed.preview@7:11 compiler.warn.restricted.type.not.allowed.preview@9:11 compiler.warn.restricted.type.not.allowed.preview@11:5
+class Names {
+    class record {}
+    //~^ J27016 type-named-by-a-future-restricted-identifier
+    class sealed {}
+    //~^ J27016 type-named-by-a-future-restricted-identifier
+    class permits {}
+    //~^ J27016 type-named-by-a-future-restricted-identifier
+    permits field;
+    //~^ J27016 type-named-by-a-future-restricted-identifier
+}
+
+## Diagnostics
+  (count: 4)
+J27016    FutureRestrictedTypeName             'record' names a type here, which a later release forbids as a restricted identifier. Choose another name.  5:11..5:17    "record"
+J27016    FutureRestrictedTypeName             'sealed' names a type here, which a later release forbids as a restricted identifier. Choose another name.  7:11..7:17    "sealed"
+J27016    FutureRestrictedTypeName             'permits' names a type here, which a later release forbids as a restricted identifier. Choose another name.  9:11..9:18    "permits"
+J27016    FutureRestrictedTypeName             'permits' names a type here, which a later release forbids as a restricted identifier. Choose another name.  11:5..11:12   "permits"

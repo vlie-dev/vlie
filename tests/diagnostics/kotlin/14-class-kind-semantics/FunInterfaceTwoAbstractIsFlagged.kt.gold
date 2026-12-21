@@ -1,0 +1,10 @@
+## Source
+fun interface F {
+           // ^ K14007
+    fun a()
+    fun b()
+}
+
+## Diagnostics
+  (count: 1)
+K14007    KFunInterfaceInvalidMembers          A 'fun interface' must have exactly one abstract method. Adjust the members, or drop 'fun'.  1:15..1:16    "F"

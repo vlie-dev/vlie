@@ -1,0 +1,12 @@
+## Source
+interface Labeled
+
+enum class Status : Labeled { OPEN, CLOSED }
+enum class Priority : Labeled { LOW, HIGH }
+
+fun compare(a: Status, b: Priority): Boolean = a == b
+                                            // ^^^^^^ K14030
+
+## Diagnostics
+  (count: 1)
+K14030    KIncompatibleEnumComparison          Comparing incompatible enum types 'Status' and 'Priority' is always 'false'. Compare values of the same enum type.  6:48..6:54    "a == b"

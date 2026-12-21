@@ -1,0 +1,1072 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Gold test infrastructure for Vlie.
+//!
+//! [`GoldWriter`] loads a fixture into a test database and renders its gold.
+//! A diagnostics gold holds only the source and the diagnostics (REQ-9406):
+//!
+//! ```text
+//! ## Source
+//! [full fixture source]
+//!
+//! ## Diagnostics
+//!   (count: N)
+//! [one row per diagnostic, its range as line:column..line:column]
+//! ```
+//!
+//! A layer dump renders through [`layer::run_layer_tree`], the one entry point
+//! every layer crate runs its tree under `tests/layers/<layer>/<lang>/`
+//! through (REQ-9421). The stage builders below still assemble the
+//! full-pipeline gold of the `tests/pipeline/` tree and the project golds:
+//!
+//! ```text
+//! ## Lexer            ← from .lex_parse()
+//! ## CST              ← from .lex_parse()
+//! ## HIR (fn)         ← from .hir()
+//! ## Scopes (fn)      ← from .hir()
+//! ## Inference: fn    ← from .infer()
+//! ## FileImportMap    ← from .import_map()
+//! ## Resolution       ← from .resolution()
+//! ## VisibleNames (Value) ← from .visible_names()
+//! ## VisibleNames (Type)  ← from .visible_names()
+//! ```
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "the gold harness runs only inside tests, where a failed unwrap fails the fixture"
+)]
+
+pub mod annotations;
+pub mod diag;
+pub mod header;
+pub mod hir;
+pub mod infer;
+pub mod layer;
+pub mod lex_parse;
+pub mod module_path;
+pub mod resolve;
+mod worker;
+
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+use rowan::TokenAtOffset;
+use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, TargetVersions};
+use vlie_common::{FixtureFile, split_multi_file_fixture};
+use vlie_salsa::{SourceFile, TestDb};
+
+pub use annotations::{AnnotationError, Expectation, Mismatch};
+pub use diag::{FileText, LineCol};
+pub use header::{FixtureHeader, HeaderError};
+pub use worker::fixture_trial;
+
+/// A fixture's text, decoded from its bytes as Vlie reads a source file, and
+/// the byte sequences its encoding couldn't map.
+pub struct DecodedFixture {
+    /// The text, with U+FFFD for each sequence.
+    pub text: String,
+    /// The sequences, `None` when there is none.
+    pub undecodable: Option<std::sync::Arc<vlie_common::Undecodable>>,
+}
+
+/// Decode a fixture's bytes with the encoding its `options:` header's last
+/// `-encoding` names, as the VFS decodes a file of a module that passes it,
+/// so a fixture can hold a byte its encoding can't map (ADR-0546).
+///
+/// A fixture that is UTF-8 and states no other encoding is its text as it
+/// stands, with no binary detection and no byte order mark stripped.
+pub fn decode_fixture(bytes: &[u8]) -> DecodedFixture {
+    let encoding = fixture_encoding(bytes);
+    let utf8 = encoding
+        .as_deref()
+        .is_none_or(|name| vlie_common::java_charset(name) == Some("UTF-8"));
+    if utf8 && let Ok(text) = std::str::from_utf8(bytes) {
+        return DecodedFixture {
+            text: text.to_string(),
+            undecodable: None,
+        };
+    }
+    let decoded = vlie_vfs::SourceEncoding::javac(encoding.as_deref()).decode(bytes);
+    DecodedFixture {
+        text: decoded.text,
+        undecodable: decoded.undecodable,
+    }
+}
+
+/// The text of the fixture at `path`, decoded as [`decode_fixture`] decodes
+/// it, for a reader of its header and annotations.
+pub fn read_fixture(path: &std::path::Path) -> std::io::Result<String> {
+    Ok(decode_fixture(&std::fs::read(path)?).text)
+}
+
+/// The value of the last `-encoding` the header's `options:` lines pass.
+fn fixture_encoding(bytes: &[u8]) -> Option<String> {
+    let words: Vec<&str> = bytes
+        .split(|&b| b == b'\n')
+        .take_while(|line| line.starts_with(b"//!"))
+        .filter_map(|line| std::str::from_utf8(line).ok())
+        .filter_map(|line| line.strip_prefix("//! options:"))
+        .flat_map(str::split_whitespace)
+        .collect();
+    words
+        .windows(2)
+        .rev()
+        .find(|pair| pair[0] == "-encoding")
+        .map(|pair| pair[1].to_string())
+}
+
+pub use vlie_stubs::jdk_jar_entry;
+
+/// The detected Kotlin standard-library JAR, resolved once per process.
+///
+/// Wired onto the Salsa classpath alongside the JDK so `kotlin.*` types resolve
+/// from the **real** `kotlin-stdlib.jar` bytecode — including the Kotlin
+/// `@Metadata` that carries nullability, variance, and member signatures — rather
+/// than from hand-written stubs. `None` when no stdlib is installed, in which case
+/// Kotlin fixtures fall back to whatever local declarations they provide.
+fn kotlin_stdlib_jar_entry() -> Option<&'static vlie_salsa::JarEntry> {
+    static STDLIB: OnceLock<Option<vlie_salsa::JarEntry>> = OnceLock::new();
+    STDLIB
+        .get_or_init(|| {
+            let path = vlie_stubs::detect_kotlin_stdlib()?;
+            // A regular JAR: fingerprint it the same cheap way as the JDK image
+            // (byte length + mtime) so distinct stdlib versions get distinct
+            // disk-cache entries while a single version's cache is shared.
+            let fingerprint = vlie_stubs::archive_version_fingerprint(&path);
+            Some(vlie_salsa::JarEntry::new(path, fingerprint))
+        })
+        .as_ref()
+}
+
+/// The JDK as `javac --release <release>` reads it, from the detected JDK's
+/// `lib/ct.sym`, resolved once per release per process. `None` when that JDK
+/// can't serve the release.
+fn jdk_release_entry(release: u16) -> Option<vlie_salsa::JarEntry> {
+    static VIEWS: parking_lot::Mutex<BTreeMap<u16, Option<vlie_salsa::JarEntry>>> =
+        parking_lot::Mutex::new(BTreeMap::new());
+    let mut views = VIEWS.lock();
+    views
+        .entry(release)
+        .or_insert_with(|| {
+            let image = jdk_jar_entry()?;
+            let ct_sym = vlie_stubs::jdk_release_view(&image.path, release)?;
+            let fingerprint = vlie_stubs::archive_version_fingerprint(&ct_sym);
+            Some(vlie_salsa::JarEntry::at_release(
+                ct_sym,
+                fingerprint,
+                release,
+            ))
+        })
+        .clone()
+}
+
+/// Set the JDK and Kotlin stdlib as the database classpath.
+///
+/// Both are optional: whichever is present is included. This mirrors how a real
+/// project sees the JDK plus its Kotlin dependency, so gold fixtures resolve
+/// `java.*` and `kotlin.*` from real bytecode. A fixture of Java files alone
+/// reads the JDK at `java_release`, as the oracle's `javac --release` does,
+/// and falls back to the runtime image when the JDK can't serve it; one with a
+/// Kotlin file reads the image, as kotlinc does. The JARs the fixture's
+/// `modulepath/` and `classpath/` files compile into, `archives`, follow
+/// them.
+fn set_jdk_classpath(
+    db: &mut TestDb,
+    java_release: Option<u16>,
+    archives: &[vlie_salsa::JarEntry],
+) {
+    // The library cache opens outside every query, as the bootstrap opens
+    // it, so the fixture's queries read the stubs other runs cached.
+    vlie_stubs::open_stub_cache();
+    let jdk = match java_release.and_then(jdk_release_entry) {
+        Some(view) => Some(view),
+        None => jdk_jar_entry().cloned(),
+    };
+    let entries: Vec<vlie_salsa::JarEntry> = [jdk, kotlin_stdlib_jar_entry().cloned()]
+        .into_iter()
+        .flatten()
+        .chain(archives.iter().cloned())
+        .collect();
+    if entries.is_empty() {
+        return;
+    }
+    let jars: std::sync::Arc<[vlie_salsa::JarEntry]> = std::sync::Arc::from(entries.as_slice());
+    let inner = db.db_mut();
+    let classpath = vlie_salsa::ClasspathInput::new(inner, jars);
+    inner.set_classpath(classpath);
+}
+
+/// The first-level directories of a fixture that hold a `module-info.java`.
+/// The fixture's project files as configuration files, each with the paths
+/// its import lines name among the others, relative to its directory, as
+/// the bootstrap reads them from a project (ADR-0687, ADR-0688).
+fn project_config_files(files: &[FixtureFile]) -> Vec<vlie_salsa::ExtensionConfigFile> {
+    let keywords: Vec<smol_str::SmolStr> = vlie_starlark::bundled()
+        .iter()
+        .filter_map(|e| e.manifest().config_import.clone())
+        .collect();
+    files
+        .iter()
+        .filter_map(|f| {
+            let name = f.name.as_deref()?;
+            let (dir, file_name) = name.rsplit_once('/').unwrap_or(("", name));
+            let imports = f
+                .content
+                .lines()
+                .filter_map(|line| {
+                    let line = line.trim();
+                    let target = keywords.iter().find_map(|k| {
+                        line.strip_prefix(k.as_str())
+                            .filter(|rest| rest.starts_with([' ', '\t']))
+                    })?;
+                    joined_path(dir, target.trim())
+                })
+                .collect();
+            Some(vlie_salsa::ExtensionConfigFile {
+                dir: dir.into(),
+                name: file_name.into(),
+                text: std::sync::Arc::from(f.content.as_str()),
+                imports,
+            })
+        })
+        .collect()
+}
+
+/// `relative` taken from the fixture directory `dir`, `..` and `.`
+/// resolved, or `None` when it leaves the fixture's root.
+fn joined_path(dir: &str, relative: &str) -> Option<smol_str::SmolStr> {
+    let mut parts: Vec<&str> = dir.split('/').filter(|s| !s.is_empty()).collect();
+    for segment in relative.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            s => parts.push(s),
+        }
+    }
+    Some(parts.join("/").into())
+}
+
+fn descriptor_dirs(files: &[FixtureFile]) -> Vec<&str> {
+    files
+        .iter()
+        .filter_map(|f| f.name.as_deref())
+        .filter(|n| n.ends_with("/module-info.java"))
+        .filter_map(|n| n.split('/').next())
+        .collect()
+}
+
+/// Whether `cargo xtask verdict` compiles the fixture with its root as the
+/// module source path: it has a `module-info.java` below a directory and
+/// its header doesn't state `module-source-path: none`.
+fn compiles_with_module_source_path(files: &[FixtureFile], header: &FixtureHeader) -> bool {
+    !header.no_module_source_path && !descriptor_dirs(files).is_empty()
+}
+
+/// Where javac's module system places each embedded file, as `cargo xtask
+/// verdict` compiles the fixture: a fixture with a `module-info.java` below
+/// a directory compiles with the fixture's root as its module source path,
+/// so a file under a first-level directory that holds a `module-info.java`
+/// lies in the directory of the module that directory names. A build module
+/// the verdict patches into a dependency's module, whose descriptor names
+/// the module a dependency declares, and a fixture whose header states
+/// `module-source-path: none`, compile with no module source path, and
+/// place no file.
+fn module_source_path_placements(
+    files: &[FixtureFile],
+    file_ids: &[FileId],
+    header: &FixtureHeader,
+) -> BTreeMap<FileId, vlie_salsa::ModulePlacement> {
+    let mut placements = BTreeMap::new();
+    if !compiles_with_module_source_path(files, header) {
+        return placements;
+    }
+    let descriptor_dirs = descriptor_dirs(files);
+    // The module a build module's descriptor declares, the dotted name after
+    // its `module` keyword.
+    let declared = |id: &str| -> Option<&str> {
+        let descriptor = files.iter().find(|f| {
+            f.module_id.as_deref() == Some(id)
+                && f.name
+                    .as_deref()
+                    .is_some_and(|n| n.ends_with("module-info.java"))
+        })?;
+        let mut words = descriptor
+            .content
+            .split(|c: char| c.is_whitespace() || c == '{')
+            .filter(|w| !w.is_empty());
+        words.find(|w| *w == "module")?;
+        words.next()
+    };
+    let patched = |file: &FixtureFile| {
+        let (Some(id), Some(deps)) = (file.module_id.as_deref(), file.module_deps.as_ref()) else {
+            return false;
+        };
+        declared(id).is_some_and(|name| deps.iter().any(|d| declared(d) == Some(name)))
+    };
+    for (file, &id) in files.iter().zip(file_ids) {
+        let Some((dir, _)) = file.name.as_deref().and_then(|n| n.split_once('/')) else {
+            continue;
+        };
+        if descriptor_dirs.contains(&dir) && !patched(file) {
+            placements.insert(
+                id,
+                vlie_salsa::ModulePlacement::SourcePath {
+                    name: smol_str::SmolStr::new(dir),
+                    root: smol_str::SmolStr::new(dir),
+                },
+            );
+        }
+    }
+    placements
+}
+
+/// A diagnostic paired with the index of the embedded file its range indexes.
+struct GoldDiag {
+    diag: Diagnostic,
+    file: usize,
+}
+
+/// Builder for gold test output.
+///
+/// # Usage
+///
+/// ```ignore
+/// let output = vlie_gold::GoldWriter::new(&source, "Point.java", Language::Java)
+///     .lex_parse()
+///     .hir()
+///     .finish();
+/// expect_test::expect_file![gold_path].assert_eq(&output);
+/// ```
+pub struct GoldWriter {
+    /// Full combined fixture source (all files + marker lines).
+    source: String,
+    /// Individual embedded files split from `source`.
+    files: Vec<FixtureFile>,
+    /// The database handle of each embedded file, in the order of `files`.
+    source_files: Vec<SourceFile>,
+    /// The file id of each embedded file, in the order of `files`.
+    file_ids: Vec<FileId>,
+    /// The fixture's `//!` header.
+    header: FixtureHeader,
+    db: TestDb,
+    /// Accumulated diagnostics from all stages, each paired with its file.
+    diags: Vec<GoldDiag>,
+    /// Formatted section strings accumulated across stages (each starts with `\n## …\n`).
+    sections: Vec<String>,
+}
+
+impl GoldWriter {
+    /// Create a new `GoldWriter` from fixture source text.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the fixture's `//!` header is malformed; see
+    /// [`GoldWriter::try_new`] for a caller that reports it instead.
+    pub fn new(source: &str, fixture_name: &str, default_lang: Language) -> Self {
+        Self::try_new(source, fixture_name, default_lang).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// Create a new `GoldWriter` from fixture source text, or report a
+    /// malformed `//!` header.
+    ///
+    /// Parses the header, splits on `// ===== file: <name> =====` markers,
+    /// loads every embedded file into a fresh `TestDb`, applies the header's
+    /// `release:` and `language-version:` levels, and seals the workspace.
+    ///
+    /// `fixture_name` is the fixture's file name, such as `Point.java`. A
+    /// file without a marker takes it, because `cargo xtask verdict` compiles
+    /// that file under the same name, and the name decides which top-level
+    /// type may be public (JLS 7.6) and names a compact source file's class.
+    pub fn try_new(
+        source: &str,
+        fixture_name: &str,
+        default_lang: Language,
+    ) -> Result<Self, HeaderError> {
+        let header = FixtureHeader::parse(source)?;
+        // A file under `modulepath/<jar>/` compiles into a JAR on the module
+        // path, not into the fixture's own compilation.
+        // A file under `classpath/<jar>/` compiles into a JAR on the class
+        // path alone, and one under `patcharchive/<module>/` into a JAR the
+        // compilation patches into that module.
+        let (archive_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
+            split_multi_file_fixture(source, default_lang)
+                .into_iter()
+                .partition(FixtureFile::in_archive);
+        let module_path = module_path::build_jars(&archive_files)
+            .map_err(|message| HeaderError { line: 1, message })?;
+        let mut class_path = module_path::build_class_path_jars(&archive_files)
+            .map_err(|message| HeaderError { line: 1, message })?;
+        let patch_archives = module_path::build_patch_archives(&archive_files)
+            .map_err(|message| HeaderError { line: 1, message })?;
+        // A `classfiles/<path>.class` file is a class file put on the class
+        // path as its bytes are, which no source of the fixture compiles.
+        let (class_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) = files
+            .into_iter()
+            .partition(|f| f.class_path_class().is_some());
+        let class_files = module_path::class_directory(&class_files)
+            .map_err(|message| HeaderError { line: 1, message })?;
+        // ADR-0570: a file under `sourcepath/` lies on the source path,
+        // which javac reads on demand and compiles nothing of as given.
+        let (source_path_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
+            files.into_iter().partition(FixtureFile::on_source_path);
+        // ADR-0687: a project file, such as a `lombok.config`, is one an
+        // extension may read, as the bootstrap reads it from the project.
+        let (project_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
+            files.into_iter().partition(FixtureFile::is_project_file);
+        let mut db = TestDb::new();
+        if !project_files.is_empty() {
+            let config = project_config_files(&project_files);
+            // ADR-0688: each project file is also one an import line can
+            // name.
+            let imported: std::sync::Arc<[vlie_salsa::ExtensionConfigFile]> =
+                std::sync::Arc::from(&config[..]);
+            let input = vlie_salsa::ExtensionConfigFiles::new(
+                db.db(),
+                "".into(),
+                std::sync::Arc::from(config),
+                imported,
+            );
+            db.db_mut().set_extension_config_files(input);
+        }
+        let mut source_files = Vec::with_capacity(files.len());
+        let mut file_ids = Vec::with_capacity(files.len());
+        let mut module_assignments = BTreeMap::new();
+        let mut module_dependencies: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>> =
+            BTreeMap::new();
+        for file in &files {
+            if !matches!(
+                file.language,
+                Language::Java | Language::Kotlin | Language::KotlinScript
+            ) {
+                panic!("unsupported language for gold fixture: {:?}", file.language);
+            }
+            // Use the marker filename as the file's logical path so source-root /
+            // module attribution (e.g. `a/module-info.java` → module root `a`)
+            // works in multi-file fixtures. A file without a marker is the
+            // fixture itself.
+            let path = file
+                .name
+                .clone()
+                .unwrap_or_else(|| format!("src/{fixture_name}"));
+            let (sf, file_id) = db.add_file_at(&path, &file.content, file.language);
+            if let Some(module_id) = &file.module_id {
+                module_assignments.insert(file_id, smol_str::SmolStr::new(module_id));
+                if let Some(deps) = &file.module_deps {
+                    module_dependencies.insert(
+                        smol_str::SmolStr::new(module_id),
+                        deps.iter().map(smol_str::SmolStr::new).collect(),
+                    );
+                }
+            }
+            source_files.push(sf);
+            file_ids.push(file_id);
+        }
+        assert!(
+            !source_files.is_empty(),
+            "fixture must contain at least one file"
+        );
+        // The source path files follow every compiled file, so a compiled
+        // declaration wins a name both declare, and belong to the fixture's
+        // compilation's source path.
+        if !source_path_files.is_empty() {
+            let mut on_source_path = std::collections::BTreeSet::new();
+            for file in &source_path_files {
+                let path = file.name.clone().unwrap_or_default();
+                let (_, file_id) = db.add_file_at(&path, &file.content, file.language);
+                on_source_path.insert(file_id);
+            }
+            let entries = vec![smol_str::SmolStr::new(
+                vlie_common::SOURCE_PATH_DIR.trim_end_matches('/'),
+            )];
+            let by_module = files
+                .iter()
+                .filter_map(|f| f.module_id.as_deref())
+                .map(|id| (smol_str::SmolStr::new(id), entries.clone()))
+                .collect();
+            let paths =
+                vlie_salsa::SourcePaths::new(db.db(), by_module, Some(entries), on_source_path);
+            vlie_salsa::Db::set_source_paths(db.db_mut(), paths);
+        }
+        // A `source:` fixture compiles with `-source` and no `--release`, so
+        // javac reads the runtime image itself, every package of it.
+        let java_only = files.iter().all(|f| f.language == Language::Java);
+        let java_release = (java_only && header.source.is_none())
+            .then(|| u16::from(header.release.unwrap_or(vlie_common::JavaVersion::LATEST).0));
+        class_path.extend(class_files);
+        // A multi-release archive serves the entries javac selects (JEP
+        // 238): those of `--release`, else those of the reference javac's
+        // own version, with or without `source:`.
+        let archive_release =
+            u16::from(header.release.unwrap_or(vlie_common::JavaVersion::LATEST).0);
+        let archives: Vec<vlie_salsa::JarEntry> = module_path
+            .iter()
+            .chain(&class_path)
+            .chain(patch_archives.iter().map(|(_, jar)| jar))
+            .map(|jar| {
+                if vlie_stubs::is_multi_release_jar(&jar.path) {
+                    vlie_salsa::JarEntry::at_release(jar.path.clone(), jar.hash, archive_release)
+                } else {
+                    jar.clone()
+                }
+            })
+            .collect();
+        set_jdk_classpath(&mut db, java_release, &archives);
+        // ADR-0535: the fixture compiles with its `options:` and with its
+        // `modulepath/` archives on the module path, as the verdict's javac
+        // does. ADR-0547: its `patchmodule/<module>/` directories are
+        // patched into their modules, and a module source path puts javac
+        // in its multi-module mode.
+        // `source:` compiles with `-source` and `-target` at that level, as
+        // the verdict's javac runs, before `options:`, so a `-target` there
+        // overrides it as it does on the verdict's command line.
+        let mut args = Vec::new();
+        if let Some(source) = header.source {
+            let level = source.0.to_string();
+            args.extend([
+                "-source".to_string(),
+                level.clone(),
+                "-target".to_string(),
+                level,
+            ]);
+        }
+        args.extend(header.options.iter().cloned());
+        // `xlint:` reaches the compilation as the verdict's javac takes it:
+        // a lint category as `-Xlint:<category>`, and a hidden option and
+        // `-Xdoclint` as themselves, so Vlie enables the warnings from the
+        // options as it does for a build's (ADR-0670, ADR-0675).
+        let categories: Vec<&str> = header
+            .xlint
+            .iter()
+            .map(String::as_str)
+            .filter(|x| !x.starts_with('-'))
+            .collect();
+        if !categories.is_empty() {
+            args.push(format!("-Xlint:{}", categories.join(",")));
+        }
+        args.extend(
+            header
+                .xlint
+                .iter()
+                .filter(|x| x.starts_with("-XD") || x.starts_with("-Xdoclint"))
+                .cloned(),
+        );
+        args.extend(vlie_common::patch_module_args(&files));
+        for (module, jar) in &patch_archives {
+            args.push("--patch-module".to_string());
+            args.push(format!("{module}={}", jar.path.display()));
+        }
+        let module_source_path = compiles_with_module_source_path(&files, &header);
+        let options_of = |args: &[String]| {
+            let mut javac = vlie_salsa::JavacOptions::parse(args);
+            javac.module_path = module_path.iter().map(|jar| jar.path.clone()).collect();
+            javac.enable_preview = header.preview;
+            if module_source_path {
+                javac.module_source_path = Some(".".to_string());
+            }
+            // A fixture names a missing path element by an absolute path, so
+            // the directory it would be read against doesn't matter.
+            javac.find_missing_path_elements(std::path::Path::new("/"));
+            javac
+        };
+        let javac = options_of(&args);
+        // `module-options:` gives a build module's compilation options of its
+        // own, after the fixture's, as the verdict's javac takes them.
+        let mut by_module = BTreeMap::new();
+        for (module, words) in &header.module_options {
+            if !files.iter().any(|f| f.module_id.as_deref() == Some(module)) {
+                return Err(HeaderError {
+                    line: 1,
+                    message: format!("`module-options:` names {module:?}, which no file is of"),
+                });
+            }
+            let args: Vec<String> = args.iter().chain(words).cloned().collect();
+            by_module.insert(
+                smol_str::SmolStr::new(module),
+                std::sync::Arc::new(options_of(&args)),
+            );
+        }
+        let mut placements = module_source_path_placements(&files, &file_ids, &header);
+        for (file, &id) in files.iter().zip(&file_ids) {
+            let Some(name) = file.name.as_deref() else {
+                continue;
+            };
+            if let Some(module) = javac.patched_module(std::path::Path::new(name), "".as_ref()) {
+                placements.insert(
+                    id,
+                    vlie_salsa::ModulePlacement::Patch {
+                        name: module.clone(),
+                    },
+                );
+            }
+        }
+        let force_preview = javac.hidden.force_preview;
+        let options = vlie_salsa::CompilerOptions::new(
+            db.db(),
+            by_module,
+            BTreeMap::new(),
+            std::sync::Arc::new(javac),
+            BTreeMap::new(),
+            std::sync::Arc::default(),
+        );
+        vlie_salsa::Db::set_compiler_options(db.db_mut(), options);
+        db.seal_workspace();
+        // `module-source-path: none` compiles every file in one javac run,
+        // so every file is of one compilation, and so is every file of a
+        // fixture with a patch archive, whose compilation names the archive
+        // with the module it patches.
+        if header.no_module_source_path || !patch_archives.is_empty() {
+            let id = vlie_salsa::CompilationId {
+                module: smol_str::SmolStr::new(":fixture"),
+                name: smol_str::SmolStr::new("main"),
+            };
+            let by_file = file_ids.iter().map(|&f| (f, id.clone())).collect();
+            let compilation = vlie_salsa::Compilation {
+                archives: None,
+                depends_on: Vec::new(),
+                platform: None,
+                patches: patch_archives
+                    .iter()
+                    .map(|(module, jar)| vlie_salsa::PatchArchive {
+                        module: smol_str::SmolStr::new(module),
+                        path: jar.path.clone(),
+                    })
+                    .collect(),
+                ..Default::default()
+            };
+            let compilations = BTreeMap::from([(id, compilation)]);
+            let compilations = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
+            vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
+        } else if !module_assignments.is_empty()
+            && files
+                .iter()
+                .any(|file| matches!(file.language, Language::Kotlin | Language::KotlinScript))
+        {
+            let id = |module: &str| vlie_salsa::CompilationId {
+                module: module.into(),
+                name: "main".into(),
+            };
+            let by_file = module_assignments
+                .iter()
+                .map(|(&file, module)| (file, id(module)))
+                .collect();
+            let mut compilations: BTreeMap<_, _> = module_assignments
+                .values()
+                .map(|module| (id(module), vlie_salsa::Compilation::default()))
+                .collect();
+            for (module, deps) in &mut module_dependencies {
+                let compilation = compilations
+                    .get_mut(&id(module))
+                    .ok_or_else(|| HeaderError {
+                        line: 1,
+                        message: format!("no fixture file belongs to module {module:?}"),
+                    })?;
+                for dep in deps {
+                    if let Some(friend) = dep.strip_prefix("friend:") {
+                        compilation.friend_compilations.push(id(friend));
+                        *dep = friend.into();
+                    } else if let Some(parent) = dep.strip_prefix("refines:") {
+                        compilation.kmp_depends_on.push(id(parent));
+                        *dep = parent.into();
+                    }
+                    compilation.depends_on.push(id(dep));
+                }
+            }
+            let table = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
+            vlie_salsa::Db::set_file_compilations(db.db_mut(), table);
+        }
+        if !placements.is_empty() {
+            let placements = vlie_salsa::ModulePlacements::new(db.db(), placements);
+            vlie_salsa::Db::set_module_placements(db.db_mut(), placements);
+        }
+        if !module_assignments.is_empty() {
+            let assignments = vlie_salsa::ModuleAssignments::new(
+                db.db(),
+                module_assignments,
+                module_dependencies,
+            );
+            db.db_mut().set_module_assignments(assignments);
+        }
+        if header.release.is_some()
+            || header.source.is_some()
+            || header.language_version.is_some()
+            || !header.language_features.is_empty()
+            || header.preview
+            || force_preview
+        {
+            let mut versions = TargetVersions {
+                java_preview: header.preview,
+                java_force_preview: force_preview,
+                java_release: header.release.is_some(),
+                // Apply the same feature switches a synced Kotlin module uses.
+                kotlin_features: vlie_common::KotlinFeatures::from_compiler_args(
+                    &header.language_features,
+                ),
+                ..TargetVersions::default()
+            };
+            if let Some(level) = header.release.or(header.source) {
+                versions.java = level;
+            }
+            if let Some(version) = header.language_version {
+                versions.kotlin = version;
+            }
+            let versions = vlie_salsa::LanguageVersions::new(db.db(), BTreeMap::new(), versions);
+            db.db_mut().set_language_versions(versions);
+        }
+        // `processors:` enables each named bundled plugin, as a build that
+        // runs its processor does (ADR-0686).
+        if !header.processors.is_empty() {
+            let sources: std::sync::Arc<[vlie_salsa::ExtensionSource]> = vlie_starlark::BUNDLED
+                .iter()
+                .map(|b| vlie_salsa::ExtensionSource {
+                    origin: vlie_salsa::ExtensionOrigin::Bundled,
+                    manifest: std::sync::Arc::from(b.manifest),
+                    entry: std::sync::Arc::from(b.entry),
+                })
+                .collect();
+            let enable = header
+                .processors
+                .iter()
+                .map(smol_str::SmolStr::new)
+                .collect();
+            let set = vlie_salsa::ExtensionSet::new(db.db(), sources, enable, Default::default());
+            db.db_mut().set_extension_set(set);
+        }
+        // An `xlint:` option Vlie reads from no compilation's options turns
+        // its warnings on through the configuration, each at its own level.
+        let configured: Vec<&String> = header
+            .xlint
+            .iter()
+            .filter(|x| x.starts_with('-') && !x.starts_with("-XD") && !x.starts_with("-Xdoclint"))
+            .collect();
+        // `enable:` turns each of its diagnostics on the same way.
+        if !configured.is_empty() || !header.enable.is_empty() {
+            let overrides: BTreeMap<String, vlie_common::Severity> = DiagnosticKind::ALL
+                .iter()
+                .filter(|kind| {
+                    header.enable.contains(kind)
+                        || kind
+                            .javac_lint()
+                            .is_some_and(|lint| configured.iter().any(|x| *x == lint))
+                })
+                .map(|kind| (kind.code().to_string(), kind.default_severity()))
+                .collect();
+            let config = vlie_salsa::DiagnosticsConfig::new(
+                db.db(),
+                Default::default(),
+                Default::default(),
+                overrides,
+                Default::default(),
+                true,
+                None,
+                None,
+            );
+            db.db_mut().set_diagnostics_config(config);
+        }
+        Ok(GoldWriter {
+            source: source.to_string(),
+            files,
+            source_files,
+            file_ids,
+            header,
+            db,
+            diags: Vec::new(),
+            sections: Vec::new(),
+        })
+    }
+
+    fn primary_index(&self) -> usize {
+        self.files.len() - 1
+    }
+
+    /// Run the lexer, parser, and syntax analysis on every embedded file.
+    ///
+    /// Produces `## Lexer [name]` + `## CST [name]` sections per file (no
+    /// label for single-file fixtures).
+    pub fn lex_parse(mut self) -> Self {
+        for index in 0..self.files.len() {
+            let file = &self.files[index];
+            let (file_diags, lexer_sec, cst_sec) =
+                lex_parse::run(&file.content, file.language, self.label(index));
+            self.diags.extend(
+                file_diags
+                    .into_iter()
+                    .map(|diag| GoldDiag { diag, file: index }),
+            );
+            self.sections.push(lexer_sec);
+            self.sections.push(cst_sec);
+        }
+        self
+    }
+
+    /// Lower HIR for all functions/methods in the primary file.
+    ///
+    /// Produces `## HIR (label)` + `## Scopes (label)` sections per function.
+    pub fn hir(mut self) -> Self {
+        let (file_diags, sections) =
+            hir::run(&self.db, self.primary_file(), self.primary_language());
+        self.push_primary_diags(file_diags);
+        self.sections.extend(sections);
+        self
+    }
+
+    /// Run type inference for all functions/methods in the primary file.
+    ///
+    /// Produces `## Inference: label` sections per function.
+    pub fn infer(mut self) -> Self {
+        let primary = self.primary_index();
+        let (file_diags, sections) = infer::run(
+            &self.db,
+            self.primary_file(),
+            self.file_ids[primary],
+            self.primary_language(),
+            &self.files[primary].content,
+        );
+        self.push_primary_diags(file_diags);
+        self.sections.extend(sections);
+        self
+    }
+
+    /// Run `file_import_map` on the primary file.
+    ///
+    /// Produces a `## FileImportMap` section. Import-map diagnostics are
+    /// collected into the unified `## Diagnostics` block.
+    pub fn import_map(mut self) -> Self {
+        let (file_diags, section) = resolve::run_import_map(&self.db, self.primary_file());
+        self.push_primary_diags(file_diags);
+        self.sections.push(section);
+        self
+    }
+
+    /// Resolve every `Expr::Path` and `Expr::FieldAccess` chain in the `test`
+    /// function of the primary file.
+    ///
+    /// Produces a `## Resolution` section.
+    pub fn resolution(mut self) -> Self {
+        let primary = self.primary_index();
+        let section =
+            resolve::run_resolution(&self.db, self.primary_file(), &self.files[primary].content);
+        self.sections.push(section);
+        self
+    }
+
+    /// Collect names visible at the root scope of the `test` function.
+    ///
+    /// Produces `## VisibleNames (Value)` + `## VisibleNames (Type)` sections.
+    pub fn visible_names(mut self) -> Self {
+        let primary = self.primary_index();
+        let sections =
+            resolve::run_visible_names(&self.db, self.primary_file(), &self.files[primary].content);
+        self.sections.extend(sections);
+        self
+    }
+
+    fn push_primary_diags(&mut self, diags: Vec<Diagnostic>) {
+        let file = self.primary_index();
+        self.diags
+            .extend(diags.into_iter().map(|diag| GoldDiag { diag, file }));
+    }
+
+    /// The internal `TestDb`, with the fixture loaded and the workspace sealed.
+    ///
+    /// Lets a higher-level crate (e.g. `vlie-testsuite`) run a full-pipeline
+    /// query such as `vlie_analysis::all_diagnostics` on the *same* database the
+    /// structural sections were built from, then feed the result back via
+    /// [`GoldWriter::with_diagnostics`]. `vlie-gold` itself cannot depend on the
+    /// analysis crates (it sits below them), so it exposes the db instead.
+    pub fn test_db(&self) -> &TestDb {
+        &self.db
+    }
+
+    /// The primary (last) embedded file — the one HIR/infer/resolve analyze.
+    pub fn primary_file(&self) -> SourceFile {
+        self.source_files[self.primary_index()]
+    }
+
+    /// The language of the primary (last) embedded file.
+    pub fn primary_language(&self) -> Language {
+        self.files[self.primary_index()].language
+    }
+
+    /// The fixture's `//!` header.
+    pub fn header(&self) -> &FixtureHeader {
+        &self.header
+    }
+
+    /// The embedded files, in fixture order; the last is the primary file.
+    pub fn files(&self) -> &[FixtureFile] {
+        &self.files
+    }
+
+    /// Give the fixture's one file the byte sequences decoding its bytes
+    /// couldn't map, as reading it from disk does (ADR-0546).
+    ///
+    /// The sequences' offsets are in the whole fixture's text, so only a
+    /// fixture of one file can carry them.
+    pub fn set_undecodable(
+        &mut self,
+        undecodable: std::sync::Arc<vlie_common::Undecodable>,
+    ) -> Result<(), String> {
+        if self.files.len() != 1 {
+            return Err(
+                "a fixture with bytes its encoding can't map holds one file, because the \
+                 sequences' positions are in the whole fixture"
+                    .into(),
+            );
+        }
+        let file = self.primary_file();
+        self.db.set_file_undecodable(file, Some(undecodable));
+        Ok(())
+    }
+
+    /// The database handle of the embedded file at `index` in [`Self::files`].
+    pub fn source_file(&self, index: usize) -> SourceFile {
+        self.source_files[index]
+    }
+
+    /// Replaces the text of the embedded file at `index` in this writer's
+    /// database, the way an editor change sets the file's Salsa input, so the
+    /// next query sees the edit and memos built before it are revalidated
+    /// (REQ-9444).
+    pub fn set_file_text(&mut self, index: usize, text: &str) {
+        self.db.set_file_text(self.source_files[index], text);
+        // Positions shown after an edit count from the file's original first
+        // fixture line, because the edited text is no longer part of the
+        // fixture as a reader sees it.
+        self.files[index].content = text.to_string();
+    }
+
+    /// The section label of the embedded file at `index`: its marker name in a
+    /// multi-file fixture, or `None` when the fixture holds one file.
+    pub fn label(&self, index: usize) -> Option<&str> {
+        if self.files.len() > 1 {
+            self.files[index].name.as_deref()
+        } else {
+            None
+        }
+    }
+
+    fn file_text(&self, index: usize) -> FileText<'_> {
+        let file = &self.files[index];
+        FileText {
+            content: &file.content,
+            first_line: file.first_line,
+        }
+    }
+
+    fn text_of(&self, id: FileId) -> Option<FileText<'_>> {
+        let index = self.file_ids.iter().position(|&f| f == id)?;
+        Some(self.file_text(index))
+    }
+
+    /// Where `diag`, a diagnostic of the primary file, starts in the whole
+    /// fixture.
+    pub fn start_of(&self, diag: &Diagnostic) -> LineCol {
+        self.file_text(self.primary_index())
+            .line_col(u32::from(diag.range.start()) as usize)
+    }
+
+    /// Whether `diag`, a diagnostic of the primary file, starts on a
+    /// significant token rather than on whitespace or a comment (REQ-9408).
+    ///
+    /// A non-empty range that holds no significant token, such as an
+    /// unterminated comment, marks trivia on purpose and passes, as the
+    /// positioning rule leaves it. An empty range marks a point between two
+    /// tokens and passes when the token on either side is significant, or
+    /// when it is the end of the file.
+    pub fn starts_on_significant_token(&self, diag: &Diagnostic) -> bool {
+        let root = vlie_parser::queries::full_cst(self.db.db(), self.primary_file()).cst();
+        let range = diag.range;
+        if range.end() > root.text_range().end() {
+            return false;
+        }
+        if range.is_empty() {
+            // The end of the file is where javac reports a construct the file
+            // ends inside, the place of its end-of-input token.
+            if range.start() == root.text_range().end() {
+                return true;
+            }
+            return match root.token_at_offset(range.start()) {
+                TokenAtOffset::None => true,
+                TokenAtOffset::Single(token) => !token.kind().is_trivia(),
+                TokenAtOffset::Between(left, right) => {
+                    !left.kind().is_trivia() || !right.kind().is_trivia()
+                }
+            };
+        }
+        vlie_parser::positioning::significant_range(&root, range).start() == range.start()
+    }
+
+    /// A `## <heading>` block for `diags`, all of the primary file: the count,
+    /// then one row per diagnostic sorted by start position. The diagnostics
+    /// gold uses the heading `Diagnostics`.
+    pub fn format_diagnostics(&self, heading: &str, diags: &[Diagnostic]) -> String {
+        let primary = self.primary_index();
+        let rows: Vec<GoldDiag> = diags
+            .iter()
+            .cloned()
+            .map(|diag| GoldDiag {
+                diag,
+                file: primary,
+            })
+            .collect();
+        self.diagnostics_block(heading, rows)
+    }
+
+    fn diagnostics_block(&self, heading: &str, mut diags: Vec<GoldDiag>) -> String {
+        let mut out = format!("\n## {heading}\n");
+        out.push_str(&format!("  (count: {})\n", diags.len()));
+        diags.sort_by_key(|d| {
+            self.file_text(d.file)
+                .line_col(u32::from(d.diag.range.start()) as usize)
+        });
+        for gd in &diags {
+            out.push_str(&diag::format_row(
+                self.file_text(gd.file),
+                &gd.diag,
+                &|id| self.text_of(id),
+            ));
+        }
+        out
+    }
+
+    /// The `## Source` section: the whole fixture, verbatim.
+    pub fn source_section(&self) -> String {
+        let mut out = String::from("## Source\n");
+        out.push_str(&self.source);
+        if !self.source.ends_with('\n') {
+            out.push('\n');
+        }
+        out
+    }
+
+    /// Replace the accumulated per-stage diagnostics with an externally computed
+    /// set (e.g. the authoritative `vlie_analysis::all_diagnostics`), all of the
+    /// primary file.
+    ///
+    /// Use this when the caller has a single authoritative diagnostic stream and
+    /// wants the structural sections from the stage builders but the unified
+    /// `## Diagnostics` block from that stream.
+    pub fn with_diagnostics(mut self, diags: impl IntoIterator<Item = Diagnostic>) -> Self {
+        let file = self.primary_index();
+        self.diags = diags
+            .into_iter()
+            .map(|diag| GoldDiag { diag, file })
+            .collect();
+        self
+    }
+
+    /// Assemble the final gold output string: `## Source`, `## Diagnostics`,
+    /// then every section the stage builders added, in the order they ran.
+    pub fn finish(mut self) -> String {
+        let diags = std::mem::take(&mut self.diags);
+        let mut out = self.source_section();
+        out.push_str(&self.diagnostics_block("Diagnostics", diags));
+        for section in &self.sections {
+            out.push_str(section);
+        }
+        out
+    }
+}

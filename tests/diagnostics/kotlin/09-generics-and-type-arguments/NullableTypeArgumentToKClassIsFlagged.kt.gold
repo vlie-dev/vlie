@@ -1,0 +1,9 @@
+## Source
+package p
+
+fun f(k: kotlin.reflect.KClass<String?>) {}
+                            // ^^^^^^^ K09013
+
+## Diagnostics
+  (count: 1)
+K09013    KNullableTypeParameterInKClassSignature  Type argument 'String' to 'KClass' cannot be nullable. Use the non-nullable type.  3:32..3:39    "String?"

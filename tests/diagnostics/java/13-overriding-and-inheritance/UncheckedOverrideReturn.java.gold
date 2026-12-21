@@ -1,0 +1,49 @@
+## Source
+//! tests: J13018 raw-return-for-parameterized
+//! tests: J13018 raw-subclass-return
+//! tests: J13018 non-generic-override-of-generic-method
+//! tests: J13018 class-type-variable-for-method-type-variable
+//! tests: J13018 inherited-unchecked-override
+//! xlint: unchecked
+//! verdict: javac 25.0.5 accept h=26fc7639f48b7363 compiler.warn.override.unchecked.ret(compiler.misc.unchecked.implement,-)@21:16 compiler.warn.override.unchecked.ret(compiler.misc.unchecked.implement,-)@23:19 compiler.warn.override.unchecked.ret(compiler.misc.unchecked.implement,-)@25:19 compiler.warn.override.unchecked.ret(compiler.misc.unchecked.implement,-)@30:14 compiler.warn.override.unchecked.ret(compiler.misc.unchecked.implement,-)@34:10
+class Box<T> {}
+class SubBox<T> extends Box<T> {}
+interface Named {}
+class Person implements Named {}
+
+interface Source {
+    Box<String> box();
+    Box<Integer> sub();
+    <T extends Named> T read();
+}
+
+@SuppressWarnings("rawtypes")
+abstract class Raw implements Source {
+    public Box box() { return null; }
+//             ^^^ J13018 raw-return-for-parameterized
+    public SubBox sub() { return null; }
+//                ^^^ J13018 raw-subclass-return
+    public Person read() { return null; }
+//                ^^^^ J13018 non-generic-override-of-generic-method
+}
+
+abstract class Context<N extends Named> implements Source {
+    public N read() { return null; }
+//           ^^^^ J13018 class-type-variable-for-method-type-variable
+}
+
+abstract class InheritsRead extends Context<Person> {}
+//       ^^^^^ J13018 inherited-unchecked-override
+
+## Diagnostics
+  (count: 5)
+J13018    UncheckedOverrideReturn              'box' returns a type that matches the overridden method's return type only by an unchecked conversion. Give the return type its type arguments, or declare the overridden method's type parameters.  21:16..21:19  "box"
+          related  14:17..14:20  "overridden method"
+J13018    UncheckedOverrideReturn              'sub' returns a type that matches the overridden method's return type only by an unchecked conversion. Give the return type its type arguments, or declare the overridden method's type parameters.  23:19..23:22  "sub"
+          related  15:18..15:21  "overridden method"
+J13018    UncheckedOverrideReturn              'read' returns a type that matches the overridden method's return type only by an unchecked conversion. Give the return type its type arguments, or declare the overridden method's type parameters.  25:19..25:23  "read"
+          related  16:25..16:29  "overridden method"
+J13018    UncheckedOverrideReturn              'read' returns a type that matches the overridden method's return type only by an unchecked conversion. Give the return type its type arguments, or declare the overridden method's type parameters.  30:14..30:18  "read"
+          related  16:25..16:29  "overridden method"
+J13018    UncheckedOverrideReturn              'read' returns a type that matches the overridden method's return type only by an unchecked conversion. Give the return type its type arguments, or declare the overridden method's type parameters.  34:10..34:15  "class"
+          related  16:25..16:29  "overridden method"

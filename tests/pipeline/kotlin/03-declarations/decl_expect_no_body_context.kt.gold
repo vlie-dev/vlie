@@ -1,0 +1,233 @@
+## Source
+@OptIn(kotlin.ExperimentalMultiplatform::class)
+@kotlin.experimental.ExpectRefinement
+expect class ExpectClass {
+    fun member(value: Int): String
+}
+
+expect object ExpectObject {
+    fun value(): Int
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+AT                           1  "@"
+IDENT                        5  "OptIn"
+L_PAREN                      1  "("
+IDENT                        6  "kotlin"
+DOT                          1  "."
+IDENT                       25  "ExperimentalMultiplatform"
+COLON_COLON                  2  "::"
+KT_CLASS_KW                  5  "class"
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+AT                           1  "@"
+IDENT                        6  "kotlin"
+DOT                          1  "."
+IDENT                       12  "experimental"
+DOT                          1  "."
+IDENT                       16  "ExpectRefinement"
+NEWLINE                      1  "\n"
+IDENT                        6  "expect"
+WHITESPACE                   1  " "
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                       11  "ExpectClass"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        6  "member"
+L_PAREN                      1  "("
+IDENT                        5  "value"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+IDENT                        6  "expect"
+WHITESPACE                   1  " "
+KT_OBJECT_KW                 6  "object"
+WHITESPACE                   1  " "
+IDENT                       12  "ExpectObject"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        5  "value"
+L_PAREN                      1  "("
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      KT_ANNOTATION
+        AT "@"
+        KT_ANNOTATION_ENTRY
+          KT_NAME_REF
+            IDENT "OptIn"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            KT_VALUE_ARG
+              KT_CALLABLE_REF
+                KT_DOT_EXPR
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      IDENT "kotlin"
+                  DOT "."
+                  KT_NAME_REF
+                    IDENT "ExperimentalMultiplatform"
+                COLON_COLON "::"
+                KT_CLASS_KW "class"
+            R_PAREN ")"
+      KT_ANNOTATION
+        NEWLINE "\n"
+        AT "@"
+        KT_ANNOTATION_ENTRY
+          KT_NAME_REF
+            IDENT "kotlin"
+          DOT "."
+          KT_NAME_REF
+            IDENT "experimental"
+          DOT "."
+          KT_NAME_REF
+            IDENT "ExpectRefinement"
+      NEWLINE "\n"
+      IDENT "expect"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "ExpectClass"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "member"
+        KT_PARAM_LIST
+          L_PAREN "("
+          KT_PARAM
+            KT_NAME
+              IDENT "value"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Int"
+          R_PAREN ")"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_OBJECT_DECL
+    KT_MODIFIER_LIST
+      NEWLINE "\n"
+      NEWLINE "\n"
+      IDENT "expect"
+    WHITESPACE " "
+    KT_OBJECT_KW "object"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "ExpectObject"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "value"
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (ExpectClass.member)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "value" @Some(CstPtr { range: 128..138, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 128..138, kind: KT_PARAM })
+  ]
+  body_expr: None
+}
+
+## Scopes (ExpectClass.member)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## HIR (ExpectObject.value)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (ExpectObject.value)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## Inference: ExpectClass.member
+  (no expressions)
+
+## Inference: ExpectObject.value
+  (no expressions)
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

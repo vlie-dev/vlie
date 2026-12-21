@@ -1,0 +1,16 @@
+## Source
+//! verdict: javac 25.0.5 reject h=6ece12e9219a473d compiler.err.non-static.cant.be.ref(-,kindname.variable)@8:9
+class Base {
+    class Nested { }
+}
+
+class Sub extends Base {
+    static void make() {
+        class Part extends Base.Nested { }
+//~^ J07001 inner-superclass-across-static-method
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'this' cannot be referenced from a static context. Make it static, or access it through an instance.  8:9..8:14     "class"

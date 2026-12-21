@@ -1,0 +1,32 @@
+## Source
+//! tests: J13018 method-suppression-on-abstract-override
+//! xlint: unchecked
+//! verdict: javac 25.0.5 accept h=3b4430fc14d96944 compiler.warn.override.unchecked.ret(compiler.misc.unchecked.implement,-)@16:17 compiler.warn.override.unchecked.ret(compiler.misc.unchecked.override,-)@22:10
+import java.util.List;
+
+interface Source {
+    List<String> names();
+}
+
+abstract class Base {
+    abstract List<String> values();
+}
+
+class FromInterface implements Source {
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public List names() { return null; }
+    //~^ J13018 method-suppression-on-abstract-override
+}
+
+class FromAbstract extends Base {
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    List values() { return null; }
+    //~^ J13018 method-suppression-on-abstract-override
+}
+
+## Diagnostics
+  (count: 2)
+J13018    UncheckedOverrideReturn              'names' returns a type that matches the overridden method's return type only by an unchecked conversion. Give the return type its type arguments, or declare the overridden method's type parameters.  16:17..16:22  "names"
+          related  7:18..7:23  "overridden method"
+J13018    UncheckedOverrideReturn              'values' returns a type that matches the overridden method's return type only by an unchecked conversion. Give the return type its type arguments, or declare the overridden method's type parameters.  22:10..22:16  "values"
+          related  11:27..11:33  "overridden method"

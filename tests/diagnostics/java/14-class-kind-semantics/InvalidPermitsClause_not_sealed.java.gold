@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5588851926693aa6 compiler.err.invalid.permits.clause(compiler.misc.class.is.not.sealed,-)@2:13
+class Shape permits Circle {}
+//~^ J14015 permits-on-unsealed-class
+final class Circle extends Shape {}
+
+## Diagnostics
+  (count: 1)
+J14015    InvalidPermitsClause                 Invalid permits entry 'Shape': only a sealed type has a 'permits' clause. Remove or fix the entry.  2:13..2:27    "permits Circle"

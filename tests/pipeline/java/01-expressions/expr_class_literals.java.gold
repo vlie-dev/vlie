@@ -1,0 +1,264 @@
+## Source
+class ClassLiterals {
+    Class<?> a = int.class;
+    Class<?> b = void.class;
+    Class<?> c = int[].class;
+    Class<?> d = String.class;
+    Class<?> e = String[].class;
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+CLASS_KW                     5  "class"
+WHITESPACE                   1  " "
+IDENT                       13  "ClassLiterals"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        5  "Class"
+LT                           1  "<"
+QUESTION                     1  "?"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_KW                       3  "int"
+DOT                          1  "."
+CLASS_KW                     5  "class"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        5  "Class"
+LT                           1  "<"
+QUESTION                     1  "?"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        1  "b"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+VOID_KW                      4  "void"
+DOT                          1  "."
+CLASS_KW                     5  "class"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        5  "Class"
+LT                           1  "<"
+QUESTION                     1  "?"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        1  "c"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_KW                       3  "int"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+DOT                          1  "."
+CLASS_KW                     5  "class"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        5  "Class"
+LT                           1  "<"
+QUESTION                     1  "?"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        1  "d"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+DOT                          1  "."
+CLASS_KW                     5  "class"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+IDENT                        5  "Class"
+LT                           1  "<"
+QUESTION                     1  "?"
+GT                           1  ">"
+WHITESPACE                   1  " "
+IDENT                        1  "e"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+DOT                          1  "."
+CLASS_KW                     5  "class"
+SEMICOLON                    1  ";"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "ClassLiterals"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Class"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              WILDCARD_TYPE
+                QUESTION "?"
+            GT ">"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "a"
+          WHITESPACE " "
+          EQ "="
+          CLASS_LITERAL_EXPR
+            PRIMITIVE_TYPE
+              WHITESPACE " "
+              INT_KW "int"
+            DOT "."
+            CLASS_KW "class"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Class"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              WILDCARD_TYPE
+                QUESTION "?"
+            GT ">"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "b"
+          WHITESPACE " "
+          EQ "="
+          CLASS_LITERAL_EXPR
+            PRIMITIVE_TYPE
+              WHITESPACE " "
+              VOID_KW "void"
+            DOT "."
+            CLASS_KW "class"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Class"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              WILDCARD_TYPE
+                QUESTION "?"
+            GT ">"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "c"
+          WHITESPACE " "
+          EQ "="
+          CLASS_LITERAL_EXPR
+            ARRAY_TYPE
+              PRIMITIVE_TYPE
+                WHITESPACE " "
+                INT_KW "int"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+            DOT "."
+            CLASS_KW "class"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Class"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              WILDCARD_TYPE
+                QUESTION "?"
+            GT ">"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "d"
+          WHITESPACE " "
+          EQ "="
+          CLASS_LITERAL_EXPR
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "String"
+            DOT "."
+            CLASS_KW "class"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Class"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              WILDCARD_TYPE
+                QUESTION "?"
+            GT ">"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e"
+          WHITESPACE " "
+          EQ "="
+          CLASS_LITERAL_EXPR
+            ARRAY_TYPE
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "String"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+            DOT "."
+            CLASS_KW "class"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(java.lang)

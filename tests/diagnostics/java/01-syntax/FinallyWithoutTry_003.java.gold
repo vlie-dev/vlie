@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=17f654f951049965 compiler.err.finally.without.try@2:26 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@2:36
+class Foo { void baz() { finally { cleanup(); } } }
+                      // ^^^^^^^ J01070 finally-as-statement
+//~^^ J06005
+
+## Diagnostics
+  (count: 2)
+J01070    JFinallyWithoutTry                   A 'finally' block must follow a 'try' block. Add a matching 'try' or remove the 'finally'.  2:26..2:33    "finally"
+J06005    UnresolvedMethod                     Cannot find method 'cleanup'. Check the name, the argument types, or the receiver's type.  2:36..2:45    "cleanup()"

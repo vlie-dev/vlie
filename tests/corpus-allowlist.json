@@ -1,0 +1,1562 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "match": "kotlin/compiler/testData/cli/jvm/XsupressWarnings/warnings.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "K12012 true positive \u2014 Int?? (nullable twice) is intentionally invalid Kotlin in this CLI warning test"
+    },
+    {
+      "match": "kotlin/compiler/testData/cli/warnings.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "K12012 true positive \u2014 Int?? (nullable twice) is intentionally invalid Kotlin in this CLI warning test"
+    },
+    {
+      "match": "kotlin/compiler/testData/ir/irText/expressions/breakContinue.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "K19008 true positive \u2014 nested duplicate L@ labels are intentional in this break/continue IR test"
+    },
+    {
+      "match": "kotlin/compiler/testData/ir/irText/fakeOverrides/setterVisibliityWithJava.kt",
+      "unit": "1/files/JavaChild.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "J10001 true positive \u2014 return field missing semicolon is intentional in this fake-overrides cross-language test fixture"
+    },
+    {
+      "match": {
+        "prefix": "kotlin/compiler/testData/diagnostics/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "Kotlin compiler diagnostic test files \u2014 all intentionally invalid Kotlin with expected-error markers"
+    },
+    {
+      "match": {
+        "prefix": "kotlin/compiler/testData/cli/jvm/diagnosticTests/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "CLI diagnostic test files \u2014 explicitly test that specific invalid Kotlin code produces errors"
+    },
+    {
+      "match": {
+        "prefix": "kotlin/compiler/testData/codegen/box/inlineClasses/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "OPTIONAL_JVM_INLINE_ANNOTATION test-harness substitution \u2014 bare macro identifier before 'value class' declarations is invalid plain Kotlin; K01020/K01024/K01033 are true positives on raw files; code is valid only after test-harness preprocessing"
+    },
+    {
+      "match": {
+        "prefix": "kotlin/compiler/testData/codegen/boxJvm/inlineClasses/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "OPTIONAL_JVM_INLINE_ANNOTATION test-harness substitution \u2014 same as codegen/box/inlineClasses/"
+    },
+    {
+      "match": {
+        "prefix": "kotlin/compiler/testData/codegen/bytecodeListing/inlineClasses/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "OPTIONAL_JVM_INLINE_ANNOTATION test-harness substitution \u2014 same as codegen/box/inlineClasses/"
+    },
+    {
+      "match": {
+        "prefix": "kotlin/compiler/testData/codegen/boxJvm/jvmInlineMultiFieldValueClasses/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "OPTIONAL_JVM_INLINE_ANNOTATION test-harness substitution with +JvmInlineMultiFieldValueClasses; K01020 true positives on raw files"
+    },
+    {
+      "match": {
+        "prefix": "kotlin/compiler/testData/codegen/box/properties/backingField/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "OPTIONAL_JVM_INLINE_ANNOTATION test-harness substitution \u2014 value class properties with explicit backing fields; K01020 true positives on raw files"
+    },
+    {
+      "match": {
+        "prefix": "kotlin/compiler/testData/codegen/box/companionBlocksAndExtensions/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "+CompanionBlocksAndExtensions experimental Kotlin feature (companion blocks, not companion objects) \u2014 not yet supported by our parser; K01020/K01024 fire on valid experimental syntax"
+    },
+    {
+      "match": {
+        "prefix": "kotlin/compiler/testData/loadJava/compiledKotlin/companionBlocksAndExtensions/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "+CompanionBlocksAndExtensions experimental Kotlin feature \u2014 not yet supported by our parser; same as codegen/box/companionBlocksAndExtensions/"
+    },
+    {
+      "match": {
+        "prefix": "kotlin/compiler/testData/lexer/kotlin/whitespaceCharacters/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "K01020/K01061 true positives \u2014 lexer tests containing raw Unicode line separators (CR, LS, PS) and other whitespace characters that split comment tokens; our diagnostics are correct"
+    },
+    {
+      "match": "kotlin/compiler/testData/cli/jvm/annotatedParameterWithoutName.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid \u2014 annotates a function parameter position with no name (KT-75831); K01027 is a correct diagnostic"
+    },
+    {
+      "match": "kotlin/compiler/testData/cli/syntaxError.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentional syntax error \u2014 tests CLI error reporting on bad Kotlin"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/box/contextParameters/withExtensionReceiverInType.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "K01055 \u2014 context parameter in function type position (context(C) C.(y: C) -> String) is not yet supported by our type parser; requires full context parameters feature implementation"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/box/controlStructures/breakContinueInExpressions/inlinedBreakContinue/lambdaPassedToInlineFunction.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "K19001/K19002 false positive \u2014 unlabeled break/continue inside anonymous function expressions (`fun() {}`, not lambdas) nested several inline calls deep; resolving validity requires knowing the call target is inline, which needs a resolved-call HIR query. Deferred to the Flow Analysis phase (E5xxx) blocked on the CFG epic; see issue #233 and project/specs/SPC-0620-control-flow-and-dataflow.md"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/box/js/inlinedReturnBreakContinue/lambdaPassedToInlineFunction.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "K19001/K19002 false positive \u2014 JS variant of the same anonymous-function-expression case; see issue #233"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/boxJvm/const/constInCompanionBlocksAndExtensions.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "+CompanionBlocksAndExtensions experimental feature \u2014 K02014 fires because our validator only recognises companion objects, not companion blocks; const val inside a companion block is valid with this feature but we cannot verify it without implementing the syntax"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/box/bridges/kt74377.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "OPTIONAL_JVM_INLINE_ANNOTATION inside sealed interface body \u2014 K01024 true positive on raw file; bare macro identifier is invalid Kotlin without test-harness preprocessing"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/box/closures/capturedVarsOptimization/closureBoxedVarOptimizations.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "OPTIONAL_JVM_INLINE_ANNOTATION / +JvmInlineMultiFieldValueClasses multi-file test \u2014 K01020 true positives on raw file; bare macro identifiers are invalid Kotlin without test-harness preprocessing"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/box/extensionFunctions/extensionFunctionAsASupertypeOfValueClass.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "OPTIONAL_JVM_INLINE_ANNOTATION test-harness substitution before value class \u2014 K01020 true positive on raw file"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/box/extensionFunctions/extensionFunctionInValueClass.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "OPTIONAL_JVM_INLINE_ANNOTATION test-harness substitution before value class \u2014 K01020 true positive on raw file"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/boxJvm/jvmField/companionBlocksAndExtensions.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "+CompanionBlocksAndExtensions experimental Kotlin feature \u2014 not yet supported by our parser; K01020/K01024 fire on valid experimental syntax"
+    },
+    {
+      "match": "kotlin/compiler/testData/multiplatform/regressions/kt28385/jvm.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "K01020 true positive \u2014 intentionally malformed Kotlin: incomplete `val dasda` declaration followed by bare `sdax = { ... }` assignment at top level; regression test for KT-28385; our diagnostic is correct"
+    },
+    {
+      "match": "kotlin/compiler/testData/resolveAnnotations/testFile.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "Uses @ANNOTATION placeholder that requires test-harness substitution \u2014 K01020/K01024 true positives on raw file; bare macro identifier is invalid Kotlin without preprocessing"
+    },
+    {
+      "match": "kotlin/compiler/testData/type-checker-test.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "Intentionally malformed or historically-invalid Kotlin syntax (closing brace typo in class declaration) \u2014 K01028 is a correct diagnostic on bad source"
+    },
+    {
+      "match": "kotlin/compiler/testData/ir/interpreter/helpers/Regex.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "K01024 true positive \u2014 constructor with expression body (= TODO()) is invalid Kotlin; this is a special IR interpreter stub using non-standard syntax; our diagnostic is correct"
+    },
+    {
+      "match": "kotlin/compiler/testData/ir/irText/expressions/badBreakContinue.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "// IGNORE_ERRORS \u2014 intentionally invalid Kotlin to test IR break/continue error recovery; K19001/K19002 are correct diagnostics"
+    },
+    {
+      "match": "kotlin/compiler/testData/ir/irText/expressions/badInlinedBreakContinue.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "// IGNORE_ERRORS \u2014 intentionally invalid inlined break/continue; K19001/K19002 are correct diagnostics"
+    },
+    {
+      "match": "kotlin/compiler/testData/ir/irText/expressions/inlinedBreakContinue.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "// IGNORE_ERRORS \u2014 intentionally uses break/continue in inline lambdas with +BreakContinueInInlineLambdas; K19001/K19002 require inline semantics to verify"
+    },
+    {
+      "match": "kotlin/compiler/testData/loadJava/javaAgainstKotlin/signaturePropagation/InheritExtensionFunction/Super.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "K02022 true positive \u2014 abstract function in non-abstract open class; intentionally invalid Kotlin used to test Java signature propagation interop; our diagnostic is correct"
+    },
+    {
+      "match": "kotlin/compiler/testData/loadJava/javaAgainstKotlin/samAdapters/SamAdapterForInheritedFromKotlin/Super.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "K02024 true positive \u2014 concrete class with a bodyless method (fun foo(r: Runnable)); declaration-only fixture used by loadJava SAM-adapter tests to compare against decompiled signatures, not a compilable standalone Kotlin source"
+    },
+    {
+      "match": "kotlin/compiler/testData/loadJava/javaAgainstKotlin/samAdapters/SamAdapterForOverriddenFromKotlin/Super.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "K02024 true positive \u2014 concrete class with a bodyless method (fun foo(r: Runnable)); declaration-only fixture used by loadJava SAM-adapter tests to compare against decompiled signatures, not a compilable standalone Kotlin source"
+    },
+    {
+      "match": "kotlin/compiler/testData/type-substitutor.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "K02024 true positive (x3) \u2014 top-level functions and a class method declared without bodies; declaration-only fixture used by type-substitution unit tests to inspect type signatures, not a compilable standalone Kotlin source"
+    },
+    {
+      "match": {
+        "prefix": "java/test/langtools/tools/javac/diags/examples/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "javac diagnostic showcase files \u2014 all intentionally invalid Java"
+    },
+    {
+      "match": {
+        "prefix": "java/test/langtools/tools/javac/annotations/neg/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "javac annotation negative tests"
+    },
+    {
+      "match": {
+        "prefix": "java/test/langtools/tools/javac/annotations/typeAnnotations/failures/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "type annotation failure tests"
+    },
+    {
+      "match": {
+        "prefix": "java/test/langtools/tools/javac/failover/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "parser failover stress tests"
+    },
+    {
+      "match": {
+        "prefix": "java/test/langtools/tools/javac/recovery/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "parser recovery tests"
+    },
+    {
+      "match": {
+        "prefix": "java/test/langtools/tools/javac/lambda/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "lambda negative/stress tests"
+    },
+    {
+      "match": {
+        "prefix": "java/test/langtools/tools/javac/switchexpr/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "switch expression negative tests"
+    },
+    {
+      "match": {
+        "prefix": "java/test/langtools/tools/javac/switchextra/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "switch extra syntax negative tests"
+    },
+    {
+      "match": {
+        "prefix": "java/test/langtools/tools/javac/patterns/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "pattern matching negative/error recovery tests"
+    },
+    {
+      "match": {
+        "prefix": "java/test/langtools/tools/javac/parser/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "javac parser stress and error tests"
+    },
+    {
+      "match": {
+        "prefix": "java/test/langtools/jdk/javadoc/doclet/testSourceTab/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "javadoc source-tab tests \u2014 files contain literal \\t sequences (not tab chars) in class bodies, intentionally erroneous for testing tab handling in javadoc comments"
+    },
+    {
+      "match": {
+        "prefix": "java/test/langtools/tools/javac/annotations/typeAnnotations/newlocations/"
+      },
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "type annotation new-location tests \u2014 use annotation syntax not yet supported by the parser"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/BadHexConstant.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "hex integer literal overflow \u2014 intentional"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/EOI.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "end-of-input test \u2014 intentionally truncated source"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/ExtraneousEquals.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "extraneous = token \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/Parens2.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "bad parenthesized expression \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/Parens3.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "bad parenthesized expression \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/UncaughtOverflow.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "integer literal overflow \u2014 intentional"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/VoidArray.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "void[] type \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/LabelHiding_1.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "nested duplicate label \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/NestedDuplicateLabels.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "nested duplicate labels \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/literals/BadBinaryLiterals.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "binary literal errors \u2014 intentional"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/literals/T6891079.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "integer literal overflow \u2014 intentional"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/overrridecrash/A.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "private protected method \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/overrridecrash/B.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "private protected method \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/T6882235.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "malformed float literal regression test"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/TryWithResources/PlainTry.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "bare try block (no catch/finally) \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/defaultMethods/private/Private09.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "duplicate modifier on default method \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/defaultMethods/private/Private10.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "abstract method with body \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/enum/EnumAsIdentifier.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "enum used as identifier \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/enum/EnumMembersOrder.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "bad enum member order \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/incompleteStatements/T8000484.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "incomplete statements \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/policy/test3/A.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "policy test with intentional syntax error"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/6440583/A.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "regression test with intentional syntax error"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/processing/6994946/SyntaxErrorTest.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "annotation processing syntax error test"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/processing/errors/TestParseErrors/ParseErrors.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "parse error test \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/unicode/NonasciiDigit.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "non-ASCII digit test \u2014 intentionally exercises parse boundaries"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/unicode/SupplementaryJavaID2.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "supplementary identifier test"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/unicode/SupplementaryJavaID3.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "supplementary identifier test"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/unicode/SupplementaryJavaID4.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "supplementary identifier test"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/unicode/SupplementaryJavaID5.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "supplementary identifier test"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/unicode/TripleQuote.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "triple-quote before text blocks \u2014 intentionally exercises lexer"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/ImplicitClass/ImplicitClassRecovery.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "implicit class recovery test \u2014 preview feature"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lvti/BadLocalVarInferenceTest.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "var inference errors \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lvti/ParserTest.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "var parser error tests \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/quid/T6999438.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "quoted identifiers regression test"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/T8026963/TypeAnnotationsCrashWithErroneousTreeTest.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "type annotation crash test"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/T8036019.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "regression test with intentional parse errors"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/T8203813/WrongReceiverTest.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "wrong receiver parameter test \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/T8286057.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "regression test with intentional errors"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/T8326204b.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "regression test with intentional errors"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/T4994049/T4994049.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "regression test with intentional bad source"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/annotations/AnnotationTypeElementModifiers.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "illegal annotation element modifiers \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/annotations/typeAnnotations/6967002/T6967002.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "type annotation regression \u2014 may contain parser gaps, flagged for review"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/modules/InvalidModuleDirective/module-info.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "invalid module directive \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testUnnamedPackage/src1/BadSource.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally bad source for javadoc test"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/records/RecordDeclarationSyntaxTest.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "record declaration syntax test with error cases"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/var_implicit_lambda/VarInImplicitLambdaNegTest01.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "var in implicit lambda \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/rawDiags/Error.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "raw diagnostic test with intentional error"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/api/T6265137a.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "javac API test with intentional error"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/Digits.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail \u2014 non-ASCII digit (\\u0663) used as decimal digit \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/StoreClass.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail \u2014 assignment to class literal (StoreClass.class = null) \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/TryWithResources/TwrForVariable2.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail \u2014 improper try-with-resources variable expressions \u2014 intentionally invalid"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/tool/6964914/Error.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "javadoc tool test with intentional missing semicolon"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/tool/T4994049/FileWithTabs.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "javadoc tab test with literal \\t sequences in source"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testOrdering/pkg1/MethodOrder.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "javadoc ordering fixture with concrete bodyless declarations used as doclet input"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/doctree/ElementTest.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "doctree fixture with concrete bodyless declarations used as javadoc comment targets"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/generics/6985719/T6985719f.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail override-erasure regression with intentional concrete bodyless method"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/box/safeCall/parenthesizedSafeCallsAndOperators.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "LANGUAGE: -ForbidParenthesizedLhsInAssignments — tests legacy parenthesized LHS forbidden by default in Kotlin 2.x (K01066)"
+    },
+    {
+      "match": "kotlin/compiler/testData/ir/irText/expressions/kt30020.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "LANGUAGE: -ForbidParenthesizedLhsInAssignments — tests legacy parenthesized LHS forbidden by default in Kotlin 2.x (K01066)"
+    },
+    {
+      "match": "kotlin/compiler/testData/checkLocalVariablesTable/multiFieldValueClassesExtension.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "LANGUAGE: +JvmInlineMultiFieldValueClasses — experimental multi-field value class feature flag (K14010)"
+    },
+    {
+      "match": "kotlin/compiler/testData/checkLocalVariablesTable/multiFieldValueClassesMethod.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "LANGUAGE: +JvmInlineMultiFieldValueClasses — experimental multi-field value class feature flag (K14010)"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/boxJvm/reflection/modifiers/mfvc.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "LANGUAGE: +JvmInlineMultiFieldValueClasses — experimental multi-field value class feature flag (K14010)"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/boxJvm/reflection/typeOf/mfvc.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "LANGUAGE: +JvmInlineMultiFieldValueClasses — experimental multi-field value class feature flag (K14010)"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/boxJvm/reflection/typeOf/noReflect/mfvc.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "LANGUAGE: +JvmInlineMultiFieldValueClasses — experimental multi-field value class feature flag (K14010)"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/bytecodeListing/valueClasses/annotations.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "LANGUAGE: +JvmInlineMultiFieldValueClasses — experimental multi-field value class feature flag (K14010)"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/bytecodeListing/valueClasses/nullabilityAnnotationsOnInlineClassMembers.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "LANGUAGE: +JvmInlineMultiFieldValueClasses — experimental multi-field value class feature flag (K14010)"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/bytecodeText/valueClasses/conditionalExpressions.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "LANGUAGE: +JvmInlineMultiFieldValueClasses — experimental multi-field value class feature flag (K14010)"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/bytecodeText/valueClasses/equalsBoxTest.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "LANGUAGE: +JvmInlineMultiFieldValueClasses — experimental multi-field value class feature flag (K14010)"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/bytecodeText/valueClasses/mfvcDeclaration.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "LANGUAGE: +JvmInlineMultiFieldValueClasses — experimental multi-field value class feature flag (K14010)"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/bytecodeText/valueClasses/mfvcReassignments.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "LANGUAGE: +JvmInlineMultiFieldValueClasses — experimental multi-field value class feature flag (K14010)"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/bytecodeText/valueClasses/passingMFVC2Functions.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "LANGUAGE: +JvmInlineMultiFieldValueClasses — experimental multi-field value class feature flag (K14010)"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/bytecodeText/valueClasses/regularClassWithMFVC.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "LANGUAGE: +JvmInlineMultiFieldValueClasses — experimental multi-field value class feature flag (K14010)"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/bytecodeText/valueClasses/tryExpressions.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "LANGUAGE: +JvmInlineMultiFieldValueClasses — experimental multi-field value class feature flag (K14010)"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/boxInline/nonLocalReturns/kt9304.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "IGNORE_BACKEND_K2 — K1-only test with stacked labels on one expression, forbidden in Kotlin 2.x (K19007)"
+    },
+    {
+      "match": "kotlin/compiler/testData/ir/irText/expressions/kt24804.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "IGNORE_BACKEND_K2 — K1-only test with repeated labels on one loop, forbidden in Kotlin 2.x (K19007/K19005)"
+    },
+    {
+      "match": "kotlin/compiler/testData/codegen/box/returnInExpressionBody/returnInExpressionBody.kt",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "LANGUAGE: +AllowReturnInExpressionBodyWithExplicitType — experimental feature flag allowing return in expression body (K20002)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testAnchorNames/pkg1/RegClass.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "Java 8 javadoc fixture declaring field named '_' — error since Java 9 (J27012)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testIndentation/p/IndentAnnot.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "javadoc indentation fixture placing @SafeVarargs on overridable instance methods — rejected by javac (J15039)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/tool/6964914/JavacWarning.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "Java 8 fixture declaring field named '_' ('error as of -source 9') (J27012)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/DefiniteAssignment/ConstantInfiniteWhile.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "upstream OpenJDK fixture has an unclosed block comment before the class declaration — rejected by javac (J00005)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/FloatingPointChanges/BadConstructorModifiers.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — strictfp modifier on constructor is intentionally invalid (J02010)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/InterfaceFieldParsing_1.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@run compile/fail — uninitialized interface fields are intentionally invalid (J01025)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/InterfaceMemberClassModifiers.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — protected/private modifiers on interface member classes are intentionally invalid (J02009)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/LabeledDeclaration.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — labeled local variable declaration is intentionally invalid (J01077)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/SynchronizedClass.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — synchronized modifier on class is intentionally invalid (J02010)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/T8314216.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — mixing constant and pattern labels in one switch case is intentionally invalid (J22011)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/TextBlockIllegalEscape.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — illegal escape sequence in text block is intentionally invalid (J00006)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/TryWithResources/ResDeclOutsideTry.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — assignment expression in try-with-resources header is intentionally invalid (J23009)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/declaration/method/MethodVoidParameter.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — void parameter type is intentionally invalid (J01072)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/defaultMethods/Neg13.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — protected modifier on default interface method is intentionally invalid (J02010)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/defaultMethods/private/Private02.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — private abstract interface method is intentionally invalid (J02009)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/defaultMethods/private/Private07.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — private modifier on annotation interface element is intentionally invalid (J02010)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/defaultMethods/private/Private08.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — illegal modifier combinations on private interface methods are intentionally invalid (J02009/J02010)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/enum/EnumProtectedConstructor.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — protected enum constructor is intentionally invalid (J02010)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/enum/EnumPublicConstructor.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — public enum constructor is intentionally invalid (J02010)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/enum/ExplicitlyAbstractEnum1.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — abstract modifier on enum is intentionally invalid (J02010)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/enum/ExplicitlyAbstractEnum2.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — abstract modifier on enum is intentionally invalid (J02010)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/enum/ExplicitlyFinalEnum1.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — final modifier on enum is intentionally invalid (J02010)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/enum/ExplicitlyFinalEnum2.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — final modifier on enum is intentionally invalid (J02010)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/generics/diamond/7057297/T7057297.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — diamond '<>' in array creation expression is intentionally invalid (J01080)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/generics/typevars/5060485/Compatibility02.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — static modifier on local class statement is intentionally invalid (J01028)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/literals/BadUnderscoreLiterals.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — leading, trailing, and adjacent underscores in numeric literals are intentionally invalid (J00014)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lvti/badTypeReference/pkg/var.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "Java 9 negative-test helper declaring 'public class var' — restricted type name since Java 10 (J01087)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/varargs/6569633/T6569633.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "@compile/fail — C-style array brackets after varargs parameter name are intentionally invalid (J01084)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testAnchorNames/pkg1/DeprMemClass.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testDeprecatedDocs/pkg/TestAnnotationType.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testDeprecatedDocs/pkg/TestClass.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testDeprecatedDocs/pkg/TestEnum.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testDeprecatedDocs/pkg/TestError.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testDeprecatedDocs/pkg/TestException.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testDeprecatedDocs/pkg/TestInterface.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testHeadings/pkg1/C1.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testHtmlTableStyles/pkg1/TestTable.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testHtmlTableTags/pkg1/C1.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testHtmlTableTags/pkg2/C2.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testHtmlVersion/pkg/AnotherClass.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testHtmlVersion/pkg2/TestAnnotationType.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testHtmlVersion/pkg2/TestClass.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testHtmlVersion/pkg2/TestEnum.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testHtmlVersion/pkg2/TestError.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testHtmlVersion/pkg2/TestException.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testHtmlVersion/pkg2/TestInterface.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testMethodTypes/pkg1/A.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testPackageDeprecation/FooDepr.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testPackageDeprecation/pkg1/Foo.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testSearch/pkg/AnotherClass.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testSearch/pkg2/TestAnnotationType.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testSearch/pkg2/TestClass.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testSearch/pkg2/TestEnum.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testSearch/pkg2/TestError.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testSearch/pkg2/TestException.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testSearch/pkg2/TestInterface.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/jdk/javadoc/doclet/testTagOutput/pkg1/DeprecatedTag.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javadoc fixture using @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/T4994049/DeprecatedNOT.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac fixture testing @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/T4994049/DeprecatedYES.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac fixture testing @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/T6245591.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac fixture testing @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/T6394563.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac fixture testing @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/danglingDep/DepX.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac fixture testing @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/depDocComment/DeprecatedDocComment2.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac fixture testing @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/depDocComment/DeprecatedDocComment4.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac fixture testing @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/depDocComment/SuppressDepAnnWithSwitchTest.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac fixture testing -Xlint:-dep-ann on @deprecated doc tag without @Deprecated — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/depDocComment/SuppressDeprecation.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac fixture testing @deprecated doc tag without @Deprecated annotation — javac default dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/depOverrides/doccomment/A.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac depOverrides doccomment fixture intentionally using @deprecated without @Deprecated (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/depOverrides/doccomment/B.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac depOverrides doccomment fixture intentionally using @deprecated without @Deprecated (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/depOverrides/doccomment/B2.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac depOverrides doccomment fixture intentionally using @deprecated without @Deprecated (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/depOverrides/doccomment/B3.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac depOverrides doccomment fixture intentionally using @deprecated without @Deprecated (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/depOverrides/doccomment/I.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac depOverrides doccomment fixture intentionally using @deprecated without @Deprecated (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/depOverrides/doccomment/P.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac depOverrides doccomment fixture intentionally using @deprecated without @Deprecated (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/depOverrides/doccomment/Q.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac depOverrides doccomment fixture intentionally using @deprecated without @Deprecated (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/depOverrides/doccomment/R.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac depOverrides doccomment fixture intentionally using @deprecated without @Deprecated (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/depOverrides/doccomment/Test3.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac depOverrides doccomment fixture intentionally using @deprecated without @Deprecated (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/doctree/DeprecatedTest.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac doctree fixture testing @deprecated tag without @Deprecated annotation (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lint/Deprecation.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac lint fixture testing deprecation warnings on @deprecated doc tag without @Deprecated (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/processing/model/util/deprecation/Dep1.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac processing fixture testing Elements.isDeprecated on @deprecated doc tag without @Deprecated (J15016)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/warnings/DepAnn.java",
+      "suppress": [
+        "diagnostics:J15016"
+      ],
+      "reason": "javac warnings fixture intentionally triggering dep-ann warning (J15016)"
+    },
+    {
+      "match": "java/guava/guava-tests/test/com/google/common/math/DoubleMathTest.java",
+      "suppress": [
+        "diagnostics:J02017"
+      ],
+      "reason": "Guava test compiled with strictfp — javac 17+ default strictfp obsolescence warning (J02017)"
+    },
+    {
+      "match": "java/test/jdk/java/lang/Class/GenericStringTest.java",
+      "suppress": [
+        "diagnostics:J02017"
+      ],
+      "reason": "JDK reflection test intentionally declaring strictfp — javac 17+ default strictfp warning (J02017)"
+    },
+    {
+      "match": "java/test/jdk/java/lang/reflect/AccessFlag/StrictAccessFlagTest.java",
+      "suppress": [
+        "diagnostics:J02017"
+      ],
+      "reason": "JDK AccessFlag test intentionally declaring strictfp — javac 17+ default strictfp warning (J02017)"
+    },
+    {
+      "match": "java/test/jdk/java/util/ResourceBundle/Bug6355009.java",
+      "suppress": [
+        "diagnostics:J02017"
+      ],
+      "reason": "JDK test declaring strictfp — javac 17+ default strictfp warning (J02017)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/FloatingPointChanges/Test.java",
+      "suppress": [
+        "diagnostics:J02017"
+      ],
+      "reason": "javac FloatingPointChanges test intentionally declaring strictfp — javac 17+ default strictfp warning (J02017)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/StrictAbstract.java",
+      "suppress": [
+        "diagnostics:J02017"
+      ],
+      "reason": "javac test intentionally declaring strictfp — javac 17+ default strictfp warning (J02017)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/T6397044.java",
+      "suppress": [
+        "diagnostics:J02017"
+      ],
+      "reason": "javac test intentionally declaring strictfp — javac 17+ default strictfp warning (J02017)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/T7165659/InnerClassAttrMustNotHaveStrictFPFlagTest.java",
+      "suppress": [
+        "diagnostics:J02017"
+      ],
+      "reason": "javac test intentionally declaring strictfp to test ACC_STRICT classfile flag — javac 17+ default strictfp warning (J02017)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/annotations/typeAnnotations/classfile/AnnotatedExtendsTest.java",
+      "suppress": [
+        "diagnostics:J02017"
+      ],
+      "reason": "javac classfile test declaring strictfp — javac 17+ default strictfp warning (J02017)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/annotations/typeAnnotations/classfile/BridgeShouldHaveNoInteriorAnnotationsTest.java",
+      "suppress": [
+        "diagnostics:J02017"
+      ],
+      "reason": "javac classfile test declaring strictfp — javac 17+ default strictfp warning (J02017)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/annotations/typeAnnotations/classfile/NestedLambdasCastedTest.java",
+      "suppress": [
+        "diagnostics:J02017"
+      ],
+      "reason": "javac classfile test declaring strictfp — javac 17+ default strictfp warning (J02017)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lambdaShapes/org/openjdk/tests/vm/DefaultMethodsTest.java",
+      "suppress": [
+        "diagnostics:J02017"
+      ],
+      "reason": "javac lambdaShapes test declaring strictfp — javac 17+ default strictfp warning (J02017)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/processing/model/element/ObsoleteStrictfp/StrictfpHost.java",
+      "suppress": [
+        "diagnostics:J02017"
+      ],
+      "reason": "javac ObsoleteStrictfp test intentionally declaring strictfp — javac 17+ default strictfp warning (J02017)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/warnings/WerrorLint.java",
+      "suppress": [
+        "diagnostics:J02017"
+      ],
+      "reason": "javac warnings fixture intentionally triggering strictfp warning (J02017)"
+    }
+  ]
+}

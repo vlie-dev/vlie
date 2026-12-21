@@ -1,0 +1,48 @@
+## Source
+//! tests: J11009 declared-pair
+//! xlint: overloads
+//! verdict: javac 25.0.5 accept h=77eddf52e41767f6 compiler.warn.potentially.ambiguous.overload@19:10 compiler.warn.potentially.ambiguous.overload@23:10 compiler.warn.potentially.ambiguous.overload@27:10 compiler.warn.potentially.ambiguous.overload@31:10 compiler.warn.potentially.ambiguous.overload@37:10
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.IntConsumer;
+import java.util.function.IntPredicate;
+
+interface Sam {
+    <T> void apply(T value);
+}
+
+interface Plain {
+    void run(String value);
+}
+
+class Declared {
+    void m(Consumer<String> c) {}
+    void m(Function<String, Integer> f) {}
+    //~^ J11009 declared-pair
+
+    static void s(Consumer<String> c) {}
+    void s(Function<String, Integer> f) {}
+    //~^ J11009 declared-pair
+
+    void p(IntConsumer c) {}
+    void p(IntPredicate p) {}
+    //~^ J11009 declared-pair
+
+    void g(Sam s) {}
+    void g(Plain p) {}
+    //~^ J11009 declared-pair
+}
+
+interface Abstract {
+    void m(Consumer<String> c);
+    void m(Function<String, Integer> f);
+    //~^ J11009 declared-pair
+}
+
+## Diagnostics
+  (count: 5)
+J11009    PotentiallyAmbiguousOverload         'm(Function<String, Integer>)' in 'Declared' and 'm(Consumer<String>)' in 'Declared' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  19:10..19:11  "m"
+J11009    PotentiallyAmbiguousOverload         's(Function<String, Integer>)' in 'Declared' and 's(Consumer<String>)' in 'Declared' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  23:10..23:11  "s"
+J11009    PotentiallyAmbiguousOverload         'p(IntPredicate)' in 'Declared' and 'p(IntConsumer)' in 'Declared' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  27:10..27:11  "p"
+J11009    PotentiallyAmbiguousOverload         'g(Plain)' in 'Declared' and 'g(Sam)' in 'Declared' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  31:10..31:11  "g"
+J11009    PotentiallyAmbiguousOverload         'm(Function<String, Integer>)' in 'Abstract' and 'm(Consumer<String>)' in 'Abstract' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  37:10..37:11  "m"

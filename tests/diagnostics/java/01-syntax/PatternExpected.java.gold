@@ -1,0 +1,16 @@
+## Source
+//! tests: J01105 type-name-as-case-constant
+//! verdict: javac 25.0.5 reject h=5137ba662c31457c compiler.err.pattern.expected@6:18
+class Labels {
+    void sort(Object o) {
+        switch (o) {
+            case String: break;
+//               ^^^^^^ J01105 type-name-as-case-constant
+            default: break;
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J01105    JPatternExpected                     This case label names a type, which is no constant. Write a type pattern, such as 'case String s', or a constant.  6:18..6:24    "String"

@@ -1,0 +1,137 @@
+# Eclipse JDT LS, the server behind the Red Hat Java extensions
+# (https://github.com/eclipse-jdtls/eclipse.jdt.ls).
+name = "Eclipse JDT LS"
+version = "1.63.0"
+license = "EPL-2.0"
+jvm = true
+diagnostics_delay = """\
+BaseDocumentLifeCycleHandler.java at v1.63.0: a document change schedules \
+validation after an adaptive debounce of at most DOCUMENT_LIFECYCLE_MAX_DEBOUNCE \
+= 400 ms (1.5 times the moving average of past validations, capped at 400), \
+and diagnostics publish after a further adaptive debounce between \
+PUBLISH_DIAGNOSTICS_MIN_DEBOUNCE = 400 ms and PUBLISH_DIAGNOSTICS_MAX_DEBOUNCE \
+= 2000 ms."""
+
+[install]
+kind = "archive"
+url = "https://download.eclipse.org/jdtls/milestones/1.63.0/jdt-language-server-1.63.0-202610191322.tar.gz"
+sha256 = "b1f2abe0b3cccb462cf64fb4a5587c7d09df60cf8be7748b152cbd89d018bdc4"
+entry = "plugins/org.eclipse.equinox.launcher_*.jar"
+
+# The launch `bin/jdtls.py` in the same archive builds, with the shared JDK,
+# heap and collector in place of its own: the platform's configuration is a
+# read-only shared area, and the writable configuration and the workspace
+# data live in `{state}`.
+[launch]
+args = [
+  "{jdk}/bin/java",
+  "-Djdk.xml.maxGeneralEntitySizeLimit=0",
+  "-Djdk.xml.totalEntitySizeLimit=0",
+  "-Declipse.application=org.eclipse.jdt.ls.core.id1",
+  "-Dosgi.bundles.defaultStartLevel=4",
+  "-Declipse.product=org.eclipse.jdt.ls.core.product",
+  "-Dosgi.checkConfiguration=true",
+  "-Dosgi.sharedConfiguration.area={install}/config_{os}",
+  "-Dosgi.sharedConfiguration.area.readOnly=true",
+  "-Dosgi.configuration.cascaded=true",
+  "-Xmx{heap}",
+  "{collector}",
+  "--add-modules=ALL-SYSTEM",
+  "--add-opens",
+  "java.base/java.util=ALL-UNNAMED",
+  "--add-opens",
+  "java.base/java.lang=ALL-UNNAMED",
+  "-jar",
+  "{entry}",
+  "-configuration",
+  "{state}/config",
+  "-data",
+  "{state}/data",
+]
+
+[transport]
+kind = "stdio"
+
+# `extendedClientCapabilities` keeps every non-standard client feature off,
+# so the server reports progress with `$/progress` rather than
+# `language/progressReport`, except `classFileContentsSupport`: without it
+# the server answers `[]` for a definition in a library or the JDK, where it
+# would answer a `jdt://` location, and G2 and G3 would measure a client the
+# comparison doesn't mean to be. `settings.java` holds the preferences
+# `Preferences.java` reads; the same `java` section answers
+# `workspace/configuration`.
+[settings.initialization_options]
+bundles = []
+
+[settings.initialization_options.extendedClientCapabilities]
+progressReportProvider = false
+classFileContentsSupport = true
+overrideMethodsPromptSupport = false
+hashCodeEqualsPromptSupport = false
+advancedOrganizeImportsSupport = false
+generateToStringPromptSupport = false
+advancedGenerateAccessorsSupport = false
+generateConstructorsPromptSupport = false
+generateDelegateMethodsPromptSupport = false
+advancedExtractRefactoringSupport = false
+moveRefactoringSupport = false
+clientHoverProvider = false
+clientDocumentSymbolProvider = false
+actionableNotificationSupported = false
+executeClientCommandSupport = false
+resolveAdditionalTextEditsSupport = true
+
+[settings.initialization_options.settings.java]
+telemetry = { enabled = false }
+autobuild = { enabled = true }
+maven = { downloadSources = false }
+eclipse = { downloadSources = false }
+configuration = { updateBuildConfiguration = "automatic" }
+import = { maven = { enabled = true, offline = { enabled = true } }, gradle = { enabled = true, offline = { enabled = true }, wrapper = { enabled = true } } }
+
+[settings.configuration.java]
+telemetry = { enabled = false }
+autobuild = { enabled = true }
+maven = { downloadSources = false }
+eclipse = { downloadSources = false }
+configuration = { updateBuildConfiguration = "automatic" }
+import = { maven = { enabled = true, offline = { enabled = true } }, gradle = { enabled = true, offline = { enabled = true }, wrapper = { enabled = true } } }
+
+# The OSGi configuration and the workspace data under `{state}`, and the
+# Eclipse project metadata JDT LS's build import writes into every module of
+# the project itself (seen on 2026-11-28: a cold run that kept them started
+# from a workspace whose `.project` files no longer matched its data).
+[state]
+persists = true
+paths = [
+  "{state}",
+  "{project}/**/.project",
+  "{project}/**/.classpath",
+  "{project}/**/.settings",
+  "{project}/**/.factorypath",
+]
+
+[import]
+kind = "self"
+
+# `language/status` `ServiceReady` alone isn't readiness (RES-1050 F53). On
+# 2026-11-28 a Maven project's startup sent, in order: `language/eventNotification`
+# with `eventType` 200 (`EventType.ProjectsImported`, serialized as its number)
+# and the imported project URIs as `data`; `language/status` `ProjectStatus`
+# with `OK`, or `WARNING` when the import failed; `language/status` `Started`
+# `Ready`; then `ServiceReady`, after which the workspace build runs as
+# `$/progress` `Building`. The build's end can't be told from the earlier
+# `Building` ends by method and parameters, so settled waits for the same
+# notifications and leaves the rest to the probe.
+[readiness]
+diagnostics = [{ method = "textDocument/publishDiagnostics" }]
+indexed = [
+  { method = "language/eventNotification", pointer = "/eventType", equals = 200 },
+  { method = "language/status", pointer = "/type", equals = "ProjectStatus" },
+  { method = "language/status", pointer = "/type", equals = "ServiceReady" },
+]
+settled = [
+  { method = "language/eventNotification", pointer = "/eventType", equals = 200 },
+  { method = "language/status", pointer = "/type", equals = "ProjectStatus" },
+  { method = "language/status", pointer = "/type", equals = "ServiceReady" },
+]

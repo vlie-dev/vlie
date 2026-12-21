@@ -1,0 +1,703 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The analysis driver: what to analyze, in what order, and on how many threads.
+//!
+//! [`all_diagnostics`](crate::all_diagnostics) answers "what are this file's
+//! diagnostics". The driver answers the question above it — *given a set of
+//! files, produce every diagnostic* — and it lives here rather than in the CLI
+//! so that `vlie check`, the LSP and the MCP server share one implementation
+//! instead of each growing its own loop.
+//!
+//! # The generic bound
+//!
+//! [`diagnostics_for`] is generic over `D`, not `&dyn Db`, because a worker
+//! needs its own database handle and `dyn Db` cannot be cloned. The bound is
+//! `Db + Clone + Send` and deliberately **not** `+ Sync`: `salsa::Storage`
+//! embeds a `ZalsaLocal` holding the current thread's query stack, so a database
+//! value is a per-thread *view* onto shared state. Each worker holds its own
+//! `db.clone()`; `&D` is never shared across threads. Keeping the driver generic
+//! is also what keeps the concrete `VlieDatabase` out of this crate.
+//!
+//! # Cancellation
+//!
+//! Salsa signals cancellation by unwinding with `salsa::Cancelled`. Every unit
+//! runs inside one catch that tells a cancellation from any other panic. One
+//! canceled unit abandons the whole batch — a half-collected diagnostic set is
+//! not a useful answer — while a unit that panics for any other reason reports
+//! one internal-error diagnostic and the batch goes on. Batch mode
+//! never triggers it, since nothing writes to the database during analysis; the
+//! LSP triggers it on every keystroke, and retrofitting it into a driver that
+//! assumed infallibility is a rewrite rather than an addition.
+//!
+//! This is also why the release profile may not set `panic = "abort"`: it would
+//! turn every canceled request into a process death.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use vlie_common::Diagnostic;
+use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
+
+/// What one unit produced, and what it cost.
+#[derive(Clone)]
+pub struct UnitReport {
+    /// The file these diagnostics belong to.
+    pub unit: SourceFile,
+    /// Its diagnostics, raw and unsuppressed — severity resolution is the
+    /// caller's job, as it is for [`all_diagnostics`](crate::all_diagnostics).
+    pub diagnostics: Arc<[Diagnostic]>,
+    /// Wall time for this unit alone.
+    ///
+    /// Salsa memoizes across units, so a shared dependency's cost lands on
+    /// whichever unit forced it first. This is what the unit *cost to run here*,
+    /// not what it would cost in isolation.
+    pub elapsed: Duration,
+}
+
+/// What a batch produces: every unit's report in the caller's order, or the
+/// reason the batch was abandoned.
+pub type BatchResult = Result<Vec<UnitReport>, DriverError>;
+
+/// Why a batch produced no result.
+///
+/// Distinct from "no diagnostics": a canceled batch has an unknown answer,
+/// while an empty successful batch has a known one.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum DriverError {
+    /// A Salsa query was canceled — a pending write, or an explicit request.
+    /// The caller should retry against the new revision.
+    Cancelled,
+}
+
+impl std::fmt::Display for DriverError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DriverError::Cancelled => f.write_str("analysis was cancelled"),
+        }
+    }
+}
+
+impl std::error::Error for DriverError {}
+
+mod longest_first;
+mod schedule;
+mod unit;
+
+pub use schedule::{Jobs, JobsSource, Schedule, resolve_jobs};
+use unit::{Unwound, catch_unit, log_panic, panicked_unit, run_unit};
+
+/// Every diagnostic for `units`, in the order `units` was given.
+///
+/// The result is always in the caller's order regardless of [`Schedule`]:
+/// scheduling decides what is *computed* first, never what is *reported* first.
+/// Diagnostic output that depended on scheduling would make the driver's own
+/// configuration observable in its results, which is the class of bug the
+/// jobs-invariance harness exists to catch.
+///
+/// # Errors
+///
+/// Returns [`DriverError::Cancelled`] if any unit was canceled. The batch is
+/// abandoned as a whole — partial results from a superseded revision are not
+/// worth returning.
+pub fn diagnostics_for<D>(
+    db: &D,
+    units: &[SourceFile],
+    schedule: &Schedule,
+    jobs: Jobs,
+) -> BatchResult
+where
+    D: Db + Clone + Send,
+{
+    diagnostics_for_streaming(db, units, schedule, jobs, |_, _| {})
+}
+
+/// Deliver each report on the calling thread in schedule order, then return
+/// all reports in input order. The callback receives the original input index.
+///
+/// # Errors
+///
+/// Returns [`DriverError::Cancelled`] if a unit is cancelled. A consumer may
+/// already have seen a prefix of the superseded revision.
+pub fn diagnostics_for_streaming<D>(
+    db: &D,
+    units: &[SourceFile],
+    schedule: &Schedule,
+    jobs: Jobs,
+    on_report: impl FnMut(usize, &UnitReport),
+) -> BatchResult
+where
+    D: Db + Clone + Send,
+{
+    diagnostics_for_streaming_at(
+        db,
+        units,
+        schedule,
+        jobs,
+        AvailabilityLevel::FullSemantic,
+        on_report,
+    )
+}
+
+/// Stream the diagnostics the editor can compute at its current startup level.
+///
+/// # Errors
+///
+/// Returns a cancellation error when a unit is cancelled.
+pub fn diagnostics_for_streaming_at<D>(
+    db: &D,
+    units: &[SourceFile],
+    schedule: &Schedule,
+    jobs: Jobs,
+    level: AvailabilityLevel,
+    mut on_report: impl FnMut(usize, &UnitReport),
+) -> BatchResult
+where
+    D: Db + Clone + Send,
+{
+    if units.is_empty() {
+        return Ok(Vec::new());
+    }
+    if level == AvailabilityLevel::FullSemantic && matches!(schedule, Schedule::LongestFirst) {
+        return longest_first::diagnostics(db, units, jobs, on_report);
+    }
+    let order = schedule.order(units);
+    let mut computed = vec![None; units.len()];
+    fan_out(
+        db,
+        jobs,
+        &order,
+        |db, &index| run_unit_at(db, units[index], level),
+        |step, report| {
+            let index = order[step];
+            on_report(index, &report);
+            computed[index] = Some(report);
+        },
+    )?;
+    Ok(computed.into_iter().flatten().collect())
+}
+
+/// One step of a server-mode run, reported as it happens.
+///
+/// Units are named by their index in the batch, because a `SourceFile` handle
+/// says nothing readable in a log.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum DriverEvent {
+    /// The unit at this index finished on the current revision.
+    Finished(usize),
+    /// The unit at this index was cancelled by a newer revision.
+    Cancelled(usize),
+    /// A round ended with this many units cancelled, and the batch runs again
+    /// on the next revision.
+    Requeued {
+        /// Units cancelled in the round that just ended.
+        cancelled: usize,
+    },
+}
+
+/// [`diagnostics_for`] for the server: a cancellation requeues the batch on
+/// the next revision instead of abandoning it (REQ-9887).
+///
+/// `snapshot` hands out a database view on the latest revision, or `None`
+/// when the request is no longer wanted, which ends the run with
+/// [`DriverError::Cancelled`]. Each round runs every unit, and a unit
+/// cancelled mid-round doesn't stop the others. When any unit was cancelled,
+/// the next round runs the whole batch again on a fresh snapshot: the units
+/// that finished come back as Salsa memo hits wherever the edit didn't touch
+/// their inputs, so their work is kept without the driver holding any result
+/// that could go stale.
+///
+/// # Errors
+///
+/// Returns [`DriverError::Cancelled`] when `snapshot` returns `None`.
+pub fn diagnostics_resuming<D>(
+    snapshot: impl FnMut() -> Option<D>,
+    units: &[SourceFile],
+    schedule: &Schedule,
+    jobs: Jobs,
+    events: impl FnMut(DriverEvent),
+) -> BatchResult
+where
+    D: Db + Clone + Send,
+{
+    resume_with(snapshot, units, schedule, jobs, events, run_unit)
+}
+
+/// [`diagnostics_resuming`] with the unit runner as a parameter, so a test can
+/// inject a cancellation at a chosen unit and round.
+fn resume_with<D>(
+    mut snapshot: impl FnMut() -> Option<D>,
+    units: &[SourceFile],
+    schedule: &Schedule,
+    jobs: Jobs,
+    mut events: impl FnMut(DriverEvent),
+    run: impl Fn(&D, SourceFile) -> Result<UnitReport, DriverError> + Sync,
+) -> BatchResult
+where
+    D: Db + Clone + Send,
+{
+    if units.is_empty() {
+        return Ok(Vec::new());
+    }
+    let order = schedule.order(units);
+    loop {
+        let db = snapshot().ok_or(DriverError::Cancelled)?;
+        // A cancellation is a round event here, so siblings still run.
+        let mut results = Vec::with_capacity(order.len());
+        fan_out(
+            &db,
+            jobs,
+            &order,
+            |db, &index| Ok(run(db, units[index])),
+            |step, result| results.push((order[step], result)),
+        )?;
+
+        let mut computed: Vec<Option<UnitReport>> = vec![None; units.len()];
+        let mut cancelled = 0;
+        for (index, result) in results {
+            match result {
+                Ok(report) => {
+                    events(DriverEvent::Finished(index));
+                    computed[index] = Some(report);
+                }
+                Err(DriverError::Cancelled) => {
+                    events(DriverEvent::Cancelled(index));
+                    cancelled += 1;
+                }
+            }
+        }
+        if cancelled == 0 {
+            return Ok(computed.into_iter().flatten().collect());
+        }
+        events(DriverEvent::Requeued { cancelled });
+    }
+}
+
+/// Run on an owned pool with one parent-cloned handle per worker. The
+/// atomic cursor keeps workers busy even for uneven body costs. Delivery
+/// follows input order and runs on the caller, including in the serial path.
+fn fan_out<D, I, T>(
+    db: &D,
+    jobs: Jobs,
+    items: &[I],
+    work: impl Fn(&D, &I) -> Result<T, DriverError> + Sync,
+    mut deliver: impl FnMut(usize, T),
+) -> Result<(), DriverError>
+where
+    D: Db + Clone + Send,
+    I: Sync,
+    T: Send,
+{
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
+
+    let threads = jobs.threads().min(items.len());
+    let pool = if threads > 1 {
+        analysis_pool(threads)
+    } else {
+        None
+    };
+    let Some(pool) = pool else {
+        for (step, item) in items.iter().enumerate() {
+            deliver(step, work(db, item)?);
+        }
+        return Ok(());
+    };
+
+    let handles: Vec<D> = (0..threads).map(|_| db.clone()).collect();
+    let cursor = AtomicUsize::new(0);
+    let cancelled = AtomicBool::new(false);
+    let (cursor, cancelled, work) = (&cursor, &cancelled, &work);
+    // The coordinator stays on the caller's thread. It can borrow the
+    // snapshot and need not be Send or occupy one of the pool's workers.
+    pool.in_place_scope(move |scope| {
+        // Bound queued completions to the worker count. Dropping
+        // the receiver on cancellation or callback unwind releases senders.
+        let (sender, receiver) = std::sync::mpsc::sync_channel(threads);
+        for worker in handles {
+            let sender = sender.clone();
+            scope.spawn(move |_| {
+                while !cancelled.load(Ordering::Relaxed) {
+                    let step = cursor.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(step) else { break };
+                    let result = work(&worker, item);
+                    if result.is_err() {
+                        cancelled.store(true, Ordering::Relaxed);
+                    }
+                    if sender.send((step, result)).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(sender);
+
+        let mut ready: Vec<Option<T>> = (0..items.len()).map(|_| None).collect();
+        let mut next = 0;
+        for (step, result) in receiver {
+            ready[step] = Some(result?);
+            while let Some(value) = ready.get_mut(next).and_then(Option::take) {
+                deliver(next, value);
+                next += 1;
+            }
+        }
+        Ok(())
+    })
+}
+
+/// One phase of the forcing pass, summed over every batch this process ran:
+/// its wall time, in nanoseconds, and the work it counted.
+struct PhaseTotal {
+    nanos: AtomicU64,
+    count: AtomicU64,
+}
+
+impl PhaseTotal {
+    const fn new() -> Self {
+        Self {
+            nanos: AtomicU64::new(0),
+            count: AtomicU64::new(0),
+        }
+    }
+}
+
+/// The serial pass lowering every body and sorting them by estimated cost;
+/// it counts bodies.
+static ESTIMATE: PhaseTotal = PhaseTotal::new();
+/// The pass forcing every body's inference; it counts the passes run.
+static FORCE: PhaseTotal = PhaseTotal::new();
+
+fn record_phase(total: &PhaseTotal, elapsed: Duration, count: u64) {
+    total.nanos.fetch_add(
+        u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX),
+        Ordering::Relaxed,
+    );
+    total.count.fetch_add(count, Ordering::Relaxed);
+}
+
+/// An owned pool of `threads` analysis workers with the analysis stack size,
+/// or `None` when the platform refuses one: a pool that will not build is not
+/// worth failing a check over, so the caller runs serially instead.
+fn analysis_pool(threads: usize) -> Option<rayon::ThreadPool> {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .stack_size(vlie_common::depth::stack_size())
+        .thread_name(|i| format!("vlie-analysis-{i}"))
+        .build();
+    match pool {
+        Ok(pool) => Some(pool),
+        Err(e) => {
+            tracing::warn!("falling back to serial analysis: {e}");
+            None
+        }
+    }
+}
+
+/// The tracing target of the batch phase reports, which `vlie check`
+/// prints under `VLIE_PHASES=1`.
+pub const PHASE_TARGET: &str = "vlie_phases";
+
+/// What the longest-first scheduler measured across every batch.
+///
+/// Splitting `estimate` from `force` is what localized a parallel regression on
+/// pmd to inference rather than to the cost model: the estimate pass is serial
+/// and looked like an obvious Amdahl bottleneck, and measured 0.38 s against a
+/// forcing phase that grew by four seconds. `cycle_initials` is there because
+/// cross-thread cycle recovery is the one place a parallel run can differ from
+/// a serial one in results rather than timing.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ForcingTotals {
+    /// Wall time of the estimate passes: lowering every body and sorting the
+    /// bodies by estimated cost.
+    pub estimate: Duration,
+    /// Bodies the estimate passes measured.
+    pub bodies: u64,
+    /// Wall time of body inference and file collection combined.
+    pub force: Duration,
+    /// Forcing passes that ran to the end, one per batch.
+    pub passes: u64,
+    /// Cycle fixpoint seeds Salsa forced in this process
+    /// ([`vlie_infer::cycle_initials`]).
+    pub cycle_initials: u64,
+}
+
+/// The forcing passes' totals so far in this process.
+pub fn forcing_totals() -> ForcingTotals {
+    ForcingTotals {
+        estimate: Duration::from_nanos(ESTIMATE.nanos.load(Ordering::Relaxed)),
+        bodies: ESTIMATE.count.load(Ordering::Relaxed),
+        force: Duration::from_nanos(FORCE.nanos.load(Ordering::Relaxed)),
+        passes: FORCE.count.load(Ordering::Relaxed),
+        cycle_initials: vlie_infer::cycle_initials(),
+    }
+}
+
+fn run_unit_at<D: Db + Clone + Send>(
+    db: &D,
+    unit: SourceFile,
+    level: AvailabilityLevel,
+) -> Result<UnitReport, DriverError> {
+    unit::run_unit_with(db, unit, || {
+        crate::compute_file_diagnostics(db, unit, level)
+    })
+}
+
+fn report_phase(phase: &str, elapsed: Duration, count: usize) {
+    match phase {
+        "estimate" => record_phase(&ESTIMATE, elapsed, count as u64),
+        "analyze" => record_phase(&FORCE, elapsed, 1),
+        _ => {}
+    }
+    tracing::info!(target: PHASE_TARGET, "  [phase] {phase} {elapsed:?} n={count}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    fn files(sources: &[&str]) -> (TestDb, Vec<SourceFile>) {
+        let mut db = TestDb::new();
+        let units = sources.iter().map(|src| db.add_java(src).0).collect();
+        // An unsealed workspace analyzes every file clean, which would let the
+        // assertions below pass by comparing empty lists.
+        db.seal_workspace();
+        (db, units)
+    }
+
+    /// REQ-9887: a unit cancelled mid-round doesn't stop the others, and the
+    /// batch runs again on the next snapshot until a round finishes clean.
+    #[test]
+    fn a_cancelled_unit_requeues_the_batch_on_the_next_revision() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let (db, units) = files(&["class A {}", "class B {}", "class C {}"]);
+        let round = AtomicUsize::new(0);
+        let mut events = Vec::new();
+        let flaky = units[1];
+        let result = resume_with(
+            || {
+                round.fetch_add(1, Ordering::SeqCst);
+                Some(db.db().clone())
+            },
+            &units,
+            &Schedule::Given,
+            Jobs::Serial,
+            |event| events.push(event),
+            |db, unit| {
+                if unit == flaky && round.load(Ordering::SeqCst) == 1 {
+                    return Err(DriverError::Cancelled);
+                }
+                run_unit(db, unit)
+            },
+        )
+        .unwrap();
+
+        assert_eq!(result.len(), 3);
+        assert_eq!(
+            events,
+            [
+                DriverEvent::Finished(0),
+                DriverEvent::Cancelled(1),
+                DriverEvent::Finished(2),
+                DriverEvent::Requeued { cancelled: 1 },
+                DriverEvent::Finished(0),
+                DriverEvent::Finished(1),
+                DriverEvent::Finished(2),
+            ]
+        );
+    }
+
+    /// REQ-9893: the same request gives the same diagnostics at every worker
+    /// count and after any earlier request.
+    #[test]
+    fn a_repeated_request_gives_the_same_answer() {
+        let sources = [
+            "class A { void f() { int x = \"s\"; undefined(); } }",
+            "class B extends A { void g() { f(); missing.call(); } }",
+            "class C { B b; void h() { b.g(); b.nope(); } }",
+        ];
+        let answer = |jobs: Jobs, warm_first: bool| {
+            let (db, units) = files(&sources);
+            if warm_first {
+                let reversed: Vec<SourceFile> = units.iter().rev().copied().collect();
+                diagnostics_for(db.db(), &reversed, &Schedule::Given, Jobs::Serial).unwrap();
+            }
+            diagnostics_for(db.db(), &units, &Schedule::Given, jobs)
+                .unwrap()
+                .into_iter()
+                .map(|report| report.diagnostics.to_vec())
+                .collect::<Vec<_>>()
+        };
+
+        let reference = answer(Jobs::Serial, false);
+        assert!(
+            reference.iter().any(|d| !d.is_empty()),
+            "the fixture reports nothing"
+        );
+        assert_eq!(answer(Jobs::pool(2), false), reference);
+        assert_eq!(answer(Jobs::pool(4), true), reference);
+        assert_eq!(answer(Jobs::Serial, true), reference);
+    }
+
+    /// A request no longer wanted ends the run as cancelled.
+    #[test]
+    fn no_snapshot_ends_the_run_as_cancelled() {
+        let (_db, units) = files(&["class A {}"]);
+        let result = diagnostics_resuming::<vlie_salsa::VlieDatabase>(
+            || None,
+            &units,
+            &Schedule::Given,
+            Jobs::Serial,
+            |_| {},
+        );
+        assert!(matches!(result, Err(DriverError::Cancelled)));
+    }
+
+    /// REQ-9887: after an edit inside another file's body, a file's
+    /// diagnostics come back as the same memoized value, so the requeued
+    /// round reuses its work instead of recomputing it.
+    #[test]
+    fn an_edit_elsewhere_reuses_a_finished_units_diagnostics() {
+        use salsa::Setter;
+
+        let (mut db, units) = files(&[
+            "class A { int f() { return 1; } }",
+            "class B { int g() { return 2; } }",
+        ]);
+        let before = diagnostics_for(db.db(), &units, &Schedule::Given, Jobs::Serial).unwrap();
+
+        let edited = "class B { int g() { return 3; } }";
+        units[1]
+            .set_content_hash(db.db_mut())
+            .to(vlie_common::ContentHash::of(edited));
+        units[1].set_content(db.db_mut()).to(Arc::from(edited));
+        let after = diagnostics_resuming(
+            || Some(db.db().clone()),
+            &units,
+            &Schedule::Given,
+            Jobs::Serial,
+            |_| {},
+        )
+        .unwrap();
+
+        assert!(Arc::ptr_eq(&before[0].diagnostics, &after[0].diagnostics));
+    }
+
+    #[test]
+    fn streaming_follows_priority_on_the_caller_and_returns_input_order() {
+        let (db, units) = files(&[
+            "class A {}",
+            "class B { Missing field; }",
+            "class C {}",
+            "class D {}",
+        ]);
+        let schedule = Schedule::PriorityFirst(vec![units[2], units[1]]);
+        for jobs in [Jobs::Serial, Jobs::pool(2), Jobs::pool(4)] {
+            let mut seen = Vec::new();
+            let caller = std::thread::current().id();
+            let reports =
+                diagnostics_for_streaming(db.db(), &units, &schedule, jobs, |index, report| {
+                    assert_eq!(std::thread::current().id(), caller);
+                    assert!(report.unit == units[index]);
+                    seen.push(index);
+                })
+                .unwrap();
+            assert_eq!(seen, [2, 1, 0, 3]);
+            assert!(reports.iter().map(|r| r.unit).eq(units.iter().copied()));
+        }
+    }
+
+    #[test]
+    fn given_schedule_computes_in_source_order() {
+        let (_db, units) = files(&["class A {}", "class B {}"]);
+        assert_eq!(Schedule::Given.order(&units), vec![0, 1]);
+    }
+
+    #[test]
+    fn priority_schedule_puts_named_units_first() {
+        let (_db, units) = files(&["class A {}", "class B {}", "class C {}"]);
+        let schedule = Schedule::PriorityFirst(vec![units[2], units[0]]);
+        assert_eq!(schedule.order(&units), vec![2, 0, 1]);
+    }
+
+    /// An editor's open-file list is not filtered against the batch, and may
+    /// name the same file twice. Either would corrupt the result if the
+    /// schedule produced anything other than a permutation.
+    #[test]
+    fn priority_schedule_ignores_unknown_and_repeated_units() {
+        let (mut db, units) = files(&["class A {}", "class B {}"]);
+        let absent = db.add_java("class Elsewhere {}").0;
+        let schedule = Schedule::PriorityFirst(vec![units[1], absent, units[1]]);
+        assert_eq!(schedule.order(&units), vec![1, 0]);
+    }
+
+    /// Scheduling decides what is computed first, never what is reported first.
+    /// If those ever diverge, the driver's own configuration becomes observable
+    /// in its output — the class of bug the jobs-invariance harness exists for.
+    #[test]
+    fn results_keep_caller_order_under_every_schedule() {
+        let (db, units) = files(&[
+            "class A { \u{0007} }",
+            "class B {}",
+            "class C { int c() { return 1; int y = 2; return y; } }",
+        ]);
+
+        let given = diagnostics_for(db.db(), &units, &Schedule::Given, Jobs::Serial).unwrap();
+        let prioritized = diagnostics_for(
+            db.db(),
+            &units,
+            &Schedule::PriorityFirst(vec![units[2], units[1]]),
+            Jobs::Serial,
+        )
+        .unwrap();
+
+        let order: Vec<SourceFile> = given.iter().map(|r| r.unit).collect();
+        assert!(
+            order == units,
+            "results must follow the caller's order, not the schedule's"
+        );
+        let render = |reports: &[UnitReport]| -> Vec<Vec<String>> {
+            reports
+                .iter()
+                .map(|r| r.diagnostics.iter().map(|d| format!("{d:?}")).collect())
+                .collect()
+        };
+        assert_eq!(
+            render(&given),
+            render(&prioritized),
+            "a schedule changed the diagnostics, not just the order of work"
+        );
+        assert!(
+            given.iter().any(|r| !r.diagnostics.is_empty()),
+            "the comparison above would be vacuous with no diagnostics anywhere"
+        );
+    }
+
+    #[test]
+    fn empty_batch_is_a_successful_empty_result() {
+        let db = TestDb::new();
+        let out = diagnostics_for(db.db(), &[], &Schedule::Given, Jobs::Serial).unwrap();
+        assert!(out.is_empty());
+    }
+
+    /// A longest-first batch adds its forcing pass to the process totals that
+    /// `vlie check` reports under `VLIE_PHASES=1`: one pass, every body the
+    /// estimate measured. Other tests in this process add theirs too, so the
+    /// totals only ever grow by at least this batch's share.
+    #[test]
+    fn a_longest_first_batch_adds_its_forcing_pass_to_the_totals() {
+        let (db, units) = files(&["class A { int a() { return 1; } int b() { return 2; } }"]);
+        let bodies = vlie_hir::file_functions(db.db(), units[0]).len() as u64;
+        assert!(bodies >= 2, "the batch must hold bodies to estimate");
+
+        let before = forcing_totals();
+        diagnostics_for(db.db(), &units, &Schedule::LongestFirst, Jobs::Serial).unwrap();
+        let after = forcing_totals();
+
+        assert!(after.passes > before.passes);
+        assert!(after.bodies >= before.bodies + bodies);
+        assert!(after.estimate >= before.estimate);
+        assert!(after.force >= before.force);
+    }
+}

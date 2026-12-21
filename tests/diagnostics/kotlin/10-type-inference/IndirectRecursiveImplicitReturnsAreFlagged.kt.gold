@@ -1,0 +1,13 @@
+## Source
+fun a() = b()
+     // ^^^^^ K10001 indirect-recursion
+fun b() = c()
+     // ^^^^^ K10001 indirect-recursion
+fun c() = a()
+     // ^^^^^ K10001 indirect-recursion
+
+## Diagnostics
+  (count: 3)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  1:9..1:14     "= b()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'b' depends on itself. Declare an explicit return type.  3:9..3:14     "= c()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'c' depends on itself. Declare an explicit return type.  5:9..5:14     "= a()"

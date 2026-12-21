@@ -1,0 +1,9 @@
+## Source
+fun f() {
+    val n: Int = "text"
+              // ^^^^^^ K08001
+}
+
+## Diagnostics
+  (count: 1)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  2:18..2:24    ""text""

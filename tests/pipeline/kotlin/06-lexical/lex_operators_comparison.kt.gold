@@ -1,0 +1,62 @@
+## Source
+== != < > <= >=
+
+## Diagnostics
+  (count: 6)
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:1..1:3      "=="
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:4..1:6      "!="
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:7..1:8      "<"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:9..1:10     ">"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:11..1:13    "<="
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:14..1:16    ">="
+
+## Lexer
+EQ_EQ                        2  "=="
+WHITESPACE                   1  " "
+BANG_EQ                      2  "!="
+WHITESPACE                   1  " "
+LT                           1  "<"
+WHITESPACE                   1  " "
+GT                           1  ">"
+WHITESPACE                   1  " "
+LT_EQ                        2  "<="
+WHITESPACE                   1  " "
+GT_EQ                        2  ">="
+
+## CST
+KT_SOURCE_FILE
+  ERROR
+    EQ_EQ "=="
+  ERROR
+    WHITESPACE " "
+    BANG_EQ "!="
+  ERROR
+    WHITESPACE " "
+    LT "<"
+  ERROR
+    WHITESPACE " "
+    GT ">"
+  ERROR
+    WHITESPACE " "
+    LT_EQ "<="
+  ERROR
+    WHITESPACE " "
+    GT_EQ ">="
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

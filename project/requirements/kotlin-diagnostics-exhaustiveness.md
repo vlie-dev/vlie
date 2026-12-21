@@ -1,0 +1,62 @@
+---
+artifact: requirements
+topic: kotlin-diagnostics-exhaustiveness
+revised: 2026-12-19
+---
+
+# Kotlin Diagnostics Exhaustiveness requirements
+
+## REQ-6652
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Kotlin when contains more than one else branch, the syntax analysis MUST report K22002 MultipleElseBranches at each else after the first.
+
+## REQ-6653
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When an entry follows an else branch in a Kotlin when, the syntax analysis MUST report K22003 ElseBranchNotLast.
+
+## REQ-6654
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Kotlin when with no entries appears in a value-required position, the syntax analysis MUST report K22004 EmptyWhenExpression.
+
+## REQ-6655
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Kotlin when subject variable is a destructuring declaration, the syntax analysis MUST report K22005 DestructuringInWhenSubject.
+
+## REQ-6656
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenAssignment.kt, tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenExprBody.kt, tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenReturn.kt]
+
+When a Kotlin when without a subject is used in a value-required position, has at least one branch, and has no else, the syntax analysis MUST report K22006 NoElseInWhen.
+
+## REQ-6657
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Kotlin when without a subject has a guarded or comma-separated entry, or any entry combines a comma-separated condition with a guard, the syntax analysis MUST report K22007 WhenStructureError at that entry.

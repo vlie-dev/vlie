@@ -1,0 +1,139 @@
+---
+id: SPC-0640
+artifact: spec
+status: live
+revised: 2026-12-20
+states:
+  [
+    REQ-2900,
+    REQ-2901,
+    REQ-2902,
+    REQ-2903,
+    REQ-2904,
+    REQ-2905,
+    REQ-2906,
+    REQ-2907,
+    REQ-2908,
+    REQ-2909,
+    REQ-2910,
+    REQ-2911,
+    REQ-2912,
+    REQ-2913,
+  ]
+---
+
+# Analysis framework: models, builders, tiers, and checks
+
+## Status
+
+| Aspect                                                                                     | State                                                | Owning crates / modules                                                                                       |
+| ------------------------------------------------------------------------------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Syntax analysis (`SyntaxCheck` / `SyntaxContext`)                                          | Implemented                                          | `crates/vlie-parser/src/analysis/`                                                                            |
+| Semantic analysis (`SemanticCheck` / `SemanticVisitor` / `SemanticContext`)                | Implemented                                          | `crates/vlie-analysis/src/semantic.rs`, `semantic/{java,kotlin}/`                                             |
+| HIR analysis infrastructure (`HirCheck` / `HirVisitor` / `HirContext` / `hir_diagnostics`) | Implemented (`builtin_hir_checks` registry is `&[]`) | `crates/vlie-analysis/src/hir.rs`, `crates/vlie-hir/src/walk.rs`                                              |
+| Diagnostic aggregation (`all_diagnostics`), suppressions, and parallel batch `driver`      | Implemented                                          | `crates/vlie-analysis/src/{lib,driver,suppression,compilation,class_files,external}.rs`, `driver/schedule.rs` |
+
+## Scope
+
+The analysis framework separates building immutable compiler models (Layer 1) from running diagnostic analyses over them (Layer 2). Layer 1 builders remain cohesive, bidirectional, order-sensitive algorithms outside the extension surface so untrusted checks cannot corrupt inference, name resolution, or control flow; Layer 2 analyses are order-free read-only consumers over finished immutable models (`REQ-2900`). Because of this split, Vlie carries two diagnostic emission paths (model by-products and Layer 2 analyses), and user or Starlark diagnostic analyses read finished models without altering model construction (model-altering compiler and processor plugins use narrow structured data hooks rather than visitor callbacks inside builders). Reconsider this separation only if a profile shows the separate Layer 2 HIR walk over the finished model costing a large share of `vlie check` time that folding checks into builders would remove, or if a required user customization must alter model building beyond structured plugin hooks.
+
+The framework defines the platform vocabulary, the three analysis tiers (syntax, semantic, and HIR), the non-recursive HIR traversal primitive, diagnostic aggregation (`all_diagnostics`), and the shared parallel/serial batch driver (`driver.rs`). It spans `vlie-parser` (syntax analysis and parse queries), `vlie-def`, `vlie-hir`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`, and `vlie-analysis` (semantic analysis, HIR analysis, module graph, suppressions, aggregation, and batch execution). Flow analysis over `Cfg` is specified separately in `SPC-0620`; Starlark annotation-processor extensions are specified in `SPC-0330`.
+
+## Boundary
+
+This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+
+## Behaviour
+
+### Vocabulary
+
+- **Model**: An immutable artifact produced by a compiler stage (`TokenStream`, `ParseResult`/`Cst`, `ItemTree`, `FileImportMap`, `BodyWithSourceMap`, `InferenceResult`, `Cfg`, `ModuleGraph`).
+- **Model builder**: The Salsa query (or pure function) that produces a model and records facts without mutating prior models. Intrinsic diagnostics raised while building a model are model by-products (`REQ-2905`).
+- **Analysis**: A read-only pass that consumes one or more immutable models and emits diagnostics or derived facts (`REQ-2900`). The framework uses "analysis" rather than "validator" or "analytics pass" as the concept name (`REQ-2908`).
+- **Check**: One registrable rule inside an analysis (`SyntaxCheck`, `SemanticCheck`, `HirCheck`), declaring the language(s) and (for CST tiers) diagnostic codes and interested node kinds.
+- **Visitor**: A per-run stateful instance minted by a check (`SemanticVisitor`, `HirVisitor`; stateless `SyntaxCheck` serves as its own visitor) receiving traversal callbacks (`visit` or `enter`/`exit`, plus `finish`).
+- **Context**: The read-only facade handed to each visitor (`SyntaxContext`, `SemanticContext`, `HirContext`).
+- **Analysis pass**: The driver query (`syntax_check_diagnostics` / `syntax_diagnostics`, `semantic_diagnostics`, `hir_diagnostics`, `file_flow_diagnostics`, `module_diagnostics`) that multiplexes registered checks over one traversal; individual checks are never separate Salsa queries (`REQ-2904`).
+
+Where implementation names diverge from this vocabulary, the code aligns to match (`REQ-2907`).
+
+### Models and builders
+
+Builders are named after the model they produce, with variants expressed as qualifiers (`REQ-2901`):
+
+| Model                 | Builder                                | Crate           | Intrinsic diagnostics query                                   |
+| --------------------- | -------------------------------------- | --------------- | ------------------------------------------------------------- |
+| `TokenStream`         | `lexer::{java,kotlin}::token_stream`   | `vlie-parser`   | `lexer_diagnostics`                                           |
+| `ParseResult` (`Cst`) | `diet_cst`, `full_cst`, `expanded_cst` | `vlie-parser`   | `parser_diagnostics`                                          |
+| `ItemTree`            | `item_tree`                            | `vlie-def`      | —                                                             |
+| `FileImportMap`       | `file_import_map`                      | `vlie-resolve`  | `resolution_diagnostics`                                      |
+| `BodyWithSourceMap`   | `function_body`                        | `vlie-hir`      | `BodySourceMap::diagnostics` (forwarded by `hir_diagnostics`) |
+| `InferenceResult`     | `inference`                            | `vlie-infer`    | `type_diagnostics`                                            |
+| `Cfg`                 | `cfg`                                  | `vlie-cfg`      | `flow_diagnostics` / `file_flow_diagnostics`                  |
+| `ModuleGraph`         | `module_graph`                         | `vlie-analysis` | `module_diagnostics`                                          |
+
+### Three analysis tiers
+
+| Tier              | Walks                                                            | Check trait     | Visitor              | Context                       | Crate / Query                                                                  |
+| ----------------- | ---------------------------------------------------------------- | --------------- | -------------------- | ----------------------------- | ------------------------------------------------------------------------------ |
+| Syntax analysis   | CST (`walk_iterative` explicit `WalkEvent::{Enter, Exit}` stack) | `SyntaxCheck`   | `SyntaxCheck` (self) | `SyntaxContext` + `ParentMap` | `vlie-parser` (`syntax_check_diagnostics` / `syntax_diagnostics`, `lru = 128`) |
+| Semantic analysis | CST (`descendants`)                                              | `SemanticCheck` | `SemanticVisitor`    | `SemanticContext`             | `vlie-analysis` (`semantic_diagnostics`, `lru = 128`)                          |
+| HIR analysis      | HIR (`walk_body` explicit `WalkStep::{Enter, Exit}` stack)       | `HirCheck`      | `HirVisitor`         | `HirContext`                  | `vlie-analysis` (`hir_diagnostics`, `lru = 128`)                               |
+
+- **Syntax analysis (`crates/vlie-parser/src/analysis/`)**: `walk_iterative` (`crates/vlie-parser/src/analysis/mod.rs`) walks the CST with an explicit `WalkEvent::{Enter(SyntaxNode), Exit(TraversalFrame)}` stack (matching `SPC-0480`), dispatching by `interested_kinds` to `SyntaxCheck::visit` / `visit_with_context` and skipping configurable checks disabled via `gated_by`. `REQ-2913` is enforced at compile time: `crates/vlie-parser/Cargo.toml` depends only on `vlie-common` and `vlie-salsa` (no resolution, declaration, HIR, or inference crates) and `SyntaxCheck::visit`/`visit_with_context` receive no `&dyn Db`.
+- **Semantic analysis (`crates/vlie-analysis/src/semantic.rs`)**: Instantiates per-language `builtin_semantic_checks(language)` visitors (`java::checks` / `kotlin::checks`), builds a kind-indexed `Dispatch` table (`universal` + `by_kind`), walks `cx.cst_root.descendants` once calling `visit`, then calls `finish` on every visitor. `SemanticContext` exposes `db`, `file`, `language`, `view` (`ClassViewKey`), `check_enabled`, `type_decl`, `functions`, `cst_root`, `import_map`, `resolve_type_ref_at` (with enclosing class/type-parameter scoping), and `member_type_is_ambiguous`. Under `REQ-2912`, semantic checks read declarations, resolution, and declaration-level type helpers (`SubtypeChecker`, `parameterized_supertypes`, `direct_supertypes`, `MemberParameters`, `ReturnSubstitution`, `TypePrinter`, `potentially_ambiguous`, `parameterized_collisions`, `inherited_interface_conflicts`, `erased_parameter_names`) rather than body `inference`, because calling `vlie_infer::inference` inside file-level `semantic_diagnostics` ties every semantic check to every body edit (defeating the `ItemTree` invalidation firewall in `SPC-0120`) and exposes declaration checks to inference error cascades. Five Java checks under `crates/vlie-analysis/src/semantic/java/` (`preview_use.rs`, `synthetic_names.rs`, `this_escape.rs`, `varargs.rs`, `version_gates.rs`) call `vlie_infer::inference` via `SemanticContext::db` and `functions`.
+- **HIR analysis (`crates/vlie-analysis/src/hir.rs`)**: Enumerates `vlie_hir::file_functions(db, file)` (not `file_field_initializers`), forwards `bwsm.source_map.diagnostics`, and (when `builtin_hir_checks(language)` is non-empty; the registry is `&[]`) builds a `HirContext` over `Body`, `BodySourceMap`, and `InferenceResult` (without `BodyScopes`, `Cfg`, or `check_enabled` accessors) and drives every applicable `HirVisitor` in one non-recursive walk via `vlie_hir::walk_body`. `HirCheck` declares language targeting without `codes` or `gated_by`. `HirContext` exposes `db`, `func`, `file`, `language`, `body`, `expr`, `stmt`, `type_of` (applying `capture_upper_bound`), `call_resolution`, `path_resolution`, `field_resolution`, `inference`, and `expr_range`/`stmt_range`/`node_range`.
+
+**Multiplexed pass-query invariant (`REQ-2904`)**: Each built-in tier driver (`syntax_check_diagnostics`, `semantic_diagnostics`, `hir_diagnostics`) is a single `#[salsa::tracked(lru = 128)]` query multiplexing plain trait-object checks over one non-recursive walk, avoiding separate per-check IR walks while keeping the pass query as the Salsa dependency and cache boundary; no individual `SyntaxCheck`, `SemanticCheck`, or `HirCheck` is a tracked query. Check dispatch order within a multiplexed walk is not a contract; output ordering comes from sorting by source range. Caching is per pass rather than per check, so editing any model part read by one check — or toggling configuration for one check — invalidates and reruns the entire pass for that file. Split a check into its own query only if an editing-session profile shows whole-registry reruns cost more than the shared walk saves, or if an expensive check (such as user, WASM, or Starlark rules separated into per-rule queries) dominates the pass.
+
+**Iterative traversal coverage (`REQ-2902`, `REQ-2903`)**: `syntax_check_diagnostics` / `syntax_diagnostics` (explicit `WalkEvent` stack), `semantic_diagnostics` (Rowan `descendants` cursor), and `hir_diagnostics` (`walk_body` explicit `WalkStep` stack) are non-recursive, as are the `inference` (`crates/vlie-infer/src/walk/drive.rs`) and `file_import_map` (`crates/vlie-resolve/src/import_map.rs`) builders. Inside `vlie-cfg`, `builder.rs` (`cfg`, depth-bounded via `vlie_common::depth::enter`) and `flow_diagnostics.rs` (`Walker::walk` and `CaptureCollector::walk`) use native call recursion.
+
+A `HirCheck` names the diagnostics it reports, at least one, and the pass runs it on a file only where the configuration enables one of them, so a pass with no check enabled reads no inference result (`REQ-3915`). The language registry it sits in, `builtin_hir_checks`, decides which language it runs on. A check reads only the finished `InferenceResult`: a check that needs the inference walk's own tables stays in the inference builder, because copying those tables into the result would grow every body's result for `vlie check`.
+
+A `SyntaxCheck`, a `SemanticCheck` and a `HirCheck` are gated by the codes they report, at least one, under one rule: the driver makes no visitor for a check whose every code is configurable and turned off on the file, so the check walks no node (REQ-3915), and runs a check that reports any code configuration can't turn off.
+
+### Non-recursive HIR traversal
+
+`vlie_hir::walk_body` (`crates/vlie-hir/src/walk.rs`) drives an explicit stack of `WalkStep::Enter(HirNode)` and `WalkStep::Exit(HirNode)` over `HirNode::{Expr, Stmt}`:
+
+1. Popping `Enter(node)` delivers `Enter(node)` to every visitor (`HirVisitor::enter`), pushes `Exit(node)`, and pushes `Enter(child)` for each child from `each_child` in reverse so children execute in source order, each completely before its next sibling (`REQ-2909`).
+2. Popping `Exit(node)` delivers `Exit(node)` after all children have completed (`HirVisitor::exit`, `REQ-2910`).
+3. After the walk finishes, `HirVisitor::finish` flushes whole-body diagnostics.
+
+### Aggregation, suppressions, and batch driver (`vlie-analysis`)
+
+```mermaid
+flowchart LR
+ SYN["syntax_diagnostics (vlie-parser)"] --> ALL["all_diagnostics (vlie-analysis)"]
+ RES["resolution_diagnostics (vlie-resolve)"] --> ALL
+ TYP["type_diagnostics (vlie-infer)"] --> ALL
+ FLW["file_flow_diagnostics (vlie-cfg)"] --> ALL
+ SEM["semantic_diagnostics (vlie-analysis)"] --> ALL
+ HIR["hir_diagnostics (vlie-analysis)"] --> ALL
+ MOD["module_diagnostics (vlie-analysis)"] --> ALL
+ EXT["external::file_diagnostics"] --> ALL
+ SUP["suppression::suppressions"] --> ALL
+ ALL --> DRV["driver: diagnostics_for / diagnostics_for_streaming / diagnostics_resuming (Serial / Pool)"]
+```
+
+- **`all_diagnostics(db, file)` (`crates/vlie-analysis/src/lib.rs`, `lru = 128`)**: Combines all seven stage diagnostic streams plus `external::file_diagnostics`, skips source-path-only files, trims ranges, applies javac parser-error parity filtering for Java (`drop_syntax_errors_javac_drops`, `keep_first_use_of_each_feature`, `keep_first_source_path_miss`), drops recovery-sensitive diagnostics on syntax errors in non-Java files, drops classpath-dependent unresolved diagnostics on catch-all incomplete-classpath files, applies file-local source suppressions (`suppression::suppressions`: `@SuppressWarnings`, `@Suppress`, `@file:Suppress`, `@Deprecated`/`@deprecated`, `// noinspection`), and sorts results by source range.
+- **Batch driver (`crates/vlie-analysis/src/driver.rs`, `driver/schedule.rs`, `driver/longest_first.rs`)**: Provides three public entry points: `diagnostics_for` (used by `vlie check`, `Session::diagnostics`, and `vlie-lsp` push, document pull, and save warm-up), `diagnostics_for_streaming` (schedule-order, caller-thread delivery returning caller-ordered results, used by `vlie-lsp` `workspace/diagnostic` pulls), and `diagnostics_resuming` (server-mode round requeueing on cancellation). Supports `Jobs::{Serial, Pool(n)}` (`resolve_jobs`: CLI > `VLIE_JOBS` > `.vlie.toml` > auto), `Schedule::{Given, PriorityFirst, LongestFirst}` (preserving caller order in returned batches; `LongestFirst` forces bodies and collects each file on one barrier-free work list), and Salsa cancellation (`DriverError::Cancelled`) while isolating non-cancellation panics per unit. See `SPC-0130` for the streaming, scheduling, and cancellation contract.
+
+### Diagnostic placement rules
+
+Each diagnostic's emitting stage is independent of its `MM` theme number (`REQ-2911`):
+
+- **Tree structure only**: `SyntaxCheck` (`vlie-parser`).
+- **Resolved declarations**: `SemanticCheck` (`vlie-analysis`).
+- **Intrinsic to building the typed model**: `vlie-infer` (`type_diagnostics`), `vlie-resolve` (`resolution_diagnostics`), or `vlie-parser` (`lexer_diagnostics`/`parser_diagnostics`).
+- **Separable rules over the finished typed HIR**: `HirCheck` (`vlie-analysis`).
+- **Control-flow / dataflow facts**: `vlie-cfg` (`file_flow_diagnostics`).
+- **Cross-module JPMS rules**: `vlie-analysis` (`module_diagnostics`).
+
+**Non-relocation rule for model by-products (`REQ-2905`)**: Diagnostics a model builder must compute to build its model — inference's `J08001`/`J08005`/`J08007`, resolution's unresolved names and imports, and parser syntax errors — stay inline in the builder as model by-products and are never relocated to a Layer 2 analysis, because the builder owns the algorithm and relocating duplicates facts already computed. Layer 2 (`HirCheck`, `SemanticCheck`) is strictly additive for separable, order-free rules over finished models. Because builder-emitted diagnostics sit outside the Layer 2 check registry, configurable builder warnings gate explicitly on `check_enabled`. Relocate a builder diagnostic to Layer 2 only if users need check-registry reconfiguration that output filtering or `check_enabled` cannot serve, or if diagnostic logic slows or complicates the core builder while every needed fact is already stored in the finished model.
+
+## Failure paths
+
+- Checks receive read-only contexts over immutable models and cannot mutate model state (`REQ-2900`).
+- Deeply nested CST or HIR trees cannot overflow the native call stack in the three tier drivers (`syntax_check_diagnostics`, `semantic_diagnostics`, `hir_diagnostics`) or worklist-based builders (`inference`, `file_import_map`) (`REQ-2902`, `REQ-2903`).
+- In `driver::diagnostics_for` and `driver::diagnostics_for_streaming`, a `salsa::Cancelled` unwind cancels the whole batch (`DriverError::Cancelled`, after any schedule-order prefix already delivered to a streaming callback), while `driver::diagnostics_resuming` requeues cancelled rounds on the next snapshot; an ordinary panic in one unit produces an internal-error diagnostic without aborting remaining units (`SPC-0130`).

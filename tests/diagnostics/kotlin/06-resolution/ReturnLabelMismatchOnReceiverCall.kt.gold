@@ -1,0 +1,13 @@
+## Source
+class Box
+
+fun Box.each(block: () -> Unit) {}
+
+fun f(b: Box) {
+    b.each { return@map }
+                // ^^^^ K06002
+}
+
+## Diagnostics
+  (count: 1)
+K06002    KUnresolvedLabel                     Unresolved label '@map'. No enclosing loop or function carries this label. Add a matching label, or use an in-scope one.  6:20..6:24    "@map"

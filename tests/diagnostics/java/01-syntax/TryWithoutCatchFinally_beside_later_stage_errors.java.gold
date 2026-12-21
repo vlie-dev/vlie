@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=eae61f20b46dd9ea compiler.err.try.without.catch.finally.or.resource.decls@4:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@6:17
+class Tries {
+    void m() {
+        try {}
+//      ^^^ J01068 beside-later-stage-errors
+        int x = "s";
+//~^ J08001
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J01068    JTryWithoutCatchFinally              A 'try' block must have at least one 'catch' clause, a 'finally' clause, or a resource declaration. Add one.  4:9..4:15     "try {}"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  6:17..6:20    ""s""

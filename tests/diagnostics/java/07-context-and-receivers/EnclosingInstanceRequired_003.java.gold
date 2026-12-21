@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5749df314652107c compiler.err.non-static.cant.be.ref(-,kindname.variable)@2:48
+class Graph { class Node {} static Node ROOT = new Node(); }
+                                            // ^^^^^^^^^^ J07002 new-inner-in-static-field-initializer
+
+## Diagnostics
+  (count: 1)
+J07002    EnclosingInstanceRequired            'Node' is an inner class, and no instance of its outer class is available here to enclose a new one. Supply one with 'outer.new' or 'outer.super()', or make 'Node' static.  2:48..2:58    "new Node()"

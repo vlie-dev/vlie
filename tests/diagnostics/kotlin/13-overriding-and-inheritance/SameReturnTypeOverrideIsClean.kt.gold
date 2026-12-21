@@ -1,0 +1,12 @@
+## Source
+//! expect: none
+interface Producer {
+    fun make(): String
+}
+
+class StringProducer : Producer {
+    override fun make(): String = ""
+}
+
+## Diagnostics
+  (count: 0)

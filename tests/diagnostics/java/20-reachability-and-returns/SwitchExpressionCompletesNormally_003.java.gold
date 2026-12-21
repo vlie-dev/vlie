@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5ff263aced7e360f compiler.err.rule.completes.normally@2:92
+class T { int h(int y, boolean b) { return switch (y) { case 1 -> { while (b) { yield 1; } } default -> 0; }; } }
+                                                               // ^^^^^^^^^^^^^^^^^^^^^^^^^^ J20006 yield-on-some-paths
+
+## Diagnostics
+  (count: 1)
+J20006    SwitchExpressionCompletesNormally    Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw.  2:67..2:93    "{ while (b) { yield 1; } }"

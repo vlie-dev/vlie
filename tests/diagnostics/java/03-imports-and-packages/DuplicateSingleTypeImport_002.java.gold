@@ -1,0 +1,19 @@
+## Source
+//! verdict: javac 25.0.5 reject h=c58d95da36e1421e compiler.err.class.public.should.be.in.file(-,kindname.class)@4:8 compiler.err.class.public.should.be.in.file(-,kindname.class)@7:8 compiler.err.already.defined.single.import@10:1
+// ===== file: p.java =====
+package p;
+public class Service {}
+// ===== file: q.java =====
+package q;
+public class Service {}
+// ===== file: App.java =====
+import p.Service; //~ J50001
+import q.Service; //~ J50001
+//~^ J03003 two-source-types
+class App {}
+
+## Diagnostics
+  (count: 3)
+J50001    UnusedImport                         Import 'p.Service' is never used. Remove it.        9:1..9:18     "import p.Service;"
+J03003    DuplicateSingleTypeImport            The simple name 'Service' is already imported from another type. Remove one import, or fully qualify one of the uses.  10:1..10:18   "import q.Service;"
+J50001    UnusedImport                         Import 'q.Service' is never used. Remove it.        10:1..10:18   "import q.Service;"

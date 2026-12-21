@@ -1,0 +1,15 @@
+## Source
+//! enable: K29001, K29002, K29003, K29004
+fun overwritten(): Int {
+    try {
+        var x = 0
+//              ^ K29004 try-body-overwrite
+        x = 1
+        return x
+    } finally {
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K29004    KVariableInitializerIsRedundant      The initializer of 'x' is never read: 'x' is assigned again before any read. Remove the initializer.  4:17..4:18    "0"

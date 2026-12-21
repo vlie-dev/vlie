@@ -1,0 +1,19 @@
+## Source
+//! tests: J00031 closing-delimiter-at-line-start
+//! xlint: text-blocks
+//! verdict: javac 25.0.5 accept h=d9a04a647ae03ba3 compiler.warn.trailing.white.space.will.be.removed@5:16 compiler.warn.trailing.white.space.will.be.removed@8:16
+class Blocks {
+    String a = """
+            \u000D""";
+    //~^^ J00031 closing-delimiter-at-line-start
+    String b = """
+    first
+\uu0020
+""";
+    //~^^^^ J00031 closing-delimiter-at-line-start
+}
+
+## Diagnostics
+  (count: 2)
+J00031    TrailingWhitespaceInTextBlock        This text block has whitespace at the end of a line, which is removed. Remove it, or escape it with '\s'.  5:16..5:19    """""
+J00031    TrailingWhitespaceInTextBlock        This text block has whitespace at the end of a line, which is removed. Remove it, or escape it with '\s'.  8:16..8:19    """""

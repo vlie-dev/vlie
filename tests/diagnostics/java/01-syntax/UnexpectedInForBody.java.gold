@@ -1,0 +1,9 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b7a17e1229dac0af compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:56 compiler.err.illegal.start.of.type@2:65
+class Foo { void bar() { for (int i = 0; i < 10; i++) @Annotate } }
+                                                   // ^ J01052 annotation-as-body
+
+## Diagnostics
+  (count: 1)
+J01052    JUnexpectedInForBody                 This token cannot appear as the body of a for loop. Provide a valid statement.  2:55..2:64    "@Annotate"
+          reported  2:65

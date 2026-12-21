@@ -1,0 +1,11 @@
+## Source
+//! tests: J01099 this-as-field-name
+//! verdict: javac 25.0.5 reject h=987cb6f111ff37ac compiler.err.this.as.identifier@4:12
+class Fields {
+    Object this;
+//         ^^^^ J01099 this-as-field-name
+}
+
+## Diagnostics
+  (count: 1)
+J01099    JThisAsIdentifier                    'this' is a keyword and names only a receiver parameter. Choose another name.  4:12..4:16    "this"

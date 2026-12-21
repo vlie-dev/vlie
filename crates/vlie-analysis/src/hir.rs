@@ -1,0 +1,456 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! HIR analysis — the tier that reads the **typed** model.
+//!
+//! Where [syntax analysis](../../vlie_parser/analysis) runs structural rules on
+//! the raw CST and [semantic analysis](super::semantic) needs the declaration
+//! model, HIR analysis needs an expression's inferred type, a call's resolution,
+//! the enclosing scope, and the CFG block. Type-compatibility, nullability, and
+//! call-application diagnostics live here.
+//!
+//! This is **Layer 2** of the two-layer framework
+//! (`project/specs/SPC-0640-analysis-framework.md`): the
+//! model builders ([`function_body`], [`inference`]) run first and record facts;
+//! this pass reads the finished, immutable model through the [`HirContext`]
+//! façade and produces diagnostics. One non-recursive, multiplexed walk
+//! ([`vlie_hir::walk_body`]) drives every registered [`HirCheck`]; the pass is a
+//! Salsa query ([`hir_diagnostics`]) so its diagnostics are memoized and
+//! recomputed only when the model parts it reads change. Individual checks are
+//! not separate queries — multiplexing keeps the walk single while the query
+//! around it is the cache boundary.
+//!
+//! A check here reads only the finished [`InferenceResult`], never the
+//! inference walk's own tables, and runs only on a file where the
+//! configuration enables a diagnostic it reports, so a check left off costs
+//! no walk (ADR-0862).
+
+mod divzero;
+
+use std::sync::Arc;
+
+use vlie_common::{Diagnostic, DiagnosticKind, Language};
+use vlie_hir::{
+    Body, BodySourceMap, DefId, Expr, ExprId, FunctionLoc, HirNode, InferenceResult, Stmt, StmtId,
+    WalkStep, file_field_initializers, file_functions, function_body, walk_body,
+};
+use vlie_infer::inference;
+use vlie_salsa::{Db, SourceFile};
+use vlie_types::Type;
+
+/// The read-only typed model for one function body, handed to every
+/// [`HirVisitor`] during the walk.
+///
+/// Checks run **inside** the [`hir_diagnostics`] Salsa query over an already
+/// computed, immutable model; every accessor here is a cheap table lookup, never
+/// a re-computation. A check may not mutate the model — it can only read facts
+/// and push diagnostics.
+pub struct HirContext<'a, 'db> {
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    file: SourceFile,
+    language: Language,
+    body: &'a Body<'db>,
+    source_map: &'a BodySourceMap<'db>,
+    inference: &'a InferenceResult<'db>,
+}
+
+impl<'a, 'db> HirContext<'a, 'db> {
+    /// The Salsa database.
+    pub fn db(&self) -> &'db dyn Db {
+        self.db
+    }
+
+    /// The function under analysis.
+    pub fn func(&self) -> FunctionLoc<'db> {
+        self.func
+    }
+
+    /// The file under analysis.
+    pub fn file(&self) -> SourceFile {
+        self.file
+    }
+
+    /// The file's language.
+    pub fn language(&self) -> Language {
+        self.language
+    }
+
+    /// The lowered body being walked.
+    pub fn body(&self) -> &'a Body<'db> {
+        self.body
+    }
+
+    /// The expression at `id`.
+    pub fn expr(&self, id: ExprId<'db>) -> &'a Expr<'db> {
+        &self.body.exprs[id]
+    }
+
+    /// The statement at `id`.
+    pub fn stmt(&self, id: StmtId<'db>) -> &'a Stmt<'db> {
+        &self.body.stmts[id]
+    }
+
+    /// The inferred type of an expression, or `None` when inference could not
+    /// assign one (an error operand, an unresolved reference). A check that needs
+    /// a confident type must treat `None` as "unknown" and skip. A Java value
+    /// whose type is a capture reads as the capture's upper bound, the class
+    /// and members it has (ADR-0610).
+    pub fn type_of(&self, id: ExprId<'db>) -> Option<Type<'db>> {
+        self.inference
+            .expr_types
+            .get(id)
+            .map(|t| t.capture_upper_bound(self.db))
+    }
+
+    /// The resolved definition a call expression binds to, if inference resolved
+    /// it.
+    pub fn call_resolution(&self, id: ExprId<'db>) -> Option<DefId<'db>> {
+        self.inference.call_resolutions.get(id).copied()
+    }
+
+    /// The resolved definition a path expression binds to, if any.
+    pub fn path_resolution(&self, id: ExprId<'db>) -> Option<DefId<'db>> {
+        self.inference.path_resolutions.get(id).copied()
+    }
+
+    /// The resolved definition a field-access expression binds to, if any.
+    pub fn field_resolution(&self, id: ExprId<'db>) -> Option<DefId<'db>> {
+        self.inference.field_resolutions.get(id).copied()
+    }
+
+    /// The full inference result, for checks that need a table this façade does
+    /// not surface directly.
+    pub fn inference(&self) -> &'a InferenceResult<'db> {
+        self.inference
+    }
+
+    /// The body's source map, for a check that reads a site the lowering
+    /// recorded.
+    pub fn source_map(&self) -> &'a BodySourceMap<'db> {
+        self.source_map
+    }
+
+    /// The range a diagnostic about `id` is reported at, a synthetic
+    /// expression's reported at the source it stands for
+    /// ([`BodySourceMap::expr_diagnostic_range`]).
+    pub fn expr_diagnostic_range(&self, id: ExprId<'db>) -> rowan::TextRange {
+        self.source_map.expr_diagnostic_range(self.body, id)
+    }
+
+    /// The source range of an expression, if it maps back to the CST.
+    pub fn expr_range(&self, id: ExprId<'db>) -> Option<rowan::TextRange> {
+        self.source_map
+            .expr_map_back
+            .get(id)
+            .and_then(|p| p.as_ref())
+            .map(|ptr| ptr.range)
+    }
+
+    /// The source range of a statement, if it maps back to the CST.
+    pub fn stmt_range(&self, id: StmtId<'db>) -> Option<rowan::TextRange> {
+        self.source_map
+            .stmt_map_back
+            .get(id)
+            .and_then(|p| p.as_ref())
+            .map(|ptr| ptr.range)
+    }
+
+    /// The source range of any [`HirNode`], if it maps back to the CST.
+    pub fn node_range(&self, node: HirNode<'db>) -> Option<rowan::TextRange> {
+        match node {
+            HirNode::Expr(id) => self.expr_range(id),
+            HirNode::Stmt(id) => self.stmt_range(id),
+        }
+    }
+}
+
+/// Registration handle for one HIR analysis rule.
+///
+/// A `HirCheck` is a stateless, `'static` factory kept in the per-language
+/// registry. For each function body it mints a fresh [`HirVisitor`] carrying that
+/// run's state. This separation lets every rule share **one** non-recursive walk
+/// of the body: the driver instantiates every applicable visitor once and
+/// dispatches each node to all of them.
+///
+/// Implementations must be `Send + Sync` — the registry is shared across Salsa
+/// snapshots. The visitor has no such bound; it lives for one walk. Future
+/// user/Starlark analyses register here — this is the extension surface.
+pub trait HirCheck: Send + Sync {
+    /// Stable name for this check (used in test output and logs).
+    fn name(&self) -> &'static str;
+
+    /// The diagnostics this check reports, never none. They gate it as a
+    /// semantic check's codes gate that check: when every one is
+    /// configurable, it runs on a file only when the configuration enables
+    /// one of them there (REQ-3915).
+    fn kinds(&self) -> &'static [DiagnosticKind];
+
+    /// Create a fresh visitor for one function body.
+    fn visitor(&self) -> Box<dyn HirVisitor>;
+}
+
+/// A per-body instance of a HIR analysis rule.
+///
+/// The driver performs one non-recursive walk of the body and calls
+/// [`enter`](HirVisitor::enter) in pre-order and [`exit`](HirVisitor::exit) in
+/// post-order for every node, then [`finish`](HirVisitor::finish) once. A
+/// node-at-a-time rule does its work in `enter` (or `exit` for bottom-up facts);
+/// a rule that reasons over a set of nodes accumulates in `self` and emits from
+/// `finish`.
+pub trait HirVisitor {
+    /// Visit a node in pre-order (before its children). The default does
+    /// nothing.
+    fn enter<'db>(
+        &mut self,
+        node: HirNode<'db>,
+        cx: &HirContext<'_, 'db>,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        let _ = (node, cx, out);
+    }
+
+    /// Visit a node in post-order (after its children). The default does
+    /// nothing.
+    fn exit<'db>(
+        &mut self,
+        node: HirNode<'db>,
+        cx: &HirContext<'_, 'db>,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        let _ = (node, cx, out);
+    }
+
+    /// Flush any diagnostics that depend on the full set of visited nodes.
+    /// Called once after the walk. The default does nothing.
+    fn finish(&mut self, cx: &HirContext<'_, '_>, out: &mut Vec<Diagnostic>) {
+        let _ = (cx, out);
+    }
+}
+
+/// Run `checks`, the ones the body's language registry
+/// ([`builtin_hir_checks`]) holds and configuration enables, over one
+/// function body in a single non-recursive walk, appending diagnostics to
+/// `out`.
+fn run_checks_on_body(
+    cx: &HirContext<'_, '_>,
+    checks: &[&dyn HirCheck],
+    out: &mut Vec<Diagnostic>,
+) {
+    let mut visitors: Vec<Box<dyn HirVisitor>> = checks.iter().map(|c| c.visitor()).collect();
+    if visitors.is_empty() {
+        return;
+    }
+    let declared = |check: &dyn HirCheck, out: &[Diagnostic], before: usize| {
+        vlie_common::debug_assert_declared_codes(
+            check.name(),
+            check.kinds(),
+            out.get(before..).unwrap_or_default(),
+        );
+    };
+    walk_body(cx.body, |step| {
+        for (check, v) in checks.iter().zip(visitors.iter_mut()) {
+            let before = out.len();
+            match step {
+                WalkStep::Enter(node) => v.enter(node, cx, out),
+                WalkStep::Exit(node) => v.exit(node, cx, out),
+            }
+            declared(*check, out, before);
+        }
+    });
+    for (check, v) in checks.iter().zip(visitors.iter_mut()) {
+        let before = out.len();
+        v.finish(cx, out);
+        declared(*check, out, before);
+    }
+}
+
+/// The built-in HIR checks that apply to `language`.
+pub fn builtin_hir_checks(language: Language) -> &'static [&'static dyn HirCheck] {
+    match language {
+        Language::Java => &[&divzero::DivisionByZero],
+        _ => &[],
+    }
+}
+
+/// HIR analysis diagnostics for a whole file.
+///
+/// Enumerates the file's functions ([`file_functions`]) and field
+/// initializers ([`file_field_initializers`]), builds a [`HirContext`] over
+/// each finished body and inference result, and runs the built-in
+/// [`HirCheck`]s the configuration enables in one non-recursive walk per body.
+/// With none enabled it reads no inference result. A Salsa query, so its
+/// output is memoized and recomputed only when the bodies and inference
+/// results it reads change.
+#[salsa::tracked(lru = 128, returns(clone))]
+pub fn hir_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
+    let language = file.language(db);
+    let file_id = file.file_id(db);
+    let checks: Vec<&dyn HirCheck> = builtin_hir_checks(language)
+        .iter()
+        .copied()
+        .filter(|c| crate::semantic::gate_open(db, file_id, c.kinds()))
+        .collect();
+    let _span =
+        vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::SemanticChecks);
+    let mut out = Vec::new();
+    let functions = file_functions(db, file);
+    for &func in &functions {
+        // Lowering reports its own diagnostics, such as an internal depth limit
+        // (REQ-9889), into the body's source map.
+        out.extend(
+            function_body(db, func)
+                .source_map
+                .diagnostics
+                .iter()
+                .cloned(),
+        );
+    }
+    if !checks.is_empty() {
+        for func in functions
+            .into_iter()
+            .chain(file_field_initializers(db, file))
+        {
+            // The counter counts the bodies the checks run on.
+            crate::counters::HIR_CHECK_BODIES.incr();
+            let bwsm = function_body(db, func);
+            let infer = inference(db, func);
+            let cx = HirContext {
+                db,
+                func,
+                file,
+                language,
+                body: &bwsm.body,
+                source_map: &bwsm.source_map,
+                inference: &infer,
+            };
+            run_checks_on_body(&cx, &checks, &mut out);
+        }
+    }
+    out.sort_by_key(|d| (d.range.start(), d.range.end()));
+    Arc::from(out)
+}
+
+/// Set this module's memo capacity. The generated setter is private to the
+/// module that declares the query, so each one needs its own door.
+pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
+    hir_diagnostics::set_lru_capacity(db, cap);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use vlie_salsa::TestDb;
+
+    /// A toy check that counts how many nodes the walk enters, proving the
+    /// framework wires a visitor through the non-recursive walk end to end.
+    struct CountingCheck;
+
+    thread_local! {
+        static ENTERED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    struct CountingVisitor;
+    impl HirVisitor for CountingVisitor {
+        fn enter<'db>(
+            &mut self,
+            _node: HirNode<'db>,
+            _cx: &HirContext<'_, 'db>,
+            _out: &mut Vec<Diagnostic>,
+        ) {
+            ENTERED.with(|c| c.set(c.get() + 1));
+        }
+    }
+    impl HirCheck for CountingCheck {
+        fn name(&self) -> &'static str {
+            "counting"
+        }
+        fn kinds(&self) -> &'static [DiagnosticKind] {
+            &[DiagnosticKind::DivisionByConstantZero]
+        }
+        fn visitor(&self) -> Box<dyn HirVisitor> {
+            Box::new(CountingVisitor)
+        }
+    }
+
+    #[test]
+    fn walk_visits_every_node_of_a_body() {
+        let (mut db, sf) = TestDb::single_java("class T { int f() { int x = 1 + 2; return x; } }");
+        db.seal_workspace();
+        let checks: [&dyn HirCheck; 1] = [&CountingCheck];
+        ENTERED.with(|c| c.set(0));
+        let mut total = 0usize;
+        for func in file_functions(db.db(), sf) {
+            let bwsm = function_body(db.db(), func);
+            let infer = inference(db.db(), func);
+            let cx = HirContext {
+                db: db.db(),
+                func,
+                file: sf,
+                language: Language::Java,
+                body: &bwsm.body,
+                source_map: &bwsm.source_map,
+                inference: &infer,
+            };
+            let mut out = Vec::new();
+            run_checks_on_body(&cx, &checks, &mut out);
+            total += ENTERED.with(|c| c.get());
+            ENTERED.with(|c| c.set(0));
+        }
+        // Block, Let, `1+2`, `1`, `2`, Return, `x` — the body has several nodes;
+        // the exact count is not the point, only that the walk drove the visitor.
+        assert!(
+            total >= 5,
+            "walk should have entered several nodes, got {total}"
+        );
+    }
+
+    /// The HIR diagnostics of `source` with J32002 turned on, so the
+    /// division check runs over every body.
+    fn with_division_check_on(source: &str) -> Arc<[Diagnostic]> {
+        let (mut db, sf) = TestDb::single_java(source);
+        db.seal_workspace();
+        let kind = DiagnosticKind::DivisionByConstantZero;
+        let config = vlie_salsa::DiagnosticsConfig::new(
+            db.db(),
+            Default::default(),
+            Default::default(),
+            std::collections::BTreeMap::from([(kind.code().to_string(), kind.default_severity())]),
+            Default::default(),
+            true,
+            None,
+            None,
+        );
+        db.db_mut().set_diagnostics_config(config);
+        hir_diagnostics(db.db(), sf)
+    }
+
+    #[test]
+    fn a_body_with_no_finding_yields_no_diagnostics() {
+        let reported = with_division_check_on("class T { int f(int a) { return a / 2; } }");
+        assert!(reported.is_empty(), "{reported:?}");
+    }
+
+    #[test]
+    fn the_enabled_division_check_reports_a_constant_zero_divisor() {
+        let reported = with_division_check_on("class T { int f(int a) { return a / 0; } }");
+        let kinds: Vec<DiagnosticKind> = reported.iter().map(|d| d.kind).collect();
+        assert_eq!(kinds, [DiagnosticKind::DivisionByConstantZero]);
+    }
+
+    /// Every built-in HIR check reports a code, so configuration can turn
+    /// it off (REQ-3915).
+    #[test]
+    fn every_hir_check_reports_a_code() {
+        for language in [Language::Java, Language::Kotlin] {
+            for check in builtin_hir_checks(language) {
+                assert!(
+                    !check.kinds().is_empty(),
+                    "{} reports no code",
+                    check.name()
+                );
+            }
+        }
+    }
+}

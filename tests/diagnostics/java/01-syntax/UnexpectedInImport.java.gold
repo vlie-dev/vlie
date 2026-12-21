@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=63be0f0fb316aab1 compiler.err.expected@2:11 compiler.err.class.method.or.field.expected@2:16
+import foo @bar;
+//        ^ J01001 annotation-after-import-name
+//             ^ J01027 annotations-before-semicolon
+
+## Diagnostics
+  (count: 2)
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  2:11..2:11    ""
+J01027    JUnexpectedInDeclaration             This token cannot appear here in a declaration. Remove it or fix the surrounding declaration syntax.  2:16..2:17    ";"

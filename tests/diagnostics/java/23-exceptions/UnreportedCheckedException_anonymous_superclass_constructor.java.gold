@@ -1,0 +1,27 @@
+## Source
+//! tests: J23001 anonymous-superclass-constructor
+//! verdict: javac 25.0.5 reject h=520066a6d7e6a4a8 compiler.err.unreported.exception.need.to.catch.or.throw@12:22 compiler.err.unreported.exception.need.to.catch.or.throw@17:9
+class Failure extends Exception {
+}
+
+class Task {
+    Task(int id) throws Failure {
+    }
+}
+
+class Scheduler {
+    Object pending = new Task(1) {
+//                   ^ J23001 anonymous-superclass-constructor
+    };
+
+    void schedule() {
+        new Task(2) {
+//      ^ J23001 anonymous-superclass-constructor
+        };
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J23001    UnreportedCheckedException           Unreported exception 'Failure' must be caught or declared. Add it to the method's 'throws' clause, or wrap the call in try/catch.  12:22..14:6   "new Task(1) {\n//                   ^ J23001 anonymous-superclass-constructor\n    }"
+J23001    UnreportedCheckedException           Unreported exception 'Failure' must be caught or declared. Add it to the method's 'throws' clause, or wrap the call in try/catch.  17:9..19:10   "new Task(2) {\n//      ^ J23001 anonymous-superclass-constructor\n        }"

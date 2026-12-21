@@ -1,0 +1,25 @@
+## Source
+//! verdict: javac 25.0.5 reject h=0bb5a5d821695750 compiler.err.prob.found.req(compiler.misc.incompatible.arg.types.in.mref,-)@14:17 compiler.err.prob.found.req(compiler.misc.incompatible.arg.types.in.mref,-)@16:15
+class References {
+    interface Sink<X> {
+        void accept(X x);
+    }
+
+    void g(String s, Integer i) { }
+    void g(Integer i, String s) { }
+
+    <Z> void generic(Sink<Z> sink) { }
+    void plain(Sink<String> sink) { }
+
+    void test() {
+        generic(this::g);
+        //~^ J08034 inexact-reference-arity
+        plain(this::g);
+        //~^ J08034 inexact-reference-arity
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08034    MethodReferenceArityMismatch         No method 'g' takes the 1 parameter(s) of the function type this reference is passed as. Reference a method of that many parameters, or pass a lambda.  14:17..14:24  "this::g"
+J08034    MethodReferenceArityMismatch         No method 'g' takes the 1 parameter(s) of the function type this reference is passed as. Reference a method of that many parameters, or pass a lambda.  16:15..16:22  "this::g"

@@ -1,0 +1,253 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Vlie's Language Server Protocol 3.18 server (SPC-0260).
+//!
+//! Requests pass seven middleware layers before the router, in this order:
+//! tracing, lifecycle, the client-process monitor, catch-unwind, concurrency,
+//! Salsa cancellation, and priority. Tracing, the client-process monitor, and
+//! catch-unwind come from `async-lsp`; lifecycle, concurrency, cancellation,
+//! priority, and the typed router are Vlie's own.
+
+pub mod actions;
+pub mod assist;
+pub mod bridge;
+pub mod cancellation;
+pub mod capabilities;
+pub mod colors;
+pub mod commands;
+pub mod completion;
+pub mod concurrency;
+pub mod convert;
+pub mod debug;
+pub mod delivery;
+pub mod diagnostics;
+mod disk_sync;
+pub mod document;
+pub mod edits;
+pub mod executor;
+pub mod formatting;
+mod guard;
+pub mod hierarchy;
+pub mod idle;
+pub mod inlay;
+pub mod inline_values;
+pub mod lenses;
+pub mod library;
+pub mod lifecycle;
+pub mod logging;
+pub mod navigation;
+pub mod notebooks;
+pub mod position;
+pub mod priority;
+pub mod refresh;
+pub mod registration;
+pub mod rename;
+pub mod resolve;
+pub mod router;
+pub mod semantic;
+pub mod server;
+pub mod structure;
+mod sync;
+pub mod text_search;
+pub mod uri;
+pub mod usages;
+mod watch;
+pub mod window;
+pub mod workspace;
+
+use std::sync::Arc;
+
+use async_lsp::MainLoop;
+use async_lsp::client_monitor::ClientProcessMonitorLayer;
+use async_lsp::panic::CatchUnwindLayer;
+use async_lsp::tracing::TracingLayer;
+use futures::{AsyncBufRead, AsyncWrite};
+use tower::ServiceBuilder;
+
+use crate::bridge::Client;
+use crate::cancellation::SalsaCancellationLayer;
+use crate::capabilities::CapabilityFilter;
+use crate::concurrency::ConcurrencyLayer;
+use crate::lifecycle::{ExitStatus, LifecycleLayer};
+use crate::priority::PriorityLayer;
+use crate::router::Router;
+use crate::server::ServerState;
+
+/// The text a panic carried, for a log line or an error message.
+pub(crate) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_owned()))
+        .or_else(|| {
+            payload
+                .downcast_ref::<salsa::Cancelled>()
+                .map(ToString::to_string)
+        })
+        .unwrap_or_else(|| "unknown panic".to_owned())
+}
+
+/// Why the server stopped other than by `exit`.
+#[derive(Debug, thiserror::Error)]
+pub enum ServerError {
+    /// The transport failed or the client broke the protocol.
+    #[error("language server transport: {0}")]
+    Transport(#[from] async_lsp::Error),
+    /// The runtime couldn't start, or stdio couldn't be taken.
+    #[error("language server runtime: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+/// The router with every handler registered, over a fresh server state that
+/// talks to the client through `client`.
+pub fn router(client: Client) -> Router<ServerState> {
+    router_with_trust_config_dir(client, None)
+}
+
+fn router_with_trust_config_dir(
+    client: Client,
+    trust_config_dir: Option<std::path::PathBuf>,
+) -> Router<ServerState> {
+    let filter = client.filter().clone();
+    let mut router = Router::new(
+        ServerState::new(client).with_trust_config_dir(trust_config_dir),
+        filter,
+    );
+    server::register(&mut router);
+    router
+}
+
+/// Serve one session over `input` and `output`, and return the process exit
+/// code the specification gives: 0 after `shutdown` and `exit`, 1 otherwise.
+///
+/// The main loop parses each edit as it arrives, so the caller runs this on
+/// a thread with [`vlie_common::depth::stack_size`]'s stack, as
+/// [`serve_stdio`] does; requests and jobs run on the server's own analysis
+/// threads.
+///
+/// # Errors
+///
+/// Returns `Err` when the transport fails.
+pub async fn serve(
+    input: impl AsyncBufRead + Unpin,
+    output: impl AsyncWrite + Unpin,
+) -> Result<i32, ServerError> {
+    serve_with(input, output, |_| {}).await
+}
+
+/// Configure the newly created server state before it handles messages.
+///
+/// # Errors
+/// Returns an error when the transport fails.
+pub async fn serve_with(
+    input: impl AsyncBufRead + Unpin,
+    output: impl AsyncWrite + Unpin,
+    configure: impl FnOnce(&mut ServerState),
+) -> Result<i32, ServerError> {
+    serve_with_priority(
+        input,
+        output,
+        PriorityLayer::for_this_machine(),
+        |router| configure(router.state_mut()),
+        None,
+    )
+    .await
+}
+
+/// [`serve`], with `priority` configuring the background request pool and
+/// `extend` registering more handlers on the router.
+async fn serve_with_priority(
+    input: impl AsyncBufRead + Unpin,
+    output: impl AsyncWrite + Unpin,
+    priority: PriorityLayer,
+    extend: impl FnOnce(&mut Router<ServerState>),
+    trust_config_dir: Option<std::path::PathBuf>,
+) -> Result<i32, ServerError> {
+    logging::log_panics();
+    let exit = ExitStatus::default();
+    let lifecycle = LifecycleLayer::new(exit.clone());
+    let (main_loop, _) = MainLoop::new_server(|socket| {
+        let client = Client::new(socket, Arc::new(CapabilityFilter::new()));
+        ServiceBuilder::new()
+            .layer(TracingLayer::default())
+            .layer(lifecycle)
+            .layer(ClientProcessMonitorLayer::new(client.socket().clone()))
+            .layer(CatchUnwindLayer::default())
+            .layer(ConcurrencyLayer)
+            .layer(SalsaCancellationLayer::new(client.clone()))
+            .layer(priority.clone())
+            .service({
+                let mut router = router_with_trust_config_dir(client, trust_config_dir);
+                router.state_mut().background = Some(priority.budget());
+                extend(&mut router);
+                router
+            })
+    });
+    main_loop.run(input, output).await?;
+    Ok(exit.code())
+}
+
+/// Serve using an explicit directory for per-user trust lookups.
+///
+/// # Errors
+///
+/// Returns an error when the transport fails.
+pub async fn serve_with_trust_config_dir(
+    input: impl AsyncBufRead + Unpin,
+    output: impl AsyncWrite + Unpin,
+    trust_config_dir: Option<std::path::PathBuf>,
+) -> Result<i32, ServerError> {
+    serve_with_priority(
+        input,
+        output,
+        PriorityLayer::for_this_machine(),
+        |_| {},
+        trust_config_dir,
+    )
+    .await
+}
+
+/// Serve one session over this process's stdin and stdout.
+///
+/// # Errors
+///
+/// Returns `Err` when the runtime can't start or the transport fails.
+pub fn serve_stdio() -> Result<i32, ServerError> {
+    // Requests and jobs run analysis on these threads, so they get the
+    // analysis stack the depth budget is sized against (REQ-9889), not
+    // tokio's 2 MiB.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_name("vlie-lsp")
+        .thread_stack_size(vlie_common::depth::stack_size())
+        .build()?;
+    let served = runtime.block_on(async {
+        #[cfg(unix)]
+        let (input, output) = (
+            async_lsp::stdio::PipeStdin::lock_tokio()?,
+            async_lsp::stdio::PipeStdout::lock_tokio()?,
+        );
+        #[cfg(not(unix))]
+        let (input, output) = (
+            tokio_util::compat::TokioAsyncReadCompatExt::compat(tokio::io::stdin()),
+            tokio_util::compat::TokioAsyncWriteCompatExt::compat_write(tokio::io::stdout()),
+        );
+        main_loop_buffered(input, output).await
+    });
+    // This runtime holds the transport, the timers and the requests to the
+    // client; indexing, syncs and requests' analysis run on the executor's
+    // own runtime. The session is over, so whatever still waits here is
+    // dropped at once rather than waited for (REQ-9959).
+    runtime.shutdown_background();
+    // The next session starts from the stubs this one parsed (REQ-3114).
+    vlie_stubs::flush_stub_cache();
+    served
+}
+
+async fn main_loop_buffered(
+    input: impl futures::AsyncRead + Unpin,
+    output: impl AsyncWrite + Unpin,
+) -> Result<i32, ServerError> {
+    serve(futures::io::BufReader::new(input), output).await
+}

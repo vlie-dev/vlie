@@ -1,0 +1,58 @@
+## Source
+typealias StringList = List<String>
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+KT_TYPEALIAS_KW              9  "typealias"
+WHITESPACE                   1  " "
+IDENT                       10  "StringList"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        4  "List"
+LT                           1  "<"
+IDENT                        6  "String"
+GT                           1  ">"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_TYPEALIAS_DECL
+    KT_TYPEALIAS_KW "typealias"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "StringList"
+    WHITESPACE " "
+    EQ "="
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "List"
+      KT_TYPE_ARG_LIST
+        LT "<"
+        KT_TYPE_PROJECTION
+          KT_USER_TYPE
+            KT_NAME_REF
+              IDENT "String"
+        GT ">"
+  NEWLINE "\n"
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

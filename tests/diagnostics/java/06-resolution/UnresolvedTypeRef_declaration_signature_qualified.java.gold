@@ -1,0 +1,28 @@
+## Source
+//! tests: J06007 declaration-names-missing-type-of-existing-package
+//! verdict: javac 25.0.5 reject h=20ff634b6f4662df compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@8:31 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@10:6 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@13:24 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@13:56
+// ===== file: p/Present.java =====
+package p;
+
+public class Present {}
+// ===== file: Holder.java =====
+class Holder extends java.util.Nope {
+//~^ J06007 declaration-names-missing-type-of-existing-package
+    p.Absent absent;
+    //~^ J06007 declaration-names-missing-type-of-existing-package
+
+    void take(java.lang.Missing missing) throws java.io.NoSuchProblem {}
+    //~^ J06007 declaration-names-missing-type-of-existing-package
+    //~^^ J06007 declaration-names-missing-type-of-existing-package
+}
+
+## Diagnostics
+  (count: 4)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Nope'. Import it, add the dependency, or correct the name.  8:32..8:36    "Nope"
+          reported  8:31
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Absent'. Import it, add the dependency, or correct the name.  10:7..10:13   "Absent"
+          reported  10:6
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  13:25..13:32  "Missing"
+          reported  13:24
+J06007    UnresolvedTypeRef                    Cannot resolve type 'NoSuchProblem'. Import it, add the dependency, or correct the name.  13:57..13:70  "NoSuchProblem"
+          reported  13:56

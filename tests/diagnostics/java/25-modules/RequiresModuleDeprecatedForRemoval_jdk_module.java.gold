@@ -1,0 +1,16 @@
+## Source
+//! tests: J25041 requires-jdk-module-deprecated-for-removal
+//! verdict: javac 25.0.5 accept h=eb6da6be14f316c0 compiler.warn.has.been.deprecated.for.removal.module@5:17 compiler.warn.has.been.deprecated.for.removal.module@7:28
+// ===== file: app/module-info.java =====
+module app {
+    requires jdk.jsobject;
+    //~^ J25041 requires-jdk-module-deprecated-for-removal
+    requires transitive jdk.jstatd;
+    //~^ J25041 requires-jdk-module-deprecated-for-removal
+    requires java.sql;
+}
+
+## Diagnostics
+  (count: 2)
+J25041    RequiresModuleDeprecatedForRemoval   Module 'jdk.jsobject' is deprecated and marked for removal. Stop requiring it before a release removes it.  5:14..5:26    "jdk.jsobject"
+J25041    RequiresModuleDeprecatedForRemoval   Module 'jdk.jstatd' is deprecated and marked for removal. Stop requiring it before a release removes it.  7:25..7:35    "jdk.jstatd"

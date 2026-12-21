@@ -1,0 +1,42 @@
+## Source
+//! tests: J33057 enum-class-already-not-found
+//! compilation: J33056 J33057
+//! verdict: javac 25.0.5 accept h=f176571e76444df1 compiler.warn.unknown.enum.constant@0:0 compiler.warn.unknown.enum.constant.reason(compiler.misc.class.file.not.found,-)@0:0
+// A class file whose annotations name `Level.HIGH` and `Level.LOW`, read with
+// no class file for `Level` on the class path: javac reports why its first
+// look fails, and only the constant at the second, the class being marked
+// missing by then.
+// ===== file: classfiles/p/Mark.class =====
+cafebabe0000003d000f070002010006702f4d61726b0700040100106a617661
+2f6c616e672f4f626a65637407000601001f6a6176612f6c616e672f616e6e6f
+746174696f6e2f416e6e6f746174696f6e01000576616c756501000b28294c70
+2f4c6576656c3b01000a536f7572636546696c650100094d61726b2e6a617661
+01001952756e74696d6556697369626c65416e6e6f746174696f6e730100204c
+6a6176612f6c616e672f616e6e6f746174696f6e2f526574656e74696f6e3b01
+00264c6a6176612f6c616e672f616e6e6f746174696f6e2f526574656e74696f
+6e506f6c6963793b010005434c41535326010001000300010005000000010401
+0007000800000002000900000002000a000b0000000d0001000c000100076500
+0d000e
+// ===== file: classfiles/p/Lib.class =====
+cafebabe0000003d00140a000200030700040c000500060100106a6176612f6c
+616e672f4f626a6563740100063c696e69743e01000328295607000801000570
+2f4c6962010004436f646501000f4c696e654e756d6265725461626c65010003
+72756e01001b52756e74696d65496e76697369626c65416e6e6f746174696f6e
+730100084c702f4d61726b3b01000576616c75650100094c702f4c6576656c3b
+0100034c4f5701000a536f7572636546696c650100084c69622e6a6176610100
+0448494748002100070002000000000002000100050006000100090000001d00
+010001000000052ab70001b100000001000a000000060001000000040001000b
+000600020009000000190000000100000001b100000001000a00000006000100
+000006000c0000000d0001000d0001000e65000f001000020011000000020012
+000c0000000d0001000d0001000e65000f0013
+// ===== file: Use.java =====
+class Use {
+    p.Lib lib;
+}
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33056 An annotation in the class file 'Mark.class' names the enum constant 'p.Level.HIGH', and the class path holds no class file for 'p.Level', so the value is dropped. Add the library that declares 'p.Level' to the class path.
+J33057 An annotation in the class file 'Mark.class' names the enum constant 'p.Level.LOW', which the class path doesn't declare, so the value is dropped. Add the library that declares 'p.Level', or the version of it that has 'LOW', to the class path.

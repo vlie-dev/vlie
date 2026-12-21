@@ -1,0 +1,94 @@
+---
+artifact: requirements
+topic: kotlin-diagnostics-type-inference
+revised: 2026-12-19
+---
+
+# Kotlin Diagnostics Type Inference requirements
+
+## REQ-6051
+
+- class: functional
+- status: approved
+- revised: 2026-12-20
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/10-type-inference/SelfRecursiveImplicitReturnIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/SelfRecursiveMethodImplicitReturnIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/MutuallyRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CrossFileMutuallyRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/IndirectRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CrossFileIndirectRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CallToAnOverloadWithDeclaredTypeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/EditDeclaringOneReturnTypeBreaksTheCycle.kt, crates/vlie-infer/src/lib.rs, crates/vlie-analysis/tests/jobs_invariance.rs, tests/diagnostics/kotlin/10-type-inference/TargetedGenericOverloadProbeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/GenericSelfRecursiveImplicitReturnIsFlagged.kt]
+
+When computing an omitted Kotlin return type depends on that same declaration's inferred return type, directly or through mutual recursion, the type inference MUST report K10001 RecursionInImplicitTypes.
+
+## REQ-6052
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/10-type-inference/ClassMethodThrowBodyIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/ThrowBodyIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/NullInferredReturnTypeDoesNotFlagEk1202.kt]
+
+When a Kotlin expression-bodied function with no declared return type has a body whose type is Nothing, the type inference MUST report K10002 ImplicitNothingType.
+
+## REQ-6053
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a Kotlin generic call with no expected-type context leaves a type parameter with no binding from its arguments or from body-driven builder solving, the type inference MUST report K10003 NoInformationForTypeParameter.
+
+## REQ-6054
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When the bounds on a Kotlin inference variable for a call with only concrete argument types have no consistent instantiation, the type inference MUST report K10004 IncompatibleInferenceBounds.
+
+## REQ-6055
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+
+When a solved Kotlin type argument is not a subtype of its type parameter's concrete resolved declared bound, the type inference MUST report K10005 InferredTypeViolatesBounds at most once for that type parameter.
+
+## REQ-6056
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires.kt, tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_002.kt, tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_003.kt]
+
+When a Kotlin lambda parameter has no declared type, the lambda has no expected function type, and the parameter's type stays wholly unconstrained after inference, the type inference MUST report K10006 CannotInferParameterType at that parameter.
+
+## REQ-6057
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/10-type-inference/BuilderInferenceMultiLambdaFires.kt, tests/diagnostics/kotlin/10-type-inference/BuilderInferenceMultiLambdaFires_002.kt, tests/diagnostics/kotlin/10-type-inference/BuilderInferenceMultiLambdaFires_003.kt]
+
+When a Kotlin builder-inference call with no expected-type context passes more than one builder-shaped lambda for the same unbound type parameter, the type inference MUST report K10007 BuilderInferenceMultiLambdaRestriction at each builder lambda after the first.
+
+## REQ-6058
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/10-type-inference/BuilderInferenceStubReceiverEscapesFires.kt, tests/diagnostics/kotlin/10-type-inference/BuilderInferenceStubReceiverEscapesFires_002.kt, tests/diagnostics/kotlin/10-type-inference/BuilderInferenceStubReceiverEscapesFires_003.kt]
+
+When a value whose type contains a postponed builder type variable is passed to a call that does not consume it as a constraint, or is returned from the builder lambda, the type inference MUST report K10008 BuilderInferenceStubReceiverEscapes.
+
+## REQ-6059
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/10-type-inference/BuilderInferenceAnonymousTypeFires.kt, tests/diagnostics/kotlin/10-type-inference/BuilderInferenceAnonymousTypeFires_002.kt, tests/diagnostics/kotlin/10-type-inference/BuilderInferenceAnonymousTypeFires_003.kt]
+
+When a postponed Kotlin builder type parameter solves to an anonymous-object type, the type inference MUST report K10009 BuilderInferenceAnonymousType.

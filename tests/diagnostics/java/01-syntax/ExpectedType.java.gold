@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=17339d2e4f1be7c4 compiler.err.illegal.start.of.expr@2:26
+class Foo { void bar() { = 5; } }
+                      // ^ J01007 statement-starting-with-equals
+
+## Diagnostics
+  (count: 1)
+J01007    JExpectedType                        A type name is required here (e.g. a class or interface name). Provide a valid type.  2:26..2:27    "="

@@ -1,0 +1,18 @@
+## Source
+fun afterReturn(): Int {
+    val x: Int
+    val y: Int
+    y = 1
+    return y
+    //~v K20003
+    y = 2
+ //~^ K21002
+    return x
+ //~^ K21001
+}
+
+## Diagnostics
+  (count: 3)
+K21002    KValReassignment                     'y' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  7:5..7:10     "y = 2"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  7:5..7:10     "y = 2"
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  9:12..9:13    "x"

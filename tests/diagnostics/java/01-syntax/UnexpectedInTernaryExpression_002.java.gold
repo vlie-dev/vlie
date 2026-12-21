@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=76434450344a1871 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@2:28 compiler.err.illegal.start.of.expr@2:40
+class C { int m() { return x ? 1 : @Bar; } }
+                                // ^ J01056 annotation-in-else-branch
+//~^^ J06004
+
+## Diagnostics
+  (count: 2)
+J06004    UnresolvedName                       Cannot find symbol 'x'. Check the spelling, import the type, or declare the variable.  2:28..2:29    "x"
+J01056    JUnexpectedInTernaryExpression       This token cannot appear in a ternary expression. Provide valid condition, then-value, and else-value.  2:36..2:40    "@Bar"
+          reported  2:40

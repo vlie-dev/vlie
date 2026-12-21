@@ -1,0 +1,17 @@
+## Source
+//! tests: J01104 unqualified-call-in-an-expression
+//! verdict: javac 25.0.5 reject h=5d94366cddb26f37 compiler.err.invalid.yield@9:17
+class Steps {
+    int yield(int a) {
+        return a;
+    }
+
+    void run() {
+        int x = yield(3);
+//              ^^^^^ J01104 unqualified-call-in-an-expression
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J01104    JInvalidYield                        A method named 'yield' can't be called by its simple name from Java 14 on. Qualify the call, as in 'this.yield(...)'.  9:17..9:22    "yield"

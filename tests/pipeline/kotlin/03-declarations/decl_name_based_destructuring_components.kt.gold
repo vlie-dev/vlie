@@ -1,0 +1,687 @@
+## Source
+data class Source(val first: Int, val second: String)
+
+fun consume(block: (Source) -> Unit) {}
+
+fun nameBased(source: Source, sources: List<Source>) {
+    val (number = first, text: String = second) = source
+    for ((val loopNumber: Int = first, val loopText = second) in sources) {
+        consume { (value = first, label: String = second) ->
+            println(number + loopNumber + value + text.length + loopText.length + label.length)
+        }
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Lexer
+IDENT                        4  "data"
+WHITESPACE                   1  " "
+KT_CLASS_KW                  5  "class"
+WHITESPACE                   1  " "
+IDENT                        6  "Source"
+L_PAREN                      1  "("
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        5  "first"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        6  "second"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        7  "consume"
+L_PAREN                      1  "("
+IDENT                        5  "block"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        6  "Source"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+WHITESPACE                   1  " "
+IDENT                        4  "Unit"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+NEWLINE                      1  "\n"
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        9  "nameBased"
+L_PAREN                      1  "("
+IDENT                        6  "source"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "Source"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        7  "sources"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        4  "List"
+LT                           1  "<"
+IDENT                        6  "Source"
+GT                           1  ">"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        6  "number"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        5  "first"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        4  "text"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        6  "second"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        6  "source"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_FOR_KW                    3  "for"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+L_PAREN                      1  "("
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                       10  "loopNumber"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        3  "Int"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        5  "first"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        8  "loopText"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        6  "second"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+KT_IN_KW                     2  "in"
+WHITESPACE                   1  " "
+IDENT                        7  "sources"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+IDENT                        7  "consume"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+WHITESPACE                   1  " "
+L_PAREN                      1  "("
+IDENT                        5  "value"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        5  "first"
+COMMA                        1  ","
+WHITESPACE                   1  " "
+IDENT                        5  "label"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+IDENT                        6  "second"
+R_PAREN                      1  ")"
+WHITESPACE                   1  " "
+ARROW                        2  "->"
+NEWLINE                      1  "\n"
+WHITESPACE                  12  "            "
+IDENT                        7  "println"
+L_PAREN                      1  "("
+IDENT                        6  "number"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+IDENT                       10  "loopNumber"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+IDENT                        5  "value"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+IDENT                        4  "text"
+DOT                          1  "."
+IDENT                        6  "length"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+IDENT                        8  "loopText"
+DOT                          1  "."
+IDENT                        6  "length"
+WHITESPACE                   1  " "
+PLUS                         1  "+"
+WHITESPACE                   1  " "
+IDENT                        5  "label"
+DOT                          1  "."
+IDENT                        6  "length"
+R_PAREN                      1  ")"
+NEWLINE                      1  "\n"
+WHITESPACE                   8  "        "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "data"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Source"
+    KT_PRIMARY_CONSTRUCTOR
+      KT_CLASS_PARAM_LIST
+        L_PAREN "("
+        KT_CLASS_PARAM
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "first"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+        COMMA ","
+        KT_CLASS_PARAM
+          WHITESPACE " "
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "second"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "String"
+        R_PAREN ")"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "consume"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "block"
+        COLON ":"
+        KT_FUNCTION_TYPE
+          KT_PARAM_LIST
+            WHITESPACE " "
+            L_PAREN "("
+            KT_PARAM
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "Source"
+            R_PAREN ")"
+          WHITESPACE " "
+          ARROW "->"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Unit"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "nameBased"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "source"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Source"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "sources"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "List"
+          KT_TYPE_ARG_LIST
+            LT "<"
+            KT_TYPE_PROJECTION
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "Source"
+            GT ">"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_DESTRUCTURING_DECL
+          WHITESPACE " "
+          L_PAREN "("
+          KT_DESTRUCTURING_COMPONENT
+            KT_NAME
+              IDENT "number"
+            WHITESPACE " "
+            EQ "="
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "first"
+          COMMA ","
+          KT_DESTRUCTURING_COMPONENT
+            KT_NAME
+              WHITESPACE " "
+              IDENT "text"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "String"
+            WHITESPACE " "
+            EQ "="
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "second"
+          R_PAREN ")"
+        WHITESPACE " "
+        EQ "="
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "source"
+      KT_FOR_STMT
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FOR_KW "for"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_PARAM
+          KT_DESTRUCTURING_DECL
+            L_PAREN "("
+            KT_DESTRUCTURING_COMPONENT
+              KT_MODIFIER_LIST
+                KT_VAL_KW "val"
+              KT_NAME
+                WHITESPACE " "
+                IDENT "loopNumber"
+              COLON ":"
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "Int"
+              WHITESPACE " "
+              EQ "="
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "first"
+            COMMA ","
+            KT_DESTRUCTURING_COMPONENT
+              KT_MODIFIER_LIST
+                WHITESPACE " "
+                KT_VAL_KW "val"
+              KT_NAME
+                WHITESPACE " "
+                IDENT "loopText"
+              WHITESPACE " "
+              EQ "="
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "second"
+            R_PAREN ")"
+        WHITESPACE " "
+        KT_IN_KW "in"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "sources"
+        R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "consume"
+            KT_LAMBDA_EXPR
+              WHITESPACE " "
+              L_BRACE "{"
+              KT_LAMBDA_PARAM_LIST
+                KT_LAMBDA_PARAM
+                  KT_DESTRUCTURING_DECL
+                    WHITESPACE " "
+                    L_PAREN "("
+                    KT_DESTRUCTURING_COMPONENT
+                      KT_NAME
+                        IDENT "value"
+                      WHITESPACE " "
+                      EQ "="
+                      KT_NAME_REF
+                        WHITESPACE " "
+                        IDENT "first"
+                    COMMA ","
+                    KT_DESTRUCTURING_COMPONENT
+                      KT_NAME
+                        WHITESPACE " "
+                        IDENT "label"
+                      COLON ":"
+                      KT_USER_TYPE
+                        KT_NAME_REF
+                          WHITESPACE " "
+                          IDENT "String"
+                      WHITESPACE " "
+                      EQ "="
+                      KT_NAME_REF
+                        WHITESPACE " "
+                        IDENT "second"
+                    R_PAREN ")"
+              WHITESPACE " "
+              ARROW "->"
+              KT_BLOCK
+                KT_CALL_EXPR
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      NEWLINE "\n"
+                      WHITESPACE "            "
+                      IDENT "println"
+                  KT_VALUE_ARG_LIST
+                    L_PAREN "("
+                    KT_VALUE_ARG
+                      KT_BINARY_EXPR
+                        KT_BINARY_EXPR
+                          KT_BINARY_EXPR
+                            KT_BINARY_EXPR
+                              KT_BINARY_EXPR
+                                KT_NAME_EXPR
+                                  KT_NAME_REF
+                                    IDENT "number"
+                                WHITESPACE " "
+                                PLUS "+"
+                                KT_NAME_EXPR
+                                  KT_NAME_REF
+                                    WHITESPACE " "
+                                    IDENT "loopNumber"
+                              WHITESPACE " "
+                              PLUS "+"
+                              KT_NAME_EXPR
+                                KT_NAME_REF
+                                  WHITESPACE " "
+                                  IDENT "value"
+                            WHITESPACE " "
+                            PLUS "+"
+                            KT_DOT_EXPR
+                              KT_NAME_EXPR
+                                KT_NAME_REF
+                                  WHITESPACE " "
+                                  IDENT "text"
+                              DOT "."
+                              KT_NAME_REF
+                                IDENT "length"
+                          WHITESPACE " "
+                          PLUS "+"
+                          KT_DOT_EXPR
+                            KT_NAME_EXPR
+                              KT_NAME_REF
+                                WHITESPACE " "
+                                IDENT "loopText"
+                            DOT "."
+                            KT_NAME_REF
+                              IDENT "length"
+                        WHITESPACE " "
+                        PLUS "+"
+                        KT_DOT_EXPR
+                          KT_NAME_EXPR
+                            KT_NAME_REF
+                              WHITESPACE " "
+                              IDENT "label"
+                          DOT "."
+                          KT_NAME_REF
+                            IDENT "length"
+                    R_PAREN ")"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## HIR (consume)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "block" @Some(CstPtr { range: 67..90, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 67..90, kind: KT_PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 91..94, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (consume)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## HIR (nameBased)
+Body {
+  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "source" @Some(CstPtr { range: 110..124, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "sources" @Some(CstPtr { range: 125..147, kind: KT_PARAM })
+    Idx::<Binding<'_>>(2) = "number" @Some(CstPtr { range: 160..174, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Binding<'_>>(3) = "text" @Some(CstPtr { range: 175..197, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Binding<'_>>(4) = "$destructured0" @Some(CstPtr { range: 301..341, kind: KT_DESTRUCTURING_DECL })
+    Idx::<Binding<'_>>(5) = "value" @Some(CstPtr { range: 303..308, kind: IDENT })
+    Idx::<Binding<'_>>(6) = "label" @Some(CstPtr { range: 318..323, kind: IDENT })
+    Idx::<Binding<'_>>(7) = "$iter" @None
+    Idx::<Binding<'_>>(8) = "loopNumber" @Some(CstPtr { range: 218..245, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Binding<'_>>(9) = "loopText" @Some(CstPtr { range: 246..268, kind: KT_DESTRUCTURING_COMPONENT })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 110..124, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 125..147, kind: KT_PARAM })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 160..174, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 175..197, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 301..341, kind: KT_DESTRUCTURING_DECL })
+    Idx::<Pat<'_>>(5) = Pat::Bind(Idx::<Binding<'_>>(5)) @Some(CstPtr { range: 303..308, kind: IDENT })
+    Idx::<Pat<'_>>(6) = Pat::Bind(Idx::<Binding<'_>>(6)) @Some(CstPtr { range: 318..323, kind: IDENT })
+    Idx::<Pat<'_>>(7) = Pat::Bind(Idx::<Binding<'_>>(7)) @None
+    Idx::<Pat<'_>>(8) = Pat::Bind(Idx::<Binding<'_>>(8)) @Some(CstPtr { range: 218..245, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(9) = Pat::Bind(Idx::<Binding<'_>>(9)) @Some(CstPtr { range: 246..268, kind: KT_DESTRUCTURING_COMPONENT })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(1)), mut: false) @Some(CstPtr { range: 160..174, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(3), type_ref: Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }, init: Some(Idx::<Expr<'_>>(2)), mut: false) @Some(CstPtr { range: 175..197, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(5), init: Some(Idx::<Expr<'_>>(5)), mut: false) @Some(CstPtr { range: 303..308, kind: IDENT })
+    Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(6), type_ref: Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }, init: Some(Idx::<Expr<'_>>(6)), mut: false) @Some(CstPtr { range: 318..323, kind: IDENT })
+    Idx::<Stmt<'_>>(4) = Stmt::Let(pat: Idx::<Pat<'_>>(7), init: Some(Idx::<Expr<'_>>(26)), mut: false) @None
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(32)) @None
+    Idx::<Stmt<'_>>(6) = Stmt::Let(pat: Idx::<Pat<'_>>(8), type_ref: Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }, init: Some(Idx::<Expr<'_>>(33)), mut: false) @Some(CstPtr { range: 218..245, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(7) = Stmt::Let(pat: Idx::<Pat<'_>>(9), init: Some(Idx::<Expr<'_>>(34)), mut: false) @Some(CstPtr { range: 246..268, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(8) = Stmt::Expr(Idx::<Expr<'_>>(25)) @None
+    Idx::<Stmt<'_>>(9) = Stmt::Expr(Idx::<Expr<'_>>(36)) @None
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["source"] }) @Some(CstPtr { range: 200..207, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::FieldAccess(Idx::<Expr<'_>>(0), "first") @None
+    Idx::<Expr<'_>>(2) = Expr::FieldAccess(Idx::<Expr<'_>>(0), "second") @None
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["sources"] }) @Some(CstPtr { range: 272..280, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::LocalRef(Idx::<Binding<'_>>(4)) @None
+    Idx::<Expr<'_>>(5) = Expr::FieldAccess(Idx::<Expr<'_>>(4), "first") @None
+    Idx::<Expr<'_>>(6) = Expr::FieldAccess(Idx::<Expr<'_>>(4), "second") @None
+    Idx::<Expr<'_>>(7) = Expr::Path(Path { segments: ["number"] }) @Some(CstPtr { range: 365..371, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Path(Path { segments: ["loopNumber"] }) @Some(CstPtr { range: 373..384, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::BinaryOp(Idx::<Expr<'_>>(7), Add, Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 365..384, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::Path(Path { segments: ["value"] }) @Some(CstPtr { range: 386..392, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::BinaryOp(Idx::<Expr<'_>>(9), Add, Idx::<Expr<'_>>(10)) @Some(CstPtr { range: 365..392, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::Path(Path { segments: ["text"] }) @Some(CstPtr { range: 394..399, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(13) = Expr::FieldAccess(Idx::<Expr<'_>>(12), "length") @Some(CstPtr { range: 394..406, kind: KT_DOT_EXPR })
+    Idx::<Expr<'_>>(14) = Expr::BinaryOp(Idx::<Expr<'_>>(11), Add, Idx::<Expr<'_>>(13)) @Some(CstPtr { range: 365..406, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(15) = Expr::Path(Path { segments: ["loopText"] }) @Some(CstPtr { range: 408..417, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(16) = Expr::FieldAccess(Idx::<Expr<'_>>(15), "length") @Some(CstPtr { range: 408..424, kind: KT_DOT_EXPR })
+    Idx::<Expr<'_>>(17) = Expr::BinaryOp(Idx::<Expr<'_>>(14), Add, Idx::<Expr<'_>>(16)) @Some(CstPtr { range: 365..424, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(18) = Expr::Path(Path { segments: ["label"] }) @Some(CstPtr { range: 426..432, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(19) = Expr::FieldAccess(Idx::<Expr<'_>>(18), "length") @Some(CstPtr { range: 426..439, kind: KT_DOT_EXPR })
+    Idx::<Expr<'_>>(20) = Expr::BinaryOp(Idx::<Expr<'_>>(17), Add, Idx::<Expr<'_>>(19)) @Some(CstPtr { range: 365..439, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(21) = Expr::Call(method: "println", args: [Idx::<Expr<'_>>(20)], type_args: []) @Some(CstPtr { range: 344..440, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(22) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3)], tail: Some(Idx::<Expr<'_>>(21)), ) @Some(CstPtr { range: 344..440, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(23) = Expr::Lambda(params: [Idx::<Pat<'_>>(4)], param_types: [None], return_type: None, body: Idx::<Expr<'_>>(22)) @Some(CstPtr { range: 299..450, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(24) = Expr::Call(method: "consume", args: [Idx::<Expr<'_>>(23)], type_args: []) @Some(CstPtr { range: 283..450, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(25) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(24)), ) @Some(CstPtr { range: 281..456, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(26) = Expr::Call(recv: Idx::<Expr<'_>>(3), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(27) = Expr::LocalRef(Idx::<Binding<'_>>(7)) @None
+    Idx::<Expr<'_>>(28) = Expr::Call(recv: Idx::<Expr<'_>>(27), method: "next", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(29) = Expr::Call(recv: Idx::<Expr<'_>>(27), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(30) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(31) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(29)) @None
+    Idx::<Expr<'_>>(32) = Expr::If(Idx::<Expr<'_>>(31), Idx::<Expr<'_>>(30), None) @None
+    Idx::<Expr<'_>>(33) = Expr::FieldAccess(Idx::<Expr<'_>>(28), "first") @None
+    Idx::<Expr<'_>>(34) = Expr::FieldAccess(Idx::<Expr<'_>>(28), "second") @None
+    Idx::<Expr<'_>>(35) = Expr::Block(stmts: [Idx::<Stmt<'_>>(5), Idx::<Stmt<'_>>(6), Idx::<Stmt<'_>>(7), Idx::<Stmt<'_>>(8)], tail: None, ) @None
+    Idx::<Expr<'_>>(36) = Expr::Loop(body: Idx::<Expr<'_>>(35), ) @None
+    Idx::<Expr<'_>>(37) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4), Idx::<Stmt<'_>>(9)], tail: None, ) @Some(CstPtr { range: 207..456, kind: KT_FOR_STMT })
+    Idx::<Expr<'_>>(38) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: Some(Idx::<Expr<'_>>(37)), ) @Some(CstPtr { range: 148..458, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(38))
+}
+
+## Scopes (nameBased)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(2), Idx::<Binding<'_>>(3)])
+  Idx::<ScopeData<'_>>(2) = For (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(8), Idx::<Binding<'_>>(9)])
+  Idx::<ScopeData<'_>>(3) = Lambda (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(4), Idx::<Binding<'_>>(5), Idx::<Binding<'_>>(6)])
+}
+
+## Inference: Source.<init>
+  (no expressions)
+
+## Inference: consume
+  91..94      " {}"                 Block               Unit
+
+## Inference: nameBased
+  200..207    " source"             Path                Source
+  <no range>  <?>                   FieldAccess         Int
+  <no range>  <?>                   FieldAccess         String
+  272..280    " sources"            Path                List<Source>
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   FieldAccess         Int
+  <no range>  <?>                   FieldAccess         String
+  365..371    "number"              Path                Int
+  373..384    " loopNumber"         Path                Int
+  365..384    "number + loopNumber"  BinaryOp            Int
+  386..392    " value"              Path                Int
+  365..392    "number + loopNumber + value"  BinaryOp            Int
+  394..399    " text"               Path                String
+  394..406    " text.length"        FieldAccess         Int
+  365..406    "number + loopNumber + value + text.length"  BinaryOp            Int
+  408..417    " loopText"           Path                String
+  408..424    " loopText.length"    FieldAccess         Int
+  365..424    "number + loopNumber + value + text.length + loopText.length"  BinaryOp            Int
+  426..432    " label"              Path                String
+  426..439    " label.length"       FieldAccess         Int
+  365..439    "number + loopNumber + value + text.length + loopText.length + label.length"  BinaryOp            Int
+  344..440    ""                    Call                Unit
+  344..440    ""                    Block               Unit
+  299..450    " { (value = first, label: String = second) ->"  Lambda              (Source) -> Unit
+  283..450    ""                    Call                <error>
+  281..456    " {"                  Block               <error>
+  <no range>  <?>                   Call                Iterator<Source>
+  <no range>  <?>                   LocalRef            Iterator<Source>
+  <no range>  <?>                   Call                Source
+  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   FieldAccess         Int
+  <no range>  <?>                   FieldAccess         String
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  207..456    ""                    Block               Unit
+  148..458    " {"                  Block               Unit
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

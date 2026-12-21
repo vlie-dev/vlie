@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f24f075c7d49db53 compiler.err.illegal.forward.ref@2:30
+class C { int p = 1; int q = r; int r = 3; }
+                          // ^ J24001 forward-reference
+
+## Diagnostics
+  (count: 1)
+J24001    IllegalFieldReference                Illegal forward reference to 'r' — it is read before its declaration in the same initializer scope. Reorder the declarations.  2:30..2:31    "r"

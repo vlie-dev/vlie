@@ -1,0 +1,13 @@
+## Source
+object Wrong {
+    fun getValue(): Int = 1
+}
+
+fun f() {
+    val x by Wrong
+          // ^^^^^ K16006
+}
+
+## Diagnostics
+  (count: 1)
+K16006    KDelegateOperatorContractError       Delegate operator 'getValue' on this property: no applicable 'getValue' function was found on the delegate.  6:14..6:19    "Wrong"
