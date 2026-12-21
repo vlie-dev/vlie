@@ -232,6 +232,11 @@
     "vitest": "^5.1.2",
     "vscode-languageserver": "^11.0.2"
   },
+  "overrides": {
+    "mocha": {
+      "serialize-javascript": "7.1.5"
+    }
+  },
   "extensionKind": [
     "workspace"
   ],

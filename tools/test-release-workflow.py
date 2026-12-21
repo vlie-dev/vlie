@@ -66,6 +66,55 @@ class SquashMessages(unittest.TestCase):
             )
 
 
+class DependabotPolicy(unittest.TestCase):
+    def setUp(self):
+        self.repo = "vlie-dev/vlie"
+        repository = {"full_name": self.repo}
+        self.pr = {
+            "user": {"login": "dependabot[bot]", "type": "Bot"},
+            "state": "open",
+            "head": {"repo": repository, "sha": "a" * 40},
+            "base": {"repo": repository, "ref": "main"},
+            "commits": 1,
+            "changed_files": 1,
+        }
+        self.commit = {
+            "sha": self.pr["head"]["sha"],
+            "author": {"login": "dependabot[bot]"},
+            "committer": {"login": "web-flow"},
+            "commit": {"verification": {"verified": True}},
+        }
+        self.file = {"filename": "editors/vscode/package-lock.json", "status": "modified"}
+
+    def validate(self):
+        return CONTRIBUTION["bot_scope"](self.pr, self.repo, [self.commit], [self.file])
+
+    def test_prepares_conventional_text_from_a_verified_dependency_update(self):
+        paths = self.validate()
+        message = CONTRIBUTION["bot_message"](241, paths)
+        self.assertEqual(message["title"], "build(deps): update VS Code dependencies")
+        self.assertEqual(CONTRIBUTION["check_message"](message["title"], message["body"], 241), [])
+        self.assertTrue(message["body"].endswith("Refs: #241"))
+
+    def test_rejects_an_unverified_commit_or_a_changed_head(self):
+        self.commit["commit"]["verification"]["verified"] = False
+        with self.assertRaisesRegex(ValueError, "must be verified"):
+            self.validate()
+        self.commit["commit"]["verification"]["verified"] = True
+        self.pr["head"]["sha"] = "b" * 40
+        with self.assertRaisesRegex(ValueError, "does not match the reviewed head"):
+            self.validate()
+
+    def test_rejects_a_source_change_or_fork(self):
+        self.file["filename"] = ".github/workflows/ci.yml"
+        with self.assertRaisesRegex(ValueError, "outside the supported dependency"):
+            self.validate()
+        self.file["filename"] = "editors/vscode/package-lock.json"
+        self.pr["head"]["repo"] = {"full_name": "someone/vlie"}
+        with self.assertRaisesRegex(ValueError, "from this repository"):
+            self.validate()
+
+
 class LicenseHeaders(unittest.TestCase):
     COPYRIGHT = b"2026 Example Team"
 
