@@ -87,10 +87,23 @@ fn module(id: &str, sets: &[(&str, &str, &[&str])], edges: &[(&str, &str, &str)]
 }
 
 /// Each diagnostic of `vlie check` on `root`, as `file:line code` with the
-/// line counted from 0, sorted, without the ones [`PROBE`] gives. Every source
+/// line counted from 0, sorted, without the ones [`PROBE`] gives.
+fn check(root: &Path) -> Vec<String> {
+    let mut found: Vec<String> = diagnostics(root)
+        .iter()
+        .map(|d| {
+            let (file, code) = (d["file"].as_str().unwrap(), d["code"].as_str().unwrap());
+            format!("{file}:{} {code}", d["range"]["start"]["line"])
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// Each diagnostic of `vlie check` on `root` but [`PROBE`]'s. Every source
 /// root must give its probe's error in every compilation, so a project whose
 /// model is rejected or whose files aren't read fails here.
-fn check(root: &Path) -> Vec<String> {
+fn diagnostics(root: &Path) -> Vec<Value> {
     let output = Command::new(crate::vlie_bin())
         .args(["check", "--no-sync", "--quiet", "--format", "json"])
         .arg(root)
@@ -106,7 +119,7 @@ fn check(root: &Path) -> Vec<String> {
             assert!(!message.contains("[only in"), "{message}");
             probes.push(format!("{root} {code}"));
         } else {
-            found.push(format!("{file}:{} {code}", d["range"]["start"]["line"]));
+            found.push(d);
         }
     }
     let model = std::fs::read_to_string(root.join(".vlie/project.json")).unwrap();
@@ -118,13 +131,18 @@ fn check(root: &Path) -> Vec<String> {
     expected.sort();
     probes.sort();
     assert_eq!(probes, expected);
-    found.sort();
     found
 }
 
 const COMMON_AND_JVM: &[(&str, &str, &[&str])] = &[
     ("commonMain", "common", &[]),
     ("jvmMain", "jvm", &["commonMain"]),
+];
+
+const SHARED_JVM_AND_ANDROID: &[(&str, &str, &[&str])] = &[
+    ("sharedMain", "jvm", &[]),
+    ("jvmMain", "jvm", &["sharedMain"]),
+    ("androidMain", "android", &["sharedMain"]),
 ];
 
 const THREE_SETS: &[(&str, &str, &[&str])] = &[
@@ -434,6 +452,7 @@ fn a_common_file_reaches_its_private_declarations_in_each_compilation() {
         private class Hidden(val n: Int)\n\n\
         private fun secret(): Hidden = Hidden(1)\n\n\
         private val shared: Hidden = secret()\n\n\
+        private fun named(): Hidden = p.secret()\n\n\
         interface Shape { fun area(): Int }\n\n\
         fun <T> same(t: T): T {\n    val u: T = t\n    return u\n}\n\n\
         fun shape(): Shape = object : Shape {\n    \
@@ -444,6 +463,57 @@ fn a_common_file_reaches_its_private_declarations_in_each_compilation() {
         &[("app/commonMain/Shapes.kt", source)],
     );
     assert_eq!(check(dir.path()), [] as [&str; 0]);
+}
+
+/// A function of a common file whose implicit return type depends on itself is
+/// one error, at its declaration, in every compilation that reads the file.
+#[test]
+fn a_common_implicit_return_cycle_is_reported_at_its_declaration_alone() {
+    let source = "package p\n\n\
+        fun own() = own()\n\
+        fun first() = second()\n\
+        fun second() = first()\n\n\
+        class Box {\n    fun member() = member()\n}\n\n\
+        fun caller(): Int = own()\n";
+    let dir = project(
+        &json!([module("app", COMMON_AND_JVM, &[])]),
+        &[("app/commonMain/Cycle.kt", source)],
+    );
+    assert_eq!(
+        check(dir.path()),
+        [
+            "app/commonMain/Cycle.kt:10 K10001",
+            "app/commonMain/Cycle.kt:2 K10001",
+            "app/commonMain/Cycle.kt:3 K10001",
+            "app/commonMain/Cycle.kt:4 K10001",
+            "app/commonMain/Cycle.kt:7 K10001",
+        ]
+    );
+}
+
+/// A Java file of a source set two JVM targets share uses its own auxiliary
+/// and deprecated classes without a warning, and has its own classes checked,
+/// in every compilation.
+#[test]
+fn a_shared_java_file_owns_its_declarations_in_each_compilation() {
+    let source = "package p;\n\n\
+        public class Use {\n    \
+        @Deprecated static class Old { static int n = 1; }\n    \
+        int old() { return Old.n; }\n    \
+        Helper helper() { return null; }\n    \
+        int read() { return Helper.n; }\n}\n\n\
+        class Helper implements Runnable2 { static int n = 1; }\n\n\
+        interface Runnable2 { void run(); }\n";
+    let mut app = module("app", SHARED_JVM_AND_ANDROID, &[]);
+    for compilation in app["compilations"].as_array_mut().unwrap() {
+        compilation["java_compiler_args"] = json!(["-Xlint:all"]);
+    }
+    let dir = project(&json!([app]), &[("app/sharedMain/p/Use.java", source)]);
+    assert_eq!(check(dir.path()), ["app/sharedMain/p/Use.java:9 J13008"]);
+    // No compilation is named, because all of them report it.
+    let found = diagnostics(dir.path());
+    let message = found[0]["message"].as_str().unwrap();
+    assert!(!message.contains("[only in"), "{message}");
 }
 
 /// Two classes of one name in the source sets a compilation reads are a real

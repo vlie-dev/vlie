@@ -861,7 +861,7 @@ impl SemanticVisitor for AbstractMethodNotImplementedVisitor {
         // resolves to that one; only the declaration's own type is checked.
         let Some(tid) =
             super::checked::class_self_tid(cx, node).filter(|t| match t.origin(cx.db()) {
-                vlie_salsa::DeclOrigin::Source(file) => file == cx.file().file_id(cx.db()),
+                vlie_salsa::DeclOrigin::Source(file) => cx.declares(file),
                 vlie_salsa::DeclOrigin::Local { .. } => true,
                 _ => false,
             })

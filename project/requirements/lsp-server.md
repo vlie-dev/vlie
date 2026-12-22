@@ -723,7 +723,7 @@ Every command the LSP server returns in a code lens MUST carry a `tooltip` sayin
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/structure/links.rs, crates/vlie-service/src/hover.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/src/structure/links.rs, crates/vlie-service/src/hover.rs, crates/vlie-service/src/multiplatform_tests.rs, crates/vlie-lsp/tests/it/session.rs]
 
 `textDocument/documentLink` MUST return a link to the target declaration for every resolved `{@link}`, `{@linkplain}` and `@see` reference in a Javadoc comment, and every resolved `[name]` reference in a KDoc comment.
 
