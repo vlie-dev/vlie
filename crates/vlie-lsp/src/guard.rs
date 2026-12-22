@@ -598,9 +598,10 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn an_edit_past_the_limit_still_answers_on_the_new_text() {
         let (started, holding) = mpsc::channel();
-        // Jobs draw on the background budget, so it must fit every holder
-        // for the write to find them all live at once.
-        let budget = crate::priority::PriorityLayer::new(MAX_OUTSTANDING_SNAPSHOTS + 1);
+        // A job takes its snapshot only once it has a background permit,
+        // so the budget must fit every holder beside the server's own jobs,
+        // which may still hold permits, for the write to find them all live.
+        let budget = crate::priority::PriorityLayer::new(2 * MAX_OUTSTANDING_SNAPSHOTS);
         let mut wire = Wire::serve_with_priority(budget, move |router| {
             router.request::<HeldText, _>(move |state, params: Value| {
                 let file = params["uri"]
