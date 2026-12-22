@@ -80,6 +80,54 @@ pub(super) fn resolve_value_path<'db>(
     value_candidate(ctx, &path_candidates(ctx, path_scope(ctx, expr_id), name))
 }
 
+/// The class or interface bound a type variable `name` selects its member
+/// from, when it is the qualifier of a Java selection `name.member` or call
+/// `name.member(..)` (JLS 4.9, 15.11): javac reads the member through the
+/// variable's bounds, so `T.valueOf(..)` with `T extends Enum` is a call of
+/// `Enum.valueOf`, checked for static-ness, arguments, type and exceptions
+/// as `Enum.valueOf(..)` is. The first bound that declares or inherits the
+/// member, or none when no bound has it, which the type-variable selection
+/// check reports (J09001).
+fn type_var_qualifier_bound<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    if !super::flow::is_java(ctx) {
+        return None;
+    }
+    let sites = ctx.sites();
+    let member = &sites.java.dotted_names.get(&expr_id)?.get(1)?.0;
+    let Some(crate::context::BodyTypeName::TypeVariable { owner, index }) =
+        body_scope_type_name(ctx, name, ctx.expr_position(expr_id))
+    else {
+        return None;
+    };
+    let bounds: Vec<TypeId<'db>> = super::call::type_param_member_bounds(ctx, owner, index)
+        .into_iter()
+        .filter_map(|bound| match bound.kind(ctx.db) {
+            TypeKind::Applied { base, .. } => Some(*base),
+            _ => None,
+        })
+        .collect();
+    let sole_bound = bounds.len() == 1;
+    let member_use = if ctx.call_receivers.contains(&expr_id) {
+        vlie_resolve::MemberUse::Invocation
+    } else {
+        vlie_resolve::MemberUse::Access
+    };
+    bounds.into_iter().find(|bound| {
+        vlie_resolve::bound_offers_member(
+            ctx.db,
+            *bound,
+            member,
+            member_use,
+            ctx.fim().file,
+            sole_bound,
+        )
+    })
+}
+
 pub(super) fn infer_path<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -293,6 +341,12 @@ pub(super) fn infer_path<'db>(
         // needs its own resolve-then-flag check; nothing downstream re-derives it.
         let range = ctx.expr_diagnostic_range(expr_id);
         report_inaccessible_type(ctx, tid, range);
+        resolved = ResolvedName::Type(tid);
+    }
+    if matches!(resolved, ResolvedName::Error)
+        && segments.len() == 1
+        && let Some(tid) = type_var_qualifier_bound(ctx, expr_id, name)
+    {
         resolved = ResolvedName::Type(tid);
     }
     ctx.in_progress
