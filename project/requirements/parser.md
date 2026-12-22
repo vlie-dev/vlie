@@ -459,7 +459,7 @@ The Java parser MUST accept `var`, lexed as an identifier, in the position of a 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs, crates/vlie-parser/tests/it/operator_precedence.rs]
 
 The Java parser MUST build expression trees that respect all 15 Java operator precedence levels.
 
@@ -759,7 +759,7 @@ The Kotlin parser MUST parse `where T: A, T: B` type constraint lists.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs, crates/vlie-parser/tests/it/operator_precedence.rs]
 
 The Kotlin parser MUST build expression trees that respect all 14 Kotlin operator precedence levels.
 
@@ -1420,3 +1420,17 @@ Because `rowan::SyntaxKind` is a public tuple struct, safe code can supply any `
 When a method or constructor body is left open by a missing `}`, the parser MUST end the body at the next token that can start only a class member, report the missing closing brace at that point, and parse each subsequent member as a member of the enclosing class.
 
 Without this recovery, an unclosed brace while editing absorbs every following member into the method body, breaking outline, completion, and navigation for the rest of the class.
+
+## REQ-9011
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- elaborates: [SPC-0430, REQ-8059, REQ-8095]
+- imposed: the issue that retired offline syntax-tree comparison, which left operator grouping to focused parser tests
+- tests: [crates/vlie-parser/tests/it/operator_precedence.rs]
+
+The Java and Kotlin expression parsers MUST nest operator chains by the associativity the language grammar defines: left-associative binary chains to the left, and Java ternary and assignment chains to the right.
+
+A wrong grouping need not produce a diagnostic, as with `1 + 2 * 3`, so diagnostic comparison is not sufficient; focused parser tests pin the grouping, and the precedence levels themselves are governed by REQ-8059 and REQ-8095.
