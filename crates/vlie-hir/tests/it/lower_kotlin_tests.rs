@@ -21,7 +21,7 @@ fn source_map_round_trip_kotlin() {
     }
 }
 
-/// Lower `fun t(...) { <stmt> }` and return every expression of its body.
+/// Lower `fun t(...) { <stmt> }` and describe each `Call` and `SafeCall` of its body.
 fn kotlin_body_exprs(src: &str) -> Vec<String> {
     let tc = LoweringTestCase::kotlin(src, "t");
     let result = vlie_hir::function_body(&*tc.db, tc.func());
@@ -33,28 +33,26 @@ fn kotlin_body_exprs(src: &str) -> Vec<String> {
         .body
         .exprs
         .iter()
-        .map(|(id, e)| match e {
+        .filter_map(|(_, e)| match e {
             vlie_hir::Expr::Call {
                 receiver,
                 method_name,
                 ..
-            } => format!(
+            } => Some(format!(
                 "Call {} {}",
                 if receiver.is_some() { "recv" } else { "none" },
                 method_name
-            ),
+            )),
             vlie_hir::Expr::SafeCall { call, .. } => {
                 let kind = match &result.body.exprs[*call] {
                     vlie_hir::Expr::Call { method_name, .. } => format!("Call {method_name}"),
                     vlie_hir::Expr::FieldAccess { name, .. } => format!("Field {name}"),
                     _ => "INVALID".to_string(),
                 };
-                let _ = id;
-                format!("SafeCall {kind}")
+                Some(format!("SafeCall {kind}"))
             }
-            _ => String::new(),
+            _ => None,
         })
-        .filter(|s| !s.is_empty())
         .collect()
 }
 
@@ -100,8 +98,5 @@ fn kotlin_parenthesized_callee_lowers_to_invoke() {
 #[test]
 fn kotlin_malformed_safe_access_keeps_safe_call_shape() {
     let shapes = kotlin_body_exprs("fun t(a: String?) { a?. }");
-    assert!(
-        shapes.iter().all(|s| !s.starts_with("SafeCall INVALID")),
-        "{shapes:?}"
-    );
+    assert_eq!(shapes, ["SafeCall Field <missing>"]);
 }

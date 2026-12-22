@@ -649,30 +649,11 @@ fn lower_kt_safe_access_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode)
         .next()
         .map(|c| lower_expr(ctx, &c))
         .unwrap_or_else(|| ctx.missing_expr());
-    // For property access (s?.length), the member name is a KT_NAME_REF node (or, in
-    // recovery, a bare IDENT token) — treat it as a field name rather than an expression.
-    let lowered = match children.next() {
-        Some(node_child)
-            if !matches!(
-                node_child.kind(),
-                SyntaxKind::KT_NAME | SyntaxKind::KT_NAME_REF
-            ) =>
-        {
-            Some(lower_expr(ctx, &node_child))
-        }
-        _ => None,
-    };
-    // `SafeCall::call` is a `Call` or a `FieldAccess`; recovery children (such
-    // as an `ERROR` node lowered to `Expr::Missing`) fall back to a field
-    // access on the receiver.
-    let access = match lowered {
-        Some(id) if matches!(ctx.exprs[id], Expr::Call { .. } | Expr::FieldAccess { .. }) => id,
-        _ => {
-            let name =
-                node_ident_text(node).unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
-            ctx.alloc_expr(Expr::FieldAccess { receiver, name }, None)
-        }
-    };
+    // The member name is a `KT_NAME_REF` token child, or absent in recovery
+    // (`s?.`), so the access is always a `FieldAccess` on the receiver, which
+    // keeps `SafeCall::call` a `FieldAccess` by construction.
+    let name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
+    let access = ctx.alloc_expr(Expr::FieldAccess { receiver, name }, None);
     ctx.alloc_expr_with_ptr(
         Expr::SafeCall {
             receiver,

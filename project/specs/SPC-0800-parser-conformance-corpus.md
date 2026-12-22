@@ -125,7 +125,7 @@ Extraction rules:
 
 - Panics during item-tree collection or `function_body` lowering record a `FilePanic` in `hir_panics` and leave subsequent units checked.
 - `Expr::Missing` nodes are tolerated only when `source_map.expr_map_back` maps them to `SyntaxKind::ERROR` (`REQ-2606`); any other `Expr::Missing` counts as `hir_unexpected_missing` and appends a `hir_unexpected_missing:` entry to the unit's `structural_failures`.
-- `vlie_hir::validate_body(&result.body)` checks HIR arena invariants; failures count as `hir_arena_violations` and append `hir_arena_violation:` entries to the unit's `structural_failures`.
+- `vlie_hir::validate_body(&result.body)` checks HIR arena invariants (index bounds and the `Expr::SafeCall` target variant); failures count as `hir_arena_violations` and append `hir_arena_violation:` entries to the unit's `structural_failures`.
 
 1. **Per-unit parse and checks (`check_unit`, `crates/vlie-corpus/src/corpus/check/unit.rs`):**
 

@@ -264,4 +264,4 @@ J19001 JBreakOutsideSwitchOrLoop 'break' outside switch or loop 3:9..3:15 "break
 - **Semantic recovery**: A semantic failure emits a diagnostic and returns an absorbing error value rather than panicking (`SPC-0200`).
 - **Empty range guard**: `Diagnostic::new` and `Diagnostic::with_args` panic via `debug_assert!` on empty ranges (REQ-3405); point diagnostics and compilation-level diagnostics explicitly use `Diagnostic::at_point` and `Diagnostic::of_compilation`.
 - **Panics and recursion limits**: An analysis panic caught at the unit boundary becomes `J90001`/`K90001` (`Category::Internal`), and exceeding `vlie_common::depth::MAX_DEPTH` emits `J90002`/`K90002` (REQ-9888, REQ-9889).
-- **HIR integrity**: `vlie_hir::validate_body` (`crates/vlie-hir/src/validate.rs`) checks arena index bounds on lowered bodies for testing and verification.
+- **HIR integrity**: `vlie_hir::validate_body` (`crates/vlie-hir/src/lib.rs`) checks arena index bounds and that every `Expr::SafeCall` targets an `Expr::Call` or `Expr::FieldAccess` on lowered bodies for testing and verification (`SPC-0610`).
