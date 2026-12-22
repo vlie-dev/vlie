@@ -321,19 +321,19 @@ A new `TypePrinter` MUST default to a maximum depth of 3, Kotlin-style display, 
 
 The type printer MUST display each type kind according to the following Kotlin-style and Java-style conventions:
 
-| Kind                      | Kotlin style                             | Java style                 |
-| ------------------------- | ---------------------------------------- | -------------------------- |
-| `Error`                   | `<error>`                                | `<error>`                  |
-| `Never`                   | `Nothing`                                | `<never>`                  |
-| `Unit`                    | `Unit`                                   | `void`                     |
-| `Primitive` (e.g., `Int`) | `Int`                                    | `int`                      |
-| `Applied`                 | `List<String>`                           | `List<String>`             |
-| `Array(T)`                | `Array<T>`                               | `T[]`                      |
-| `Function`                | `(Int) -> String`                        | `(Int) -> String`          |
-| `TypeParam`               | `T` (declared type parameter name)       | `T`                        |
-| `Intersection`            | `A & B`                                  | `A & B`                    |
-| `Flexible(L, U)`          | `L` with the `!` platform suffix         | `L` (no nullability suffix) |
-| `Alias`                   | alias name (not expansion)               | alias name (not expansion) |
+| Kind                      | Kotlin style                       | Java style                  |
+| ------------------------- | ---------------------------------- | --------------------------- |
+| `Error`                   | `<error>`                          | `<error>`                   |
+| `Never`                   | `Nothing`                          | `<never>`                   |
+| `Unit`                    | `Unit`                             | `void`                      |
+| `Primitive` (e.g., `Int`) | `Int`                              | `int`                       |
+| `Applied`                 | `List<String>`                     | `List<String>`              |
+| `Array(T)`                | `Array<T>`                         | `T[]`                       |
+| `Function`                | `(Int) -> String`                  | `(Int) -> String`           |
+| `TypeParam`               | `T` (declared type parameter name) | `T`                         |
+| `Intersection`            | `A & B`                            | `A & B`                     |
+| `Flexible(L, U)`          | `L` with the `!` platform suffix   | `L` (no nullability suffix) |
+| `Alias`                   | alias name (not expansion)         | alias name (not expansion)  |
 
 ## REQ-2102
 
