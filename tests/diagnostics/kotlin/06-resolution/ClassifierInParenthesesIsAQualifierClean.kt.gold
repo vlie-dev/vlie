@@ -1,0 +1,10 @@
+## Source
+//! expect: none
+class Foo
+
+fun f() {
+    val k = (Foo)::class
+}
+
+## Diagnostics
+  (count: 0)

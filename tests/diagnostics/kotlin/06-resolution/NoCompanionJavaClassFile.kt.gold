@@ -1,0 +1,17 @@
+## Source
+fun any(a: Any) {}
+
+fun f() {
+    any(System)
+     // ^^^^^^ K06009
+    any(Runnable)
+     // ^^^^^^^^ K06009
+    any(Thread)
+     // ^^^^^^ K06009
+}
+
+## Diagnostics
+  (count: 3)
+K06009    KNoCompanionObject                   Classifier 'System' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance.  4:9..4:15     "System"
+K06009    KNoCompanionObject                   Classifier 'Runnable' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance.  6:9..6:17     "Runnable"
+K06009    KNoCompanionObject                   Classifier 'Thread' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance.  8:9..8:15     "Thread"

@@ -2897,9 +2897,11 @@ pub(super) fn diagnose_kt_inapplicable_candidate<'db>(
         return false;
     }
     // An argument that denotes a static type reference (a bare classifier name
-    // used where a value is expected, e.g. `take(Widget)`) is its own separate
-    // diagnostic (`KResolutionToClassifier`) and has no real value type to check
-    // applicability against.
+    // used where a value is expected, e.g. `take(Widget)`) has its own diagnostic
+    // (`KNoCompanionObject`) when it is proven to have no companion object, and
+    // then types as `Error` below. The guard still covers a classifier whose
+    // companion is unknown (no metadata), which reports nothing and has no real
+    // value type to check applicability against.
     if args.iter().any(|a| ctx.in_progress.is_type_name(*a)) {
         return false;
     }

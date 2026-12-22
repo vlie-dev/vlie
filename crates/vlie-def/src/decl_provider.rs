@@ -3575,14 +3575,21 @@ impl DeclProvider for BytecodeTypeDecl {
     }
 
     fn companion_fact(&self, db: &dyn Db) -> CompanionFact {
-        // A class file without Kotlin metadata (Java, or metadata that could
-        // not be read) cannot show that a Kotlin companion is missing.
-        if self.stub.kotlin_info.is_none() {
+        // A class file javac cannot read says nothing about its members.
+        if self.stub.unreadable.is_some() {
             return CompanionFact::Unknown;
         }
-        match self.companion_object_name(db) {
-            Some(name) => CompanionFact::Declared(name),
+        match &self.stub.kotlin_info {
+            // A readable class file with no `@Metadata` is a Java class,
+            // which can never have a Kotlin companion object.
             None => CompanionFact::Absent,
+            // Metadata that failed to decode lost the companion with the
+            // rest of the class-level facts.
+            Some(info) if info.metadata_undecoded => CompanionFact::Unknown,
+            Some(_) => match self.companion_object_name(db) {
+                Some(name) => CompanionFact::Declared(name),
+                None => CompanionFact::Absent,
+            },
         }
     }
 
@@ -4522,6 +4529,59 @@ mod tests {
         assert_eq!(constant("instance"), Some(C::Int(5)));
         assert_eq!(constant("NOT_CONSTANT"), None);
         assert_eq!(constant("notFinal"), None);
+    }
+
+    /// A readable class file with no `@Metadata` is a Java class and proves
+    /// it has no companion; Kotlin metadata that is missing from a class, did
+    /// not decode, or sits in an unreadable class file proves nothing.
+    #[test]
+    fn bytecode_companion_fact_separates_absence_from_missing_metadata() {
+        use vlie_stubs::KotlinClassInfo;
+        let fact = |mutate: &dyn Fn(&mut vlie_stubs::ClassStub)| {
+            let mut stub = vlie_stubs::ClassStub::new("pkg.C".into());
+            mutate(&mut stub);
+            let decl = BytecodeTypeDecl {
+                stub: Arc::new(stub),
+                origin: DeclOrigin::Error,
+                copy: vlie_stubs::ClassLocation {
+                    jar_index: 0,
+                    class_path: "pkg/C.class".into(),
+                },
+                compilation: None,
+            };
+            decl.companion_fact(TestDb::new().db())
+        };
+        let kotlin = |info: KotlinClassInfo| {
+            move |stub: &mut vlie_stubs::ClassStub| {
+                stub.kotlin_info = Some(info.clone());
+            }
+        };
+        assert_eq!(fact(&|_| {}), CompanionFact::Absent, "Java class file");
+        assert_eq!(
+            fact(&kotlin(KotlinClassInfo::default())),
+            CompanionFact::Absent,
+            "Kotlin class without a companion"
+        );
+        assert_eq!(
+            fact(&kotlin(KotlinClassInfo {
+                companion_object_name: Some("Named".into()),
+                ..KotlinClassInfo::default()
+            })),
+            CompanionFact::Declared(Name::new("Named")),
+        );
+        assert_eq!(
+            fact(&kotlin(KotlinClassInfo {
+                metadata_undecoded: true,
+                ..KotlinClassInfo::default()
+            })),
+            CompanionFact::Unknown,
+            "undecodable metadata"
+        );
+        assert_eq!(
+            fact(&|stub| stub.unreadable = Some("class file version".into())),
+            CompanionFact::Unknown,
+            "unreadable class file"
+        );
     }
 
     #[test]

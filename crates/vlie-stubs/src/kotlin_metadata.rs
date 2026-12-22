@@ -398,17 +398,26 @@ pub(crate) fn class_info_from_decoded(decoded: &mut DecodedClass) -> KotlinClass
 /// Kotlin declaration attached to the JVM members it compiles to. Metadata
 /// that fails to decode leaves the members as the class file gave them.
 pub fn enrich_class_stub_with_kotlin_metadata(stub: &mut ClassStub, meta: MetadataAnnotation) {
-    let payload = decode_payload(&meta).unwrap_or(Payload::Nothing);
+    let decoded = decode_payload(&meta);
     let container = u8::try_from(meta.kind).unwrap_or(0);
+    // A class (`k = 1`) whose payload is missing or does not decode has lost
+    // its class-level facts; they are unknown, not empty.
+    let metadata_undecoded = match &decoded {
+        Err(_) => true,
+        Ok(payload) => meta.kind == 1 && !matches!(payload, Payload::Class(_)),
+    };
+    let payload = decoded.unwrap_or(Payload::Nothing);
     let mut info = KotlinClassInfo {
         container,
         is_file_facade: matches!(meta.kind, 2 | 4 | 5),
+        metadata_undecoded,
         ..KotlinClassInfo::default()
     };
     match payload {
         Payload::Class(mut decoded) => {
             info = KotlinClassInfo {
                 container,
+                metadata_undecoded: false,
                 ..class_info_from_decoded(&mut decoded)
             };
             enrich_members(stub, &decoded.functions, &decoded.properties, false);
@@ -1422,6 +1431,36 @@ mod tests {
         assert_eq!(info.kind, KotlinClassKind::Class);
         assert_eq!(info.metadata_version, [2, 4, 0]);
         assert!(!info.is_data);
+    }
+
+    /// A class whose `@Metadata` carries no payload or does not decode has
+    /// lost its class-level facts, so they are recorded as unknown; a file
+    /// facade has none to lose.
+    #[test]
+    fn undecodable_class_metadata_is_recorded() {
+        let enriched = |meta: MetadataAnnotation| {
+            let mut stub = ClassStub::new(SmolStr::from("test.Test"));
+            enrich_class_stub_with_kotlin_metadata(&mut stub, meta);
+            stub.kotlin_info.unwrap()
+        };
+        let empty = enriched(MetadataAnnotation {
+            kind: 1,
+            ..MetadataAnnotation::default()
+        });
+        assert!(empty.metadata_undecoded, "empty class payload");
+        let garbage = enriched(MetadataAnnotation {
+            kind: 1,
+            data1: vec!["garbage".into()],
+            data2: vec!["Companion".into()],
+            ..MetadataAnnotation::default()
+        });
+        assert!(garbage.metadata_undecoded, "garbage class payload");
+        assert_eq!(garbage.companion_object_name, None);
+        let facade = enriched(MetadataAnnotation {
+            kind: 2,
+            ..MetadataAnnotation::default()
+        });
+        assert!(!facade.metadata_undecoded, "file facade");
     }
 
     /// A multi-file facade lists its parts in `d1`, and a part names its

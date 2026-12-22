@@ -274,14 +274,24 @@ pub(super) fn infer_path<'db>(
     // instead of poisoning it to `error`. The J06001/J06004 classification above
     // has already run against the empty *value* candidate set, so this does not
     // perturb "cannot find symbol".
-    // A package function sharing a classifier's name supplies no value for
-    // the left side of a qualified access or callable reference.
+    // A bare Kotlin name is never a function value, so a package function
+    // sharing a classifier's name supplies no value for the name, whether it
+    // stands as a qualifier, a callable-reference left side, or a value.
     let function_qualifier = !super::flow::is_java(ctx)
-        && ctx.kotlin_sites().qualifier_names.contains(&expr_id)
-        && matches!(resolved, ResolvedName::Member { owner, member_index }
-            if ctx.type_decl(owner).is_kotlin_file_facade(ctx.db)
-                && ctx.type_decl(owner).member(ctx.db, member_index)
-                    .is_some_and(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. })));
+        && match resolved {
+            ResolvedName::TopLevelFn { .. } => true,
+            ResolvedName::Member {
+                owner,
+                member_index,
+            } => {
+                ctx.type_decl(owner).is_kotlin_file_facade(ctx.db)
+                    && ctx
+                        .type_decl(owner)
+                        .member(ctx.db, member_index)
+                        .is_some_and(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }))
+            }
+            _ => false,
+        };
     if (matches!(resolved, ResolvedName::Error) || function_qualifier)
         && segments.len() == 1
         && let Some(tid) = resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
@@ -4260,7 +4270,9 @@ fn classify_classifier_value<'db>(
         | DeclKind::Interface
         | DeclKind::FunInterface
         | DeclKind::Enum
-        | DeclKind::AnnotationDecl => match decl.companion_fact(ctx.db) {
+        | DeclKind::AnnotationDecl
+        | DeclKind::ValueClass
+        | DeclKind::Record => match decl.companion_fact(ctx.db) {
             CompanionFact::Declared(name) => ClassifierValue::Companion(
                 vlie_def::declared_nested_type_id_in(ctx.db, ctx.view, tid, name.as_str())
                     .unwrap_or(tid),
@@ -4268,7 +4280,7 @@ fn classify_classifier_value<'db>(
             CompanionFact::Absent => ClassifierValue::NoCompanion,
             CompanionFact::Unknown => ClassifierValue::Unknown,
         },
-        _ => ClassifierValue::Unknown,
+        DeclKind::TypeAlias | DeclKind::Error => ClassifierValue::Unknown,
     }
 }
 

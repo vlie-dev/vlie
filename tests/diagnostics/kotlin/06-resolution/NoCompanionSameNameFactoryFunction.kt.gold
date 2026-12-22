@@ -1,0 +1,23 @@
+## Source
+interface Shape
+
+fun Shape(n: Int): Shape = object : Shape {}
+
+fun any(a: Any) {}
+
+fun f() {
+    val s = Shape(1)
+    any(Shape)
+     // ^^^^^ K06009
+}
+
+fun g() {
+    any(List)
+     // ^^^^ K06009
+    val a: String.Companion = String
+}
+
+## Diagnostics
+  (count: 2)
+K06009    KNoCompanionObject                   Classifier 'Shape' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance.  9:9..9:14     "Shape"
+K06009    KNoCompanionObject                   Classifier 'List' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance.  14:9..14:13   "List"
