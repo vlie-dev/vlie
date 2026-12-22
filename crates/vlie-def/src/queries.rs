@@ -12,6 +12,17 @@ use vlie_salsa::{Db, SourceFile};
 
 use crate::{FileHeader, ImportSpan, ItemTree, extract_import_spans, extract_item_tree};
 
+/// The package `file` declares, or `None` for the unnamed package.
+///
+/// A projection of [`item_tree`] that carries the package alone: an edit to
+/// any other declaration or import changes the tree but leaves this value
+/// equal, so Salsa backdates the query and its readers, the workspace module
+/// graph among them, stay memoized.
+#[salsa::tracked(returns(ref))]
+pub fn file_package(db: &dyn Db, file: SourceFile) -> Option<crate::PackageName> {
+    item_tree(db, file).package.clone()
+}
+
 /// Salsa tracked query that extracts the ItemTree from a source file.
 ///
 /// Returns a reference into Salsa's memo storage (`returns(ref)`) to avoid

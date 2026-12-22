@@ -686,16 +686,10 @@ fn attribute_packages(db: &dyn Db, files: &[FileId], modules: &mut [ModuleNode])
         if is_module_info_path(path) || vlie_salsa::is_source_path_file(db, file_id) {
             continue;
         }
-        // The package comes from the `ItemTree`, not a full parse. `ItemTree`
-        // is the invalidation firewall and is computed for every file during
-        // analysis anyway, so reading it here is free; `full_cst` was an
-        // additional full parse of every Java file in the workspace, forced
-        // purely to read one package declaration. That cost landed on
-        // whichever file happened to trigger the graph — `module-info.java`
-        // itself — where it measured 267 ms on hikaricp, 22.5% of the whole
-        // analysis phase, for a 23-line file with no function bodies.
-        let Some(pkg) = vlie_def::queries::item_tree(db, sf)
-            .package
+        // The package comes from `file_package`, a projection of the
+        // `ItemTree`, not a full parse: a body, declaration or import edit
+        // leaves the projected package equal, so the graph stays memoized.
+        let Some(pkg) = vlie_def::queries::file_package(db, sf)
             .as_ref()
             .map(package_to_smolstr)
         else {

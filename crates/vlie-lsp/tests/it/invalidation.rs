@@ -356,3 +356,81 @@ fn toggling_a_deprecated_doc_tag_reruns_the_declaration_readers() {
         );
     }
 }
+
+/// A modular workspace: a `module-info.java` and two source files of module
+/// `app`, where `Edited` is the file the module-graph test edits.
+fn modular_workspace(logs: &Logs) -> (TestDb, SourceFile, SourceFile) {
+    let mut db = TestDb::with_logs(logs.clone());
+    let (module_info, _) = db.add_file_at(
+        "app/module-info.java",
+        "module app { exports app; }\n",
+        Language::Java,
+    );
+    let (edited, _) = db.add_file_at(
+        "app/app/Edited.java",
+        "package app;\nimport java.util.List;\npublic class Edited {\n    int f() { return 1; }\n}\n",
+        Language::Java,
+    );
+    db.add_file_at(
+        "app/app/Other.java",
+        "package app;\npublic class Other {}\n",
+        Language::Java,
+    );
+    db.seal_workspace();
+    (db, module_info, edited)
+}
+
+/// Whether `module_graph` executes again after `file`'s text becomes `text`.
+fn module_graph_reruns(db: &mut TestDb, logs: &Logs, file: SourceFile, text: &str) -> bool {
+    db.set_file_text(file, text);
+    *logs.lock() = Some(Vec::new());
+    vlie_analysis::module_graph::module_graph(db.db());
+    let logged = logs.lock().take().unwrap_or_default();
+    executed(&logged).contains(&"module_graph")
+}
+
+/// The workspace module graph stays memoized across a method-body edit
+/// (REQ-1060) and across a declaration or import edit that leaves the file's
+/// package unchanged (REQ-2821), and is recomputed when the package or the
+/// `module-info.java` declaration changes.
+#[test]
+fn the_module_graph_reruns_only_for_a_package_or_module_info_edit() {
+    let logs: Logs = Arc::new(Mutex::new(None));
+    let (mut db, module_info, edited) = modular_workspace(&logs);
+    let graph = vlie_analysis::module_graph::module_graph(db.db());
+    assert_eq!(graph.modules.len(), 1, "one named module");
+    assert!(
+        graph.modules[0].packages.iter().any(|p| p == "app"),
+        "the file's package is attributed to the module"
+    );
+
+    let body = "package app;\nimport java.util.List;\npublic class Edited {\n    int f() { return 12345; }\n}\n";
+    assert!(
+        !module_graph_reruns(&mut db, &logs, edited, body),
+        "a method-body edit re-executed module_graph"
+    );
+
+    let declaration = "package app;\nimport java.util.List;\nimport java.util.Map;\npublic class Edited {\n    int f() { return 1; }\n    long g;\n}\nclass Extra {}\n";
+    assert!(
+        !module_graph_reruns(&mut db, &logs, edited, declaration),
+        "a non-package declaration or import edit re-executed module_graph"
+    );
+
+    let moved = "package app.sub;\npublic class Edited {}\n";
+    assert!(
+        module_graph_reruns(&mut db, &logs, edited, moved),
+        "a package edit left module_graph memoized"
+    );
+    let graph = vlie_analysis::module_graph::module_graph(db.db());
+    assert!(graph.modules[0].packages.iter().any(|p| p == "app.sub"));
+
+    assert!(
+        module_graph_reruns(
+            &mut db,
+            &logs,
+            module_info,
+            "module app { exports app; exports app.sub; }\n",
+        ),
+        "a module-info edit left module_graph memoized"
+    );
+}
