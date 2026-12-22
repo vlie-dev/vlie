@@ -29,7 +29,6 @@ vlie-salsa = { path = "../vlie-salsa" }
 vlie-stubs = { path = "../vlie-stubs" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
-text-size = { workspace = true }
 rowan = "0.17"
 parking_lot = { workspace = true }
 rustc-hash = { workspace = true }
