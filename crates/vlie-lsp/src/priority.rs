@@ -420,6 +420,15 @@ mod tests {
         }
     }
 
+    /// Initialize a session and wait until indexing and the usage
+    /// collection after it end. Each lands as an internal change, which
+    /// answers a request running or queued then `ContentModified`
+    /// (REQ-9817), and the collection takes a background permit.
+    async fn initialize_settled(wire: &mut Wire) {
+        wire.initialize_full(json!({})).await;
+        wire.wait_for_usage_collection().await;
+    }
+
     #[test]
     fn interactive_requests_are_not_background() {
         for method in [
@@ -502,7 +511,7 @@ mod tests {
         let mut wire = Wire::serve_with_priority(PriorityLayer::new(1), move |router| {
             register_search(router, search);
         });
-        wire.initialize().await;
+        initialize_settled(&mut wire).await;
 
         wire.send_request(1, "workspace/symbol", json!({"query": "hold"}))
             .await;
@@ -573,12 +582,13 @@ mod tests {
                     std::future::ready(Ok(Value::Null))
                 });
         });
-        wire.initialize().await;
+        initialize_settled(&mut wire).await;
         let java = (
             "file:///priority/Jobs.java",
             "class Jobs { int alpha; void f() { int x = alpha; int y = al; } }\n",
         );
         open(&mut wire, java.0, "java", java.1).await;
+        wire.wait_for_usage_collection().await;
 
         wire.send_request(1, "test/spawnJob", json!({"hold": true}))
             .await;
@@ -722,7 +732,7 @@ mod tests {
         let mut wire = Wire::serve_with_priority(PriorityLayer::new(1), move |router| {
             register_search(router, search);
         });
-        wire.initialize().await;
+        initialize_settled(&mut wire).await;
         wire.send_request(1, "workspace/symbol", json!({"query": "hold"}))
             .await;
         held.entered().await;
@@ -756,7 +766,7 @@ mod tests {
                 std::future::ready(Ok(Value::Null))
             });
         });
-        wire.initialize().await;
+        initialize_settled(&mut wire).await;
         wire.send_request(1, "workspace/symbol", json!({"query": "hold"}))
             .await;
         held.entered().await;

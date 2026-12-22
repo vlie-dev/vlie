@@ -838,8 +838,7 @@ fn sync_and_merge_buildsrc(
     if !has_build_script {
         return Ok(());
     }
-    let subbuild_options = options.with_inherited_subbuild(&buildsrc_dir);
-    if super::ensure_workspace_trusted(&buildsrc_dir, &subbuild_options, "Gradle").is_err() {
+    if super::ensure_workspace_trusted(&buildsrc_dir, options, "Gradle").is_err() {
         return Ok(());
     }
     let _buildsrc_lock = super::run::acquire_sync_lock(&buildsrc_dir)?;
@@ -2626,9 +2625,7 @@ esac
                 default: String::new(),
                 installed: Vec::new(),
             };
-            let options = SyncOptions::new(root.clone())
-                .offline()
-                .with_inherited_subbuild(&nested);
+            let options = SyncOptions::new(root.clone()).offline();
             let result = sync_gradle_on(&nested, &options, &jvms);
             let log = std::fs::read_to_string(root.join("args.log")).unwrap();
             assert_eq!(
