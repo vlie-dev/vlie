@@ -292,7 +292,7 @@ An interface declares a `default` method with the signature of `Object`'s `toStr
 
 ### J13020 AnonymousDiamondMethodNotOverride
 
-An anonymous class created with `<>` declares a non-`private`, non-`static` method whose name and instantiated parameter erasures match no instance method in its supertype closure or `Object` (`REQ-5447`, JLS 15.9.5). A parameter type written as a simple name resolves in the anonymous class's body: a member type of a direct supertype that the class's package can access is inherited (JLS 8.5), and one it can't access, such as a package-private member type of a superclass in another package, is not inherited but still hides the member type that superclass would inherit under the name, so the name falls through to the file's imports.
+An anonymous class created with `<>` declares a non-`private`, non-`static` method whose name and instantiated parameter erasures match no instance method in its supertype closure or `Object` (`REQ-5447`, JLS 15.9.5). A parameter type written as a simple name resolves in the anonymous class's body: a member type that the class's package can access and that a supertype declares or inherits is inherited (JLS 8.5), including through a local superclass, and one it can't access, such as a package-private member type of a superclass in another package, is not inherited but still hides the member type that superclass would inherit under the name, so the name falls through to the file's imports.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)

@@ -428,8 +428,9 @@ fn collect_supertypes<'db>(
 /// The member type `name` of `class`, declared or inherited (JLS 8.5). A
 /// local or anonymous class has no declaration `vlie_def` can read: its own
 /// member types are entries of its declaring body, and its supertypes come
-/// from [`parameterized_supertypes`], so `new StandardKeySet()` inside an
-/// anonymous `ForwardingMap` subclass finds the type that class inherits. A
+/// are walked through [`direct_supertypes`], so `new StandardKeySet()` inside
+/// an anonymous `ForwardingMap` subclass finds the type that class inherits,
+/// as a member type its package can access (see [`inherited_member_types`]). A
 /// qualified creation's class, `outer.new Inner() {}`, so inherits the member
 /// types of the class the creating body's inference resolves `Inner` to
 /// (`anonymous_clause_supertypes`).
@@ -449,16 +450,59 @@ pub(crate) fn nested_type_in<'db>(
     if let Some(own) = declared_nested_type_in(db, view, class, name) {
         return Some(own);
     }
-    // The class inherits the member types of its direct supertypes that its
-    // own package can access, and an inaccessible one still hides what its
-    // declaring supertype would inherit under the name (JLS 8.5). A name two
-    // supertypes supply differently is the first's here, and ambiguous to the
-    // callers that ask for it.
-    let package = package_of_local_or_anonymous(db, class)?;
-    let supertypes = direct_supertypes(db, view, class);
-    vlie_def::inherited_nested_types_through(db, view, &package, &supertypes, name)
+    inherited_member_types(db, view, class, name)
         .first()
         .map(|&(member, _)| member)
+}
+
+/// Every distinct member type named `name` that the local or anonymous class
+/// `class` inherits, each with the supertype it came through (JLS 8.5): those
+/// of its direct supertypes that its own package can access, where an
+/// inaccessible one still hides what its declaring supertype would inherit
+/// under the name. A local or anonymous supertype has no declaration
+/// `vlie_def` reads, so the walk passes through it here and hands over to
+/// `vlie_def` at the first supertype that has one. Two entries are an
+/// ambiguous name.
+fn inherited_member_types<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+    name: &str,
+) -> Vec<(TypeId<'db>, TypeId<'db>)> {
+    let Some(package) = package_of_local_or_anonymous(db, class) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(TypeId<'db>, TypeId<'db>)> = Vec::new();
+    let mut visited: FxHashSet<TypeId<'db>> = FxHashSet::default();
+    visited.insert(class);
+    let mut work: Vec<TypeId<'db>> = direct_supertypes(db, view, class);
+    work.reverse();
+    while let Some(supertype) = work.pop() {
+        if !visited.insert(supertype) {
+            continue;
+        }
+        let hits = if vlie_hir::is_local_or_anonymous(db, supertype) {
+            match declared_nested_type_in(db, view, supertype, name) {
+                Some(own) => vec![(own, supertype)],
+                None => {
+                    let mut up = direct_supertypes(db, view, supertype);
+                    up.reverse();
+                    work.extend(up);
+                    continue;
+                }
+            }
+        } else {
+            vlie_def::inherited_nested_types_through(db, view, &package, &[supertype], name)
+                .into_iter()
+                .collect()
+        };
+        for hit in hits {
+            if !found.iter().any(|(m, _)| *m == hit.0) {
+                found.push(hit);
+            }
+        }
+    }
+    found
 }
 
 /// The package of the top-level class that lexically contains the local or
@@ -1126,15 +1170,8 @@ fn body_class_member_type<'db>(
     if let Some(own) = declared_nested_type_in(db, view, class, name) {
         return Some(SignatureTypeName::Class(own));
     }
-    let found = nested_type_in(db, view, class, name)?;
-    let mut inherited: Vec<TypeId<'db>> = Vec::new();
-    for supertype in direct_supertypes(db, view, class) {
-        if let Some(tid) = nested_type_in(db, view, supertype, name)
-            && !inherited.contains(&tid)
-        {
-            inherited.push(tid);
-        }
-    }
+    let inherited = inherited_member_types(db, view, class, name);
+    let &(found, _) = inherited.first()?;
     Some(if inherited.len() > 1 {
         SignatureTypeName::Ambiguous(found)
     } else {
