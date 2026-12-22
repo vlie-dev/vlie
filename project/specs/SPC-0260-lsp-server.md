@@ -2,7 +2,7 @@
 id: SPC-0260
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states:
   [
     REQ-1296,
@@ -224,7 +224,7 @@ Notification and main-loop event handlers alone mutate `ServerState::db` on the 
 
 - **Shared analysis driver**. Push, document pulls, save warm-ups and workspace pulls use `vlie_analysis::driver` (`SPC-0130`). Document pulls and warm-ups analyze one file's views serially. Workspace pulls stream in priority order, starting with the active document and then other open documents. Source reports merge compilation views before computing the hexadecimal xxHash3 `resultId` over the serialized LSP items. Build descriptors receive separate compilation reports (`SPC-0262`).
 - **Push order**. Pull clients never receive `publishDiagnostics`. Push debounces edits for 200 ms (`REQ-8803`, `REQ-8262`). The main loop checks open versions and skips unchanged reports (`REQ-1302`, `REQ-8805`). After publishing open files, cross-file checks process closed files with prior diagnostics in batches of up to 16 per tick (`REQ-8804`). Each tick requires the current generation. The queue drains without an idle timer. The same driver selects the current startup level for editor requests.
-- **Partial result streaming (`REQ-9827`)**: `workspace/diagnostic` streams chunks of 64 reports (`PARTIAL_CHUNK`) via `$/progress` when `partialResultToken` is present. `textDocument/references`, `workspace/symbol`, and `callHierarchy/incomingCalls` deliver their results via `delivery::stream_partial` and return an empty final list when a `partialResultToken` is supplied.
+- **Partial result streaming (`REQ-9827`)**: `workspace/diagnostic` streams chunks of 64 reports (`PARTIAL_CHUNK`) via `$/progress` when `partialResultToken` is present. `textDocument/references`, `workspace/symbol`, and `callHierarchy/incomingCalls` deliver their results via `delivery::stream_partial` and return an empty final list when a `partialResultToken` is supplied. Each of the four answers through `delivery::after_partial_results`, which holds the response, a cancellation error included, until the main loop has reached every `$/progress` queued before it, because the main loop writes a ready response ahead of queued notifications.
 
 ### Shared mechanisms
 

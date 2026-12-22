@@ -96,6 +96,12 @@ impl TestClient {
             if !interrupted(&response) || attempt == RETRIES {
                 return response;
             }
+            // The next attempt reports from the start, so what this one
+            // streamed before it was interrupted is no part of its results.
+            if let Some(token) = params.get("partialResultToken") {
+                self.skipped
+                    .retain(|m| m["method"] != "$/progress" || m["params"]["token"] != *token);
+            }
         }
         unreachable!("the attempts end at the last")
     }

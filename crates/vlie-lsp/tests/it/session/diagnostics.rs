@@ -133,6 +133,13 @@ async fn workspace_pull_streams_open_views_first_and_descriptors_last() {
         id += 1;
     };
     assert_eq!(response["result"]["items"], json!([]), "{response}");
+    // A client drops a partial result that comes after the response.
+    let streamed = client
+        .skipped
+        .iter()
+        .filter(|m| m["method"] == "$/progress" && m["params"]["token"] == "batch")
+        .count();
+    assert_eq!(streamed, 2);
     let mut reports = Vec::new();
     for length in [64, 2] {
         let progress = loop {

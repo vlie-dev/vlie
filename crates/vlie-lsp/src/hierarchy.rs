@@ -282,7 +282,8 @@ pub fn register(router: &mut Router<ServerState>) {
                 incoming(&mut cx, db, calls).map(Some)
             },
         );
-        Either::Left(async move {
+        let (waiting, streams) = (client.clone(), token.is_some());
+        let answered = async move {
             match (&token, answered.await?) {
                 (Some(token), Some(calls)) => {
                     crate::delivery::stream_partial(&client, token, &calls);
@@ -290,7 +291,10 @@ pub fn register(router: &mut Router<ServerState>) {
                 }
                 (_, calls) => Ok(calls),
             }
-        })
+        };
+        Either::Left(crate::delivery::after_partial_results(
+            waiting, streams, answered,
+        ))
     });
 
     router.request::<CallHierarchyOutgoingCallsRequest, _>(|state, params| {
