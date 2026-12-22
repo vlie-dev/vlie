@@ -4,8 +4,9 @@
 /**
  * The URI the client sends the server for a document. VS Code prints a
  * `vlie-lib:///<archive>/<path>` URI, whose authority is empty, as
- * `vlie-lib:/<archive>/<path>`, and the server takes only the form vlie SPC
- * 0880 states, so the empty authority goes back in (BUG-0860).
+ * `vlie-lib:/<archive>/<path>`. The server accepts both spellings, so this
+ * conversion only keeps requests to older servers, which take the
+ * three-slash form alone, working.
  */
 export function protocolUri(text: string): string {
   return text.startsWith("vlie-lib:/") && !text.startsWith("vlie-lib://")

@@ -370,7 +370,7 @@ impl ServerState {
     pub(crate) fn did_close(&mut self, params: DidCloseTextDocumentParams) {
         // A library document, extracted copies included, keeps semantic
         // tokens too, though it is never in `open`.
-        self.semantic.forget(&params.text_document.uri.0);
+        self.semantic.forget(&params.text_document.uri);
         self.completions.did_close(&params.text_document.uri);
         if let Some(library) = uri::library_path(&params.text_document.uri) {
             self.library.forget(&library);

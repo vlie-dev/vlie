@@ -137,6 +137,11 @@ pub struct Served {
 }
 
 impl Served {
+    /// Record that the client got text hashing to `hash` for `path`.
+    pub(crate) fn serve(&mut self, path: String, hash: u64) {
+        self.texts.insert(path, hash);
+    }
+
     /// Forget the document at `path`, which the client closed.
     pub(crate) fn forget(&mut self, path: &str) {
         self.texts.remove(path);
@@ -257,7 +262,7 @@ pub fn register(router: &mut Router<ServerState>) {
             }
         })
         .event::<ContentServed>(|state, ContentServed(path, hash)| {
-            state.library.texts.insert(path, hash);
+            state.library.serve(path, hash);
             ControlFlow::Continue(())
         })
         .event::<ContentChanged>(|state, ContentChanged(changed)| {

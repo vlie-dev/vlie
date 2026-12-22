@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use gen_lsp_types::{
     SemanticToken, SemanticTokens, SemanticTokensDelta, SemanticTokensDeltaRequest,
     SemanticTokensDeltaResponse, SemanticTokensEdit, SemanticTokensRangeRequest,
-    SemanticTokensRequest,
+    SemanticTokensRequest, Uri,
 };
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
@@ -30,31 +30,36 @@ use crate::structure::Text;
 /// A document's last `full` result: its id and its encoded data.
 type LastResult = (String, Vec<u32>);
 
-/// The last `full` result sent for each document, by URI.
+/// The last `full` result sent for each document, by identity: a library
+/// document's path, whichever way its `vlie-lib` URI spells the empty
+/// authority, and any other document's URI.
 #[derive(Clone, Default)]
 pub struct SemanticCache {
     results: Arc<Mutex<FxHashMap<String, LastResult>>>,
     next: Arc<AtomicU64>,
 }
 
+/// The key of the document `uri` names.
+fn key(uri: &Uri) -> String {
+    crate::uri::library_path(uri).unwrap_or_else(|| uri.0.clone())
+}
+
 impl SemanticCache {
-    pub(crate) fn store(&self, uri: &str, data: Vec<u32>) -> String {
+    pub(crate) fn store(&self, uri: &Uri, data: Vec<u32>) -> String {
         let id = self.next.fetch_add(1, Ordering::Relaxed).to_string();
-        self.results
-            .lock()
-            .insert(uri.to_owned(), (id.clone(), data));
+        self.results.lock().insert(key(uri), (id.clone(), data));
         id
     }
 
-    fn previous(&self, uri: &str, id: &str) -> Option<Vec<u32>> {
+    fn previous(&self, uri: &Uri, id: &str) -> Option<Vec<u32>> {
         let results = self.results.lock();
-        let (stored, data) = results.get(uri)?;
+        let (stored, data) = results.get(&key(uri))?;
         (stored == id).then(|| data.clone())
     }
 
     /// Forget a closed document's result.
-    pub fn forget(&self, uri: &str) {
-        self.results.lock().remove(uri);
+    pub fn forget(&self, uri: &Uri) {
+        self.results.lock().remove(&key(uri));
     }
 
     /// How many documents have a result kept.
@@ -178,7 +183,7 @@ pub fn register(router: &mut Router<ServerState>) {
         let uri = params.text_document.uri;
         let cache = state.semantic.clone();
         let multiline = multiline(state);
-        let key = uri.0.clone();
+        let key = uri.clone();
         on_document::<SemanticTokensRequest, _, _>(state, &uri, None, move |db, document, text| {
             let data = encode(db, document, text, None, multiline);
             let result_id = cache.store(&key, data.clone());
@@ -194,7 +199,7 @@ pub fn register(router: &mut Router<ServerState>) {
         let previous_id = params.previous_result_id;
         let cache = state.semantic.clone();
         let multiline = multiline(state);
-        let key = uri.0.clone();
+        let key = uri.clone();
         on_document::<SemanticTokensDeltaRequest, _, _>(
             state,
             &uri,

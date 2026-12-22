@@ -3132,6 +3132,27 @@ async fn definition_into_the_jdk_opens_library_content() {
     // source and a rendered stub, so UTF-16 columns are byte columns.
     assert_eq!(&line[start..end], "format", "{line}");
 
+    // A client may omit the empty authority; the server reads the same
+    // document, and an invalid address is still invalid params.
+    let omitted = target.replacen("vlie-lib:///", "vlie-lib:/", 1);
+    let again = client
+        .request(30, "workspace/textDocumentContent", json!({"uri": omitted}))
+        .await;
+    assert_eq!(again["result"]["text"].as_str(), Some(text), "{again}");
+    let hover_omitted = client
+        .request(
+            31,
+            "textDocument/hover",
+            json!({"textDocument": {"uri": omitted}, "position": range["start"]}),
+        )
+        .await;
+    assert!(hover_omitted["result"].is_object(), "{hover_omitted}");
+    let host = target.replacen("vlie-lib:///", "vlie-lib://host/", 1);
+    let refused = client
+        .request(32, "workspace/textDocumentContent", json!({"uri": host}))
+        .await;
+    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+
     // SPC-0280: requests on the library document answer from the library.
     let hover = client
         .request(
@@ -3170,6 +3191,14 @@ async fn definition_into_the_jdk_opens_library_content() {
         )
         .await;
     assert_eq!(missing["error"]["code"], -32602, "{missing}");
+
+    // A well-formed address of a class the archive lacks is invalid params
+    // in either spelling.
+    let absent = omitted.replace("/java/lang/String.java", "/java/lang/NoSuchClassHere.java");
+    let absent = client
+        .request(7, "workspace/textDocumentContent", json!({"uri": absent}))
+        .await;
+    assert_eq!(absent["error"]["code"], -32602, "{absent}");
 }
 
 /// ADR-0448: a reload that finds the source archive the model names for a
@@ -3259,8 +3288,12 @@ async fn source_archive_refreshes_a_stub(language: &str, file: &str, a_text: &st
         .unwrap_or_else(|| panic!("{found}"))
         .to_owned();
     assert!(target.ends_with("/com/example/Dog.java"), "{found}");
+    // The client may omit the empty authority; the refresh still names the
+    // canonical address.
+    let omitted = target.replacen("vlie-lib:///", "vlie-lib:/", 1);
+    assert_ne!(omitted, target, "{found}");
     let stub = client
-        .request(3, "workspace/textDocumentContent", json!({"uri": target}))
+        .request(3, "workspace/textDocumentContent", json!({"uri": omitted}))
         .await;
     assert!(
         stub["result"]["text"]
