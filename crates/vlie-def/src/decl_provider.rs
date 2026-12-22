@@ -311,6 +311,20 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     fn companion_object_name(&self, _db: &dyn Db) -> Option<Name> {
         None
     }
+    /// What this declaration proves about its companion object.
+    ///
+    /// Only a declaration that carries complete Kotlin class facts answers
+    /// [`CompanionFact::Absent`]; one that cannot say (a class file without
+    /// Kotlin metadata, an unresolved or synthetic type) is
+    /// [`CompanionFact::Unknown`], so a missing companion is never inferred
+    /// from missing information. The default derives the fact from
+    /// [`companion_object_name`](Self::companion_object_name).
+    fn companion_fact(&self, db: &dyn Db) -> CompanionFact {
+        match self.companion_object_name(db) {
+            Some(name) => CompanionFact::Declared(name),
+            None => CompanionFact::Unknown,
+        }
+    }
     /// Whether this declaration is a Kotlin **file facade** — a synthetic
     /// class (`FooKt`) holding a source file's top-level functions and
     /// properties, which Kotlin source never names. Only such a class may
@@ -558,6 +572,17 @@ pub enum SupertypeTypeArg<'db> {
     /// in, or a shape not modeled here. Unlike [`Self::Wildcard`] it stands
     /// for one unknown type, so a consumer reads it as unknown, not as `?`.
     Unresolved,
+}
+
+/// What a declaration proves about its companion object.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompanionFact {
+    /// The declaration has a companion object with this simple name.
+    Declared(Name),
+    /// The declaration is fully known and has no companion object.
+    Absent,
+    /// The declaration cannot say, so no absence may be concluded.
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1276,6 +1301,13 @@ impl DeclProvider for SourceTypeDecl {
         })
     }
 
+    fn companion_fact(&self, db: &dyn Db) -> CompanionFact {
+        match self.companion_object_name(db) {
+            Some(name) => CompanionFact::Declared(name),
+            None => CompanionFact::Absent,
+        }
+    }
+
     fn underlying_type(&self, _db: &dyn Db) -> Option<u32> {
         None
     }
@@ -1975,6 +2007,12 @@ const KOTLIN_BUILTINS: &[(&str, BuiltinShape)] = {
     ]
 };
 
+/// The modeled builtins whose standard-library declaration has a `Companion`
+/// object (`Int.Companion`, `String.Companion`, ...).
+const KOTLIN_BUILTINS_WITH_COMPANION: &[&str] = &[
+    "Byte", "Short", "Int", "Long", "Float", "Double", "Char", "Boolean", "String", "Enum",
+];
+
 /// Whether `name` is a Kotlin builtin type modeled without a classpath.
 pub fn is_kotlin_builtin(name: &str) -> bool {
     kotlin_builtin_info(name).is_some()
@@ -2663,6 +2701,13 @@ impl DeclProvider for KotlinBuiltinDecl {
     }
     fn nested_types(&self, _db: &dyn Db) -> Arc<[u32]> {
         Arc::from([])
+    }
+    fn companion_fact(&self, _db: &dyn Db) -> CompanionFact {
+        if KOTLIN_BUILTINS_WITH_COMPANION.contains(&self.name.as_str()) {
+            CompanionFact::Declared(Name::new("Companion"))
+        } else {
+            CompanionFact::Absent
+        }
     }
     fn underlying_type(&self, _db: &dyn Db) -> Option<u32> {
         None
@@ -3527,6 +3572,18 @@ impl DeclProvider for BytecodeTypeDecl {
             .companion_object_name
             .as_ref()
             .map(|n| Name::new(n.as_str()))
+    }
+
+    fn companion_fact(&self, db: &dyn Db) -> CompanionFact {
+        // A class file without Kotlin metadata (Java, or metadata that could
+        // not be read) cannot show that a Kotlin companion is missing.
+        if self.stub.kotlin_info.is_none() {
+            return CompanionFact::Unknown;
+        }
+        match self.companion_object_name(db) {
+            Some(name) => CompanionFact::Declared(name),
+            None => CompanionFact::Absent,
+        }
     }
 
     fn is_kotlin_file_facade(&self, _db: &dyn Db) -> bool {

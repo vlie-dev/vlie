@@ -1,0 +1,11 @@
+## Source
+interface Shape
+
+fun f() {
+    val x = Shape
+         // ^^^^^ K06009
+}
+
+## Diagnostics
+  (count: 1)
+K06009    KNoCompanionObject                   Classifier 'Shape' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance.  4:13..4:18    "Shape"

@@ -4,5 +4,5 @@ fun take(a: Any) {}
 
 fun f() {
     take(Widget)
-      // ^^^^^^ K06005
+      // ^^^^^^ K06009
 }

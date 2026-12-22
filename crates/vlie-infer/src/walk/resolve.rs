@@ -337,31 +337,42 @@ pub(super) fn infer_path<'db>(
             base
         }
         ResolvedName::Type(tid) => {
-            // K06005: a Kotlin classifier standing in bare value position (not the
-            // receiver of a dot access, the callee of a call, or the left side of a
-            // callable reference) is a wrong-kind reference — a value was required.
-            // Value-namespace resolution already failed above, so an `object` (a
-            // real value) never reaches here; only a plain classifier does.
-            if segments.len() == 1
+            // A Kotlin classifier standing in bare value position (not the
+            // receiver of a dot access, the callee of a call, or the left side of
+            // a callable reference) is used as a value. Value-namespace
+            // resolution already failed above, so an `object` never reaches here
+            // as a plain classifier; a classifier is a value only through its
+            // companion object (K06009 when it has none).
+            let value_use = segments.len() == 1
                 && matches!(
                     ctx.fim().language,
                     vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
                 )
-                && classifier_is_not_a_value(ctx, tid)
-                && kotlin_classifier_in_value_position(ctx, expr_id)
-            {
-                ctx.in_progress
-                    .diagnostics
-                    .push(vlie_common::Diagnostic::with_args(
-                        vlie_common::DiagnosticKind::KResolutionToClassifier,
-                        ctx.expr_diagnostic_range(expr_id),
-                        [name.clone()],
-                    ));
+                && kotlin_classifier_in_value_position(ctx, expr_id);
+            let mut companion_value = None;
+            if value_use {
+                match classify_classifier_value(ctx, tid) {
+                    ClassifierValue::Object | ClassifierValue::Unknown => {}
+                    ClassifierValue::Companion(companion) => companion_value = Some(companion),
+                    ClassifierValue::NoCompanion => {
+                        ctx.in_progress
+                            .diagnostics
+                            .push(vlie_common::Diagnostic::with_args(
+                                vlie_common::DiagnosticKind::KNoCompanionObject,
+                                ctx.expr_diagnostic_range(expr_id),
+                                [name.clone()],
+                            ));
+                        ctx.in_progress.record_type_name(expr_id, tid);
+                        return ctx.error_ty();
+                    }
+                }
             }
             // A bare name resolving to a type is a static type reference — record
             // it so a following `.Nested` access is seen as static, not instance
-            // (K06006).
-            ctx.in_progress.record_type_name(expr_id, tid);
+            // (K06006). A companion value is a value, not a type reference.
+            if companion_value.is_none() {
+                ctx.in_progress.record_type_name(expr_id, tid);
+            }
             // A class javac can't read from its class file completes as an
             // erroneous symbol, so nothing selected from it reports again;
             // its use is J06009 (`report_unreadable`).
@@ -371,7 +382,7 @@ pub(super) fn infer_path<'db>(
             InferTy::Resolved(Type::new(
                 ctx.db,
                 TypeKind::Applied {
-                    base: tid,
+                    base: companion_value.unwrap_or(tid),
                     args: Box::new([]),
                     outer: None,
                 },
@@ -4208,31 +4219,57 @@ pub(super) fn report_diamond_on_non_generic<'db>(
         ));
 }
 
-/// Whether a classifier `tid` referenced in value position is *not* itself a
-/// value — i.e. it is a class, interface, or enum rather than an `object`. Such a
-/// reference is a `ResolutionToClassifier` error; an `object` / `companion object`
-/// is a legitimate value and is excluded.
+/// What a Kotlin classifier `tid` is when it stands in bare value position.
+enum ClassifierValue<'db> {
+    /// An `object`, `companion object`, or `kotlin.Unit`: the name is itself a
+    /// value.
+    Object,
+    /// A class, interface, or enum class whose companion object is the value;
+    /// carries the companion's type, or the classifier itself when the
+    /// companion's own type cannot be named (a builtin's).
+    Companion(TypeId<'db>),
+    /// A class, interface, or enum class proven to declare no companion object.
+    NoCompanion,
+    /// The declaration cannot show the absence of a companion (no Kotlin
+    /// metadata, an unresolved or synthetic type), so nothing is reported.
+    Unknown,
+}
+
+/// Classify the classifier `tid` used as a bare value, read through the
+/// compilation view `ctx.view`.
 ///
-/// Decided precisely per origin:
-/// - **Source**: the item tree gives the exact [`DeclKind`], so an `object` /
-///   `companion object` is excluded and every other classifier flagged.
-/// - **Builtin**: the builtin table models every core type as a `Class` /
-///   `Interface`. Among them exactly one — `kotlin.Unit` — is declared `object` in
-///   the standard library and is a valid value; it is excluded. Every other
-///   builtin (`String`, `Int`, `Nothing`, `List`, …) is a genuine classifier.
-/// - **Other classpath**: the stub reader records real Kotlin metadata, so its
-///   [`DeclKind`] distinguishes objects; non-objects are flagged.
-fn classifier_is_not_a_value<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> bool {
-    // `kotlin.Unit` is the sole builtin declared `object`; a bare `Unit` is the
-    // object value, not a classifier. Identify it by fully-qualified name so the
-    // builtin table's coarse `Class` kind does not misclassify it.
+/// - `kotlin.Unit` is the one builtin declared `object`; the builtin table
+///   models it as a `Class`, so it is identified by name.
+/// - An object or companion object is a value by itself.
+/// - A class, interface, enum class, or annotation class is a value only through
+///   its companion object, which the declaration reports uniformly for source
+///   (item tree), bytecode (Kotlin metadata), and builtin types. Absence is
+///   concluded only when the declaration is fully known.
+fn classify_classifier_value<'db>(
+    ctx: &InferenceContext<'db>,
+    tid: TypeId<'db>,
+) -> ClassifierValue<'db> {
+    use vlie_def::{CompanionFact, DeclKind};
     if tid.is(ctx.db, vlie_salsa::WellKnownType::KotlinUnit) {
-        return false;
+        return ClassifierValue::Object;
     }
-    !matches!(
-        ctx.type_decl(tid).kind(ctx.db),
-        vlie_def::DeclKind::Object | vlie_def::DeclKind::CompanionObject
-    )
+    let decl = ctx.type_decl(tid);
+    match decl.kind(ctx.db) {
+        DeclKind::Object | DeclKind::CompanionObject => ClassifierValue::Object,
+        DeclKind::Class
+        | DeclKind::Interface
+        | DeclKind::FunInterface
+        | DeclKind::Enum
+        | DeclKind::AnnotationDecl => match decl.companion_fact(ctx.db) {
+            CompanionFact::Declared(name) => ClassifierValue::Companion(
+                vlie_def::declared_nested_type_id_in(ctx.db, ctx.view, tid, name.as_str())
+                    .unwrap_or(tid),
+            ),
+            CompanionFact::Absent => ClassifierValue::NoCompanion,
+            CompanionFact::Unknown => ClassifierValue::Unknown,
+        },
+        _ => ClassifierValue::Unknown,
+    }
 }
 
 /// True when the Kotlin classifier path `expr` stands in **bare value
