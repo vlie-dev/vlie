@@ -68,7 +68,7 @@ Refusing immediately across both CLI and MCP rather than blocking on an interact
 - verification: behavioural
 - tests: [crates/vlie-common/src/path.rs, crates/vlie-project/src/trust.rs, crates/vlie-project/tests/it/trust_gate.rs, crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-starlark/src/tests.rs, tests/it/trust_cli.rs, tests/it/sync_cli.rs]
 
-Trust the user grants to a workspace MUST hold for every later CLI, MCP, and daemon call on that workspace and MUST NOT extend to any other workspace.
+Trust the user grants to a workspace MUST hold for every later CLI, MCP, and daemon call on that workspace and MUST NOT extend to any other workspace. During a sync of the trusted root, trust covers every nested build inside that root, whether or not the outer build references it, that crosses no VCS root of its own; it never covers a build outside the root, whether reached through `..` or a symbolic link.
 
 Vlie MUST ignore a trust list inside the workspace and reject grants and revocations there, including when a symbolic link followed by a parent directory component resolves into the workspace.
 

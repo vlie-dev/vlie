@@ -5,9 +5,11 @@
 //! REQ-0757, REQ-0758): which roots a grant covers, and that an ungranted
 //! root's build tool never runs.
 
+use std::fs;
+
 use vlie_project::{
-    ModelSyncOutcome, SyncCheckMode, ensure_model_current, load_project_config, sync, sync_gradle,
-    sync_maven,
+    ModelSyncOutcome, SyncCheckMode, TrustPolicy, ensure_model_current, load_project_config, sync,
+    sync_gradle, sync_maven,
 };
 
 use crate::support::{
@@ -257,6 +259,24 @@ fn unreferenced_nested_clone_requires_its_own_trust_grant() {
     );
     assert!(!cloned.join(".vlie").exists());
 
+    // A clone with no VCS root of its own is part of the trusted workspace:
+    // its wrapper runs on the outer grant and its build merges.
+    fs::remove_dir_all(cloned.join(".git")).unwrap();
+    let inherited = sync(root, &options).unwrap();
+    assert!(line_count(&clone_runs) > 0);
+    assert!(
+        inherited.failed_builds.is_empty(),
+        "{:?}",
+        inherited.failed_builds
+    );
+
+    // With the `.git` back, the clone needs the grant of its own.
+    workspace.write("cloned-maven/.git/HEAD", "ref: refs/heads/main\n");
+    let before = line_count(&clone_runs);
+    let again = sync(root, &options).unwrap();
+    assert!(refused(&again.failed_builds), "{:?}", again.failed_builds);
+    assert_eq!(line_count(&clone_runs), before);
+
     // The clone's own grant lets its wrapper run.
     workspace.trust(&cloned);
     let merged = sync(root, &options).unwrap();
@@ -296,8 +316,32 @@ fn write_reactor(workspace: &Workspace, dir: &str, runs: &std::path::Path) {
 /// and its Maven never runs.
 #[test]
 fn a_sibling_maven_reactor_inherits_trust_unless_it_has_its_own_vcs_root() {
-    let workspace = Workspace::trusted();
+    sibling_reactor_inherits_trust(false);
+}
+
+/// The same scenario under `ClientTrusted`, the policy `check-corpus` and
+/// editors run with, where the outer root is trusted by the client and holds
+/// no grant in the per-user list.
+#[test]
+fn a_sibling_maven_reactor_inherits_client_trust_unless_it_has_its_own_vcs_root() {
+    sibling_reactor_inherits_trust(true);
+}
+
+fn sibling_reactor_inherits_trust(client_trusted: bool) {
+    let workspace = Workspace::new();
     let root = &workspace.root;
+    let options = || {
+        if client_trusted {
+            workspace
+                .options()
+                .with_trust_policy(TrustPolicy::ClientTrusted)
+        } else {
+            workspace.options()
+        }
+    };
+    if !client_trusted {
+        workspace.trust(root);
+    }
     workspace.write(
         "pom.xml",
         "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId>\
@@ -312,7 +356,7 @@ fn a_sibling_maven_reactor_inherits_trust_unless_it_has_its_own_vcs_root() {
     workspace.write("vendored/.git/HEAD", "ref: refs/heads/main\n");
 
     // Only the outer root is trusted.
-    let outer_only = sync(root, &workspace.options()).unwrap();
+    let outer_only = sync(root, &options()).unwrap();
     assert!(line_count(&android_runs) > 0);
     assert_eq!(
         line_count(&vendored_runs),
@@ -338,7 +382,7 @@ fn a_sibling_maven_reactor_inherits_trust_unless_it_has_its_own_vcs_root() {
 
     // With its own grant, the vendored reactor syncs and its modules merge.
     workspace.trust(&root.join("vendored"));
-    let both = sync(root, &workspace.options()).unwrap();
+    let both = sync(root, &options()).unwrap();
     assert!(line_count(&vendored_runs) > 0);
     assert!(both.failed_builds.is_empty(), "{:?}", both.failed_builds);
     let ids: Vec<&str> = both.modules.iter().map(|m| m.id.as_str()).collect();
@@ -346,6 +390,92 @@ fn a_sibling_maven_reactor_inherits_trust_unless_it_has_its_own_vcs_root() {
 
     // Revoking the outer root's grant refuses the whole sync, whatever the
     // reactors hold.
-    workspace.revoke(root);
-    assert!(sync(root, &workspace.options()).unwrap_err().is_untrusted());
+    if !client_trusted {
+        workspace.revoke(root);
+        assert!(sync(root, &options()).unwrap_err().is_untrusted());
+    }
+}
+
+/// Write an outside Gradle build `outside` next to the trusted project `proj`
+/// and give it a wrapper that records each run.
+fn outside_gradle_build(workspace: &Workspace) -> std::path::PathBuf {
+    let runs = workspace.root.join("outside-runs.txt");
+    gradle_wrapper(
+        &workspace.root.join("outside"),
+        &runs,
+        "",
+        ROOT_MODULE_MODEL,
+    );
+    workspace.write("outside/settings.gradle.kts", "rootProject.name = \"x\"\n");
+    runs
+}
+
+/// REQ-0758: a build outside the trusted root, named by an `included_builds`
+/// entry that climbs out through `..`, inherits no trust: its wrapper never
+/// runs and the sync records it as a failed build.
+#[test]
+fn an_included_build_reached_through_dot_dot_inherits_no_trust() {
+    let workspace = Workspace::new();
+    let project = workspace.root.join("proj");
+    let outside_runs = outside_gradle_build(&workspace);
+    workspace.write("proj/settings.gradle.kts", "rootProject.name = \"outer\"\n");
+    let outer_model = r#"{"version":2,"build_system":"gradle","included_builds":["../outside"],"modules":[{"id":":app","path":".","source_roots":[]}]}"#;
+    gradle_wrapper(
+        &project,
+        &workspace.root.join("outer-runs.txt"),
+        "",
+        outer_model,
+    );
+
+    let options = workspace
+        .options_for(&project)
+        .with_trust_policy(TrustPolicy::ClientTrusted);
+    let config = sync(&project, &options).unwrap();
+    assert_eq!(
+        line_count(&outside_runs),
+        0,
+        "the outside build must not run"
+    );
+    assert!(
+        config
+            .failed_builds
+            .iter()
+            .any(|f| f.error.contains("this workspace isn't trusted")),
+        "{:?}",
+        config.failed_builds
+    );
+}
+
+/// REQ-0758: a top-level directory that is a symbolic link to a build outside
+/// the trusted root inherits no trust either.
+#[test]
+fn a_symlink_to_an_outside_build_inherits_no_trust() {
+    let workspace = Workspace::new();
+    let project = workspace.root.join("proj");
+    let outside_runs = outside_gradle_build(&workspace);
+    workspace.write(
+        "proj/pom.xml",
+        "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId>\
+         <artifactId>outer</artifactId><version>1</version></project>\n",
+    );
+    maven_wrapper(&project, &workspace.root.join("outer-runs.txt"), "", &["."]);
+    std::os::unix::fs::symlink(workspace.root.join("outside"), project.join("linked")).unwrap();
+
+    let options = workspace
+        .options_for(&project)
+        .with_trust_policy(TrustPolicy::ClientTrusted);
+    let config = sync(&project, &options).unwrap();
+    assert_eq!(
+        line_count(&outside_runs),
+        0,
+        "the outside build must not run"
+    );
+    assert!(
+        config
+            .failed_builds
+            .iter()
+            .any(|f| f.path == "linked" && f.error.contains("this workspace isn't trusted")),
+        "{:?}",
+        config.failed_builds
+    );
 }
