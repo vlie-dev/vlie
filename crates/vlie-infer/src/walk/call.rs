@@ -1551,7 +1551,8 @@ fn package_qualified_functions<'db>(
     let Some(head) = segments.first() else {
         return smallvec::SmallVec::new();
     };
-    let functions = vlie_def::source_package_member(ctx.db, &segments.join("."), method_name);
+    let functions =
+        vlie_def::source_package_member(ctx.db, ctx.file, &segments.join("."), method_name);
     if functions.is_empty() {
         return smallvec::SmallVec::new();
     }
@@ -1580,7 +1581,10 @@ fn package_qualified_functions<'db>(
     }
     functions
         .into_iter()
-        .filter(|f| f.is_function && (!f.is_private || f.file == ctx.file))
+        .filter(|f| {
+            f.is_function
+                && (!f.is_private || vlie_salsa::same_declaring_file(ctx.db, f.file, ctx.file))
+        })
         .map(|f| ResolvedName::TopLevelFn {
             file: f.file,
             item_index: f.item_index,
@@ -1647,6 +1651,10 @@ fn infer_call<'db>(
         .filter(|_| !super::flow::is_java(ctx))
         .map(|r| package_qualified_functions(ctx, expr_id, r, method_name))
         .unwrap_or_default();
+    // The package such a call names, which its class is looked up in too.
+    let package = receiver
+        .filter(|_| !package_functions.is_empty())
+        .and_then(|r| super::resolve::qualifier_prefix_package(ctx, r));
     let receiver = receiver.filter(|_| package_functions.is_empty());
     let receiver_ty = receiver.map(|r| ctx.receiver_ty(r));
     // K12004/K12008/K12009/K12010: a member call `x.f()`, an infix call
@@ -2410,7 +2418,12 @@ fn infer_call<'db>(
     // arguments, the call is a construction.
     let arg_names = call_arg_names(ctx, expr_id);
     let constructible = if receiver.is_none() && kotlin_caller {
-        constructible_class_named(ctx, method_name, ctx.expr_position(expr_id))
+        constructible_class_named(
+            ctx,
+            package.as_deref(),
+            method_name,
+            ctx.expr_position(expr_id),
+        )
     } else {
         None
     };
@@ -2936,13 +2949,19 @@ fn infer_call_result<'db>(
 }
 
 /// The class that `name(..)` constructs at `at`, when a type of that name is
-/// in scope and has constructors a call can invoke.
+/// in scope, or in `package` for a call that names one, and has constructors a
+/// call can invoke.
 fn constructible_class_named<'db>(
     ctx: &InferenceContext<'db>,
+    package: Option<&str>,
     name: &str,
     at: Option<rowan::TextSize>,
 ) -> Option<TypeId<'db>> {
-    let tid = super::resolve::resolve_name_as_type_id(ctx, name, at)?;
+    let tid = match package {
+        Some(package) => vlie_def::resolve_type_id_from(ctx.db, ctx.file, package, name)
+            .map(|tid| vlie_def::canonical_in_view(ctx.db, ctx.view, tid)),
+        None => super::resolve::resolve_name_as_type_id(ctx, name, at),
+    }?;
     let decl = ctx.type_decl(tid);
     let modifiers = decl.modifiers(ctx.db);
     let constructible = matches!(

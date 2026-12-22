@@ -3449,7 +3449,10 @@ pub(super) fn select_field<'db>(
 /// other real expression in the chain) lowers to. Returns `None` the moment
 /// any link isn't a bare segment (a real receiver value, e.g. `foo().bar`),
 /// since that can never be a package/type qualifier.
-fn qualifier_prefix_package<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Option<String> {
+pub(super) fn qualifier_prefix_package<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> Option<String> {
     match &ctx.bwsm.body.exprs[expr] {
         Expr::Path(p) => match p.segments.as_ref() {
             [seg] => Some(seg.to_string()),
