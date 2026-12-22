@@ -316,6 +316,32 @@ fn validate_body_detects_dangling_expr_id() {
 }
 
 #[test]
+fn validate_body_detects_safe_call_with_wrong_target() {
+    let mut exprs: Arena<Expr<'static>> = Arena::default();
+    let receiver = exprs.alloc(Expr::Missing);
+    let call = exprs.alloc(Expr::Missing);
+    let safe = exprs.alloc(Expr::SafeCall { receiver, call });
+    let body = Body {
+        exprs,
+        pats: Arena::default(),
+        stmts: Arena::default(),
+        bindings: Arena::default(),
+        labels: Arena::default(),
+        params: Box::new([]),
+        body_expr: Some(safe),
+        anonymous_classes: Box::new([]),
+        local_classes: Box::new([]),
+        for_update_exprs: Box::new([]),
+        loop_condition_tests: Box::new([]),
+        do_while_loops: Box::new([]),
+        statement_exprs: Box::new([]),
+    };
+    let violations = validate_body(&body);
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert!(violations[0].contains("SafeCall"), "{violations:?}");
+}
+
+#[test]
 fn java_field_body_is_its_own_declarators_initializer() {
     use vlie_salsa::TestDb;
     let (mut db, sf) = TestDb::single_java("class C { static final int A = 1, B = A + 1; int c; }");

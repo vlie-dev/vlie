@@ -42,6 +42,7 @@ Every HIR node that lowering did not synthesize MUST have a `CstPtr` in the body
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-hir/src/tests.rs, crates/vlie-hir/tests/it/lower_kotlin_tests.rs]
 
 The `call` of an `Expr::SafeCall` MUST be an `Expr::Call` or an `Expr::FieldAccess`.
 
@@ -239,6 +240,7 @@ A local property's `by` delegate expression MUST be lowered and typed on its own
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-hir/tests/it/lower_kotlin_tests.rs, tests/diagnostics/kotlin/06-resolution/InBodyCallsResolveToMembers.kt]
 
 A Kotlin call written `g(...)` or `a.b(...)` MUST reach name resolution as a method reference.
 
