@@ -11,6 +11,7 @@ description = "Project model: convention detection and source root discovery for
 workspace = true
 
 [dependencies]
+parking_lot = { workspace = true }
 vlie-common = { path = "../vlie-common" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
@@ -20,7 +21,6 @@ tracing = { workspace = true }
 walkdir = "2"
 which = "8"
 regex-lite = "0.1"
-globset = "0.4"
 rustc-hash = { workspace = true }
 xxhash-rust = { workspace = true }
 dirs = "7"
@@ -28,7 +28,6 @@ roxmltree = "0.21.1"
 zip = { workspace = true }
 
 [dev-dependencies]
-parking_lot = { workspace = true }
 tempfile = "3"
 
 [[test]]

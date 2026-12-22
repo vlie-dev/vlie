@@ -6384,24 +6384,32 @@ async fn editor_formatting_applies_language_tables_and_editorconfig() {
     let java = "class A{\nvoid f(){int x=1; /* inline */}}\n";
     let kotlin = "class B{\nfun f(){val x=1 // keep\n}}\n";
     let script = "fun f(){println(1)}\n";
+    // Wraps at the 60 columns `.editorconfig` sets, which no `.vlie.toml`
+    // key overrides.
+    let wide = "class W{void f(){call(alphaaaaaaaa,betaaaaaaaaa,gammaaaaaaaa,deltaaaaaaaaa);}}\n";
     let (mut client, _workspace, uris) = session_on(
         &[
             ("A.java", java),
             ("B.kt", kotlin),
             ("build.kts", script),
+            ("W.java", wide),
             (
                 ".vlie.toml",
                 "[format.java]\nindent_width = 2\n\n[format.kotlin]\nindent_width = 3\n",
             ),
             (
                 ".editorconfig",
-                "root = true\n[*]\nindent_size = 8\n[*.kts]\nindent_size = 5\n",
+                "root = true\n[*]\nindent_size = 8\nmax_line_length = 60\n[*.kts]\nindent_size = 5\n",
             ),
         ],
         json!({}),
     )
     .await;
-    for (uri, language, text) in [(&uris[1], "kotlin", kotlin), (&uris[2], "kotlin", script)] {
+    for (uri, language, text) in [
+        (&uris[1], "kotlin", kotlin),
+        (&uris[2], "kotlin", script),
+        (&uris[3], "java", wide),
+    ] {
         client
             .notify(
                 "textDocument/didOpen",
@@ -6421,6 +6429,10 @@ async fn editor_formatting_applies_language_tables_and_editorconfig() {
             "class B {\n   fun f() {\n      val x = 1 // keep\n   }\n}\n",
         ),
         (2, "fun f() {\n   println(1)\n}\n"),
+        (
+            3,
+            "class W {\n  void f() {\n    call(\n      alphaaaaaaaa,\n      betaaaaaaaaa,\n      gammaaaaaaaa,\n      deltaaaaaaaaa\n    );\n  }\n}\n",
+        ),
     ];
     let mut id = 10;
     for (index, expected) in expectations {
@@ -6469,4 +6481,195 @@ async fn editor_options_apply_when_the_project_sets_no_format_settings() {
         )
         .await;
     assert_eq!(response["result"][0]["newText"], "class A {\n  int x;\n}\n");
+}
+
+/// Opens `text` as the document `uri` names.
+async fn open_document(client: &mut TestClient, uri: &str, language: &str, text: &str) {
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": text}}),
+        )
+        .await;
+}
+
+/// REQ-8872: the nearest `.vlie.toml` of each file decides, so a nested
+/// project's file, a file of the workspace root, and a file of a folder
+/// outside the workspace get what `vlie fmt` gives them (see
+/// `fmt_resolves_the_nearest_config_per_file` in `tests/it/smoke.rs`, which
+/// formats the same layout with the same expectations).
+#[tokio::test]
+async fn formatting_resolves_the_nearest_config_per_file() {
+    let source = "class A{void f(){int x=1;}}\n";
+    let (mut client, _workspace, uris) = session_on(
+        &[
+            ("A.java", source),
+            ("pkg/B.java", source),
+            (".vlie.toml", "[format]\nindent_width = 3\n"),
+            ("pkg/.vlie.toml", "[format]\nindent_width = 2\n"),
+        ],
+        json!({}),
+    )
+    .await;
+    open_document(&mut client, &uris[1], "java", source).await;
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(
+        outside.path().join(".vlie.toml"),
+        "[format]\nindent_width = 5\n",
+    )
+    .unwrap();
+    let outside_path = outside.path().join("C.java");
+    std::fs::write(&outside_path, source).unwrap();
+    let outside_uri = vlie_lsp::uri::from_path(&outside_path).0;
+    open_document(&mut client, &outside_uri, "java", source).await;
+
+    let options = json!({"tabSize": 8, "insertSpaces": true});
+    for (id, uri, indent) in [(2, &uris[0], 3), (3, &uris[1], 2), (4, &outside_uri, 5)] {
+        let response = client
+            .request(
+                id,
+                "textDocument/formatting",
+                json!({"textDocument": {"uri": uri}, "options": options}),
+            )
+            .await;
+        let pad = " ".repeat(indent);
+        let expected = format!("class A {{\n{pad}void f() {{\n{pad}{pad}int x = 1;\n{pad}}}\n}}\n");
+        assert_eq!(
+            response["result"][0]["newText"], expected,
+            "{uri}: {response}"
+        );
+    }
+}
+
+/// REQ-8872: a request that arrives before the server initializes (so
+/// before indexing could have finished) already formats with the project's
+/// settings.
+#[tokio::test]
+async fn formatting_uses_project_settings_before_indexing_ends() {
+    let workspace = tempfile::tempdir().unwrap();
+    let path = workspace.path().join("A.java");
+    let source = "class A{int x;}\n";
+    std::fs::write(&path, source).unwrap();
+    std::fs::write(
+        workspace.path().join(".vlie.toml"),
+        "[format]\nindent_width = 2\n",
+    )
+    .unwrap();
+    let uri = vlie_lsp::uri::from_path(&path).0;
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({"processId": null, "rootUri": root.0, "capabilities": {}}),
+        )
+        .await;
+    open_document(&mut client, &uri, "java", source).await;
+    let response = client
+        .request(
+            2,
+            "textDocument/formatting",
+            json!({"textDocument": {"uri": uri}, "options": {"tabSize": 8, "insertSpaces": true}}),
+        )
+        .await;
+    assert_eq!(response["result"][0]["newText"], "class A {\n  int x;\n}\n");
+}
+
+/// REQ-8872, REQ-1424, REQ-9859, REQ-9860: range, multi-range and on-type
+/// formatting use the project's settings, and formatted text is a fixed
+/// point of full-document formatting.
+#[tokio::test]
+async fn range_ranges_and_on_type_formatting_use_project_settings() {
+    let source = "class A {\n  void f() {\n    int   a=1;\n    int   b=2;\n\n  }\n}\n";
+    let (mut client, _workspace, uris) = session_on(
+        &[
+            ("A.java", source),
+            (".vlie.toml", "[format.java]\nindent_width = 2\n"),
+            (".editorconfig", "root = true\n[*]\nindent_size = 8\n"),
+        ],
+        json!({}),
+    )
+    .await;
+    let options = json!({"tabSize": 8, "insertSpaces": true});
+    let first = json!({"start": {"line": 2, "character": 4}, "end": {"line": 2, "character": 10}});
+    let second = json!({"start": {"line": 3, "character": 4}, "end": {"line": 3, "character": 10}});
+    let single = client
+        .request(
+            2,
+            "textDocument/rangeFormatting",
+            json!({"textDocument": {"uri": uris[0]}, "range": first, "options": options}),
+        )
+        .await;
+    assert_eq!(single["result"][0]["newText"], "    int a = 1;", "{single}");
+    let multi = client
+        .request(
+            3,
+            "textDocument/rangesFormatting",
+            json!({"textDocument": {"uri": uris[0]}, "ranges": [first, second], "options": options}),
+        )
+        .await;
+    assert_eq!(
+        multi["result"],
+        json!([
+            {"newText": "    int a = 1;", "range": {"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": 14}}},
+            {"newText": "    int b = 2;", "range": {"start": {"line": 3, "character": 0}, "end": {"line": 3, "character": 14}}},
+        ]),
+        "{multi}"
+    );
+    // A newline typed in the body of `f` indents to two levels of two.
+    let typed = client
+        .request(
+            4,
+            "textDocument/onTypeFormatting",
+            json!({"textDocument": {"uri": uris[0]}, "position": {"line": 4, "character": 0},
+                   "ch": "\n", "options": options}),
+        )
+        .await;
+    assert_eq!(typed["result"][0]["newText"], "    ", "{typed}");
+
+    // The formatted document is a fixed point.
+    let formatted = "class A {\n  void f() {\n    int a = 1;\n    int b = 2;\n  }\n}\n";
+    let (mut client, _workspace, uris) = session_on(
+        &[
+            ("A.java", formatted),
+            (".vlie.toml", "[format.java]\nindent_width = 2\n"),
+        ],
+        json!({}),
+    )
+    .await;
+    let again = client
+        .request(
+            2,
+            "textDocument/formatting",
+            json!({"textDocument": {"uri": uris[0]}, "options": options}),
+        )
+        .await;
+    assert_eq!(again["result"], json!([]), "{again}");
+}
+
+/// REQ-3314: a malformed `[format]` does not stop formatting; the server
+/// ignores the file's settings and formats as if the project set none, with
+/// the request's own options.
+#[tokio::test]
+async fn an_invalid_format_table_falls_back_to_the_defaults() {
+    let (mut client, _workspace, uris) = session_on(
+        &[
+            ("A.java", "class A{int x;}\n"),
+            (".vlie.toml", "[format]\nindent_width = 99\n"),
+        ],
+        json!({}),
+    )
+    .await;
+    let response = client
+        .request(
+            2,
+            "textDocument/formatting",
+            json!({"textDocument": {"uri": uris[0]}, "options": {"tabSize": 3, "insertSpaces": true}}),
+        )
+        .await;
+    assert_eq!(
+        response["result"][0]["newText"],
+        "class A {\n   int x;\n}\n"
+    );
 }

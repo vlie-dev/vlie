@@ -28,8 +28,8 @@ pub use config::{
 pub use convention::{SourceLanguage, SourceRootEntry, SourceRootKind};
 pub use detector::{ConventionModel, ConventionModule, JavaVersion, detect_project};
 pub use format::{
-    FormatConfigError, FormatOverrides, FormatSection, FormatSettings, IndentKind,
-    editorconfig_overrides,
+    FormatConfigError, FormatConfigs, FormatOverrides, FormatSection, FormatSettings,
+    editorconfig_overrides, normalize_path,
 };
 pub use resolve::{
     DepResolver, JdkDetector, ResolveError, ResolvedClasspath, ResolvedJar, UnresolvedArchive,

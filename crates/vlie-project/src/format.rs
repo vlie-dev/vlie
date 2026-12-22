@@ -9,12 +9,20 @@
 //! `vlie lsp` each turn them into formatter options, so both produce the same
 //! layout for a file.
 
-use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use std::time::SystemTime;
 
-use globset::GlobBuilder;
-use vlie_common::Language;
+use parking_lot::Mutex;
+use rustc_hash::FxHashMap;
+use vlie_common::{IndentStyle, Language};
+
+use crate::config::{self, ConfigError};
+
+mod editorconfig;
+
+pub use editorconfig::editorconfig_overrides;
 
 /// Indentation columns allowed for `indent_width`.
 pub const INDENT_WIDTH_RANGE: std::ops::RangeInclusive<u8> = 1..=16;
@@ -24,23 +32,11 @@ pub const LINE_WIDTH_RANGE: std::ops::RangeInclusive<u16> = 40..=400;
 const DEFAULT_INDENT_WIDTH: u8 = 4;
 const DEFAULT_LINE_WIDTH: u16 = 120;
 
-/// Whether indentation uses spaces or tabs.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub enum IndentKind {
-    /// Indent with ASCII spaces.
-    #[default]
-    Space,
-    /// Indent with ASCII tabs.
-    Tab,
-}
-
-impl IndentKind {
-    fn parse(raw: &str) -> Option<Self> {
-        match raw {
-            "space" => Some(Self::Space),
-            "tab" => Some(Self::Tab),
-            _ => None,
-        }
+pub(crate) fn parse_indent_style(raw: &str) -> Option<IndentStyle> {
+    match raw {
+        "space" => Some(IndentStyle::Spaces),
+        "tab" => Some(IndentStyle::Tabs),
+        _ => None,
     }
 }
 
@@ -49,7 +45,7 @@ impl IndentKind {
 /// table) is one of these.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct FormatOverrides {
-    pub indent_style: Option<IndentKind>,
+    pub indent_style: Option<IndentStyle>,
     pub indent_width: Option<u8>,
     pub line_width: Option<u16>,
 }
@@ -83,7 +79,7 @@ pub struct FormatSection {
 /// The effective formatter settings for one file.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct FormatSettings {
-    pub indent_style: IndentKind,
+    pub indent_style: IndentStyle,
     pub indent_width: u8,
     pub line_width: u16,
 }
@@ -91,7 +87,7 @@ pub struct FormatSettings {
 impl Default for FormatSettings {
     fn default() -> Self {
         Self {
-            indent_style: IndentKind::Space,
+            indent_style: IndentStyle::Spaces,
             indent_width: DEFAULT_INDENT_WIDTH,
             line_width: DEFAULT_LINE_WIDTH,
         }
@@ -148,7 +144,7 @@ pub enum FormatConfigError {
     #[error("invalid {table}.{key} {raw}: expected {expected}")]
     InvalidValue {
         table: String,
-        key: &'static str,
+        key: String,
         raw: String,
         expected: String,
     },
@@ -156,225 +152,209 @@ pub enum FormatConfigError {
     SharedOnlyKey { table: String, key: &'static str },
 }
 
-/// The raw shape of `[format]` and of its language tables.
-#[derive(Debug, serde::Deserialize, Default)]
-pub(crate) struct RawFormatTable {
-    use_editorconfig: Option<bool>,
-    indent_style: Option<String>,
-    indent_width: Option<i64>,
-    line_width: Option<i64>,
-    java: Option<Box<RawFormatTable>>,
-    kotlin: Option<Box<RawFormatTable>>,
+/// Reads the `format` value of a parsed `.vlie.toml`.
+pub(crate) fn parse_section(
+    value: Option<&toml::Value>,
+) -> Result<FormatSection, FormatConfigError> {
+    let Some(value) = value else {
+        return Ok(FormatSection::default());
+    };
+    let table = value
+        .as_table()
+        .ok_or_else(|| FormatConfigError::InvalidValue {
+            table: ".vlie.toml".to_owned(),
+            key: "format".to_owned(),
+            raw: value.to_string(),
+            expected: "a table".to_owned(),
+        })?;
+    let use_editorconfig = table
+        .get("use_editorconfig")
+        .map(|value| {
+            value
+                .as_bool()
+                .ok_or_else(|| FormatConfigError::InvalidValue {
+                    table: "[format]".to_owned(),
+                    key: "use_editorconfig".to_owned(),
+                    raw: value.to_string(),
+                    expected: "a boolean".to_owned(),
+                })
+        })
+        .transpose()?;
+    Ok(FormatSection {
+        use_editorconfig,
+        shared: overrides("[format]", table)?,
+        java: language_overrides(table, "java")?,
+        kotlin: language_overrides(table, "kotlin")?,
+    })
 }
 
-impl RawFormatTable {
-    pub(crate) fn validate(self) -> Result<FormatSection, FormatConfigError> {
-        let shared = self.overrides("[format]")?;
-        let language = |table: Option<Box<RawFormatTable>>, name: &str| {
-            let Some(table) = table else {
-                return Ok(FormatOverrides::default());
-            };
-            let label = format!("[format.{name}]");
-            if table.use_editorconfig.is_some() {
-                return Err(FormatConfigError::SharedOnlyKey {
-                    table: label,
-                    key: "use_editorconfig",
-                });
-            }
-            table.overrides(&label)
-        };
-        Ok(FormatSection {
-            use_editorconfig: self.use_editorconfig,
-            shared,
-            java: language(self.java, "java")?,
-            kotlin: language(self.kotlin, "kotlin")?,
-        })
+fn language_overrides(
+    format: &toml::Table,
+    name: &str,
+) -> Result<FormatOverrides, FormatConfigError> {
+    let Some(value) = format.get(name) else {
+        return Ok(FormatOverrides::default());
+    };
+    let label = format!("[format.{name}]");
+    let table = value
+        .as_table()
+        .ok_or_else(|| FormatConfigError::InvalidValue {
+            table: "[format]".to_owned(),
+            key: name.to_owned(),
+            raw: value.to_string(),
+            expected: "a table".to_owned(),
+        })?;
+    if table.contains_key("use_editorconfig") {
+        return Err(FormatConfigError::SharedOnlyKey {
+            table: label,
+            key: "use_editorconfig",
+        });
     }
+    overrides(&label, table)
+}
 
-    fn overrides(&self, table: &str) -> Result<FormatOverrides, FormatConfigError> {
-        let invalid = |key, raw: String, expected: String| FormatConfigError::InvalidValue {
-            table: table.to_owned(),
-            key,
-            raw,
+fn overrides(table_name: &str, table: &toml::Table) -> Result<FormatOverrides, FormatConfigError> {
+    let invalid =
+        |key: &str, value: &toml::Value, expected: String| FormatConfigError::InvalidValue {
+            table: table_name.to_owned(),
+            key: key.to_owned(),
+            raw: value.to_string(),
             expected,
         };
-        let indent_style = self
-            .indent_style
-            .as_deref()
-            .map(|raw| {
-                IndentKind::parse(raw).ok_or_else(|| {
-                    invalid(
-                        "indent_style",
-                        format!("{raw:?}"),
-                        "\"space\" or \"tab\"".to_owned(),
-                    )
-                })
+    let ranged = |key: &str, min: i64, max: i64| {
+        table
+            .get(key)
+            .map(|value| {
+                value
+                    .as_integer()
+                    .filter(|n| (min..=max).contains(n))
+                    .ok_or_else(|| invalid(key, value, format!("an integer from {min} to {max}")))
             })
-            .transpose()?;
-        let indent_width = self
-            .indent_width
-            .map(|raw| {
-                u8::try_from(raw)
-                    .ok()
-                    .filter(|n| INDENT_WIDTH_RANGE.contains(n))
-                    .ok_or_else(|| {
-                        invalid(
-                            "indent_width",
-                            raw.to_string(),
-                            format!(
-                                "an integer from {} to {}",
-                                INDENT_WIDTH_RANGE.start(),
-                                INDENT_WIDTH_RANGE.end()
-                            ),
-                        )
-                    })
-            })
-            .transpose()?;
-        let line_width = self
-            .line_width
-            .map(|raw| {
-                u16::try_from(raw)
-                    .ok()
-                    .filter(|n| LINE_WIDTH_RANGE.contains(n))
-                    .ok_or_else(|| {
-                        invalid(
-                            "line_width",
-                            raw.to_string(),
-                            format!(
-                                "an integer from {} to {}",
-                                LINE_WIDTH_RANGE.start(),
-                                LINE_WIDTH_RANGE.end()
-                            ),
-                        )
-                    })
-            })
-            .transpose()?;
-        Ok(FormatOverrides {
-            indent_style,
-            indent_width,
-            line_width,
+            .transpose()
+    };
+    let indent_style = table
+        .get("indent_style")
+        .map(|value| {
+            value
+                .as_str()
+                .and_then(parse_indent_style)
+                .ok_or_else(|| invalid("indent_style", value, "\"space\" or \"tab\"".to_owned()))
         })
-    }
-}
-
-const EDITORCONFIG_FILE_NAME: &str = ".editorconfig";
-
-/// Reads the formatter properties the `.editorconfig` files above `path`
-/// set for it (`indent_style`, `indent_size`, `tab_width`, and
-/// `max_line_length`). Files nearer the source win, and a file with
-/// `root = true` ends the search. A value outside the range the formatter
-/// accepts is ignored, as the EditorConfig specification asks of a value a
-/// tool cannot use.
-#[must_use]
-pub fn editorconfig_overrides(path: &Path) -> FormatOverrides {
-    let Ok(path) = std::path::absolute(path) else {
-        return FormatOverrides::default();
-    };
-    let mut files: Vec<(PathBuf, String)> = Vec::new();
-    for dir in path.ancestors().skip(1) {
-        let Ok(text) = fs::read_to_string(dir.join(EDITORCONFIG_FILE_NAME)) else {
-            continue;
-        };
-        let root = is_root(&text);
-        files.push((dir.to_path_buf(), text));
-        if root {
-            break;
-        }
-    }
-    let mut properties: BTreeMap<String, String> = BTreeMap::new();
-    for (dir, text) in files.iter().rev() {
-        apply_sections(text, dir, &path, &mut properties);
-    }
-    overrides_of(&properties)
-}
-
-fn is_root(text: &str) -> bool {
-    for line in text.trim_start_matches('\u{feff}').lines() {
-        let line = line.trim();
-        if line.starts_with('[') {
-            return false;
-        }
-        if let Some((key, value)) = split_property(line)
-            && key == "root"
-        {
-            return value.eq_ignore_ascii_case("true");
-        }
-    }
-    false
-}
-
-fn split_property(line: &str) -> Option<(String, &str)> {
-    if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
-        return None;
-    }
-    let (key, value) = line.split_once('=')?;
-    Some((key.trim().to_ascii_lowercase(), value.trim()))
-}
-
-fn apply_sections(text: &str, dir: &Path, file: &Path, properties: &mut BTreeMap<String, String>) {
-    let mut matching = false;
-    for line in text.trim_start_matches('\u{feff}').lines() {
-        let line = line.trim();
-        if let Some(header) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-            matching = section_matches(header, dir, file);
-        } else if matching && let Some((key, value)) = split_property(line) {
-            properties.insert(key, value.to_ascii_lowercase());
-        }
-    }
-}
-
-/// Whether the section `header` of the `.editorconfig` in `dir` covers
-/// `file`. A pattern without `/` matches the file name in any directory
-/// under `dir`; one with `/` is anchored at `dir`.
-fn section_matches(header: &str, dir: &Path, file: &Path) -> bool {
-    let Ok(relative) = file.strip_prefix(dir) else {
-        return false;
-    };
-    let Some(relative) = relative.to_str() else {
-        return false;
-    };
-    let relative = relative.replace('\\', "/");
-    let pattern = match header.strip_prefix('/') {
-        Some(anchored) => anchored.to_owned(),
-        None if header.contains('/') => header.to_owned(),
-        None => format!("**/{header}"),
-    };
-    GlobBuilder::new(&pattern)
-        .literal_separator(true)
-        .build()
-        .is_ok_and(|glob| glob.compile_matcher().is_match(&relative))
-}
-
-fn overrides_of(properties: &BTreeMap<String, String>) -> FormatOverrides {
-    let get = |key: &str| properties.get(key).map(String::as_str);
-    let indent_style = get("indent_style").and_then(IndentKind::parse);
-    let tab_width = get("tab_width").and_then(width);
-    let indent_width = match get("indent_size") {
-        Some("tab") => tab_width,
-        Some(raw) => width(raw),
-        None if indent_style == Some(IndentKind::Tab) => tab_width,
-        None => None,
-    };
-    let line_width = get("max_line_length")
-        .and_then(|raw| raw.parse::<u16>().ok())
-        .filter(|n| LINE_WIDTH_RANGE.contains(n));
-    FormatOverrides {
+        .transpose()?;
+    let indent_width = ranged(
+        "indent_width",
+        i64::from(*INDENT_WIDTH_RANGE.start()),
+        i64::from(*INDENT_WIDTH_RANGE.end()),
+    )?;
+    let line_width = ranged(
+        "line_width",
+        i64::from(*LINE_WIDTH_RANGE.start()),
+        i64::from(*LINE_WIDTH_RANGE.end()),
+    )?;
+    Ok(FormatOverrides {
         indent_style,
-        indent_width,
-        line_width,
+        // The range check above keeps both values inside the target types.
+        indent_width: indent_width.and_then(|n| u8::try_from(n).ok()),
+        line_width: line_width.and_then(|n| u16::try_from(n).ok()),
+    })
+}
+
+/// Makes `path` absolute and removes `.` and `..` components without
+/// touching the file system, so an ancestor walk of the result never leaves
+/// the directory the path names (`../other/A.java` is not under the current
+/// directory).
+#[must_use]
+pub fn normalize_path(path: &Path) -> PathBuf {
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut out = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// The identity of a `.vlie.toml` as last read: a change to either field
+/// makes [`FormatConfigs`] read the file again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stamp {
+    modified: Option<SystemTime>,
+    len: u64,
+}
+
+impl Stamp {
+    fn of(path: &Path) -> Self {
+        let metadata = fs::metadata(path).ok();
+        Self {
+            modified: metadata.as_ref().and_then(|m| m.modified().ok()),
+            len: metadata.map_or(0, |m| m.len()),
+        }
     }
 }
 
-fn width(raw: &str) -> Option<u8> {
-    raw.parse::<u8>()
-        .ok()
-        .filter(|n| INDENT_WIDTH_RANGE.contains(n))
+/// Finds the nearest `.vlie.toml` of each file and keeps its parsed
+/// `[format]` tables, so `vlie fmt` and `vlie lsp` give a file the same
+/// settings whichever workspace folder or directory it sits in. An edited
+/// `.vlie.toml` is read again on the next lookup. Clones share one cache.
+#[derive(Clone, Default)]
+pub struct FormatConfigs {
+    loaded: Arc<Mutex<FxHashMap<PathBuf, Loaded>>>,
+}
+
+/// A parsed `.vlie.toml` and the stamp it was read at.
+type Loaded = (Stamp, Arc<FormatSection>);
+
+impl FormatConfigs {
+    /// The `[format]` tables of the nearest `.vlie.toml` above `path`, or the
+    /// defaults when there is none.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`ConfigError`] of a malformed `.vlie.toml`.
+    pub fn section_for(&self, path: &Path) -> Result<Arc<FormatSection>, ConfigError> {
+        let path = normalize_path(path);
+        let Some(config_path) = path.parent().and_then(config::find_config_file) else {
+            return Ok(Arc::default());
+        };
+        let stamp = Stamp::of(&config_path);
+        let mut loaded = self.loaded.lock();
+        if let Some((seen, section)) = loaded.get(&config_path)
+            && *seen == stamp
+        {
+            return Ok(Arc::clone(section));
+        }
+        let section = Arc::new(config::load(&config_path)?.format);
+        loaded.insert(config_path, (stamp, Arc::clone(&section)));
+        Ok(section)
+    }
+
+    /// The settings for the file at `path` written in `language`, given the
+    /// options `editor` supplies (see [`FormatSection::resolve`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`ConfigError`] of a malformed `.vlie.toml`.
+    pub fn resolve(
+        &self,
+        language: Language,
+        path: &Path,
+        editor: FormatOverrides,
+    ) -> Result<FormatSettings, ConfigError> {
+        let path = normalize_path(path);
+        Ok(self.section_for(&path)?.resolve(language, &path, editor))
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::editorconfig::section_regex;
     use super::*;
-    use crate::config::{ConfigError, parse};
+    use crate::config::parse;
 
     fn section(toml: &str) -> FormatSection {
         parse(toml, Path::new(".vlie.toml")).unwrap().format
@@ -385,6 +365,10 @@ mod tests {
             Err(ConfigError::Format(e)) => e.to_string(),
             other => panic!("expected a format error, got {other:?}"),
         }
+    }
+
+    fn matches(header: &str, relative: &str) -> bool {
+        section_regex(header).is_some_and(|re| re.is_match(relative))
     }
 
     #[test]
@@ -423,6 +407,43 @@ mod tests {
         assert!(error("[format.kotlin]\nuse_editorconfig = false").contains("use_editorconfig"));
     }
 
+    /// A value of the wrong type names its table and key.
+    #[test]
+    fn rejects_wrong_types_naming_the_table_and_key() {
+        let cases = [
+            ("[format]\nindent_style = 2", "[format].indent_style"),
+            ("[format]\nindent_width = \"four\"", "[format].indent_width"),
+            ("[format]\nline_width = true", "[format].line_width"),
+            (
+                "[format]\nuse_editorconfig = \"no\"",
+                "[format].use_editorconfig",
+            ),
+            (
+                "[format.java]\nindent_style = 1",
+                "[format.java].indent_style",
+            ),
+            (
+                "[format.java]\nindent_width = 2.5",
+                "[format.java].indent_width",
+            ),
+            (
+                "[format.kotlin]\nindent_width = \"four\"",
+                "[format.kotlin].indent_width",
+            ),
+            (
+                "[format.kotlin]\nline_width = [1]",
+                "[format.kotlin].line_width",
+            ),
+            ("[format]\njava = 2", "[format].java"),
+            ("[format]\nkotlin = \"x\"", "[format].kotlin"),
+            ("format = 3", ".vlie.toml.format"),
+        ];
+        for (toml, expected) in cases {
+            let message = error(toml);
+            assert!(message.contains(expected), "{toml}: {message}");
+        }
+    }
+
     #[test]
     fn editorconfig_sections_and_precedence() {
         let dir = tempfile::tempdir().unwrap();
@@ -436,11 +457,12 @@ mod tests {
         .unwrap();
         fs::write(
             root.join("src/.editorconfig"),
-            "[*.kts]\nindent_size = 3\n[src/**.java]\nindent_size = unset\n",
+            "[*.kts]\nindent_size = 3\n[*.java]\nindent_size = unset\n",
         )
         .unwrap();
         let java = editorconfig_overrides(&root.join("src/A.java"));
-        assert_eq!(java.indent_style, Some(IndentKind::Tab));
+        assert_eq!(java.indent_style, Some(IndentStyle::Tabs));
+        // `unset` removes `indent_size`, so tab indentation uses `tab_width`.
         assert_eq!(java.indent_width, Some(8));
         assert_eq!(java.line_width, Some(90));
         assert_eq!(
@@ -453,6 +475,49 @@ mod tests {
         );
     }
 
+    /// `unset` removes an inherited value instead of storing it.
+    #[test]
+    fn unset_removes_an_inherited_property() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join(".editorconfig"),
+            "root = true\n[*]\nmax_line_length = 90\n[*.java]\nmax_line_length = unset\n",
+        )
+        .unwrap();
+        assert_eq!(
+            editorconfig_overrides(&dir.path().join("A.java")).line_width,
+            None
+        );
+        assert_eq!(
+            editorconfig_overrides(&dir.path().join("A.kt")).line_width,
+            Some(90)
+        );
+    }
+
+    /// EditorConfig's `**` matches any string, `/` included, wherever it sits.
+    #[test]
+    fn glob_translation_follows_editorconfig_semantics() {
+        assert!(matches("src/**.java", "src/D.java"));
+        assert!(matches("src/**.java", "src/a/b/C.java"));
+        assert!(!matches("src/**.java", "lib/C.java"));
+        assert!(matches("**/a/**.java", "src/a/b/C.java"));
+        assert!(matches("*.java", "src/a/C.java"));
+        assert!(matches("*", "x/y.kt"));
+        assert!(matches("src/*.java", "src/C.java"));
+        assert!(!matches("src/*.java", "src/a/C.java"));
+        assert!(matches("/src/*.java", "src/C.java"));
+        assert!(!matches("/A.java", "src/A.java"));
+        assert!(matches("*.{java,kt}", "a/B.kt"));
+        assert!(!matches("*.{java,kt}", "a/B.kts"));
+        assert!(matches("file{1..3}.kt", "file2.kt"));
+        assert!(!matches("file{1..3}.kt", "file4.kt"));
+        assert!(matches("{one}.kt", "{one}.kt"));
+        assert!(matches("[ab].kt", "a.kt"));
+        assert!(!matches("[!ab].kt", "a.kt"));
+        assert!(matches("?.kt", "z.kt"));
+        assert!(!matches("?.kt", "zz.kt"));
+    }
+
     #[test]
     fn vlie_toml_beats_editorconfig_which_beats_the_editor() {
         let dir = tempfile::tempdir().unwrap();
@@ -463,14 +528,14 @@ mod tests {
         .unwrap();
         let path = dir.path().join("A.java");
         let editor = FormatOverrides {
-            indent_style: Some(IndentKind::Tab),
+            indent_style: Some(IndentStyle::Tabs),
             indent_width: Some(8),
             line_width: None,
         };
         let plain = FormatSection::default().resolve(Language::Java, &path, editor);
         assert_eq!(
             (plain.indent_style, plain.indent_width, plain.line_width),
-            (IndentKind::Tab, 2, 80)
+            (IndentStyle::Tabs, 2, 80)
         );
         let config = section("[format]\nindent_width = 6\n[format.java]\nline_width = 100\n");
         let resolved = config.resolve(Language::Java, &path, editor);
@@ -493,5 +558,53 @@ mod tests {
         .unwrap();
         let found = editorconfig_overrides(&root.join("a/A.java"));
         assert_eq!((found.indent_width, found.line_width), (None, Some(90)));
+    }
+
+    /// A `..` operand names the sibling project's files, so that project's
+    /// `.vlie.toml` and `.editorconfig` apply, not the current directory's.
+    #[test]
+    fn normalize_path_removes_parent_components() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        assert_eq!(
+            normalize_path(&root.join("proj/../other/./A.java")),
+            root.join("other/A.java")
+        );
+        fs::create_dir_all(root.join("proj")).unwrap();
+        fs::create_dir_all(root.join("other")).unwrap();
+        fs::write(root.join("proj/.editorconfig"), "[*]\nindent_size = 2\n").unwrap();
+        let found = editorconfig_overrides(&root.join("proj/../other/A.java"));
+        assert_eq!(found.indent_width, None);
+    }
+
+    /// The cache serves the nearest `.vlie.toml` of each file and reads an
+    /// edited one again.
+    #[test]
+    fn format_configs_resolve_the_nearest_config_and_notice_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("pkg")).unwrap();
+        fs::write(root.join(".vlie.toml"), "[format]\nindent_width = 3\n").unwrap();
+        fs::write(root.join("pkg/.vlie.toml"), "[format]\nindent_width = 2\n").unwrap();
+        let configs = FormatConfigs::default();
+        let width = |path: &str| {
+            configs
+                .resolve(Language::Java, &root.join(path), FormatOverrides::default())
+                .unwrap()
+                .indent_width
+        };
+        assert_eq!((width("A.java"), width("pkg/B.java")), (3, 2));
+        fs::write(root.join("pkg/.vlie.toml"), "[format]\nindent_width = 5\n").unwrap();
+        assert_eq!(width("pkg/B.java"), 5);
+        fs::write(root.join("pkg/.vlie.toml"), "[format]\nindent_width = 99\n").unwrap();
+        assert!(
+            configs
+                .resolve(
+                    Language::Java,
+                    &root.join("pkg/B.java"),
+                    FormatOverrides::default()
+                )
+                .is_err()
+        );
     }
 }

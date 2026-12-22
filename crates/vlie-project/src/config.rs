@@ -14,9 +14,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::format::{FormatConfigError, FormatSection, RawFormatTable};
 use serde::Deserialize;
 use vlie_common::{Category, JavaVersion, KotlinVersion, ParseKotlinVersionError, Severity};
+
+use crate::format::{FormatConfigError, FormatSection, parse_section};
 
 /// The config file name searched for upward from a starting directory.
 pub const CONFIG_FILE_NAME: &str = ".vlie.toml";
@@ -150,7 +151,7 @@ struct RawConfig {
     #[serde(default)]
     extensions: RawExtensionsSection,
     #[serde(default)]
-    format: RawFormatTable,
+    format: Option<toml::Value>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -261,7 +262,7 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
         return Err(ConfigError::InvalidExtensionId { id: id.clone() });
     }
 
-    let format = raw.format.validate()?;
+    let format = parse_section(raw.format.as_ref())?;
 
     Ok(Config {
         format,

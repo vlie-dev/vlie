@@ -141,6 +141,6 @@ A diagnostic that configuration disables MUST NOT reach an output formatter, and
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-project/src/format.rs, tests/it/smoke.rs]
+- tests: [crates/vlie-project/src/format.rs, tests/it/smoke.rs, crates/vlie-lsp/tests/it/session.rs]
 
-A `[format]` value that is not of the documented type or range, and `use_editorconfig` inside a language table, MUST be a configuration error that names the table and key; `vlie fmt` MUST exit `2` and the language server MUST fall back to the defaults until the file is fixed.
+A `[format]` value that is not of the documented type or range, and `use_editorconfig` inside a language table, MUST be a configuration error that names the table and key; `vlie fmt` MUST exit `2` and the language server MUST log a warning and format that file as if `.vlie.toml` set nothing until the file is fixed.

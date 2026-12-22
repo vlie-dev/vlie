@@ -2,7 +2,7 @@
 id: SPC-0266
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states:
   [
     REQ-9862,
@@ -60,7 +60,7 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 | `vlie.formatOnSave`              | `boolean`                | `false` | None (affects subsequent save requests) |
 
 - **Reading settings**: At `initialized` and on `workspace/didChangeConfiguration`, the server requests the `vlie` section per folder via `workspace/configuration` (or reads `params.settings.vlie` directly for clients without `workspace/configuration`). The first folder setting a key wins; unknown keys and wrong-typed values are ignored. Keys set in `.vlie.toml` override editor settings so CI (`vlie check`) and every editor agree on project configuration instead of diverging per user.
-- **Live `.vlie.toml` and extension-config reload (`REQ-9950`)**: Changing `.vlie.toml` updates language versions, extensions, and `DiagnosticsConfig` Salsa inputs in place from the first folder upward (`ServerState::apply_project_config`) rather than calling `ServerState::reload`, avoiding dropping the database and re-scanning every file just to update configuration inputs. After applying the new configuration, the server republishes open documents in push mode and sends `Cause::ConfigurationChanged` refreshes across all five features affected by language versions: diagnostics, semantic tokens, inlay hints, inline values, and code lenses. Whenever `ServerState::reload` does replace `VlieDatabase`, it clears `delivery.set_config(None)` and `project_config = None` so no diagnostic pull reads a `DiagnosticsConfig` handle from the dropped database. A malformed `.vlie.toml` is shown once via `window/showMessage` and defaults apply until fixed. Changing an extension config file (such as `lombok.config` or its imported paths) reloads `ExtensionConfigFiles`, updates watchers if imports changed, and refreshes diagnostics.
+- **Live `.vlie.toml` and extension-config reload (`REQ-9950`)**: Changing `.vlie.toml` updates language versions, extensions, and `DiagnosticsConfig` Salsa inputs in place from the first folder upward (`ServerState::apply_project_config`) rather than calling `ServerState::reload`, avoiding dropping the database and re-scanning every file just to update configuration inputs. After applying the new configuration, the server republishes open documents in push mode and sends `Cause::ConfigurationChanged` refreshes across all five features affected by language versions: diagnostics, semantic tokens, inlay hints, inline values, and code lenses. Whenever `ServerState::reload` does replace `VlieDatabase`, it clears `delivery.set_config(None)` and `project_config = None` so no diagnostic pull reads a `DiagnosticsConfig` handle from the dropped database. Format settings are not part of this update: each formatting request reads the `[format]` tables of the nearest `.vlie.toml` of its document (`FormatConfigs`, `SPC-0770`), which re-reads a changed file on the next request. A malformed `.vlie.toml` is shown once via `window/showMessage` and defaults apply until fixed. Changing an extension config file (such as `lombok.config` or its imported paths) reloads `ExtensionConfigFiles`, updates watchers if imports changed, and refreshes diagnostics.
 
 ### File watchers (`watch.rs::register_watchers`, `watch_natively`, `spawn_background_scanner`)
 

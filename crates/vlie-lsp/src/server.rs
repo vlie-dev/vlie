@@ -276,6 +276,10 @@ pub struct ServerState {
     /// The `.vlie.toml` configuration in force, `None` until indexing
     /// applies one to the database (ADR-0468).
     pub(crate) project_config: Option<vlie_project::Config>,
+    /// The `[format]` tables of the nearest `.vlie.toml` of each file, read
+    /// on demand: formatting answers before indexing ends and for files
+    /// outside the first folder.
+    pub(crate) format_configs: vlie_project::FormatConfigs,
     /// Where memory reclamation stands (ADR-0871).
     pub(crate) idle: crate::idle::Idle,
     /// The session's place in the server's log, given up when the session
@@ -325,6 +329,7 @@ impl ServerState {
             syncs: crate::sync::Syncs::default(),
             refresh: crate::refresh::Refresh::default(),
             project_config: None,
+            format_configs: vlie_project::FormatConfigs::default(),
             idle: crate::idle::Idle::default(),
         }
     }
