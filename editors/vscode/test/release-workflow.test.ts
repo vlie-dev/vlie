@@ -105,7 +105,13 @@ function pwsh(command: string) {
 describe.skipIf(!hasPwsh)("tools/verify-windows-release.ps1", () => {
   const dir = mkdtempSync(join(tmpdir(), "vlie-verify-"));
   const archive = join(dir, "vlie-0.0.0-win32-x64.zip");
-  const run = () => pwsh(`& '${script}' -Archive '${archive}' -Subject 'Vlie'`);
+  const run = (setup = "") => pwsh(`${setup}& '${script}' -Archive '${archive}' -Subject 'Vlie'`);
+  // Only Windows has Get-AuthenticodeSignature. Elsewhere PowerShell searches
+  // every installed module before it gives up, which can outlast the test.
+  const unsigned =
+    process.platform === "win32"
+      ? ""
+      : "function Get-AuthenticodeSignature { [pscustomobject]@{ Status = 'NotSigned' } }; ";
 
   it("parses", () => {
     const result = pwsh(
@@ -136,11 +142,9 @@ describe.skipIf(!hasPwsh)("tools/verify-windows-release.ps1", () => {
     execFileSync("python3", ["-m", "zipfile", "-c", archive, "vlie.exe"], { cwd: stage });
     const hash = createHash("sha256").update(readFileSync(archive)).digest("hex");
     writeFileSync(`${archive}.sha256`, `${hash}  vlie-0.0.0-win32-x64.zip\n`);
-    const result = run();
+    const result = run(unsigned);
     expect(result.status).not.toBe(0);
-    // Windows reports the signature status. Elsewhere the cmdlet is missing.
-    // Either way the checksum and the extraction have passed.
-    expect(result.stderr).toMatch(/signature/i);
+    expect(result.stderr).toContain("signature status");
     rmSync(dir, { recursive: true, force: true });
   });
 });
