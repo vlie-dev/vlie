@@ -34,6 +34,21 @@ def notes(changelog, version):
     return body
 
 
+def verification(tag, repo, run_url):
+    """The notes section that links a release to its attestations and shows how to verify it."""
+    return (
+        "### Verify this release\n\n"
+        f"Every archive and VSIX has a CycloneDX SBOM (`.cdx.json`) and signed attestations "
+        f"from [this workflow run]({run_url}), listed at "
+        f"https://github.com/{repo}/attestations.\n\n"
+        "Verify one download (GitHub CLI 2.68 or later):\n\n"
+        f"```sh\ngh attestation verify <asset> --repo {repo} --source-ref refs/tags/{tag}\n```\n\n"
+        "Verify every asset, its checksum and its SBOM from a directory holding all of them "
+        "and `SHA256SUMS`:\n\n"
+        f"```sh\ntools/verify-release.sh {tag} <directory> {repo}\n```"
+    )
+
+
 def next_pre_alpha(tags):
     allocated = [int(tag.rsplit(".", 1)[1]) for tag in tags if re.fullmatch(r"v0\.0\.[1-9]\d*", tag)]
     return f"0.0.{max(allocated, default=0) + 1}"
@@ -127,10 +142,15 @@ def main():
     subcommands = parser.add_subparsers(dest="command", required=True)
     subcommands.add_parser("prepare").add_argument("--apply", action="store_true")
     subcommands.add_parser("notes").add_argument("version")
+    verify = subcommands.add_parser("verification")
+    for name in ("tag", "repo", "run_url"):
+        verify.add_argument(name)
     args = parser.parse_args()
     try:
         if args.command == "prepare":
             prepare(args.apply)
+        elif args.command == "verification":
+            print(verification(args.tag, args.repo, args.run_url))
         else:
             if not VERSION.fullmatch(args.version):
                 raise ValueError(f"Invalid release version: {args.version}")

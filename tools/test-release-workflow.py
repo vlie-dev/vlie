@@ -5,13 +5,16 @@
 
 import hashlib
 import io
+import json
 import os
 import runpy
+import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
@@ -181,6 +184,114 @@ class Inventories(unittest.TestCase):
         self.assertNotIn("pkg:npm/%40types/node@9.9.9", refs)
         self.assertEqual(bom["metadata"]["component"]["name"], "vlie-vscode-linux-x64-glibc")
         self.assertEqual(refs, sorted(refs))
+
+    def test_linked_set_drops_packages_outside_the_vlie_resolution(self):
+        metadata, resolve = self.metadata()
+        bom = SBOM["server"](metadata, resolve, "0.0.7", linked={("vlie", "1.0.0")})
+        self.assertEqual(bom["components"], [])
+        tree = "vlie v1.0.0 (/w)\nserde v1.0.1\nsyn v2.0.0 (proc-macro) (*)\n"
+        self.assertEqual(
+            SBOM["parse_tree"](tree), {("vlie", "1.0.0"), ("serde", "1.0.1"), ("syn", "2.0.0")}
+        )
+
+    def test_cargo_output_is_decoded_as_utf8_whatever_the_locale(self):
+        text = json.dumps({"packages": [], "note": "\u201dquoted\u201d"}, ensure_ascii=False)
+        with mock.patch.object(subprocess, "check_output", return_value=text.encode("utf-8")):
+            self.assertEqual(SBOM["cargo_metadata"]("x86_64-pc-windows-msvc")["note"], "\u201dquoted\u201d")
+            self.assertEqual(SBOM["cargo_linked"]("x86_64-pc-windows-msvc"), set())
+
+
+class ReleaseNotes(unittest.TestCase):
+    def test_verification_links_the_run_and_shows_the_commands(self):
+        text = RELEASE["verification"]("v0.0.2", "vlie-dev/vlie", "https://github.com/vlie-dev/vlie/actions/runs/9")
+        self.assertIn("(https://github.com/vlie-dev/vlie/actions/runs/9)", text)
+        self.assertIn("https://github.com/vlie-dev/vlie/attestations", text)
+        self.assertIn("gh attestation verify <asset> --repo vlie-dev/vlie --source-ref refs/tags/v0.0.2", text)
+        self.assertIn("tools/verify-release.sh v0.0.2 <directory> vlie-dev/vlie", text)
+
+
+class VerifyRelease(unittest.TestCase):
+    """Runs tools/verify-release.sh against a stub `gh` and a fixture asset directory."""
+
+    PLATFORMS = ["linux-x64-glibc", "linux-arm64-glibc", "linux-x64-musl", "linux-arm64-musl",
+                 "darwin-x64", "darwin-arm64", "win32-x64", "win32-arm64"]
+    TARGETS = ["linux-x64", "linux-arm64", "alpine-x64", "alpine-arm64",
+               "darwin-x64", "darwin-arm64", "win32-x64", "win32-arm64"]
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        root = Path(self._tmp.name)
+        self.assets = root / "assets"
+        self.assets.mkdir()
+        self.bin = root / "bin"
+        self.bin.mkdir()
+        self.log = root / "gh.log"
+        names = []
+        for platform in self.PLATFORMS:
+            archive = f"vlie-0.0.2-{platform}." + ("zip" if platform.startswith("win32") else "tar.gz")
+            names += [archive, archive.rsplit(".tar.gz", 1)[0].rsplit(".zip", 1)[0] + ".cdx.json"]
+        for target in self.TARGETS:
+            names += [f"vlie-0.0.2-{target}.vsix", f"vlie-0.0.2-{target}.vsix.cdx.json"]
+        for name in names:
+            (self.assets / name).write_text(json.dumps({"asset": name}))
+        sums = subprocess.check_output(
+            ["sha256sum", *[n for n in names if not n.endswith(".json")]], cwd=self.assets, text=True
+        )
+        (self.assets / "SHA256SUMS").write_text(sums)
+        gh = self.bin / "gh"
+        gh.write_text(
+            "#!/usr/bin/env bash\n"
+            'echo "$*" >> "$GH_LOG"\n'
+            'if [[ "$*" == *--predicate-type* ]]; then\n'
+            '  if [ -n "${GH_SBOM_MISMATCH:-}" ]; then echo \'[{"verificationResult":{"statement":{"predicate":{"x":1}}}}]\'; exit 0; fi\n'
+            '  asset=$3; sbom="$asset.cdx.json"\n'
+            '  case "$asset" in *.vsix) ;; *) sbom="${asset%.tar.gz}"; sbom="${sbom%.zip}.cdx.json" ;; esac\n'
+            '  printf \'[{"verificationResult":{"statement":{"predicate":%s}}}]\' "$(cat "$sbom")"\n'
+            "  exit 0\n"
+            "fi\n"
+            'if [ -n "${GH_FAIL_ON:-}" ] && [[ "$3" == *"$GH_FAIL_ON"* ]]; then exit 1; fi\n'
+        )
+        gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
+
+    def run_script(self, ref="v0.0.2", **env):
+        merged = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "GH_LOG": str(self.log), **env}
+        return subprocess.run(
+            [str(TOOLS / "verify-release.sh"), ref, str(self.assets), "vlie-dev/vlie"],
+            capture_output=True, text=True, env=merged,
+        )
+
+    def test_accepts_a_complete_attested_release_and_pins_the_ref(self):
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("verified "), 16)
+        self.assertIn("--source-ref refs/tags/v0.0.2", self.log.read_text())
+        self.assertIn("--signer-workflow vlie-dev/vlie/.github/workflows/release.yml", self.log.read_text())
+
+    def test_a_full_ref_is_used_as_given(self):
+        self.assertEqual(self.run_script("refs/heads/work").returncode, 0)
+        self.assertIn("--source-ref refs/heads/work", self.log.read_text())
+
+    def test_rejects_a_changed_asset(self):
+        (self.assets / "vlie-0.0.2-darwin-x64.vsix").write_text("tampered")
+        self.assertNotEqual(self.run_script().returncode, 0)
+
+    def test_rejects_a_missing_attestation(self):
+        result = self.run_script(GH_FAIL_ON="vlie-0.0.2-win32-arm64.zip")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_rejects_an_sbom_that_differs_from_its_attestation(self):
+        result = self.run_script(GH_SBOM_MISMATCH="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("differs from the SBOM attested", result.stderr)
+
+    def test_rejects_a_wrong_asset_count(self):
+        (self.assets / "vlie-0.0.2-linux-x64-musl.tar.gz").unlink()
+        sums = [l for l in (self.assets / "SHA256SUMS").read_text().splitlines() if "linux-x64-musl" not in l]
+        (self.assets / "SHA256SUMS").write_text("\n".join(sums) + "\n")
+        result = self.run_script()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("expected 8 archives and 8 VSIX files", result.stderr)
 
 
 class SquashMessages(unittest.TestCase):

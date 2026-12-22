@@ -24,14 +24,18 @@ export const PLATFORMS = [
 
 export type Platform = (typeof PLATFORMS)[number];
 
-/** The server's archive name for a platform: `vlie-<version>-<platform>`, zip on Windows. */
-export function archiveName(version: string, platform: Platform): string {
-  const archiveTarget = platform.startsWith("alpine-")
+/** The server archive's platform for an extension target (`linux-x64` ships the glibc build). */
+export function archivePlatform(platform: Platform): string {
+  return platform.startsWith("alpine-")
     ? `linux-${platform.slice("alpine-".length)}-musl`
     : platform.startsWith("linux-")
       ? `${platform}-glibc`
       : platform;
-  return `vlie-${version}-${archiveTarget}.${platform.startsWith("win32") ? "zip" : "tar.gz"}`;
+}
+
+/** The server's archive name for a platform: `vlie-<version>-<platform>`, zip on Windows. */
+export function archiveName(version: string, platform: Platform): string {
+  return `vlie-${version}-${archivePlatform(platform)}.${platform.startsWith("win32") ? "zip" : "tar.gz"}`;
 }
 
 /** The binary's name inside an archive and inside the extension's `server/` directory. */

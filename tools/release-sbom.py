@@ -65,8 +65,12 @@ def document(subject, version, components, dependencies):
     }
 
 
-def server(metadata, target_resolve, version, root_name="vlie"):
-    """Inventory the packages the `vlie` binary links: its normal dependency closure."""
+def server(metadata, target_resolve, version, root_name="vlie", linked=None):
+    """Inventory the packages the `vlie` binary links: its normal dependency closure.
+
+    `linked` is the set of (name, version) pairs `cargo tree -p vlie` resolves; cargo metadata
+    unifies features across the whole workspace, so it alone overstates the closure.
+    """
     packages = {package["id"]: package for package in metadata["packages"]}
     nodes = {node["id"]: node for node in target_resolve["nodes"]}
     root = next(package["id"] for package in metadata["packages"] if package["name"] == root_name)
@@ -76,7 +80,10 @@ def server(metadata, target_resolve, version, root_name="vlie"):
         order.append(current)
         for dep in nodes[current]["deps"]:
             normal = any(kind["kind"] is None for kind in dep["dep_kinds"])
-            if normal and dep["pkg"] not in seen:
+            known = linked is None or (
+                (packages[dep["pkg"]]["name"], packages[dep["pkg"]]["version"]) in linked
+            )
+            if normal and known and dep["pkg"] not in seen:
                 seen.add(dep["pkg"])
                 work.append(dep["pkg"])
     refs = {}
@@ -159,12 +166,26 @@ def write(bom, out):
 
 
 def cargo_metadata(target):
+    # The output is UTF-8 whatever the host's locale codec is, so it is parsed as bytes.
     raw = subprocess.check_output(
         ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target],
         cwd=ROOT,
-        text=True,
     )
-    return json.loads(raw)
+    return json.loads(raw.decode("utf-8"))
+
+
+def parse_tree(text):
+    """The (name, version) pairs in `cargo tree --prefix none --format {p}` output."""
+    return {match.groups() for match in re.finditer(r"^(\S+) v(\S+)", text, re.M)}
+
+
+def cargo_linked(target):
+    raw = subprocess.check_output(
+        ["cargo", "tree", "--locked", "-p", "vlie", "-e", "normal", "--target", target,
+         "--prefix", "none", "--format", "{p}"],
+        cwd=ROOT,
+    )
+    return parse_tree(raw.decode("utf-8"))
 
 
 def main(argv):
@@ -183,7 +204,7 @@ def main(argv):
     args = parser.parse_args(argv)
     if args.command == "server":
         metadata = cargo_metadata(args.target)
-        bom = server(metadata, metadata["resolve"], args.version)
+        bom = server(metadata, metadata["resolve"], args.version, linked=cargo_linked(args.target))
         bom = with_lock_checksums(bom, (ROOT / "Cargo.lock").read_text(encoding="utf-8"))
     else:
         server_bom = json.loads(Path(args.server_sbom).read_text(encoding="utf-8"))

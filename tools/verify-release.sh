@@ -6,18 +6,25 @@
 # attestation of every archive and VSIX, and the SBOM attestation that must
 # match the published SBOM file.
 #
-# usage: tools/verify-release.sh <tag> <asset-dir> [<owner/repo>]
+# usage: tools/verify-release.sh <tag-or-ref> <asset-dir> [<owner/repo>]
 #
-# Needs the GitHub CLI (`gh`, 2.49 or later), `jq` and `sha256sum` (or
+# The asset directory must hold all 8 archives, all 8 VSIX files, their SBOMs
+# and SHA256SUMS. A bare tag such as v0.0.2 means refs/tags/v0.0.2; a manual
+# workflow run is verified with its full ref.
+#
+# Needs the GitHub CLI (`gh`, 2.68 or later), `jq` and `sha256sum` (or
 # `shasum -a 256`). Verification reads the public attestation record, so it
 # needs no repository access beyond `gh auth login` for API rate limits.
 set -euo pipefail
 
 if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
-  echo "usage: $0 <tag> <asset-dir> [<owner/repo>]" >&2
+  echo "usage: $0 <tag-or-ref> <asset-dir> [<owner/repo>]" >&2
   exit 2
 fi
-tag=$1
+case "$1" in
+  refs/*) ref=$1 ;;
+  *) ref="refs/tags/$1" ;;
+esac
 dir=$2
 repo=${3:-vlie-dev/vlie}
 workflow="$repo/.github/workflows/release.yml"
@@ -41,14 +48,14 @@ fi
 for asset in "${assets[@]}"; do
   # Each asset is vouched for by this repository's release workflow, run for this tag.
   gh attestation verify "$asset" --repo "$repo" \
-    --signer-workflow "$workflow" --source-ref "refs/tags/$tag" > /dev/null
+    --signer-workflow "$workflow" --source-ref "$ref" > /dev/null
   case "$asset" in
     *.vsix) sbom="$asset.cdx.json" ;;
     *) sbom="${asset%.tar.gz}"; sbom="${sbom%.zip}.cdx.json" ;;
   esac
   test -f "$sbom" || { echo "::error::$asset has no SBOM $sbom" >&2; exit 1; }
   attested=$(gh attestation verify "$asset" --repo "$repo" \
-    --signer-workflow "$workflow" --source-ref "refs/tags/$tag" \
+    --signer-workflow "$workflow" --source-ref "$ref" \
     --predicate-type "$sbom_type" --format json \
     | jq -S '.[0].verificationResult.statement.predicate')
   published=$(jq -S . "$sbom")
