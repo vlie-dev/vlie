@@ -231,7 +231,8 @@ Completion MUST return at most 100 candidates, chosen by score from at most 1,00
 - class: non-functional
 - status: approved
 - revised: 2026-12-19
-- verification: static
+- verification: behavioural
+- tests: [crates/vlie-lsp/src/completion.rs, crates/vlie-lsp/src/recency.rs]
 
 Accepting a completion MUST NOT invalidate any Salsa query.
 

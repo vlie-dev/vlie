@@ -59,7 +59,28 @@ static COMMANDS: &[Command] = &[
         name: crate::actions::APPLY_ACTION,
         run: crate::actions::apply,
     },
+    Command {
+        name: crate::recency::ACCEPTED,
+        run: completion_accepted,
+    },
 ];
+
+/// `vlie.completion.accepted [symbol]`: record an accepted completion's
+/// symbol in the session's recency list. Only `ServerState` changes; the
+/// database takes no write (REQ-1348).
+fn completion_accepted(state: &mut ServerState, arguments: &[Value]) -> Ran {
+    let Some(symbol) = arguments
+        .first()
+        .and_then(|symbol| serde_json::from_value(symbol.clone()).ok())
+    else {
+        return done(Err(ResponseError::new(
+            ErrorCode::INVALID_PARAMS,
+            "no such symbol",
+        )));
+    };
+    state.recency.accept(symbol);
+    done(Ok(Value::Null))
+}
 
 /// `vlie.explainActionKind [kind]`: show what the code actions of a kind
 /// do, the command each kind's documentation entry names (REQ-9876).

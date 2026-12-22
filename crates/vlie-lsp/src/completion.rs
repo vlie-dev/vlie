@@ -14,11 +14,11 @@
 //! `ServerState::completions` holds.
 //!
 //! Inline completion offers the first-ranked candidate as inline text
-//! (REQ-9836), through `vlie_service::inline_completion`.
+//! (REQ-9836), through `vlie_service::inline_suggestion` on the same boosted list.
 
 use gen_lsp_types::{
-    CompletionItem, CompletionItemKind, CompletionItemTag, CompletionItemTextEdit, CompletionList,
-    CompletionRequest, CompletionResolveRequest, CompletionResponse, Documentation,
+    Command, CompletionItem, CompletionItemKind, CompletionItemTag, CompletionItemTextEdit,
+    CompletionList, CompletionRequest, CompletionResolveRequest, CompletionResponse, Documentation,
     InlineCompletionItem, InlineCompletionRequest, InlineCompletionResponse, InsertText,
     InsertTextFormat, MarkupContent, MarkupKind, TextEdit,
 };
@@ -50,13 +50,16 @@ fn kind(kind: CompletionKind) -> CompletionItemKind {
 pub fn register(router: &mut Router<ServerState>) {
     router.request::<InlineCompletionRequest, _>(|state, params| {
         let at = params.text_document_position_params;
+        let boosts = state.recency.boosts();
         on_document::<InlineCompletionRequest, _, _>(
             state,
             &at.text_document.uri,
             None,
             move |db, document, text| {
                 let file = document.workspace()?;
-                let found = vlie_service::inline_completion(db, file, text.offset(at.position))?;
+                let mut found = vlie_service::completion(db, file, text.offset(at.position));
+                boosts.apply(&mut found.items);
+                let found = vlie_service::inline_suggestion(found)?;
                 Some(InlineCompletionResponse::InlineCompletionItemList(vec![
                     InlineCompletionItem {
                         insert_text: InsertText::String(found.text),
@@ -79,6 +82,7 @@ pub fn register(router: &mut Router<ServerState>) {
             .completion_resolve_imports;
         let uri = at.text_document.uri.clone();
         let uris = state.uri_mapper();
+        let boosts = state.recency.boosts();
         let ticket = state.completions.begin(&at.text_document.uri);
         #[cfg(test)]
         let hold = parking_lot::Mutex::new(state.completions.hold_next.take());
@@ -97,7 +101,9 @@ pub fn register(router: &mut Router<ServerState>) {
                 if cancel.is_cancelled() {
                     return Ok(None);
                 }
-                let found = vlie_service::completion(db, file, text.offset(at.position));
+                let mut found = vlie_service::completion(db, file, text.offset(at.position));
+                // Recency is applied after scoring, outside the queries.
+                boosts.apply(&mut found.items);
                 if cancel.is_cancelled() {
                     return Ok(None);
                 }
@@ -110,6 +116,14 @@ pub fn register(router: &mut Router<ServerState>) {
                     if cancel.is_cancelled() {
                         return Ok(None);
                     }
+                    let accepted = item.symbol.as_ref().and_then(|symbol| {
+                        Some(Command {
+                            title: "Remember the accepted completion".to_owned(),
+                            command: crate::recency::ACCEPTED.to_owned(),
+                            arguments: Some(vec![serde_json::to_value(symbol).ok()?]),
+                            tooltip: None,
+                        })
+                    });
                     let snippet = item.snippet.filter(|_| snippets);
                     let new_text = snippet
                         .clone()
@@ -176,6 +190,7 @@ pub fn register(router: &mut Router<ServerState>) {
                             new_text,
                         })),
                         additional_text_edits: import,
+                        command: accepted,
                         data,
                         ..CompletionItem::default()
                     });
@@ -442,6 +457,143 @@ mod tests {
             let tracked = wire.response(7).await;
             assert_eq!(tracked["result"], json!(0), "{language}: {tracked}");
         }
+    }
+
+    /// The database's revision and write count, and the recency size.
+    enum Observed {}
+
+    impl Request for Observed {
+        type Params = Value;
+        type Result = Value;
+        const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/observed");
+        const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+    }
+
+    fn labels(answer: &Value) -> Vec<String> {
+        answer["result"]["items"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item["label"].as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// REQ-1348, REQ-9836: accepting a completion reports through
+    /// `vlie.completion.accepted`, ranks that symbol first in later lists and
+    /// in the inline suggestion, and takes no database write, so no Salsa
+    /// revision passes. A local carries no command. Java and Kotlin alike.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn accepting_a_completion_boosts_it_without_a_database_write() {
+        let cases = [
+            (
+                "java",
+                "file:///comp/A.java",
+                "class A { int abAlpha; int abBeta; void f() { int abLocal = 0; int x = ab; } }\n",
+            ),
+            (
+                "kotlin",
+                "file:///comp/A.kt",
+                "class A { val abAlpha = 1; val abBeta = 2; fun f() { val abLocal = 0; val x = ab } }\n",
+            ),
+        ];
+        for (language, uri, text) in cases {
+            accept_and_compare(language, uri, text).await;
+        }
+    }
+
+    async fn accept_and_compare(language: &str, uri: &str, text: &str) {
+        let mut wire = Wire::serve(|router| {
+            router.request::<Observed, _>(|state, _| {
+                let observed = json!({
+                    "revision": format!("{:?}", salsa::plumbing::current_revision(&state.db)),
+                    "writes": state.db_mutations,
+                    "remembered": state.recency.len(),
+                });
+                std::future::ready(Ok(observed))
+            });
+        });
+        wire.initialize_full(json!({})).await;
+        open(&mut wire, uri, language, text).await;
+        wire.wait_for_usage_collection().await;
+        let params = json!({"textDocument": {"uri": uri}, "position": after(text, "= ab")});
+
+        wire.send_request(1, "textDocument/completion", params.clone())
+            .await;
+        let first = wire.response(1).await;
+        let order = labels(&first);
+        let place = |order: &[String], label: &str| {
+            order
+                .iter()
+                .position(|l| l == label)
+                .unwrap_or_else(|| panic!("{language}: {label} in {order:?}"))
+        };
+        assert!(
+            place(&order, "abAlpha") < place(&order, "abBeta"),
+            "{language}: {order:?}"
+        );
+        let item = |label: &str| {
+            first["result"]["items"]
+                .as_array()
+                .and_then(|items| items.iter().find(|item| item["label"] == label))
+                .cloned()
+                .unwrap_or_else(|| panic!("{language}: {label}"))
+        };
+        assert!(
+            item("abLocal").get("command").is_none(),
+            "{language}: a local has no symbol to remember"
+        );
+        let beta = item("abBeta");
+        let command = beta["command"].clone();
+        assert_eq!(command["command"], "vlie.completion.accepted", "{beta}");
+
+        wire.send_request(2, "test/observed", Value::Null).await;
+        let before = wire.response(2).await["result"].clone();
+        wire.send_request(
+            3,
+            "workspace/executeCommand",
+            json!({"command": command["command"], "arguments": command["arguments"]}),
+        )
+        .await;
+        let accepted = wire.response(3).await;
+        assert!(accepted.get("error").is_none(), "{language}: {accepted}");
+        wire.send_request(4, "test/observed", Value::Null).await;
+        let after_accept = wire.response(4).await["result"].clone();
+        assert_eq!(after_accept["remembered"], json!(1), "{language}");
+        assert_eq!(after_accept["revision"], before["revision"], "{language}");
+        assert_eq!(after_accept["writes"], before["writes"], "{language}");
+
+        wire.send_request(5, "textDocument/completion", params.clone())
+            .await;
+        let second = labels(&wire.response(5).await);
+        assert!(
+            place(&second, "abBeta") < place(&second, "abAlpha"),
+            "{language}: {second:?}"
+        );
+
+        // Inline completion suggests what completion now ranks first.
+        let mut inline_params = params;
+        inline_params["context"] = json!({"triggerKind": 1});
+        wire.send_request(7, "textDocument/inlineCompletion", inline_params)
+            .await;
+        let inline = wire.response(7).await;
+        let suggested = inline["result"][0]["insertText"].as_str();
+        assert_eq!(suggested, Some(second[0].as_str()), "{language}: {inline}");
+
+        wire.send_request(
+            6,
+            "workspace/executeCommand",
+            json!({"command": "vlie.completion.accepted", "arguments": [42]}),
+        )
+        .await;
+        let refused = wire.response(6).await;
+        assert_eq!(
+            refused["error"]["code"],
+            json!(ErrorCode::INVALID_PARAMS.0),
+            "{language}"
+        );
     }
 
     /// REQ-1355: two spellings of one document's URI, `file:///` and

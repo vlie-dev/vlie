@@ -223,6 +223,10 @@ pub struct ServerState {
     /// The completion request in flight per document, which a newer one
     /// for the same document supersedes (REQ-1355).
     pub(crate) completions: crate::executor::Superseding,
+    /// The symbols accepted from completion lists in this session, which
+    /// boost them in later lists. Held outside Salsa, so accepting writes
+    /// no input (REQ-1348).
+    pub(crate) recency: crate::recency::Recency,
     /// The background usage collection's stores (ADR-0452).
     pub(crate) usages: crate::usages::Collector,
     /// The `vlie-lib` documents the client fetched (ADR-0448).
@@ -305,6 +309,7 @@ impl ServerState {
             window,
             semantic: crate::semantic::SemanticCache::default(),
             completions: crate::executor::Superseding::default(),
+            recency: crate::recency::Recency::default(),
             usages: crate::usages::Collector::default(),
             library: crate::library::Served::default(),
             library_root: crate::library::extracted_root(),

@@ -170,7 +170,14 @@ pub fn inline_completion(
     file: SourceFile,
     offset: TextSize,
 ) -> Option<InlineSuggestion> {
-    let found = completion(db, file, offset);
+    inline_suggestion(completion(db, file, offset))
+}
+
+/// The inline suggestion `found` gives, under the rules of
+/// [`inline_completion`]. A caller that re-ranks `found` first, such as the
+/// language server adding session recency, suggests the candidate its own
+/// list ranks first.
+pub fn inline_suggestion(found: Completions) -> Option<InlineSuggestion> {
     if found.replace.is_empty() {
         return None;
     }

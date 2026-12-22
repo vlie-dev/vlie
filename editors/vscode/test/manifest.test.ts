@@ -71,7 +71,7 @@ describe("the version (REQ-0903)", () => {
   });
 });
 
-// The six commands SPC-0880 says the server advertises.
+// The seven commands SPC-0880 says the server advertises.
 const SERVER_COMMANDS = [
   "vlie.sync",
   "vlie.restart",
@@ -79,6 +79,7 @@ const SERVER_COMMANDS = [
   "vlie.openBuildFile",
   "vlie.explainActionKind",
   "vlie.applyCodeAction",
+  "vlie.completion.accepted",
 ];
 
 describe("the commands the extension registers (REQ-0915)", () => {

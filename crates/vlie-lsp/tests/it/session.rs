@@ -5192,7 +5192,8 @@ async fn commands_run_from_one_registry() {
             "vlie.showReferences",
             "vlie.openBuildFile",
             "vlie.explainActionKind",
-            "vlie.applyCodeAction"
+            "vlie.applyCodeAction",
+            "vlie.completion.accepted"
         ])
     );
     // REQ-9876: each code action kind has one documentation entry, whose
