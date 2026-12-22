@@ -1178,11 +1178,16 @@ pub(super) fn may_be_subclass_of<'db>(
 /// the body under inference and a capture are proper types there. Their
 /// bounds decide them (JLS 4.10.2): a capture through its upper bound, an
 /// intersection through any of its components, and a rigid type variable
-/// through its declared bounds. An unbounded `S` is no `Objects`, so
-/// `Objects::equals` against `(S, Object) -> C` finds the static
-/// `equals(Object, Object)` alone, without also finding `Object.equals(Object)`
-/// on an `S` receiver.
-/// [`may_be_subclass_of`] decides any other part.
+/// through each of its declared bounds as written. An unbounded `S` is no
+/// `Objects`, so `Objects::equals` against `(S, Object) -> C` finds the
+/// static `equals(Object, Object)` alone, without also finding
+/// `Object.equals(Object)` on an `S` receiver.
+///
+/// [`may_be_subclass_of`] decides any other part, so a bound that didn't
+/// resolve, such as a local class's bound naming a local class or the
+/// enclosing method's type variable, or a class an import misses, rules
+/// nothing out, and neither does a type variable whose declaration can't be
+/// read.
 fn proper_may_be_subclass_of<'db>(
     ctx: &InferenceContext<'db>,
     first: Type<'db>,
@@ -1205,13 +1210,18 @@ fn proper_may_be_subclass_of<'db>(
                 pending.extend(parts.iter().copied());
                 false
             }
-            TypeKind::TypeParam { owner, .. }
+            TypeKind::TypeParam { owner, index }
                 if super::resolve::rigid_type_param_owners(ctx).contains(owner) =>
             {
-                let class =
-                    crate::supertypes::erased_class_type(db, ctx.view, class, Nullability::Unknown);
-                crate::subtype_checker::SubtypeChecker::new(db, ctx.view)
-                    .is_subtype(t.with_nullability_stripped(db), class)
+                match crate::declared_bounds::declared_bounds_as_written(
+                    db, ctx.view, *owner, *index,
+                ) {
+                    Some(bounds) => {
+                        pending.extend(bounds);
+                        false
+                    }
+                    None => true,
+                }
             }
             _ => may_be_subclass_of(ctx, t, class),
         };

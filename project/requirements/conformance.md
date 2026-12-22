@@ -267,7 +267,7 @@ No yield figure exists for fuzzing a Java or Kotlin compiler, so ranking it agai
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs, tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_below_java_9_negative.java, tests/diagnostics/java/11-call-application/TypeMismatch_reference_search_reads_a_type_variable_input_negative.java]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_below_java_9_negative.java, tests/diagnostics/java/11-call-application/TypeMismatch_reference_search_reads_a_type_variable_input_negative.java, tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unread_local_class_bound_negative.java]
 
 Vlie MUST report no error-level diagnostic on a Java source file that javac 25 compiles without an error at the project's language level.
 
