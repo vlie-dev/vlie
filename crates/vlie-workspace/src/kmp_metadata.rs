@@ -72,22 +72,35 @@ pub(crate) fn kmp_source_sets(
             continue;
         };
         let library = path.to_str().and_then(|p| libraries.get(p));
-        let resolved: Vec<Option<&[String]>> = platforms
-            .iter()
-            .map(|platform| {
-                let recorded = platform.kmp_variants.as_ref()?;
-                let library = library?;
-                Some(
-                    recorded
-                        .get(library.as_str())
-                        .map_or(&[][..], Vec::as_slice),
-                )
-            })
-            .collect();
-        let visible = composite.structure.visible_source_sets(&resolved);
+        let visible = library_source_sets(
+            &composite.structure,
+            &platforms,
+            library.map(String::as_str),
+        );
         views.insert(path.clone(), visible.into());
     }
     views
+}
+
+/// The source sets of the library `library`, a `group:module`, with
+/// structure metadata `structure`, that a metadata compilation compiled by
+/// `platforms` sees, most specific first: each platform contributes the
+/// variants its `kmp_variants` record names for the library, none when the
+/// record omits it, and an unknown resolution when it has no record or the
+/// library has no coordinates.
+fn library_source_sets(
+    structure: &vlie_stubs::ProjectStructure,
+    platforms: &[&CompilationConfig],
+    library: Option<&str>,
+) -> Vec<SmolStr> {
+    let resolved: Vec<Option<&[String]>> = platforms
+        .iter()
+        .map(|platform| {
+            let recorded = platform.kmp_variants.as_ref()?;
+            Some(recorded.get(library?).map_or(&[][..], Vec::as_slice))
+        })
+        .collect();
+    structure.visible_source_sets(&resolved)
 }
 
 /// The platform compilations of `compilations` that compile `compilation`,
@@ -294,5 +307,82 @@ mod tests {
                 "commonMain"
             ]
         );
+    }
+
+    /// The source sets the Kotlin Gradle plugin itself transformed for each
+    /// metadata compilation of a recorded build, which a fixture holds as
+    /// names: the compilations `vlie sync` wrote for the build, the
+    /// structure metadata of each composite library on their classpaths,
+    /// with the source sets each holds a klib of, and, per metadata
+    /// compilation and library, the source sets the plugin's own transform
+    /// handed to its compile task. The plugin hands over no source set the
+    /// archive holds no klib of, and the classpath has no entry for one.
+    fn matches_gradle(fixture: &str) {
+        let build: serde_json::Value = serde_json::from_str(fixture).expect("a recorded build");
+        let structure = |id: &str| {
+            let document = serde_json::to_vec(&build["libraries"][id]).expect("a structure");
+            vlie_stubs::ProjectStructure::parse(&document).expect("a structure")
+        };
+        let mut checked = 0;
+        let mut mismatches = Vec::new();
+        for module in build["modules"].as_array().expect("modules") {
+            let recorded = module["compilations"].as_array().expect("compilations");
+            let compilations: Vec<CompilationConfig> = recorded
+                .iter()
+                .map(|c| serde_json::from_value(c.clone()).expect("a compilation"))
+                .collect();
+            for (raw, compilation) in recorded.iter().zip(&compilations) {
+                let Some(gradle) = raw["gradle"].as_object() else {
+                    continue;
+                };
+                let platforms = depending_platforms(&compilations, compilation);
+                for id in raw["composites"].as_array().expect("composites") {
+                    let id = id.as_str().expect("a library id");
+                    let library = id.rsplit_once(':').map_or(id, |(library, _)| library);
+                    let archived = &build["libraries"][id]["archived"];
+                    let archived = |set: &SmolStr| {
+                        archived
+                            .as_array()
+                            .expect("archived source sets")
+                            .iter()
+                            .any(|a| a.as_str() == Some(set.as_str()))
+                    };
+                    let mut ours: Vec<SmolStr> =
+                        library_source_sets(&structure(id), &platforms, Some(library));
+                    ours.retain(archived);
+                    ours.sort();
+                    let theirs: Vec<SmolStr> = gradle[library]
+                        .as_array()
+                        .expect("source sets")
+                        .iter()
+                        .map(|s| SmolStr::new(s.as_str().expect("a source set")))
+                        .collect();
+                    checked += 1;
+                    if ours != theirs {
+                        mismatches.push(format!(
+                            "{} {} {library}: ours {ours:?}, Gradle {theirs:?}",
+                            module["id"], compilation.name
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(checked > 0);
+        assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+    }
+
+    /// Decompose, a Kotlin Multiplatform library with Android, JVM, js,
+    /// wasm and native targets and intermediate source sets such as
+    /// `nonWebMain` and `nonAndroidMain`.
+    #[test]
+    fn a_recorded_build_sees_what_its_gradle_build_transforms() {
+        matches_gradle(include_str!("../tests/fixtures/kmp/decompose.json"));
+    }
+
+    /// Haze, a Compose Multiplatform library whose source sets include
+    /// `skikoMain` and `webMain`, and whose sample adds a `kameraMain`.
+    #[test]
+    fn a_compose_build_sees_what_its_gradle_build_transforms() {
+        matches_gradle(include_str!("../tests/fixtures/kmp/haze.json"));
     }
 }

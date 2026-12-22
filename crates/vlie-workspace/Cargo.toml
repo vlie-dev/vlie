@@ -26,5 +26,6 @@ walkdir = "2"
 [dev-dependencies]
 vlie-analysis = { path = "../vlie-analysis" }
 vlie-store = { path = "../vlie-store" }
+serde_json = { workspace = true }
 tempfile = "3"
 zip = { workspace = true }
