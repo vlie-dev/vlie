@@ -742,7 +742,7 @@ fn a_file_over_the_size_limit_is_never_indexed() {
 
 /// A project reached through a symlinked directory, as `/var` reaches
 /// `/private/var` on macOS, whose model names a class directory through that
-/// link, still indexes the class and reads its stub after an edit.
+/// link, still resolves the class in the edited file.
 #[cfg(unix)]
 #[test]
 fn a_class_directory_stays_on_the_classpath_after_an_edit_through_a_symlink() {
@@ -773,22 +773,20 @@ fn a_class_directory_stays_on_the_classpath_after_an_edit_through_a_symlink() {
     let (mut db, mut pipeline) = bootstrapped(&link);
     let warnings = vlie_workspace::bootstrap_classpath(&mut db, &link);
     assert!(warnings.is_empty(), "{warnings:?}");
-    let resolves_lib = |db: &VlieDatabase| {
-        let classpath = db.classpath().unwrap();
-        let path = vlie_salsa::InternedPath::new(db, smol_str::SmolStr::new("Lib.class"));
-        classpath.jars(db).iter().any(|entry| {
-            entry.path.ends_with("classes")
-                && vlie_stubs::jar_class_index(db, entry.jar_id(db)).contains("Lib")
-                && vlie_stubs::lookup_class_stub(db, entry.jar_id(db), path).is_some()
-        })
-    };
-    assert!(resolves_lib(&db), "the class resolves at first");
     let id = pipeline.vfs().lookup(&source).unwrap();
+    // What analyzing `Use.java` reports: nothing while `Lib` resolves.
+    let reported = |db: &VlieDatabase| -> Vec<String> {
+        vlie_analysis::all_diagnostics(db, db.lookup_file(id).unwrap())
+            .iter()
+            .map(|d| format!("{} {}", d.code(), d.message()))
+            .collect()
+    };
+    assert_eq!(reported(&db), Vec::<String>::new(), "before the edit");
 
     std::fs::write(&source, "class Use { Lib lib; int edited; }").unwrap();
     submit(&pipeline, &source, ChangeKind::Modified);
     let summary = apply(&mut db, &mut pipeline, &link);
 
     assert_eq!(summary.modified, vec![id]);
-    assert!(resolves_lib(&db), "the class resolves after the edit");
+    assert_eq!(reported(&db), Vec::<String>::new(), "after the edit");
 }
