@@ -16,6 +16,7 @@ const connection = createConnection(ProposedFeatures.all, process.stdin, process
 
 log({ event: "start", args: process.argv.slice(2), jobs: process.env.VLIE_JOBS ?? null });
 process.stderr.write("stub-vlie: started before initialize\n");
+process.stderr.write("stub-vlie: failure before initialize\n");
 connection.onInitialize((params) => {
   log({
     event: "initialize",
@@ -48,6 +49,8 @@ connection.onInitialize((params) => {
 });
 connection.onInitialized(async () => {
   const [vlie] = await connection.workspace.getConfiguration([{ section: "vlie" }]);
+  // A routine warning, as the server sends it: typed, once, never on stderr.
+  connection.console.warn("stub-vlie: routine warning");
   log({ event: "config", sync: vlie?.sync ?? null, telemetry: vlie?.telemetry ?? null });
 });
 connection.onDidOpenTextDocument(async ({ textDocument }) => {

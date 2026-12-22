@@ -78,18 +78,44 @@ describe("library and debug documents (ADR-0480)", () => {
 });
 
 describe("what the server prints and what it doesn't hold (ADR-0482)", () => {
-  it("shows the server's stderr in the Vlie output channel with tracing off (REQ-0932)", async () => {
+  it("shows a failure before initialize, and one warning once at its severity, with tracing off (REQ-0932)", async () => {
     const find = (dir: string): string[] =>
       readdirSync(dir).flatMap((name) => {
         const path = join(dir, name);
         return statSync(path).isDirectory() ? find(path) : name === "Vlie.log" ? [path] : [];
       });
-    await until("the stderr line in the Vlie output channel", () =>
-      find(join(process.env.VLIE_USER_DIR!, "logs")).some((file) =>
-        readFileSync(file, "utf8").includes("stub-vlie: started before initialize"),
-      ),
+    const output = () =>
+      find(join(process.env.VLIE_USER_DIR!, "logs"))
+        .map((file) => readFileSync(file, "utf8"))
+        .join("\n")
+        .split("\n");
+    // The server restarts in other tests, so each start writes the failure
+    // once and each initialization sends the warning once.
+    const count = (event: string) =>
+      readFileSync(log, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .filter((line) => (JSON.parse(line) as { event: string }).event === event).length;
+    const logged = (text: string) => output().filter((line) => line.includes(text));
+    await until(
+      "the failure and the warning in the Vlie output channel",
+      () =>
+        count("start") > 0 &&
+        logged("stub-vlie: failure before initialize").length === count("start") &&
+        logged("stub-vlie: routine warning").length === count("config"),
     );
     assert.equal(vscode.workspace.getConfiguration("vlie").get("trace.server"), "off");
+    const failure = logged("stub-vlie: failure before initialize");
+    assert.ok(
+      failure.every((line) => /\[error\]/.test(line)),
+      failure.join("\n"),
+    );
+    const warning = logged("stub-vlie: routine warning");
+    assert.ok(warning.length > 0);
+    assert.ok(
+      warning.every((line) => /\[warning\]/.test(line)),
+      warning.join("\n"),
+    );
   });
 
   it("opens no view when the server doesn't hold the document (REQ-0933)", async () => {

@@ -1624,9 +1624,9 @@ Maintaining one authoritative schema in the server and verifying it against the 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/lsp_process.rs, src/main.rs]
+- tests: [tests/it/lsp_process.rs, src/main.rs, crates/vlie-lsp/src/logging.rs]
 
-The `vlie lsp` process MUST write its log to stderr and nothing but protocol messages to stdout, keeping the events the `tracing` filter directive in `VLIE_LOG` passes, or the one in `RUST_LOG` when `VLIE_LOG` is unset, or warnings and errors when neither is set.
+The `vlie lsp` process MUST write its log to stderr and nothing but protocol messages to stdout, keeping the events the `tracing` filter directive in `VLIE_LOG` passes, or the one in `RUST_LOG` when `VLIE_LOG` is unset, or warnings and errors when neither is set, except a warning or error that the server sends the attached client typed through `window/logMessage`, which stderr carries only when no client is attached or the send fails.
 
 Without a log, a warning the server raises goes nowhere, and an editor plugin that captures stderr shows the user nothing; a log line on stdout would corrupt the protocol stream.
 
@@ -1636,9 +1636,9 @@ Without a log, a warning the server raises goes nowhere, and an editor plugin th
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/logging.rs, src/main.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/logging.rs, src/main.rs, tests/it/lsp_process.rs]
 
-While the client's active trace level (as last set through `initialize` or `$/setTrace`) is `messages` or `verbose`, the LSP server MUST forward each log event accepted by its log filter to the client as a `$/logTrace` notification, setting `message` to the event's level and message and, only when the trace level is `verbose`, setting `verbose` to the event's target and structured fields. While the trace level is `off`, the server MUST NOT send `$/logTrace` notifications for log events.
+While the client's active trace level (as last set through `initialize` or `$/setTrace`) is `messages` or `verbose`, the LSP server MUST forward each log event accepted by its log filter, except a warning or error sent typed through `window/logMessage`, to the client as a `$/logTrace` notification, setting `message` to the event's level and message and, only when the trace level is `verbose`, setting `verbose` to the event's target and structured fields. While the trace level is `off`, the server MUST NOT send `$/logTrace` notifications for log events.
 
 Forwarding filtered log events over `$/logTrace` ensures that clients unable to read the server's stderr—such as clients connecting over a socket or hiding stderr—still observe server warnings and diagnostics in their trace view at the user-selected trace level.
 

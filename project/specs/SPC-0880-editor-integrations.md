@@ -78,7 +78,7 @@ This specification defines the stable contract between `vlie lsp` and every edit
 
 ### Launching `vlie lsp`
 
-A plugin spawns `vlie lsp` over stdio (JSON-RPC on stdin/stdout; all logs and diagnostics on stderr). The working directory is irrelevant because roots arrive in `initialize`.
+A plugin spawns `vlie lsp` over stdio (JSON-RPC on stdin/stdout; the log on stderr, except warnings and errors sent typed through `window/logMessage` while the client is attached). The working directory is irrelevant because roots arrive in `initialize`.
 
 **Binary resolution order**:
 
@@ -141,7 +141,7 @@ Changes to `.vlie.toml` (inside workspace folders or an active ancestor director
 - **Library documents (`crates/vlie-lsp/src/library.rs`)**: Clients declaring `workspace.textDocumentContent` receive `vlie-lib:///<archive>/<path>` URIs (the server also accepts `vlie-lib:/<archive>/<path>` as the same document) and fetch read-only source/stub text via `workspace/textDocumentContent`. Other clients receive `file:` URIs pointing to read-only files extracted atomically under `<cache>/vlie/library`.
 - **Indexing progress (`crates/vlie-lsp/src/server.rs`)**: Indexing uses work-done progress titled `Indexing`, emits `Indexing: N/M files` (and step suffixes `loading the classpath` / `reading the index store`), and ends with `Indexed M files`, `Superseded`, or `Cancelled`. A session with no workspace root indexes too and ends with `Indexed 0 files`.
 - **Custom debug requests (`crates/vlie-lsp/src/debug.rs`)**: The server advertises `["vlie/syntaxTree", "vlie/itemTree", "vlie/metrics"]` under `capabilities.experimental.vlie.requests` (`REQ-9957`, `REQ-9958`). `vlie/syntaxTree` and `vlie/itemTree` take `{ textDocument }` and return indented text or `null` for unknown documents. `vlie/itemTree` also returns `null` before `FullyParsed`. `vlie/metrics` returns `{ availability, files, openDocuments, semanticTokenDocuments, libraryDocuments, workCounts, phaseTimesMs }`.
-- **Logging**: Plain-text logs go to stderr filtered by `VLIE_LOG` / `RUST_LOG` / `warn`, and kept events are mirrored as `$/logTrace` when the client sets trace to `messages` or `verbose`. Plugins should display stderr in an output channel to surface startup failures.
+- **Logging**: Plain-text logs go to stderr filtered by `VLIE_LOG` / `RUST_LOG` / `warn`, and kept events are mirrored as `$/logTrace` when the client sets trace to `messages` or `verbose`. Every warning and error event, and every notice shown through `window/showMessage`, goes to an attached client as a `window/logMessage` at its own severity and is left out of stderr and `$/logTrace`, so the client shows it once (`REQ-0932`); stderr carries it when no session is attached or the send fails, and carries panics, events below warning, and the transport's own events always. Plugins should display stderr in an output channel to surface startup failures.
 
 ### Thin clients
 

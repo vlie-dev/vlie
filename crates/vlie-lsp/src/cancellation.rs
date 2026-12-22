@@ -340,13 +340,22 @@ mod tests {
 
         // Subsequent real requests continue succeeding after both panics.
         let at = text.find("value;").expect("value use in source");
-        wire.send_request(
-            3,
-            "textDocument/hover",
-            json!({"textDocument": {"uri": uri}, "position": {"line": 0, "character": at}}),
-        )
-        .await;
-        let hover = wire.response(3).await;
+        // The open's own write may cancel a request that runs beside it,
+        // which a client sends again, as `ContentModified` says.
+        let mut id = 3;
+        let hover = loop {
+            wire.send_request(
+                id,
+                "textDocument/hover",
+                json!({"textDocument": {"uri": uri}, "position": {"line": 0, "character": at}}),
+            )
+            .await;
+            let hover = wire.response(id).await;
+            if hover["error"]["code"] != json!(ErrorCode::CONTENT_MODIFIED.0) {
+                break hover;
+            }
+            id += 1;
+        };
         assert!(
             hover.get("error").is_none() && !hover["result"].is_null(),
             "server keeps serving after panics: {hover}"
