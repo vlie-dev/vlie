@@ -132,13 +132,13 @@ After `walk_body` finishes and before `fixup`, `inference_inner` runs ten post-p
 1. `check_exceptions`: Checked-exception flow (`J23001`, `J23003`, `SPC-0650`).
 2. `check_unexpected_type`: Type-name-as-value misuse (`J08006`).
 3. `check_deprecated_uses`: Deprecated member/type references (`J30001`, `J30002`).
-4. `check_division_by_zero`: Integral division by constant zero (`J32002`).
-5. `check_serializable_access`: Inaccessible members in serializable lambdas/classes (`J31015`, `J31016`).
-6. `check_requires_identity`: Value-based classes where identity is required (`J32006`).
-7. `check_lints`: Off-by-default javac lints (`J07007`, `J08012`, `J09011`–`J09021`, `J29002`, etc.).
-8. `check_switch_labels`: Combined Java switch-label checks (`J22003`–`J22008`, `J22012`–`J22019`), including JEP 507 preview primitive selectors (`boolean`, `long`, `float`, `double`), canonical `NaN` and signed-zero duplicate detection, constant-label compatibility, and unconditionally-exact pattern dominance and unconditionality (`REQ-9753`).
-9. `check_final_field_assignments`: Invalid assignments to `final` fields (`J21006`).
-10. `check_guard_assignments`: Assignments to outer variables inside switch guards (`J21008`).
+4. `check_serializable_access`: Inaccessible members in serializable lambdas/classes (`J31015`, `J31016`).
+5. `check_requires_identity`: Value-based classes where identity is required (`J32006`).
+6. `check_lints`: Off-by-default javac lints (`J07007`, `J08012`, `J09011`–`J09021`, `J29002`, etc.).
+7. `check_switch_labels`: Combined Java switch-label checks (`J22003`–`J22008`, `J22012`–`J22019`), including JEP 507 preview primitive selectors (`boolean`, `long`, `float`, `double`), canonical `NaN` and signed-zero duplicate detection, constant-label compatibility, and unconditionally-exact pattern dominance and unconditionality (`REQ-9753`).
+8. `check_final_field_assignments`: Invalid assignments to `final` fields (`J21006`).
+9. `check_guard_assignments`: Assignments to outer variables inside switch guards (`J21008`).
+10. `record_implicit_return_calls`: The calls of a Kotlin body whose callee omits its return type, for `K10001` at call sites (`SPC-1610`). It runs last, on the completed call resolutions.
 
 ### Phase 4: Fixup and compact `InferenceResult`
 

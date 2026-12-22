@@ -2,7 +2,7 @@
 id: SPC-0550
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states:
   [
     REQ-5700,
@@ -106,6 +106,10 @@ Kotlin calls use two-stage callback scheduling in `call::schedule_call`:
 1. Evaluate the receiver standalone (`PushExpected(None)`).
 2. Pre-resolve per-argument expected types via `resolve_call_signature` / `class_call_signature` (walking supertypes when inherited, REQ-2301, REQ-5776), filtering candidates by `potentially_applicable` and `usable_for_lambdas` and suppressing positions where potentially applicable candidates disagree (`positions_candidates_disagree_on`, filtering out non-functional primitive/array parameters per REQ-5770). For calls passing a lambda or method reference, `usable_for_lambdas` skips any candidate whose callback function or SAM parameter types contain `Error` (the SAM return position is exempt because callee type parameters there solve from the callback body); if no candidate is usable, `None` is returned so no broken target is pushed into a callback.
 3. Split arguments syntactically into plain arguments and callbacks (`Expr::Lambda` / `Expr::MethodRef`): if both exist, evaluate plain arguments first in original order, re-resolve the signature with their concrete types, and push refined expected types to callbacks in original order (REQ-2350). Calls without callbacks evaluate all arguments in lexical order (REQ-2352). Type parameters appearing only in a callback's return position solve from the callback body's inferred return type (REQ-2351).
+
+### Package-qualified calls
+
+A Kotlin call `a.b.f()` whose first name means no value or type is a call of the workspace's source top-level functions `f` in package `a.b` (`package_qualified_functions`, `walk/call.rs`), selected as a receiverless call is. A private function of another file is no candidate.
 
 ### Inherited member lookup and field access
 

@@ -190,14 +190,28 @@ pub(super) fn lower_class_init_body<'db>(
 
 pub(super) fn lower_kt_block<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
     let stmts_and_tail = lower_kt_block_contents(ctx, node);
-    ctx.alloc_expr_with_ptr(
+    let block = ctx.alloc_expr_with_ptr(
         Expr::Block {
             stmts: stmts_and_tail.0.into_boxed_slice(),
             tail: stmts_and_tail.1,
             label: None,
         },
         node,
-    )
+    );
+    record_brace(ctx, block, node);
+    block
+}
+
+/// Record where the `{` of `block`, lowered from the `KT_BLOCK` `node`, stands.
+pub(super) fn record_brace<'db>(ctx: &mut LoweringCtx<'db>, block: ExprId<'db>, node: &SyntaxNode) {
+    if let Some(brace) = node
+        .children_with_tokens()
+        .find(|child| child.kind() == SyntaxKind::L_BRACE)
+    {
+        ctx.source_map
+            .block_braces
+            .insert(block, brace.text_range().start());
+    }
 }
 
 /// Returns (stmts, tail_expr).
@@ -371,6 +385,13 @@ pub(super) fn lower_kt_fun_decl_as_lambda<'db>(
         },
         node,
     );
+    // A return type is the node that follows the `:` after the parameters.
+    let states_return_type = node
+        .children_with_tokens()
+        .any(|c| c.kind() == SyntaxKind::COLON);
+    if has_expression_body && !states_return_type {
+        ctx.source_map.implicit_return_funs.insert(result);
+    }
     ctx.pop_scope(); // Lambda scope
     result
 }

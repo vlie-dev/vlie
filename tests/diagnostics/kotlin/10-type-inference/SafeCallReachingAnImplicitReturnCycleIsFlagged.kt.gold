@@ -10,6 +10,7 @@ class V {
            // ^^^ K10001 call-into-cycle
 }
 fun k(s: String?, v: V?) {
+                      // ^ K10001 call-into-cycle
     s?.ext()
  // ^^^^^^^^ K10001 call-into-cycle
     v?.m()
@@ -17,10 +18,11 @@ fun k(s: String?, v: V?) {
 }
 
 ## Diagnostics
-  (count: 6)
+  (count: 7)
 K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  1:9..1:14     "= b()"
 K10001    KRecursionInImplicitTypes            The implicit return type of 'b' depends on itself. Declare an explicit return type.  3:9..3:14     "= a()"
 K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  5:20..5:23    "a()"
 K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  8:15..8:18    "a()"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'ext' depends on itself. Declare an explicit return type.  12:5..12:13   "s?.ext()"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'm' depends on itself. Declare an explicit return type.  14:5..14:11   "v?.m()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'm' depends on itself. Declare an explicit return type.  11:26..11:27  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'ext' depends on itself. Declare an explicit return type.  13:5..13:13   "s?.ext()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'm' depends on itself. Declare an explicit return type.  15:5..15:11   "v?.m()"

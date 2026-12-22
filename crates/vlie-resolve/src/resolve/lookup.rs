@@ -237,7 +237,8 @@ impl<'db> Lookup<'_, 'db> {
                 return found;
             }
         }
-        let members = enclosing_class_members(db, self.func, name, access, &|c| {
+        let companions = self.imports.language != Language::Java;
+        let members = enclosing_class_members(db, self.func, name, access, companions, &|c| {
             self.keep(shared::filter_ns(c, ns))
         });
         if !members.is_empty() {

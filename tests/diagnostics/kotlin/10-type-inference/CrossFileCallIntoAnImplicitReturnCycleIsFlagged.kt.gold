@@ -1,0 +1,18 @@
+## Source
+// ===== file: A.kt =====
+fun a() = b()
+// ===== file: B.kt =====
+fun b() = a()
+// ===== file: Caller.kt =====
+fun d(): Int = a()
+            // ^^^ K10001 call-into-cycle
+
+## Diagnostics
+  (count: 1)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  6:16..6:19    "a()"
+
+## After edit of A.kt
+fun a(): Int = b()
+
+## Diagnostics after edit
+  (count: 0)

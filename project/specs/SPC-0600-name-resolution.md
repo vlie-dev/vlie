@@ -2,7 +2,7 @@
 id: SPC-0600
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states:
   [
     REQ-5723,
@@ -282,7 +282,7 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`, `REQ-2519`, `R
 1. **Local bindings and parameters** (`walk_scope_tower_locals`): Reads the scopes that are `scope` or enclose it and declare the name, nearest first, from the `BodyScopes` name index; a later binding in a scope shadows an earlier one, and a conditional `Pattern` scope counts only where `introduction_in_force` holds.
 2. **Anonymous and local class chain** (`anonymous_class_scope`): If `func` belongs to a local or anonymous class declared inside a creating method, walks each nested body-local class layer (own members, then inherited members via `InnerClassSupertypes`), then captured locals (`ResolvedName::Captured`) from the creating body outward. The resolver and Java inference share `class_layers` so both visit member classes of local and anonymous classes in the same order. Inference checks the selected member against the nearest class that declares or inherits it and reports a missing instance across a static boundary (`SPC-1160`).
 3. **Kotlin implicit receivers** (`walk_implicit_receivers`, guarded by Kotlin language and `ns != Namespace::Type`, `REQ-2509`): Walks scopes from innermost to outermost, checking `ScopeData::implicit_receivers` plus `compute_static_receivers` at the root. A member extension introduces its receiver in the function scope inside the class scope, so it precedes the enclosing dispatch receiver. Dispatch takes precedence within a single scope. Tracks accumulated `@DslMarker` annotations (`dsl_markers_of`) and skips outer receivers sharing a marker (`REQ-2524`–`REQ-2526`).
-4. **Enclosing class members** (`enclosing_class_members`): Walks enclosing classes innermost-first through `members_over_type_closure` (own and inherited members, visibility-filtered).
+4. **Enclosing class members** (`enclosing_class_members`): Walks enclosing classes innermost-first through `members_over_type_closure` (own and inherited members, visibility-filtered). For a Kotlin file each class is followed by its companion object, whose own and inherited members a simple name in the class reaches.
 5. **Explicit imports** (`file_import_map.explicit`): Matches single-type, aliased, static-member, and Kotlin top-level imports. In Kotlin, explicit imports outrank the caller's own file's top-level declarations per kotlinc's priority order (`REQ-6045, REQ-6046`).
 6. **Same-package declarations**: In Kotlin and Kotlin script files, checks own-file top-level declarations (`own_file_top_level_names`, which reads a Kotlin script's property as `ResolvedName::ScriptProperty`, since a script has no file facade) and package-wide Kotlin source top-level members via `source_package_member` (returning `ResolvedName::TopLevelFn` for source top-level functions to avoid a facade branch in call paths, and `ResolvedName::Member { owner: facade, member_index }` for source top-level properties so inference types them through the facade's item), plus same-package types via `ScopedTypeIndex` and classpath. In Java, checks same-package types.
 7. **On-demand, implicit, and module imports**: Searches `file_import_map.on_demand` (user star imports, static star imports, and language implicit imports), followed by `file_import_map.module_on_demand`:

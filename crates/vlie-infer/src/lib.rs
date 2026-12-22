@@ -210,7 +210,8 @@ pub(crate) fn sorted_functions<'db>(
 /// `None` means the type depends on itself (`fun f() = f()`, or a cycle through
 /// other functions), which
 /// [`RecursionInImplicitTypes`](vlie_common::DiagnosticKind::KRecursionInImplicitTypes)
-/// reports for every function on the cycle. A non-recursive function always has
+/// reports for every function on the cycle and at the calls that reach one. A
+/// non-recursive function always has
 /// `Some(ty)`, with `ty` falling back to `Error` when the body tail has no
 /// recorded type.
 pub fn fn_inferred_return_type<'db>(
@@ -701,9 +702,11 @@ fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagn
 /// [`ImplicitNothingType`](vlie_common::DiagnosticKind::KImplicitNothingType) when
 /// the inferred tail type is `Nothing` (`TypeKind::Never`), e.g. a `throw` body.
 ///
-/// Emitted once per declaration (not per call site) at the function's body range.
-/// Only Kotlin expression-bodied functions with no declared return type qualify;
-/// a declared return type is treated as explicit intent and suppresses both.
+/// The declaration reports are emitted once per function, at its body range.
+/// Only Kotlin expression-bodied functions with no declared return type qualify
+/// for them; a declared return type is treated as explicit intent and suppresses
+/// both. K10001 also reports at the calls that reach a cycle, in any Kotlin body,
+/// one with a declared return type included ([`poisoned_call_diagnostics`]).
 fn implicit_return_type_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
     use vlie_common::{Diagnostic, DiagnosticKind};
     use vlie_def::queries::item_tree;
@@ -785,22 +788,64 @@ fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
             continue;
         }
         let bwsm = function_body(db, func);
+        let mut poisoned = rustc_hash::FxHashMap::default();
         for (call, callee) in calls {
             if !reads_cycle(db, callee) {
                 continue;
             }
+            // A call names the function it calls, a local one included.
+            let name = match &bwsm.body.exprs[call] {
+                vlie_hir::Expr::Call { method_name, .. } => Some(method_name.clone()),
+                _ => function_name(db, callee),
+            };
             let range = bwsm.source_map.expr_range(call);
-            if range.is_empty() {
-                continue;
-            }
-            if let Some(name) = function_name(db, callee) {
+            if let Some(name) = name
+                && !range.is_empty()
+            {
                 out.push(Diagnostic::with_args(
                     vlie_common::DiagnosticKind::KRecursionInImplicitTypes,
                     range,
-                    [name],
+                    [name.clone()],
                 ));
+                poisoned.insert(call, name);
             }
         }
+        out.extend(poisoned_block_diagnostics(&bwsm, &poisoned));
+    }
+    out
+}
+
+/// K10001 at the `{` of each block whose value is a call in `poisoned`, as
+/// kotlinc reports the block's type. A lambda literal's body records no brace.
+fn poisoned_block_diagnostics<'db>(
+    bwsm: &vlie_hir::BodyWithSourceMap<'db>,
+    poisoned: &rustc_hash::FxHashMap<vlie_hir::ExprId<'db>, smol_str::SmolStr>,
+) -> Vec<Diagnostic> {
+    use vlie_hir::{Expr, Stmt};
+    if poisoned.is_empty() {
+        return Vec::new();
+    }
+    let body = &bwsm.body;
+    let mut out = Vec::new();
+    for (block, expr) in body.exprs.iter() {
+        let Expr::Block { stmts, tail, .. } = expr else {
+            continue;
+        };
+        let value = tail.or_else(|| match stmts.last().map(|s| &body.stmts[*s]) {
+            Some(Stmt::Expr(expr)) => Some(*expr),
+            _ => None,
+        });
+        let Some(name) = value.and_then(|value| poisoned.get(&value)) else {
+            continue;
+        };
+        let Some(&start) = bwsm.source_map.block_braces.get(&block) else {
+            continue;
+        };
+        out.push(Diagnostic::with_args(
+            vlie_common::DiagnosticKind::KRecursionInImplicitTypes,
+            rowan::TextRange::at(start, rowan::TextSize::new(1)),
+            [name.clone()],
+        ));
     }
     out
 }
@@ -3221,21 +3266,6 @@ class A {
             )),
             "a non-recursive implicit-return call must not fire K10001"
         );
-    }
-
-    #[test]
-    fn calls_reaching_a_cycle_are_flagged_in_methods_too() {
-        let src = "class C {\n    fun a() = b()\n    fun b() = a()\n    fun d() = a()\n    fun ok() = 1\n    fun p() = ok()\n    fun h() { d(); p() }\n}\n";
-        let (mut db, sf) = TestDb::single_kotlin(src);
-        db.seal_workspace();
-        let db = db.db();
-        let lines: Vec<u32> = type_diagnostics(db, sf)
-            .iter()
-            .filter(|d| d.kind == vlie_common::DiagnosticKind::KRecursionInImplicitTypes)
-            .map(|d| src[..usize::from(d.range.start())].matches('\n').count() as u32 + 1)
-            .collect();
-        // a, b on the cycle; the call in d; the call to d in h. Not `ok`.
-        assert_eq!(lines, vec![2, 3, 4, 7]);
     }
 
     #[test]

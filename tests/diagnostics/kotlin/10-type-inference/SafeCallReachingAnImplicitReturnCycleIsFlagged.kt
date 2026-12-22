@@ -9,6 +9,7 @@ class V {
            // ^^^ K10001 call-into-cycle
 }
 fun k(s: String?, v: V?) {
+                      // ^ K10001 call-into-cycle
     s?.ext()
  // ^^^^^^^^ K10001 call-into-cycle
     v?.m()

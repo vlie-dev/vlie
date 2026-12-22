@@ -1011,6 +1011,8 @@ fn member_name(member: &vlie_def::MemberItem) -> Option<&str> {
 }
 
 /// Step 3: members of the function's enclosing classes, visibility-filtered.
+/// With `companions`, as for a Kotlin caller, each class is followed by its
+/// companion object, whose members a simple name in the class reaches.
 ///
 /// A simple name means a member of the innermost enclosing class that has a
 /// member of that name, its own or inherited, and only when none has one the
@@ -1022,16 +1024,17 @@ fn enclosing_class_members<'db>(
     func: FunctionLoc<'db>,
     name: &str,
     enforce_visibility: bool,
+    companions: bool,
     keep: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    members_of_enclosing(
-        db,
-        func.file(db),
-        &enclosing_type_ids(db, func),
-        name,
-        enforce_visibility,
-        keep,
-    )
+    let mut owners = Vec::new();
+    for owner in enclosing_type_ids(db, func) {
+        owners.push(owner);
+        if companions {
+            owners.extend(vlie_def::companion_type_id(db, owner));
+        }
+    }
+    members_of_enclosing(db, func.file(db), &owners, name, enforce_visibility, keep)
 }
 
 /// The members named `name` of the first of `enclosing`, innermost first,

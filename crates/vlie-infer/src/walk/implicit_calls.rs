@@ -12,7 +12,8 @@
 use rustc_hash::FxHashMap;
 use vlie_common::Language;
 use vlie_def::{Item, MemberItem};
-use vlie_hir::{Expr, ExprId, FunctionLoc};
+use vlie_hir::{BindingId, Expr, ExprId, FunctionLoc, Pat, Stmt};
+use vlie_resolve::{Namespace, ResolvedName};
 use vlie_salsa::{DeclOrigin, TypeId};
 
 use crate::context::InferenceContext;
@@ -45,6 +46,94 @@ pub(crate) fn record_implicit_return_calls(ctx: &mut InferenceContext<'_>) {
         if let Some(callee) = implicit_return_callee(ctx, owner, member_index) {
             let site = safe_calls.get(&call).copied().unwrap_or(call);
             ctx.implicit_return_calls.insert(site, callee);
+        }
+    }
+    record_local_fun_calls(ctx, &safe_calls);
+}
+
+/// Record each call of a local `fun` whose omitted return type is the result
+/// of a recorded call, with that call's callee. A local function is no
+/// declaration of the implicit-return graph, so its type depends on a cycle
+/// exactly when the call that gives it does.
+fn record_local_fun_calls<'db>(
+    ctx: &mut InferenceContext<'db>,
+    safe_calls: &FxHashMap<ExprId<'db>, ExprId<'db>>,
+) {
+    let body = &ctx.bwsm.body;
+    // The binding of each such function, with the expression that is its body.
+    let funs: FxHashMap<BindingId<'db>, ExprId<'db>> = body
+        .stmts
+        .iter()
+        .filter_map(|(_, stmt)| {
+            let Stmt::Let {
+                pat,
+                initializer: Some(initializer),
+                ..
+            } = stmt
+            else {
+                return None;
+            };
+            if !ctx
+                .bwsm
+                .source_map
+                .implicit_return_funs
+                .contains(initializer)
+            {
+                return None;
+            }
+            match (&body.pats[*pat], &body.exprs[*initializer]) {
+                (Pat::Bind { binding, .. }, Expr::Lambda { body, .. }) => Some((*binding, *body)),
+                _ => None,
+            }
+        })
+        .collect();
+    if funs.is_empty() {
+        return;
+    }
+    // The calls of those functions, each with the site of its function's body.
+    let calls: Vec<(ExprId<'db>, ExprId<'db>)> = body
+        .exprs
+        .iter()
+        .filter_map(|(id, expr)| {
+            let Expr::Call {
+                receiver: None,
+                method_name,
+                ..
+            } = expr
+            else {
+                return None;
+            };
+            let scope = ctx.bwsm.scopes.expr_scopes.get(&id).copied()?;
+            let found = vlie_resolve::resolve_name_in_body(
+                ctx.db,
+                ctx.fim(),
+                ctx.func,
+                &ctx.bwsm,
+                scope,
+                method_name,
+                Namespace::Value,
+                &crate::InferredSupertypes,
+            );
+            let Some(ResolvedName::Local(binding)) = found.first() else {
+                return None;
+            };
+            let value = *funs.get(binding)?;
+            let value = safe_calls.get(&value).copied().unwrap_or(value);
+            Some((id, value))
+        })
+        .collect();
+    // A local function can give another its type, so repeat until none is new.
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for &(call, value) in &calls {
+            if ctx.implicit_return_calls.contains_key(&call) {
+                continue;
+            }
+            if let Some(&callee) = ctx.implicit_return_calls.get(&value) {
+                ctx.implicit_return_calls.insert(call, callee);
+                changed = true;
+            }
         }
     }
 }

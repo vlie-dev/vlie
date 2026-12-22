@@ -73,7 +73,9 @@ When the constraint solver cannot fix a type variable of a Kotlin generic call, 
 - Call sites: `K10001` also reports at each call whose callee's omitted return type depends on a cycle, naming the callee. The callee is on a cycle, or reads, directly or through other implicit-return functions, the type of a function that is. This covers expression and block bodies, including functions with a declared return type. A body whose own implicit return type is recursive reports at its declaration alone.
   - A body's inference records its calls to omitted-return-type Kotlin functions in `InferenceResult::implicit_return_calls`. A post-pass (`walk/implicit_calls.rs`) derives the table from the completed call resolutions, so it doesn't depend on evaluation order.
   - A safe call `a?.f()` reports at the whole safe call.
-  - The reports cover the bodies `file_functions` lists and the calls inference resolves to a member. That list holds no member of a Kotlin nested class, companion object or anonymous object. Operator conventions such as `a + b`, callable references, property initializers and parameter default values carry no recorded call.
+  - A call of a local `fun` whose expression body is a recorded call, and whose return type is omitted, reports too, naming the local function.
+  - A block written with braces whose value is a reported call also reports at its `{`: a function body, an `if`, `when` or loop body, or a `try` block. A lambda literal's body reports at its calls alone.
+  - The reports cover the bodies `file_functions` lists, and the calls inference resolves to a member or to such a local function. That list holds no member of a Kotlin nested class, companion object or anonymous object. A read of a variable that holds a poisoned value, operator conventions such as `a + b`, callable references, property initializers, property accessors and parameter default values report nothing.
 - Message: `"The implicit return type of '{0}' depends on itself. Declare an explicit return type."`
 - Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR `RECURSION_IN_IMPLICIT_TYPES`.
 

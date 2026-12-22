@@ -1438,6 +1438,71 @@ pub(super) fn extension_constraint<'db>(
     Some((formal, actual))
 }
 
+/// The workspace's top-level functions named `method_name` in the package
+/// `receiver` spells, for a Kotlin call `a.b.f()`. Empty when the first name
+/// of `receiver` means a value or a type here, which hides a package.
+fn package_qualified_functions<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: ExprId<'db>,
+    method_name: &str,
+) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    let mut segments: Vec<&str> = Vec::new();
+    let mut at = receiver;
+    loop {
+        match &ctx.bwsm.body.exprs[at] {
+            Expr::Path(path) => {
+                segments.extend(path.segments.iter().rev().map(smol_str::SmolStr::as_str));
+                break;
+            }
+            Expr::FieldAccess { receiver, name } => {
+                segments.push(name.as_str());
+                at = *receiver;
+            }
+            _ => return smallvec::SmallVec::new(),
+        }
+    }
+    segments.reverse();
+    let Some(head) = segments.first() else {
+        return smallvec::SmallVec::new();
+    };
+    let functions = vlie_def::source_package_member(ctx.db, &segments.join("."), method_name);
+    if functions.is_empty() {
+        return smallvec::SmallVec::new();
+    }
+    let scope = ctx
+        .bwsm
+        .scopes
+        .expr_scopes
+        .get(&expr_id)
+        .copied()
+        .unwrap_or(ctx.bwsm.scopes.root);
+    let head_is_value = !vlie_resolve::resolve_name_in_body(
+        ctx.db,
+        ctx.fim(),
+        ctx.func,
+        &ctx.bwsm,
+        scope,
+        head,
+        vlie_resolve::Namespace::Value,
+        &crate::InferredSupertypes,
+    )
+    .is_empty();
+    if head_is_value
+        || super::resolve::resolve_name_as_type_id(ctx, head, ctx.expr_position(expr_id)).is_some()
+    {
+        return smallvec::SmallVec::new();
+    }
+    functions
+        .into_iter()
+        .filter(|f| f.is_function && (!f.is_private || f.file == ctx.file))
+        .map(|f| ResolvedName::TopLevelFn {
+            file: f.file,
+            item_index: f.item_index,
+        })
+        .collect()
+}
+
 fn infer_call<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -1491,6 +1556,13 @@ fn infer_call<'db>(
         return InferTy::Resolved(Type::new_unit(ctx.db));
     }
 
+    // `a.b.f()` through a package name has no receiver: the package names
+    // the candidates.
+    let package_functions = receiver
+        .filter(|_| !super::flow::is_java(ctx))
+        .map(|r| package_qualified_functions(ctx, expr_id, r, method_name))
+        .unwrap_or_default();
+    let receiver = receiver.filter(|_| package_functions.is_empty());
     let receiver_ty = receiver.map(|r| ctx.receiver_ty(r));
     // K12004/K12008/K12009/K12010: a member call `x.f()`, an infix call
     // `x f2 y`, or a synthesized `for`-loop/destructuring convention call on a
@@ -1834,6 +1906,7 @@ fn infer_call<'db>(
     // `receiver.is_none()`: an explicit-receiver call (`x.f()`) never
     // consults an implicit receiver.
     if receiver.is_none()
+        && package_functions.is_empty()
         && let Some(recv_type) = enclosing_lambda_receiver(ctx, expr_id)
         && let TypeKind::Applied {
             base: tid,
@@ -1921,7 +1994,9 @@ fn infer_call<'db>(
     // The callee of an invocation resolves in the method namespace (JLS
     // §6.5.7.1), so a same-named field neither matches nor hides a statically
     // imported method — see `resolve_callee_in_body`.
-    let mut candidates = if java_explicit_receiver {
+    let mut candidates = if !package_functions.is_empty() {
+        package_functions.clone()
+    } else if java_explicit_receiver {
         Default::default()
     } else {
         vlie_resolve::resolve_callee_in_body(
@@ -1940,7 +2015,7 @@ fn infer_call<'db>(
             Some(InferTy::Resolved(actual)) => {
                 filter_library_receivers(ctx, &mut candidates, Some(*actual));
             }
-            None if receiver.is_none() => {
+            None if receiver.is_none() && package_functions.is_empty() => {
                 implicit_extension = implicit_library_call(ctx, &mut candidates, args.len());
             }
             _ => {}
@@ -2198,7 +2273,8 @@ fn infer_call<'db>(
     // to keep a plausible type flowing rather than poisoning everything
     // downstream with `Error`. `diagnose_call_application` below reads the
     // same selection and is the one that reports J11001/J11002/J11003.
-    let is_implicit_self = receiver.is_none() && implicit_extension.is_none();
+    let is_implicit_self =
+        receiver.is_none() && implicit_extension.is_none() && package_functions.is_empty();
     let receiver_type = match &receiver_ty {
         Some(InferTy::Resolved(t)) => Some(*t),
         _ => implicit_extension,

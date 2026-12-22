@@ -10,3 +10,4 @@ fun e(): Int = a()
             // ^^^ K10001 call-into-cycle
 fun h() { a() }
        // ^^^ K10001 call-into-cycle
+     // ^ K10001 call-into-cycle
