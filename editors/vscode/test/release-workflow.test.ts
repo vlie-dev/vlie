@@ -3,7 +3,7 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -130,14 +130,17 @@ describe.skipIf(!hasPwsh)("tools/verify-windows-release.ps1", () => {
 
   it("rejects an archive whose binary is unsigned", () => {
     const stage = join(dir, "stage");
-    const zip = pwsh(
-      `New-Item -ItemType Directory -Force '${stage}' | Out-Null; Set-Content '${stage}/vlie.exe' 'x'; Compress-Archive -Force -Path '${stage}/vlie.exe' -DestinationPath '${archive}'`,
-    );
-    expect(zip.status).toBe(0);
+    mkdirSync(stage);
+    writeFileSync(join(stage, "vlie.exe"), "x");
+    // Python writes the zip, so the test starts PowerShell only for the script.
+    execFileSync("python3", ["-m", "zipfile", "-c", archive, "vlie.exe"], { cwd: stage });
     const hash = createHash("sha256").update(readFileSync(archive)).digest("hex");
     writeFileSync(`${archive}.sha256`, `${hash}  vlie-0.0.0-win32-x64.zip\n`);
     const result = run();
     expect(result.status).not.toBe(0);
+    // Windows reports the signature status. Elsewhere the cmdlet is missing.
+    // Either way the checksum and the extraction have passed.
+    expect(result.stderr).toMatch(/signature/i);
     rmSync(dir, { recursive: true, force: true });
   });
 });
