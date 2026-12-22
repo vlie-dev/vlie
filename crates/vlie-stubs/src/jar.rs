@@ -617,9 +617,8 @@ impl JarClassIndex {
 
     /// The index of source set `name` of this composite metadata archive:
     /// the classes and package facades its klib component declares, served
-    /// as [`Self::build_from_klib`] serves a `.klib`'s. Empty when the
-    /// archive holds no such source set, as for any archive that is not a
-    /// composite one.
+    /// as a `.klib`'s are served. Empty when the archive holds no such source
+    /// set, as for any archive that is not a composite one.
     pub fn source_set(&self, name: &str) -> JarClassIndex {
         let mut index = JarClassIndex::default();
         if let Some(set) = self.source_sets.iter().find(|set| set.name == name) {

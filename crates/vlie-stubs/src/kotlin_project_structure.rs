@@ -146,8 +146,8 @@ impl ProjectStructure {
     /// doesn't list is left out of the intersection. An unrecorded platform
     /// compilation, such as one whose classpath the build couldn't resolve,
     /// is left out too. When no platform compilation is recorded, the
-    /// consumer sees the source sets every platform variant includes
-    /// ([`Self::common_source_sets`]).
+    /// consumer sees the source sets every platform variant includes,
+    /// leaving out feature variants that a consumer never resolves alone.
     pub fn visible_source_sets<S: AsRef<str>>(&self, platforms: &[Option<&[S]>]) -> Vec<SmolStr> {
         let mut recorded = platforms.iter().flatten().peekable();
         let visible = if recorded.peek().is_none() {
