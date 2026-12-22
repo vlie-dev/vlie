@@ -32,10 +32,10 @@ pub use resolve::{
 };
 pub use sync::{
     BuildSystemOverride, BuildTool, ClasspathItem, CompilationConfig, CompilerOutput, FailedBuild,
-    JavaModulePlacement, ModelSyncOutcome, ModuleConfig, ModuleCoordinates, ProjectConfig,
-    ProjectConfigError, SyncCheckMode, SyncError, SyncOptions, collect_build_file_hashes,
-    ensure_model_current, load_project_config, sync, sync_gradle, sync_maven, untrusted_refusal,
-    write_project_config,
+    JavaModulePlacement, ModelSyncOutcome, ModelViolation, ModuleConfig, ModuleCoordinates,
+    ProjectConfig, ProjectConfigError, SyncCheckMode, SyncError, SyncOptions,
+    collect_build_file_hashes, ensure_model_current, load_project_config, sync, sync_gradle,
+    sync_maven, untrusted_refusal, write_project_config,
 };
 pub use trust::{
     TRUST_FILE_NAME, TrustError, TrustPolicy, TrustedWorkspace, is_workspace_trusted,

@@ -208,8 +208,11 @@ pub(super) fn check_one(
 
     let path = baseline_path(project.name);
     // A model that doesn't load gives `vlie check` no classpath, so the
-    // project counts as unsynced.
-    let model = vlie_project::load_project_config(dir).ok().flatten();
+    // project counts as unsynced, and the report names why it doesn't load.
+    let (model, load_error) = match vlie_project::load_project_config(dir) {
+        Ok(model) => (model, None),
+        Err(error) => (None, Some(error.to_string())),
+    };
     let sync = if model.is_some() {
         artifact::SyncStatus::Synced
     } else {
@@ -281,7 +284,15 @@ pub(super) fn check_one(
             stderr: err,
             crashed: false,
             regressed: differs,
-            artifact: blank_artifact(project.name, sync, started, &run, cache_hit, &failed_builds),
+            artifact: blank_artifact(
+                project.name,
+                sync,
+                started,
+                &run,
+                cache_hit,
+                &failed_builds,
+                load_error.as_deref(),
+            ),
         });
     }
 
@@ -308,8 +319,15 @@ pub(super) fn check_one(
             .rev()
             .collect::<Vec<_>>()
             .join("\n");
-        let mut artifact =
-            blank_artifact(project.name, sync, started, &run, cache_hit, &failed_builds);
+        let mut artifact = blank_artifact(
+            project.name,
+            sync,
+            started,
+            &run,
+            cache_hit,
+            &failed_builds,
+            load_error.as_deref(),
+        );
         let _ = writeln!(
             err,
             "{} on {} — treating as a crash",
@@ -353,8 +371,15 @@ pub(super) fn check_one(
             baseline.entries.len(),
             stats.by_code.len()
         );
-        let mut artifact =
-            blank_artifact(project.name, sync, started, &run, cache_hit, &failed_builds);
+        let mut artifact = blank_artifact(
+            project.name,
+            sync,
+            started,
+            &run,
+            cache_hit,
+            &failed_builds,
+            load_error.as_deref(),
+        );
         apply_stats(&mut artifact, &stats, run.lines, diagnostics.len(), 0);
         return Ok(ProjectReport {
             stdout: out,
@@ -458,6 +483,9 @@ pub(super) fn check_one(
             .as_ref()
             .map_or("NOT SYNCED — no classpath", super::sync::model_status)
     );
+    if let Some(error) = &load_error {
+        let _ = writeln!(out, "  the model doesn't load: {error}");
+    }
     if !stats.top_files.is_empty() && result.counted.len() > 20 {
         let _ = writeln!(out, "  most affected files:");
         for (file, count) in &stats.top_files {
@@ -465,7 +493,15 @@ pub(super) fn check_one(
         }
     }
 
-    let mut artifact = blank_artifact(project.name, sync, started, &run, cache_hit, &failed_builds);
+    let mut artifact = blank_artifact(
+        project.name,
+        sync,
+        started,
+        &run,
+        cache_hit,
+        &failed_builds,
+        load_error.as_deref(),
+    );
     apply_stats(
         &mut artifact,
         &stats,
@@ -497,6 +533,7 @@ fn blank_artifact(
     run: &CheckRun,
     cache_hit: bool,
     failed_builds: &[String],
+    load_error: Option<&str>,
 ) -> artifact::ProjectArtifact {
     artifact::ProjectArtifact {
         name: name.to_string(),
@@ -524,7 +561,7 @@ fn blank_artifact(
         fixed_entries: Vec::new(),
         exit_code: run.signal.is_none().then_some(run.exit_code),
         signal: run.signal,
-        sync_error: None,
+        sync_error: load_error.map(str::to_owned),
         failed_builds: failed_builds.to_vec(),
     }
 }

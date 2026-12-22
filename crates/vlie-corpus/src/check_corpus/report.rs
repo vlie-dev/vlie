@@ -470,7 +470,7 @@ fn details(md: &mut String, row: &Row<'_>) {
     if let Some(error) = &a.sync_error {
         let _ = writeln!(
             md,
-            "The sync failed, so the check ran without a classpath:\n\n{}\n",
+            "The project has no usable model, so the check ran without a classpath:\n\n{}\n",
             fence(error)
         );
     }
@@ -676,6 +676,23 @@ mod tests {
         assert_eq!(exit_status(&rows[1..]), 1);
         assert_eq!(exit_status(&rows[2..]), 1);
         assert_eq!(exit_status(&rows[3..]), 0);
+    }
+
+    /// A project whose model doesn't load reads as not synced, and its page
+    /// carries the error, so triage starts from it.
+    #[test]
+    fn a_model_that_does_not_load_is_named_in_the_report() {
+        let mut measured = run("aaa", &[("hikaricp", 0)]).projects;
+        measured[0].sync = SyncStatus::Unsynced;
+        measured[0].sync_error = Some(
+            "invalid project model at .vlie/project.json: invalid source path or archive \
+             reference (module `:nested`)"
+                .to_string(),
+        );
+        let expected = [project("hikaricp")];
+        let page = render(&[("aaa", 1)], &rows(&expected, &measured), None, usize::MAX);
+        assert!(page.contains("hikaricp — not synced"), "{page}");
+        assert!(page.contains("module `:nested`"), "{page}");
     }
 
     /// The latest run of a project wins, and the merged run keeps the

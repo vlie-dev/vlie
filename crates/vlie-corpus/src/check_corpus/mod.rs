@@ -294,7 +294,9 @@ pub fn run(args: &CheckCorpusArgs) -> Result<ExitCode> {
     let commit = artifact::current_commit();
     for (project, report) in &mut by_project {
         report.artifact.commit = commit.clone();
-        report.artifact.sync_error = sync_errors.get(project.name).cloned();
+        if let Some(error) = sync_errors.get(project.name) {
+            report.artifact.sync_error = Some(error.clone());
+        }
         println!(
             "\n=== {} ({} {} at {}) ===",
             project.name,

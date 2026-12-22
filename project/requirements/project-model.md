@@ -116,6 +116,8 @@ In an untrusted workspace, or in the language server unless `vlie.sync` is expli
 
 The `.vlie/project.json` schema MUST carry a `version` field and stay forward-compatible.
 
+A model that fails the validation the reader applies MUST NOT be written: the write fails naming the broken rule and the module, so a sync never reports success for a model nothing can load.
+
 ## REQ-1128
 
 - class: functional

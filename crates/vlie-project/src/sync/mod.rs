@@ -31,6 +31,7 @@ pub use gradle::{InitScript, bundled_gradle_init_script};
 pub use hashes::collect_build_file_hashes;
 pub use options::BuildTool as BuildSystemOverride;
 pub use options::{BuildTool, DEFAULT_BUILD_TIMEOUT, SyncError, SyncOptions};
+pub use refinement::ModelViolation;
 
 use inputs::BuildFiles;
 use run::{RunRecord, RunState, SyncLockGuard, SyncRequest, acquire_sync_lock};

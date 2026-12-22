@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::options::SyncError;
+use super::refinement::ModelViolation;
 
 static PROJECT_CONFIG_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -207,6 +208,60 @@ mod working_set_tests {
         write_project_config(dir.path(), &config).unwrap();
         let loaded = load_project_config(dir.path()).unwrap().unwrap();
         assert_eq!(loaded.working_set, [":core"]);
+    }
+
+    /// A model the loader rejects is never written: the write fails naming
+    /// the rule and the module, and leaves the model on disk as it was.
+    #[test]
+    fn writing_a_model_the_loader_rejects_fails_and_writes_nothing() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let valid: ProjectConfig = serde_json::from_str(
+            r#"{"version": 3, "modules": [{"id": ":core", "source_roots": []}]}"#,
+        )
+        .unwrap();
+        write_project_config(dir.path(), &valid).unwrap();
+        let before = std::fs::read(dir.path().join(PROJECT_CONFIG_PATH)).unwrap();
+
+        let invalid: ProjectConfig = serde_json::from_str(
+            r#"{"version": 3, "modules": [{"id": ":core", "source_roots": []},
+                {"id": ":nested", "source_roots": [{"path": "../outside/src", "kind": "main"}]}]}"#,
+        )
+        .unwrap();
+        for result in [
+            write_project_config(dir.path(), &invalid),
+            write_synced(dir.path(), invalid.clone()).map(drop),
+        ] {
+            let Err(SyncError::InvalidModel(violation)) = result else {
+                panic!("an invalid model was written: {result:?}");
+            };
+            assert_eq!(violation.rule, "invalid source path or archive reference");
+            assert_eq!(violation.module.as_deref(), Some(":nested"));
+            assert!(violation.to_string().contains(":nested"));
+        }
+        assert_eq!(
+            std::fs::read(dir.path().join(PROJECT_CONFIG_PATH)).unwrap(),
+            before
+        );
+        let leftovers: Vec<_> = std::fs::read_dir(dir.path().join(".vlie"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(leftovers, ["project.json"]);
+    }
+
+    /// A model that fails the loader's check names the same rule and module
+    /// through the loader's error as through the write's.
+    #[test]
+    fn the_loader_names_the_module_a_model_breaks_a_rule_in() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(dir.path().join(".vlie")).unwrap();
+        std::fs::write(
+            dir.path().join(PROJECT_CONFIG_PATH),
+            r#"{"version": 3, "modules": [{"id": ":a", "source_roots": [{"path": "/abs/elsewhere", "kind": "main"}]}]}"#,
+        )
+        .unwrap();
+        let error = load_project_config(dir.path()).unwrap_err();
+        assert!(error.to_string().contains("module `:a`"), "{error}");
     }
 
     /// REQ-9907: the model a sync gets back from its write is the one on
@@ -929,7 +984,9 @@ const PROJECT_CONFIG_PATH: &str = ".vlie/project.json";
 /// # Errors
 ///
 /// [`SyncError::IoError`] when the directory or the file can't be written,
-/// and [`SyncError::WriteError`] when the model doesn't serialize.
+/// [`SyncError::WriteError`] when the model doesn't serialize, and
+/// [`SyncError::InvalidModel`] when it breaks a rule [`load_project_config`]
+/// enforces, in which case nothing is written.
 pub fn write_project_config(root: &Path, config: &ProjectConfig) -> Result<(), SyncError> {
     match working_set_on_disk(root, config) {
         // The caller keeps its model, so the one written is a copy of it
@@ -976,8 +1033,11 @@ fn working_set_on_disk(root: &Path, config: &ProjectConfig) -> Option<Vec<String
 }
 
 /// Write `config` as it stands to `.vlie/project.json` under `root`, beside
-/// the file and renamed over it.
+/// the file and renamed over it, once it passes the check the reader applies:
+/// a model the loader would reject is never written, so a sync that reports
+/// success leaves a model that loads.
 fn write_model(root: &Path, config: &ProjectConfig) -> Result<(), SyncError> {
+    validate_for_write(root, config)?;
     let path = root.join(PROJECT_CONFIG_PATH);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -1006,6 +1066,14 @@ fn write_model(root: &Path, config: &ProjectConfig) -> Result<(), SyncError> {
         return Err(SyncError::IoError(err));
     }
     Ok(())
+}
+
+/// Check `config` as the reader checks the model it loads from `root`: with
+/// its source paths made relative to `root` first.
+fn validate_for_write(root: &Path, config: &ProjectConfig) -> Result<(), ModelViolation> {
+    let mut as_read = config.clone();
+    as_read.relativize_sources(root);
+    super::refinement::validate(&as_read)
 }
 
 /// Remove the model an earlier sync left under `root`, as a resync does
@@ -1053,8 +1121,8 @@ pub enum ProjectConfigError {
     InvalidModel {
         /// Configuration file containing the invalid model.
         path: PathBuf,
-        /// The failed model check.
-        reason: &'static str,
+        /// The rule the model breaks, and the module it breaks it in.
+        reason: ModelViolation,
     },
     /// The file exists but couldn't be read.
     #[error("can't read {}: {reason}", path.display())]
@@ -1109,7 +1177,7 @@ pub(super) enum ModelError {
     #[error(transparent)]
     Json(#[from] serde_json::Error),
     #[error("{0}")]
-    Invalid(&'static str),
+    Invalid(ModelViolation),
 }
 
 /// Read a model from either the build or the persistent project file.
@@ -1123,7 +1191,9 @@ fn read_model_at(
 ) -> Result<ProjectConfig, ModelError> {
     let mut config: ProjectConfig = serde_json::from_reader(reader)?;
     if config.version == 0 {
-        return Err(ModelError::Invalid("invalid project schema version"));
+        return Err(ModelError::Invalid(ModelViolation::model(
+            "invalid project schema version",
+        )));
     }
     if config.version == 1 {
         // A version-1 model named the language level `java_release` whether
