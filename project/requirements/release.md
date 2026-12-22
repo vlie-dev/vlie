@@ -180,13 +180,13 @@ The packaging workflow selects the official server archive for each VSIX target.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: judgement
 - verifier: person
 
-When the repository holds a platform's signing secrets, the release workflow MUST sign each `darwin` binary with a Developer ID Application identity under the hardened runtime and have Apple notarize it, and sign each `win32` binary with Authenticode.
+When the repository holds a platform's signing secrets, the release workflow MUST sign each `darwin` binary with a Developer ID Application identity under the hardened runtime and have Apple notarize it, and sign each `win32` binary with Authenticode. Before a release publishes, the workflow MUST download the assembled `darwin-x64` archive on an Intel Mac and the `darwin-arm64` archive on an Apple Silicon Mac, confirm the archive checksum, and confirm that the binary runs `vlie version`. For a signed binary, the workflow MUST quarantine it first and confirm that its signature verifies under the hardened runtime, comes from a Developer ID Application identity, and is notarized. The workflow MUST record an unsigned binary as not verified.
 
-Gatekeeper refuses to run an unsigned, unnotarized binary that a browser downloaded, and SmartScreen warns before one runs on Windows, so an unsigned server either fails to start or asks the user to trust it.
+Gatekeeper refuses to run an unsigned, unnotarized binary that a browser downloaded, and SmartScreen warns before one runs on Windows, so an unsigned server either fails to start or asks the user to trust it. Verifying the bytes that ship, on each architecture, gives recipients the same result the release records.
 
 ## REQ-9964
 

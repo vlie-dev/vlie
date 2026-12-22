@@ -32,8 +32,19 @@ describe("the path from a release tag to the packages (REQ-0954)", () => {
   });
 
   it("attaches the assembled packages to the GitHub release", () => {
-    expect(job("release")).toContain("needs: [meta, bundle]");
+    expect(job("release")).toContain("needs: [meta, bundle, verify-macos]");
     expect(job("release")).toContain("name: ${{ needs.bundle.outputs.artifact }}");
     expect(job("release")).toContain('gh release create "$TAG" dist/*');
+  });
+
+  it("publishes only after each macOS architecture verifies the download (REQ-9961)", () => {
+    const verify = job("verify-macos");
+    expect(verify).toContain("needs: [meta, bundle]");
+    expect(verify).toContain("runner: macos-15-intel");
+    expect(verify).toContain("runner: macos-15\n");
+    expect(verify).toContain("name: ${{ needs.bundle.outputs.artifact }}");
+    expect(verify).toContain("tools/verify-macos-release.sh");
+    expect(job("release")).toContain("pattern: verification-*");
+    expect(job("release")).toContain("macOS verification after download");
   });
 });

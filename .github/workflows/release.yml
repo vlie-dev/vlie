@@ -503,9 +503,56 @@ jobs:
             !dist/*.signing
           if-no-files-found: error
 
+  # The signing job proves a binary was signed on the runner that built it. This
+  # job downloads the assembled distribution on a Mac of each macOS architecture
+  # and checks what a recipient's Mac checks (REQ-9961), so nothing publishes
+  # until both architectures accept the bytes that would ship.
+  verify-macos:
+    name: Verify macOS (${{ matrix.platform }})
+    needs: [meta, bundle]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-x64
+            runner: macos-15-intel
+          - platform: darwin-arm64
+            runner: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.bundle.outputs.artifact }}
+          path: ${{ runner.temp }}/download
+      - name: Verify the downloaded archive
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          download="$RUNNER_TEMP/download"
+          result="$RUNNER_TEMP/verification/$PLATFORM.txt"
+          mkdir -p "$(dirname "$result")"
+          status=$(jq -r --arg platform "$PLATFORM" '.signing[$platform]' "$download/build-info.json")
+          if [ "$status" != "signed and notarized" ]; then
+            echo "::warning title=Unverified binary::$PLATFORM is $status, so there is no signature to verify"
+          fi
+          tools/verify-macos-release.sh "$download" "$VERSION" "$PLATFORM" "$status" | tee "$RUNNER_TEMP/verification.log"
+          tail -n 1 "$RUNNER_TEMP/verification.log" > "$result"
+          cat "$result" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verification-${{ matrix.platform }}
+          path: ${{ runner.temp }}/verification/*.txt
+          if-no-files-found: error
+
   release:
     name: Publish
-    needs: [meta, bundle]
+    needs: [meta, bundle, verify-macos]
     if: needs.meta.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -519,6 +566,11 @@ jobs:
         with:
           name: ${{ needs.bundle.outputs.artifact }}
           path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: verification-*
+          path: ${{ runner.temp }}/verification
+          merge-multiple: true
       # A retry can complete a draft. Published assets are immutable here.
       - name: Create the release
         env:
@@ -533,6 +585,7 @@ jobs:
           notes="$RUNNER_TEMP/release-notes.md"
           python3 tools/release-notes.py notes "$VERSION" > "$notes"
           jq -r '"\nBuild: `\(.build_id)`\n\n### Native binary signing\n", (.signing | to_entries[] | "- \(.key): \(.value)")' dist/build-info.json >> "$notes"
+          { printf '\n### macOS verification after download\n\n'; sed 's/^/- /' "$RUNNER_TEMP"/verification/*.txt; } >> "$notes"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft > "$RUNNER_TEMP/release-draft"; then
             if ! grep -Fxq true "$RUNNER_TEMP/release-draft"; then
               echo "::error::$TAG is already published"
