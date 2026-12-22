@@ -42,6 +42,9 @@ applicable dependency, grammar, and editor checks. The required check is **CI**.
 corpus and compiler-oracle runs cover a broader set of source projects. Use
 `workflow_dispatch` for a full main verification run before tagging.
 
+A push to `main` links to a successful merge group CI run for the exact
+commit when available. CI runs the full gate when the commit needs verification.
+
 ## Commits and pull requests
 
 Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).

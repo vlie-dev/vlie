@@ -1,11 +1,14 @@
 name: CI
 
-# Give PRs quick feedback. Run the full gate on the exact merge group, on
-# demand, and after changes to main since its last successful nightly run.
+# Give PRs quick feedback. Reuse an exact merge group result on push to main.
+# Run the full gate for merge groups, unverified main pushes, manual runs, and
+# changes since the last successful nightly run.
 on:
   pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, edited, ready_for_review]
+  push:
+    branches: [main]
   merge_group:
     types: [checks_requested]
     branches: [main]
@@ -84,11 +87,23 @@ jobs:
                 rust=false
               fi
               ;;
-            workflow_dispatch)
-              deny=true
-              grammars=true
-              vscode=true
-              clients=true
+            push | workflow_dispatch)
+              queue_run=
+              if [ "$EVENT" = push ]; then
+                queue_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=merge_group&status=success&head_sha=$CURRENT_SHA&per_page=1" \
+                  --jq ".workflow_runs[] | select(.head_sha == \"$CURRENT_SHA\" and .event == \"merge_group\" and .conclusion == \"success\") | .html_url // empty") || queue_run=
+              fi
+              if [ -n "$queue_run" ]; then
+                quick=false
+                rust=false
+                printf 'Full CI for %s passed in the [merge queue run](%s).\n' \
+                  "$CURRENT_SHA" "$queue_run" >> "$GITHUB_STEP_SUMMARY"
+              else
+                deny=true
+                grammars=true
+                vscode=true
+                clients=true
+              fi
               ;;
           esac
           if [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" = 'dependabot[bot]' ]; then
