@@ -291,7 +291,16 @@ fn run_model(
     // `JAVA_HOME` (micronaut-core's needs 25), or a Gradle older than the
     // JVM, which can't read its class files (disruptor's Gradle 8.10 on 25).
     // Generation runs first, so its failure picks the JVM both runs use.
-    let generation = run_generation(gradle, &mut args, root, java_home_used, options)?;
+    // Generator warnings already reported, so a repeated run adds none.
+    let mut reported = FxHashSet::default();
+    let generation = run_generation(
+        gradle,
+        &mut args,
+        root,
+        java_home_used,
+        options,
+        &mut reported,
+    )?;
     if let Some(other) = generation.as_ref().and_then(|out| {
         fitting_java_home(
             &String::from_utf8_lossy(&out.stderr),
@@ -302,7 +311,14 @@ fn run_model(
         )
     }) {
         *java_home_used = other.to_string_lossy().into_owned();
-        run_generation(gradle, &mut args, root, java_home_used, options)?;
+        run_generation(
+            gradle,
+            &mut args,
+            root,
+            java_home_used,
+            options,
+            &mut reported,
+        )?;
     }
     let mut output = invoke_gradle(gradle, &args, root, java_home_used, options)?;
     if !output.status.success() {
@@ -327,7 +343,14 @@ fn run_model(
         {
             *java_home_used = other.to_string_lossy().into_owned();
             std::fs::remove_file(output_path).ok();
-            run_generation(gradle, &mut args, root, java_home_used, options)?;
+            run_generation(
+                gradle,
+                &mut args,
+                root,
+                java_home_used,
+                options,
+                &mut reported,
+            )?;
             output = invoke_gradle(gradle, &args, root, java_home_used, options)?;
         }
     }
@@ -342,7 +365,14 @@ fn run_model(
         options
             .report_warn("Retrying with the supported JFrog plugin from the build's repositories");
         args.push("-PvlieSubstituteDeadJcenterPlugins=true".into());
-        run_generation(gradle, &mut args, root, java_home_used, options)?;
+        run_generation(
+            gradle,
+            &mut args,
+            root,
+            java_home_used,
+            options,
+            &mut reported,
+        )?;
         output = invoke_gradle(gradle, &args, root, java_home_used, options)?;
     }
 
@@ -362,7 +392,14 @@ fn run_model(
         let mut target = std::ffi::OsString::from("-Dvlie.includedBuild=");
         target.push(included);
         args.push(target.into());
-        run_generation(gradle, &mut args, outer, java_home_used, options)?;
+        run_generation(
+            gradle,
+            &mut args,
+            outer,
+            java_home_used,
+            options,
+            &mut reported,
+        )?;
         match invoke_gradle(gradle, &args, outer, java_home_used, options) {
             Ok(retry) if output_path.exists() => output = retry,
             Err(error) if error.ends_sync() => return Err(error),
@@ -597,8 +634,9 @@ fn run_generation(
     root: &Path,
     java_home: &str,
     options: &SyncOptions,
+    reported: &mut FxHashSet<String>,
 ) -> Result<Option<std::process::Output>, SyncError> {
-    let args: Vec<PathBuf> = model_args
+    let mut args: Vec<PathBuf> = model_args
         .iter()
         .map(|a| {
             if a.as_os_str() == "vlieProjectModel" {
@@ -609,9 +647,8 @@ fn run_generation(
         })
         .chain(std::iter::once(PathBuf::from("--continue")))
         .collect();
-    match invoke_gradle(gradle, &args, root, java_home, options) {
+    match plan_generation(gradle, &mut args, root, java_home, options, reported) {
         Ok(output) => {
-            report_generator_warnings(&output, options);
             if !output.status.success() {
                 // A protoc plugin the build locates by an executable that
                 // still doesn't exist, as one it compiles from C++ on a host
@@ -632,9 +669,9 @@ fn run_generation(
                     ));
                     let mut fallback = args.clone();
                     fallback.push(PathBuf::from("-PvlieSkipNativeCodegen=true"));
-                    match invoke_gradle(gradle, &fallback, root, java_home, options) {
+                    match plan_generation(gradle, &mut fallback, root, java_home, options, reported)
+                    {
                         Ok(retry) if retry.status.success() => {
-                            report_generator_warnings(&retry, options);
                             model_args.push(PathBuf::from("-PvlieSkipNativeCodegen=true"));
                             return Ok(Some(retry));
                         }
@@ -659,23 +696,85 @@ fn run_generation(
     }
 }
 
-/// Reports the generators the init script could not create or resolve,
-/// from the `vlie-generator-warning:` lines on the generation run's
-/// standard error, each once. Gradle's `--quiet` hides its own logging, and a
-/// caught failure leaves the run successful, so these lines are the only
-/// record of a generator whose output is missing.
-fn report_generator_warnings(output: &std::process::Output, options: &SyncOptions) {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let mut seen: Vec<&str> = Vec::new();
-    for warning in stderr
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("vlie-generator-warning: "))
-    {
-        if !seen.contains(&warning) {
-            seen.push(warning);
-            options.report_warn(&format!("Warning: {warning}"));
+/// The most tasks one generation run leaves out before it gives up.
+const MAX_EXCLUDED_TASKS: usize = 16;
+
+/// Runs `vlieGenerate`, leaving out each task Gradle cannot plan.
+///
+/// A task whose dependencies cannot be determined, as a compile task that
+/// reads a generator which throws on creation, fails the whole plan before
+/// any task runs, and `--continue` does not cover it. Only Gradle's planner
+/// resolves every dependency under the right locks, so the task it names is
+/// excluded from `args` and the run repeated.
+fn plan_generation(
+    gradle: &Path,
+    args: &mut Vec<PathBuf>,
+    root: &Path,
+    java_home: &str,
+    options: &SyncOptions,
+    reported: &mut FxHashSet<String>,
+) -> Result<std::process::Output, SyncError> {
+    let mut excluded = 0;
+    loop {
+        let output = invoke_gradle(gradle, args, root, java_home, options)?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        for warning in prefixed_lines(&stderr, "vlie-generator-warning: ") {
+            report_once(warning, reported, options);
         }
+        if output.status.success() || excluded == MAX_EXCLUDED_TASKS {
+            return Ok(output);
+        }
+        let Some((task, cause)) = unplannable_task(&stderr) else {
+            return Ok(output);
+        };
+        if args.iter().any(|arg| arg.as_os_str() == task) {
+            return Ok(output);
+        }
+        report_once(
+            &format!("source generation left out task {task}, which cannot be planned: {cause}"),
+            reported,
+            options,
+        );
+        args.push(PathBuf::from("--exclude-task"));
+        args.push(PathBuf::from(task));
+        excluded += 1;
     }
+}
+
+/// Reports `warning` unless this sync already has.
+fn report_once(warning: &str, reported: &mut FxHashSet<String>, options: &SyncOptions) {
+    if reported.insert(warning.to_owned()) {
+        options.report_warn(&format!("Warning: {warning}"));
+    }
+}
+
+/// The task Gradle's failure report says it could not determine the
+/// dependencies of, and the first cause it gives. `None` for the tasks the
+/// sync itself asks for, which must not be excluded.
+fn unplannable_task(stderr: &str) -> Option<(&str, &str)> {
+    let mut lines = stderr.lines().map(str::trim);
+    let task = lines.find_map(|line| {
+        let (_, rest) = line.split_once("Could not determine the dependencies of task '")?;
+        rest.split_once('\'').map(|(task, _)| task)
+    })?;
+    if task.ends_with(":vlieGenerate") {
+        return None;
+    }
+    let cause = lines
+        .find_map(|line| line.strip_prefix("> "))
+        .unwrap_or("no cause given");
+    Some((task, cause))
+}
+
+/// What follows `prefix` on the lines of `stderr` that start with it, each
+/// once, in order.
+fn prefixed_lines<'a>(stderr: &'a str, prefix: &str) -> Vec<&'a str> {
+    let mut seen = FxHashSet::default();
+    stderr
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix(prefix))
+        .filter(|line| seen.insert(*line))
+        .collect()
 }
 
 /// The generators the init script found with a protoc plugin whose
@@ -694,16 +793,7 @@ fn missing_protoc_plugins(stderr: &str) -> Vec<&str> {
 /// The warnings the init script wrote about the build, as its
 /// `vlie-warning:` lines on standard error say them, each once.
 fn build_warnings(stderr: &str) -> Vec<&str> {
-    let mut found: Vec<&str> = Vec::new();
-    for warning in stderr
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("vlie-warning: "))
-    {
-        if !found.contains(&warning) {
-            found.push(warning);
-        }
-    }
-    found
+    prefixed_lines(stderr, "vlie-warning: ")
 }
 
 /// Merges `buildSrc`'s own project model into `raw`, if `<root>/buildSrc`
@@ -2371,6 +2461,104 @@ mod tests {
         );
     }
 
+    /// A generator that cannot be created fails the plan of every compile
+    /// task that reads it: of a source set with a processor, and of a
+    /// project that compiles against one. Those tasks alone are left out, so
+    /// a working generator beside the broken one and a `dependsOn`
+    /// prerequisite still run.
+    #[test]
+    fn a_compile_task_reading_a_broken_generator_is_left_out_of_generation() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        std::fs::write(
+            root.join("settings.gradle"),
+            "rootProject.name = 'broken'\ninclude 'app'",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("build.gradle"),
+            r#"plugins { id 'java' }
+            dependencies { annotationProcessor files('libs/proc.jar') }
+            def good = tasks.register('goodGen') {
+                def out = file('build/generated/good')
+                outputs.dir(out)
+                doLast { out.mkdirs(); new File(out, 'Good.java').text = 'class Good {}' }
+            }
+            def bad = tasks.register('badGen') { throw new GradleException('gen is broken') }
+            def stub = tasks.register('extractStub') {
+                def out = layout.buildDirectory.file('stub.jar')
+                outputs.file(out)
+                doLast { out.get().asFile.text = '' }
+            }
+            tasks.named('compileJava') { dependsOn stub }
+            sourceSets.main.java.srcDir(good)
+            sourceSets.main.java.srcDir(files('build/generated/bad').builtBy(bad))"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.join("app")).unwrap();
+        std::fs::write(
+            root.join("app/build.gradle"),
+            "plugins { id 'java' }\n\
+             dependencies { implementation project(':'); annotationProcessor files('p.jar') }\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.join("libs")).unwrap();
+        std::fs::write(root.join("libs/proc.jar"), "").unwrap();
+        std::fs::write(root.join("app/p.jar"), "").unwrap();
+        let (config, warnings) = sync_with_warnings(&root);
+        assert!(
+            root.join("build/generated/good/Good.java").is_file(),
+            "{warnings:?}"
+        );
+        assert!(root.join("build/stub.jar").is_file(), "{warnings:?}");
+        assert!(has_generated_root(&config, "build/generated/good"));
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("left out task :compileJava") && w.contains(":badGen")),
+            "{warnings:?}"
+        );
+        let distinct: rustc_hash::FxHashSet<&String> = warnings.iter().collect();
+        assert_eq!(distinct.len(), warnings.len(), "{warnings:?}");
+    }
+
+    /// The retry without native plugins runs the same configuration again,
+    /// so it writes the same generator warnings: each is reported once.
+    #[cfg(unix)]
+    #[test]
+    fn the_native_codegen_retry_reports_a_generator_warning_once() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let gradle = tmp.path().join("gradle");
+        std::fs::write(
+            &gradle,
+            "#!/bin/sh\n\
+             echo 'vlie-generator-warning: source generator :bad cannot be created' >&2\n\
+             case \"$*\" in *vlieSkipNativeCodegen*) exit 0 ;; esac\n\
+             echo 'vlie-native-codegen: :generateProto grpc' >&2\n\
+             exit 1\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&gradle, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let warnings = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let sink = std::sync::Arc::clone(&warnings);
+        let options = SyncOptions::new(tmp.path().to_path_buf()).with_progress(move |line| {
+            sink.lock().push(line.to_owned());
+        });
+        let mut args = vec![PathBuf::from("vlieProjectModel")];
+        let mut reported = FxHashSet::default();
+        for _ in 0..2 {
+            run_generation(&gradle, &mut args, tmp.path(), "", &options, &mut reported).unwrap();
+        }
+        let warnings = warnings.lock();
+        let generator = warnings.iter().filter(|w| w.contains(":bad")).count();
+        assert_eq!(generator, 1, "{warnings:?}");
+    }
+
     /// Recovery must preserve a complete model for promotion and must
     /// never treat a read failure as a malformed model to delete.
     #[test]
@@ -2729,7 +2917,25 @@ exit 1
                       FAILURE: CppCompile failed\n\
                       vlie-warning: :a resolves from JCenter\n\
                       vlie-native-codegen: :grpc:generateProto java_plugin\n\
-                      vlie-warning: :b resolves from JCenter\n";
+                      vlie-warning: :b resolves from JCenter\n\
+                      vlie-generator-warning: source generator :a cannot be created\n\
+                      vlie-generator-warning: source generator :a cannot be created\n";
+        assert_eq!(
+            prefixed_lines(stderr, "vlie-generator-warning: "),
+            ["source generator :a cannot be created"]
+        );
+        let failure = "* What went wrong:\n\
+                       Could not determine the dependencies of task ':app:compileJava'.\n\
+                       > Could not create task ':app:badGen'.\n";
+        assert_eq!(
+            unplannable_task(failure),
+            Some((":app:compileJava", "Could not create task ':app:badGen'."))
+        );
+        assert_eq!(
+            unplannable_task("Could not determine the dependencies of task ':vlieGenerate'."),
+            None
+        );
+        assert_eq!(unplannable_task(stderr), None);
         assert_eq!(
             build_warnings(stderr),
             [":a resolves from JCenter", ":b resolves from JCenter"]

@@ -557,19 +557,35 @@ allprojects {
                     }
                     task.taskDependencies.getDependencies(task).every { compilesNothing(it, seen) }
                 }
-                try {
-                    project.tasks.getByName(ss.compileJavaTaskName)
-                        .taskDependencies.getDependencies(null).each { task ->
-                            if (task.project != project) {
-                                if (task instanceof AbstractArchiveTask) {
-                                    tasks << task
-                                }
-                            } else if (writesIntoSourceSet(task) ||
-                                compilesNothing(task, [] as Set)) {
-                                tasks << task
-                            }
+                def prerequisite = { task ->
+                    if (task.project != project) {
+                        if (task instanceof AbstractArchiveTask) {
+                            tasks << task
                         }
-                } catch (Exception ignored) {
+                    } else if (writesIntoSourceSet(task) ||
+                        compilesNothing(task, [] as Set)) {
+                        tasks << task
+                    }
+                }
+                def unresolved = { failure ->
+                    System.err.println("vlie-generator-warning: prerequisites of the ${ss.name} source set's Java compile task in ${project.path} cannot be resolved: $failure".toString().readLines().first())
+                }
+                def compile = null
+                try {
+                    compile = project.tasks.getByName(ss.compileJavaTaskName)
+                    compile.taskDependencies.getDependencies(null).each(prerequisite)
+                } catch (Throwable failure) {
+                    // One broken prerequisite fails them all, so resolve
+                    // what the build declares with `dependsOn` one at a time.
+                    unresolved(failure)
+                    compile?.dependsOn?.each { entry ->
+                        try {
+                            project.objects.fileCollection().builtBy(entry)
+                                .buildDependencies.getDependencies(null).each(prerequisite)
+                        } catch (Throwable entryFailure) {
+                            unresolved(entryFailure)
+                        }
+                    }
                 }
             }
             tasks
