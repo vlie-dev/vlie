@@ -23,6 +23,7 @@ A platform-specific package provides a working server on installation and allows
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [editors/vscode/test/release-assets.test.ts]
 
 The `vlie` binary bundled in each platform package MUST be the official server release asset for that platform at the extension's version, verified against the SHA-256 checksum published with that release.
 

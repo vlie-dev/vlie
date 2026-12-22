@@ -427,6 +427,7 @@ Before parallel analysis becomes the default, a gold fixture set of mutually rec
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [crates/vlie-xtask/src/check_jobs.rs]
 
 CI MUST run at least one corpus project at `--jobs 1`, `--jobs 2`, and `--jobs N` and fail when any two of the three outputs differ.
 
