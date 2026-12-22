@@ -34,15 +34,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # `javascript`, `javascript-typescript` and `typescript` name one
+        # extractor, so `javascript-typescript` covers all three.
         language:
           - actions
           - c-cpp
           - java-kotlin
-          - javascript
           - javascript-typescript
           - python
           - rust
-          - typescript
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,8 +51,8 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-          # Query suite `default`; the threat model is the default `remote`.
-          queries: default
+          # No `queries` input: CodeQL runs its default suite, and the threat
+          # model is the default `remote`.
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
