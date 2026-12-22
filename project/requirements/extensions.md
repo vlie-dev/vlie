@@ -560,11 +560,11 @@ A fallback package or a misconfigured server path can leave no executable availa
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/vscode/test/integration/lifecycle.test.ts, editors/vscode/test/messages.test.ts]
+- tests: [editors/vscode/test/integration/lifecycle.test.ts, editors/vscode/test/messages.test.ts, editors/vscode/test/restart.test.ts]
 
-When the server exits without a `shutdown` request, the extension MUST notify the user and offer its restart command.
+When the server exits without a `shutdown` request, the extension MUST notify the user and offer its restart command. When the server fails to complete shutdown during a restart, including the restart that follows granting workspace trust, the extension MUST log the failure and still start one replacement server, including when the restart is requested while the old server is still starting.
 
-A server that terminates silently leaves the editor displaying stale diagnostics and answers with no indication of failure or how to recover.
+A server that terminates silently leaves the editor displaying stale diagnostics and answers with no indication of failure or how to recover. A shutdown that times out removes the client's commands, so a restart that aborts on it leaves `vlie.sync` registered by no one.
 
 ## REQ-0930
 
