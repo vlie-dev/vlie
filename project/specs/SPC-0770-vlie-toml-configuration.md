@@ -17,6 +17,7 @@ states:
     REQ-3310,
     REQ-3311,
     REQ-3312,
+    REQ-7423,
     REQ-8853,
     REQ-8872,
     REQ-1446,
@@ -31,7 +32,7 @@ states:
 
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — `[project]` (language versions), `[lint]` (`enabled`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), and `[extensions]` (`enable`, `disable`) are parsed and applied.                                                                                                                                             |
+| State          | **Live** — `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), and `[extensions]` (`enable`, `disable`) are parsed and applied.                                                                                                                                |
 | Owning modules | `crates/vlie-project/src/config.rs` (Salsa-free parser and lookup), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
 
 ## Scope
@@ -50,7 +51,7 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
 2. **Salsa application (`crates/vlie-workspace/src/config.rs` & `extensions.rs`)**:
 
 - `apply_language_versions` updates `LanguageVersions::default` from `[project]` while preserving per-module overrides recorded from Gradle or Maven (`REQ-3311`, `SPC-0180`). Unset fields revert to built-in defaults so reloading a changed config drops removed overrides (`REQ-9950`).
-- `diagnostics_config` translates `[lint]` plus an optional CLI `min_severity` into a `DiagnosticsConfig` Salsa input.
+- `diagnostics_config` translates `[lint]` (including `generated`, as `DiagnosticsConfig::lint_generated`) plus an optional CLI `min_severity` into a `DiagnosticsConfig` Salsa input.
 - `apply_extensions` merges bundled and `.vlie/extensions/` plugins with `[extensions].enable` and `[extensions].disable` into the `ExtensionSet` input (`REQ-1446`, `REQ-1457`).
 
 `vlie-project` stays Salsa-free and independent of the root `vlie` binary crate so `.vlie.toml` parsing remains unit-testable in isolation and reusable across `vlie check`, `vlie-lsp`, and other CLI or protocol consumers without depending on the binary crate or duplicating the parser. Each new `.vlie.toml` key therefore crosses two crates (a typed field in `vlie_project::Config` plus separate Salsa application in `vlie-workspace` and consumer wiring), and validation against Salsa-side types happens at the apply step.
@@ -62,7 +63,7 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
 | Lookup                 | `--config <PATH>`, else upward from `PROJECT_DIR`                                                       | Upward from the first workspace folder                                                                                                                  |
 | Live reload            | Single-pass (or initial load in `--watch`)                                                              | Reloaded automatically on watched `.vlie.toml` changes (including ancestor configs)                                                                     |
 | Parse/validation error | Prints error to stderr and exits `2` (`REQ-3302`, `REQ-3227`)                                           | Shows a one-time window warning and falls back to `Config::default` until fixed                                                                         |
-| `DiagnosticsConfig`    | Set on `db` (`db.set_diagnostics_config`) so stages skip disabled checks, and applied during collection | Set on `Delivery` (`delivery.set_config`) for delivery-time filtering; not set on `db`                                                                  |
+| `DiagnosticsConfig`    | Set on `db` (`db.set_diagnostics_config`) so stages skip disabled checks, and applied during collection | Set on `db` and on `Delivery` (`install_diagnostics_config`): stages skip disabled checks, and delivery resolves each level                             |
 | `[analysis]` tuning    | Applies `jobs`, `memo_scale`, and `diet_trees`                                                          | Uses `jobs` for push batches and workspace pulls. `idle.rs` applies `memo_scale` to memo capacities and `diet_trees` to the closed-file diet CST cache. |
 
 ### Tables and keys
@@ -78,10 +79,11 @@ All keys use snake\_case (`serde` field names). The deserialization structs in `
 
 #### `[lint]`
 
-| Key        | Type                                              | Default | Behavior                                                                                                                                                      |
-| ---------- | ------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`  | `bool`                                            | `true`  | When `false`, disables `VlieOnly` diagnostics (no compiler counterpart) with no more specific rule/category match; compiler-warning diagnostics stay enabled. |
-| `severity` | `"error"`, `"warning"`, `"information"`, `"hint"` | unset   | Global fallback severity for configurable diagnostics with no more specific match; `"off"` is rejected here.                                                  |
+| Key         | Type                                              | Default | Behavior                                                                                                                                                                                                                                                                                                                              |
+| ----------- | ------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `enabled`   | `bool`                                            | `true`  | When `false`, disables `VlieOnly` diagnostics (no compiler counterpart) with no more specific rule/category match; compiler-warning diagnostics stay enabled.                                                                                                                                                                         |
+| `generated` | `bool`                                            | `false` | When `false`, configurable diagnostics (lints and compiler warnings) are off in generated source files (`vlie_salsa::is_generated`, `SPC-0150`) and their checks do not run; compilation errors are always reported. When `true`, a generated file resolves as a written one does. A non-boolean value is a parse error (`REQ-7423`). |
+| `severity`  | `"error"`, `"warning"`, `"information"`, `"hint"` | unset   | Global fallback severity for configurable diagnostics with no more specific match; `"off"` is rejected here.                                                                                                                                                                                                                          |
 
 - **`[lint.categories]`** maps a kebab-case category slug (`Category::from_slug`, `REQ-3307`) to `"error"`, `"warning"`, `"information"`, `"hint"` or `"off"`. A category setting applies to configurable diagnostics in that current subject theme, including codes originally assigned to another theme.
 - **`[lint.rules]`**: Maps a diagnostic code string (e.g., `"J50001"`, `"K12012"`, `REQ-3306`) to `"error"`, `"warning"`, `"information"`, `"hint"`, or `"off"`. Keys use `DiagnosticKind::code` rather than friendly kebab-case names because `DiagnosticsConfig.severity_overrides` and `disabled_rules` are keyed by code while `DiagnosticKind::name` returns the raw PascalCase Rust variant identifier with no reverse registry; a hand-maintained friendly-name table would drift, and mechanical PascalCase-to-kebab-case derivation would require collision checking across hundreds of codes. Hand-authored `.vlie.toml` files therefore rely on inline comments for readability; revisit friendly kebab-case rule names only when hand-authored `.vlie.toml` usage justifies maintaining a derived, collision-checked name registry.
@@ -108,15 +110,16 @@ Each ID in `enable` and `disable` must be 1–64 ASCII characters consisting onl
 
 ### Severity resolution
 
-`vlie_common::SeverityOverrides::resolve(kind, base)` (`crates/vlie-common/src/diagnostics/severity.rs`, invoked through `vlie_salsa::DiagnosticsConfig::resolve_severity(db, kind, base)` with `base` from `vlie_salsa::diagnostic_level`) resolves each diagnostic's effective severity in the following evaluation order:
+`vlie_common::SeverityOverrides::resolve_in(kind, base, origin)` (`crates/vlie-common/src/diagnostics/severity.rs`; `resolve` is the written-file case), invoked through `vlie_salsa::DiagnosticsConfig::resolve_severity_in(db, kind, base, origin)` with `base` from `vlie_salsa::diagnostic_level` and `origin` from `vlie_salsa::source_origin`, resolves each diagnostic's effective severity in the following evaluation order:
 
 1. **Non-configurable compiler errors**: If `!kind.configurable_at(base)`, returns `Some(base)` immediately, ignoring all configuration.
-2. **Per-code or per-category disable**: If `code` is in `disabled_rules` or `category` is in `disabled_categories`, returns `None`.
-3. **Per-code severity override**: `severity_overrides.get(code)`.
-4. **Per-category severity override**: `category_overrides.get(&category)`.
-5. **Global `[lint].enabled = false`**: If `!lint_enabled` and `kind.counterpart == Counterpart::VlieOnly`, returns `None`.
-6. **Global `[lint].severity`**: `lint_default_severity`, if set.
-7. **Default**: `base`.
+2. **Generated source**: If the file is generated and `[lint].generated` is off, returns `None` (`SeverityOverrides::resolve_in`), whatever a more specific tier says.
+3. **Per-code or per-category disable**: If `code` is in `disabled_rules` or `category` is in `disabled_categories`, returns `None`.
+4. **Per-code severity override**: `severity_overrides.get(code)`.
+5. **Per-category severity override**: `category_overrides.get(&category)`.
+6. **Global `[lint].enabled = false`**: If `!lint_enabled` and `kind.counterpart == Counterpart::VlieOnly`, returns `None`.
+7. **Global `[lint].severity`**: `lint_default_severity`, if set.
+8. **Default**: `base`.
 
 A diagnostic resolved to `None` is dropped before formatting (`REQ-3312`), and every surviving diagnostic is formatted at its resolved severity. In `vlie check` and `vlie lsp`, `vlie_salsa::check_enabled` also consults `DiagnosticsConfig` before running configurable checks alongside the compilation's `-Xlint`, `-Xdoclint`, `-nowarn`, and `-XD` options and, for Kotlin, its kotlinc `-Wextra`.
 

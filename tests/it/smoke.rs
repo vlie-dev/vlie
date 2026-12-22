@@ -139,6 +139,32 @@ fn check_fail_on_error_exits_1_for_an_error() {
     assert_eq!(output.status.code(), Some(1));
 }
 
+/// REQ-7422, REQ-7423: the exit status counts a generated file's compilation
+/// error, and a warning there that the configuration promotes to an error
+/// only where `[lint].generated` is on.
+#[test]
+fn check_exit_status_follows_generated_source_reporting() {
+    let status = |file: &str, source: &str, toml: &str| {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("target/generated-sources").join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, source).unwrap();
+        std::fs::write(tmp.path().join(".vlie.toml"), toml).unwrap();
+        Command::new(crate::vlie_bin())
+            .args(["check", tmp.path().to_str().unwrap()])
+            .output()
+            .expect("failed to run vlie binary")
+            .status
+            .code()
+    };
+    assert_eq!(status("Bad.java", "class Bad {", ""), Some(1));
+    let warning = "class Consumer<in T>\nclass S\nfun f(): Consumer<in S>? = null\n";
+    let promoted = "[lint.rules]\n\"K09018\" = \"error\"\n";
+    assert_eq!(status("W.kt", warning, promoted), Some(0));
+    let opted_in = format!("[lint]\ngenerated = true\n{promoted}");
+    assert_eq!(status("W.kt", warning, &opted_in), Some(1));
+}
+
 /// REQ-9907: with a working set, only its modules' diagnostics are reported,
 /// and names still resolve into the modules outside it.
 #[test]

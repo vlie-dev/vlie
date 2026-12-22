@@ -640,7 +640,16 @@ pub(crate) async fn session_on(
     files: &[(&str, &str)],
     capabilities: Value,
 ) -> (TestClient, tempfile::TempDir, Vec<String>) {
-    let workspace = tempfile::tempdir().unwrap();
+    session_in(tempfile::tempdir().unwrap(), files, capabilities).await
+}
+
+/// [`session_on`] in `workspace`, which may hold files already, such as a
+/// project model.
+pub(crate) async fn session_in(
+    workspace: tempfile::TempDir,
+    files: &[(&str, &str)],
+    capabilities: Value,
+) -> (TestClient, tempfile::TempDir, Vec<String>) {
     let mut uris = Vec::new();
     for (path, text) in files {
         let path = workspace.path().join(path);
@@ -2839,6 +2848,71 @@ async fn definition_crosses_files() {
         link["targetSelectionRange"]["start"],
         json!({"line": 0, "character": 6})
     );
+}
+
+/// REQ-7421, REQ-7028: definition reaches a class under each conventional
+/// generated-source directory, with no project model.
+#[tokio::test]
+async fn definition_reaches_generated_sources_in_an_unsynced_workspace() {
+    let a_text = "class A { Maven m; Gradle g; }\n";
+    let files = [
+        ("src/A.java", a_text),
+        (
+            "target/generated-sources/annotations/Maven.java",
+            "class Maven {}\n",
+        ),
+        (
+            "build/generated/sources/annotationProcessor/Gradle.java",
+            "class Gradle {}\n",
+        ),
+    ];
+    let capabilities = json!({"textDocument": {"definition": {"linkSupport": true}}});
+    let (mut client, _workspace, uris) = session_on(&files, capabilities).await;
+    for (id, needle, target) in [(2, "Maven", &uris[1]), (3, "Gradle", &uris[2])] {
+        let found = client
+            .request(
+                id,
+                "textDocument/definition",
+                json!({"textDocument": {"uri": uris[0]}, "position": position(a_text, needle)}),
+            )
+            .await;
+        assert_eq!(found["result"][0]["targetUri"], json!(target), "{found}");
+    }
+}
+
+/// REQ-7421, REQ-7028: definition reaches a class under a source root the
+/// project model declares generated, wherever the root lies.
+#[tokio::test]
+async fn definition_reaches_a_declared_generated_root_in_a_synced_workspace() {
+    let workspace = tempfile::tempdir().unwrap();
+    let model = json!({"version": 2, "modules": [{
+        "id": ":app", "path": ".",
+        "source_roots": [
+            {"path": "java", "kind": "source", "language": "java"},
+            {"path": "emitted", "kind": "source", "language": "java", "generated": true}
+        ]
+    }]});
+    std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
+    std::fs::write(
+        workspace.path().join(".vlie/project.json"),
+        model.to_string(),
+    )
+    .unwrap();
+    let a_text = "class A { Emitted e; }\n";
+    let files = [
+        ("java/A.java", a_text),
+        ("emitted/Emitted.java", "class Emitted {}\n"),
+    ];
+    let capabilities = json!({"textDocument": {"definition": {"linkSupport": true}}});
+    let (mut client, _workspace, uris) = session_in(workspace, &files, capabilities).await;
+    let found = client
+        .request(
+            2,
+            "textDocument/definition",
+            json!({"textDocument": {"uri": uris[0]}, "position": position(a_text, "Emitted")}),
+        )
+        .await;
+    assert_eq!(found["result"][0]["targetUri"], json!(uris[1]), "{found}");
 }
 
 /// REQ-9928, ADR-0462: definition, workspace symbols and document symbols
@@ -6205,5 +6279,98 @@ async fn formatting_range_formatting_and_format_on_save_work_in_java_and_kotlin(
             .unwrap_or_else(|| panic!("{name}: {on_save}"));
         assert_eq!(save_edits.len(), 1, "{name}: {on_save}");
         assert_eq!(save_edits[0]["newText"], expected_full, "{name}: {on_save}");
+    }
+}
+
+/// REQ-7423: a running server follows `[lint].generated` on a generated
+/// document, for a client it publishes to and for one that pulls: the lint
+/// comes and goes with the setting and the compilation error stays.
+#[tokio::test]
+async fn a_changed_generated_lint_setting_reaches_push_and_pull_clients() {
+    let files = [
+        (
+            "target/generated-sources/annotations/A.java",
+            "import p.Helper;\nclass A { void f() { break; } }\n",
+        ),
+        ("p/Helper.java", "package p;\npublic class Helper {}\n"),
+    ];
+    let lint = "J50001".to_owned();
+    fn codes(diagnostics: &Value) -> Vec<String> {
+        diagnostics
+            .as_array()
+            .unwrap_or_else(|| panic!("{diagnostics}"))
+            .iter()
+            .filter_map(|d| d["code"].as_str().map(str::to_owned))
+            .collect()
+    }
+    for pulls in [false, true] {
+        let capabilities = if pulls {
+            json!({
+                "textDocument": {"diagnostic": {}},
+                "workspace": {"diagnostics": {"refreshSupport": true}}
+            })
+        } else {
+            json!({})
+        };
+        let (mut client, workspace, uris) = session_on(&files, capabilities).await;
+        let config = workspace.path().join(".vlie.toml");
+        let config_uri = vlie_lsp::uri::from_path(&config).0;
+        let mut errors = Vec::new();
+        // The setting unset, on, and off again, with the change that says so.
+        for (step, (setting, change)) in [(None, 0), (Some(true), 1), (Some(false), 2)]
+            .into_iter()
+            .enumerate()
+        {
+            let on = setting == Some(true);
+            if let Some(on) = setting {
+                std::fs::write(&config, format!("[lint]\ngenerated = {on}\n")).unwrap();
+                client.skipped.clear();
+                client
+                    .notify(
+                        "workspace/didChangeWatchedFiles",
+                        json!({"changes": [{"uri": config_uri, "type": change}]}),
+                    )
+                    .await;
+            }
+            let shown = if pulls {
+                if setting.is_some() {
+                    client.server_request("workspace/diagnostic/refresh").await;
+                }
+                let pulled = client
+                    .request(
+                        2 + step as i64,
+                        "textDocument/diagnostic",
+                        json!({"textDocument": {"uri": uris[0]}}),
+                    )
+                    .await;
+                codes(&pulled["result"]["items"])
+            } else {
+                let deadline = deadline();
+                loop {
+                    let published = client
+                        .notification_by("textDocument/publishDiagnostics", deadline)
+                        .await;
+                    if published["params"]["uri"] != json!(uris[0]) {
+                        continue;
+                    }
+                    let shown = codes(&published["params"]["diagnostics"]);
+                    if !shown.is_empty() && shown.contains(&lint) == on {
+                        break shown;
+                    }
+                }
+            };
+            assert_eq!(
+                shown.contains(&lint),
+                on,
+                "pulls {pulls}, {setting:?}: {shown:?}"
+            );
+            let kept: Vec<String> = shown.into_iter().filter(|c| *c != lint).collect();
+            assert!(!kept.is_empty(), "pulls {pulls}: the error is reported");
+            if step == 0 {
+                errors = kept;
+            } else {
+                assert_eq!(kept, errors, "pulls {pulls}, {setting:?}");
+            }
+        }
     }
 }

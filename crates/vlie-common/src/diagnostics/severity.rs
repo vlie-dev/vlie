@@ -16,6 +16,30 @@ pub enum Severity {
     Hint,
 }
 
+/// Whether a person wrote a source file or the build generated it.
+///
+/// Generated source is indexed and its hard compilation errors are always
+/// reported, but its configurable diagnostics are off unless `[lint].generated`
+/// turns them on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum SourceOrigin {
+    /// A file a person edits.
+    #[default]
+    Written,
+    /// A file a build step regenerates.
+    Generated,
+}
+
+impl SourceOrigin {
+    /// The level a file of this origin reports `kind` at with no configuration,
+    /// where `base` is its level before any override, or `None` where it is
+    /// off: `[lint].generated` is unset, so a generated file has no
+    /// configurable diagnostic.
+    pub fn unconfigured_level(self, kind: DiagnosticKind, base: Severity) -> Option<Severity> {
+        (self == Self::Written || !kind.configurable_at(base)).then_some(base)
+    }
+}
+
 /// The configuration tiers a diagnostic's level resolves against, from the
 /// most specific to the least: per-code and per-category disables, per-code
 /// and per-category level overrides, and `.vlie.toml`'s `[lint].enabled` and
@@ -36,6 +60,9 @@ pub struct SeverityOverrides<'a> {
     /// `[lint].severity`: the level of a configurable diagnostic nothing more
     /// specific names.
     pub lint_default_severity: Option<Severity>,
+    /// `[lint].generated`: `true` leaves the configurable diagnostics of a
+    /// generated file on, as they are in a written one.
+    pub lint_generated: bool,
 }
 
 impl SeverityOverrides<'_> {
@@ -64,8 +91,27 @@ impl SeverityOverrides<'_> {
     /// least specific tier, applied only when nothing more specific named or
     /// covered this code's category.
     pub fn resolve(&self, kind: DiagnosticKind, base: Severity) -> Option<Severity> {
+        self.resolve_in(kind, base, SourceOrigin::Written)
+    }
+
+    /// [`resolve`](Self::resolve) in a file of `origin`.
+    ///
+    /// A configurable diagnostic in a generated file is off unless
+    /// `[lint].generated` is on, whatever a more specific tier says: the user
+    /// can't edit the code, so a warning about it is noise. A diagnostic that
+    /// isn't configurable at `base` resolves to `base` in every file, and
+    /// with `[lint].generated` on the file resolves as a written one does.
+    pub fn resolve_in(
+        &self,
+        kind: DiagnosticKind,
+        base: Severity,
+        origin: SourceOrigin,
+    ) -> Option<Severity> {
         if !kind.configurable_at(base) {
             return Some(base);
+        }
+        if origin == SourceOrigin::Generated && !self.lint_generated {
+            return None;
         }
 
         let code = kind.code();

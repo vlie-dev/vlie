@@ -32,4 +32,4 @@ pub use diagnostic::{
 };
 pub use kind::DiagnosticKind;
 pub use meta::javac_default_lint;
-pub use severity::{Severity, SeverityOverrides};
+pub use severity::{Severity, SeverityOverrides, SourceOrigin};

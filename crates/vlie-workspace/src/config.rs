@@ -77,8 +77,7 @@ pub fn diagnostics_config<D: Db>(
         }
     }
 
-    DiagnosticsConfig::new(
-        db,
+    DiagnosticsConfig::builder(
         disabled_rules,
         disabled_categories,
         severity_overrides,
@@ -87,6 +86,8 @@ pub fn diagnostics_config<D: Db>(
         config.lint.severity,
         min_severity,
     )
+    .lint_generated(config.lint.generated.unwrap_or(false))
+    .new(db)
 }
 
 #[cfg(test)]
@@ -212,6 +213,27 @@ mod tests {
 
         let resolved = resolve(DiagnosticKind::KNullableTypeMultiple);
         assert_eq!(resolved, Some(Severity::Hint));
+    }
+
+    /// `[lint].generated` reaches the diagnostics configuration, off unless
+    /// the file turns it on, and a hard error is reported either way.
+    #[test]
+    fn diagnostics_config_carries_the_generated_lint_setting() {
+        use vlie_common::SourceOrigin::Generated;
+        let db = VlieDatabase::new();
+        let lint = DiagnosticKind::KNullableTypeMultiple;
+        let hard = DiagnosticKind::TypeMismatch;
+        let mut config = Config::default();
+        for (generated, expected) in [(None, None), (Some(false), None), (Some(true), Some(true))] {
+            config.lint.generated = generated;
+            let diag_config = diagnostics_config(&db, &config, None);
+            let resolve = |kind: DiagnosticKind| {
+                diag_config.resolve_severity_in(&db, kind, kind.default_severity(), Generated)
+            };
+            assert_eq!(diag_config.lint_generated(&db), generated.unwrap_or(false));
+            assert_eq!(resolve(lint), expected.map(|_| lint.default_severity()));
+            assert_eq!(resolve(hard), Some(Severity::Error));
+        }
     }
 
     #[test]

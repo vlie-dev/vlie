@@ -98,6 +98,7 @@ impl VlieDatabase {
                 )
                 .declared_modules(old.declared_modules(self).clone())
                 .generated_roots(old.generated_roots(self).clone())
+                .workspace_roots(old.workspace_roots(self).clone())
                 .new(db)
             }),
             self.file_compilations().map(|old| {
@@ -142,8 +143,7 @@ impl VlieDatabase {
                 )
             }),
             self.diagnostics_config().map(|old| {
-                DiagnosticsConfig::new(
-                    db,
+                DiagnosticsConfig::builder(
                     old.disabled_rules(self).clone(),
                     old.disabled_categories(self).clone(),
                     old.severity_overrides(self).clone(),
@@ -152,6 +152,8 @@ impl VlieDatabase {
                     old.lint_default_severity(self),
                     old.min_severity(self),
                 )
+                .lint_generated(old.lint_generated(self))
+                .new(db)
             }),
             self.extension_set().map(|old| {
                 ExtensionSet::new(
@@ -334,6 +336,7 @@ mod tests {
             ModuleAssignments::builder(BTreeMap::from([(file, module.clone())]), BTreeMap::new())
                 .declared_modules(BTreeMap::from([(module.clone(), module.clone())]))
                 .generated_roots(BTreeSet::from([SmolStr::new("out/generated")]))
+                .workspace_roots(BTreeSet::from([SmolStr::new("/w")]))
                 .new(&db),
         );
         let test = crate::CompilationId {
@@ -372,16 +375,19 @@ mod tests {
             .new(&db),
         );
         db.set_external_diagnostics(ExternalDiagnostics::new(&db, Arc::from([]), Arc::from([])));
-        db.set_diagnostics_config(DiagnosticsConfig::new(
-            &db,
-            BTreeSet::from(["J03001".to_string()]),
-            BTreeSet::new(),
-            BTreeMap::new(),
-            BTreeMap::new(),
-            false,
-            None,
-            None,
-        ));
+        db.set_diagnostics_config(
+            DiagnosticsConfig::builder(
+                BTreeSet::from(["J03001".to_string()]),
+                BTreeSet::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                false,
+                None,
+                None,
+            )
+            .lint_generated(true)
+            .new(&db),
+        );
         db.set_extension_set(ExtensionSet::new(
             &db,
             Arc::from([]),
@@ -405,6 +411,7 @@ mod tests {
         assert_eq!(assignments.by_file(n).get(&file), Some(&module));
         assert_eq!(assignments.declared_modules(n).get(&module), Some(&module));
         assert!(assignments.generated_roots(n).contains("out/generated"));
+        assert!(assignments.workspace_roots(n).contains("/w"));
         assert!(n.file_compilations().unwrap().tests(n).contains(&test));
         assert!(n.completion_stats().is_some());
         assert!(
@@ -427,6 +434,7 @@ mod tests {
         let config = n.diagnostics_config().unwrap();
         assert!(config.disabled_rules(n).contains("J03001"));
         assert!(!config.lint_enabled(n));
+        assert!(config.lint_generated(n));
         assert!(n.extension_set().unwrap().enable(n).contains(&module));
         assert_eq!(n.extension_config_files().unwrap().root(n), &module);
     }
