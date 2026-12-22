@@ -10,10 +10,10 @@ states: [REQ-9842, REQ-9843, REQ-9846, REQ-9851]
 
 ## Status
 
-| Aspect            | State                                                                                                                                                                                       |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Aspect            | State                                                                                                                                                                                                                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Owning crates     | `crates/vlie-service/src/structure.rs`, `crates/vlie-service/src/structure/selection.rs`, `crates/vlie-service/src/structure/labels.rs`, `crates/vlie-service/src/structure/links.rs`, `crates/vlie-service/src/document.rs`, `crates/vlie-lsp/src/structure.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-lsp/src/document.rs` |
-| Provided requests | `textDocument/selectionRange` (`REQ-9846`), `textDocument/linkedEditingRange` (`REQ-9851`), `textDocument/documentLink` (`REQ-9842`, `REQ-9843`), `documentLink/resolve` (`REQ-9843`)                                |
+| Provided requests | `textDocument/selectionRange` (`REQ-9846`), `textDocument/linkedEditingRange` (`REQ-9851`), `textDocument/documentLink` (`REQ-9842`, `REQ-9843`), `documentLink/resolve` (`REQ-9843`)                                                                                                                                                      |
 
 ## Scope
 
