@@ -5,9 +5,10 @@
 //! parse to printed text (REQ-3902, REQ-8200).
 //!
 //! The budget is 100 ms for a 1,000-line file. This times
-//! `vlie_formatter::format_source` in process. By default it formats a
-//! generated 1,000-line Java file and a Kotlin one, where every method needs
-//! an edit. With `--file` it formats the files given instead. Wall time on a
+//! `vlie_formatter::format_source` in process, and a `format_range` request
+//! at a statement that needs formatting (the `range` figure, REQ-1424). By
+//! default it formats a generated 1,000-line Java file and a Kotlin one,
+//! where every method needs an edit. With `--file` it formats the files given instead. Wall time on a
 //! shared machine isn't deterministic, so the figure is reported against the
 //! budget and gates nothing.
 
@@ -17,8 +18,10 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
+use rowan::{TextRange, TextSize};
 use vlie_common::Language;
-use vlie_formatter::{FormatOptions, format_source};
+use vlie_formatter::{FormatOptions, format_range, format_source};
+use vlie_parser::{ParseMode, SyntaxNode};
 
 use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 
@@ -43,11 +46,29 @@ pub(crate) struct FormatArgs {
     label: Option<String>,
 }
 
-/// One file to format: its name in the report, its text and its language.
+/// One file to format: its name in the report, its text, its language and
+/// the byte offset a range request is made at.
 struct Workload {
     name: String,
     text: String,
     language: Language,
+    target: usize,
+}
+
+/// A generated workload, with its range request in the middle method's
+/// statement that needs an edit.
+fn generated_workload(name: &str, language: Language) -> Workload {
+    let text = generated(language).0;
+    let target = text
+        .match_indices("a  +  b")
+        .nth(METHODS / 2)
+        .map_or(text.len() / 2, |(offset, _)| offset);
+    Workload {
+        name: name.to_string(),
+        text,
+        language,
+        target,
+    }
 }
 
 pub(crate) fn run(args: FormatArgs) -> Result<()> {
@@ -57,16 +78,8 @@ pub(crate) fn run(args: FormatArgs) -> Result<()> {
     let root = super::probe::workspace_root()?;
     let workloads = if args.file.is_empty() {
         vec![
-            Workload {
-                name: "generated 1,000-line Java file".to_string(),
-                text: generated(Language::Java).0,
-                language: Language::Java,
-            },
-            Workload {
-                name: "generated 1,000-line Kotlin file".to_string(),
-                text: generated(Language::Kotlin).0,
-                language: Language::Kotlin,
-            },
+            generated_workload("generated 1,000-line Java file", Language::Java),
+            generated_workload("generated 1,000-line Kotlin file", Language::Kotlin),
         ]
     } else {
         args.file
@@ -78,7 +91,7 @@ pub(crate) fn run(args: FormatArgs) -> Result<()> {
     let mut projects = Vec::new();
     for workload in workloads {
         projects.push(ProjectRecord {
-            figures: measure(&workload.text, workload.language, args.runs)?,
+            figures: measure(&workload, args.runs)?,
             name: workload.name,
         });
     }
@@ -109,10 +122,12 @@ fn load(path: &Path) -> Result<Workload> {
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
+    let target = text.len() / 2;
     Ok(Workload {
         name,
         text,
         language,
+        target,
     })
 }
 
@@ -158,8 +173,11 @@ fn generated(language: Language) -> (String, String) {
 }
 
 /// The time each of `runs` formatting passes over `text` takes, after one
-/// untimed pass that initializes the frontend, and the file's line count.
-fn measure(text: &str, language: Language, runs: usize) -> Result<Vec<Figure>> {
+/// untimed pass that initializes the frontend, the time of a range request
+/// at the workload's target (parse, whole-file print and trimming to the
+/// enclosing statement, `REQ-1424`), and the file's line count.
+fn measure(workload: &Workload, runs: usize) -> Result<Vec<Figure>> {
+    let (text, language) = (workload.text.as_str(), workload.language);
     let options = FormatOptions::default();
     format_source(text, language, &options).context("formatting the file")?;
     let mut samples = Vec::with_capacity(runs);
@@ -170,8 +188,32 @@ fn measure(text: &str, language: Language, runs: usize) -> Result<Vec<Figure>> {
         samples.push(started.elapsed().as_secs_f64());
         std::hint::black_box(printed);
     }
+    let middle = TextSize::try_from(workload.target).context("the file is too large")?;
+    let mut range_samples = Vec::with_capacity(runs);
+    for _ in 0..runs {
+        let started = Instant::now();
+        let root = SyntaxNode::new_root(match language {
+            Language::Java => vlie_parser::parse_java(text, ParseMode::Full)
+                .green()
+                .clone(),
+            _ => vlie_parser::parse_kotlin(text, ParseMode::Full)
+                .green()
+                .clone(),
+        });
+        let edit = format_range(
+            &root,
+            std::hint::black_box(text),
+            TextRange::empty(middle),
+            language,
+            &options,
+        )
+        .context("formatting a range")?;
+        range_samples.push(started.elapsed().as_secs_f64());
+        std::hint::black_box(edit);
+    }
     Ok(vec![
         Figure::new("format", Unit::Seconds, samples),
+        Figure::new("range", Unit::Seconds, range_samples),
         Figure::new("lines", Unit::Count, vec![text.lines().count() as f64]),
     ])
 }
@@ -221,11 +263,46 @@ mod tests {
         }
     }
 
+    /// The range request of each default workload lands on a statement that
+    /// needs formatting, so the `range` figure times a request that edits.
+    #[test]
+    fn the_range_request_of_a_generated_file_produces_an_edit() {
+        for language in [Language::Java, Language::Kotlin] {
+            let workload = generated_workload("generated", language);
+            let target = TextSize::try_from(workload.target).unwrap();
+            let root = SyntaxNode::new_root(match language {
+                Language::Java => vlie_parser::parse_java(&workload.text, ParseMode::Full)
+                    .green()
+                    .clone(),
+                _ => vlie_parser::parse_kotlin(&workload.text, ParseMode::Full)
+                    .green()
+                    .clone(),
+            });
+            let edit = format_range(
+                &root,
+                &workload.text,
+                TextRange::empty(target),
+                language,
+                &FormatOptions::default(),
+            )
+            .unwrap()
+            .expect("the target statement needs formatting");
+            assert!(edit.new_text.contains("a + b"), "{language:?}");
+        }
+    }
+
     #[test]
     fn measure_takes_one_sample_per_run() {
-        let figures = measure("class A {}\n", Language::Java, 3).unwrap();
+        let workload = Workload {
+            name: "tiny".to_string(),
+            text: "class A {}\n".to_string(),
+            language: Language::Java,
+            target: 0,
+        };
+        let figures = measure(&workload, 3).unwrap();
         assert_eq!(figures[0].samples.len(), 3);
-        assert_eq!(figures[1].samples, [1.0]);
+        assert_eq!(figures[1].samples.len(), 3);
+        assert_eq!(figures[2].samples, [1.0]);
     }
 
     #[test]

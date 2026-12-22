@@ -42,7 +42,7 @@ The formatter MUST reproduce the text of every `ERROR` node region verbatim.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/formatting.rs, crates/vlie-service/src/formatting.rs]
+- tests: [crates/vlie-formatter/tests/formatting.rs, crates/vlie-formatter/tests/range.rs, crates/vlie-service/src/formatting.rs]
 
 Range formatting MUST NOT return edits outside the requested syntactic container unless expanding the range keeps a comment attached.
 
@@ -101,7 +101,7 @@ The formatter MUST preserve every comment, attaching each as a leading, trailing
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/formatting.rs, crates/vlie-service/src/formatting.rs]
+- tests: [crates/vlie-formatter/tests/formatting.rs, crates/vlie-formatter/tests/range.rs, crates/vlie-service/src/formatting.rs]
 
 When asked to format a range, the formatter MUST expand the range to the enclosing statement boundaries and return edits only for the expanded range.
 
