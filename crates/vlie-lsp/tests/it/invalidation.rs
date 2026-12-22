@@ -368,7 +368,11 @@ fn modular_workspace(logs: &Logs) -> (TestDb, SourceFile, SourceFile) {
     );
     let (edited, _) = db.add_file_at(
         "app/app/Edited.java",
-        "package app;\nimport java.util.List;\npublic class Edited {\n    int f() { return 1; }\n}\n",
+        "package app;\n\
+         import java.util.List;\n\
+         public class Edited {\n\
+         \x20   int f() { return 1; }\n\
+         }\n",
         Language::Java,
     );
     db.add_file_at(
@@ -404,13 +408,24 @@ fn the_module_graph_reruns_only_for_a_package_or_module_info_edit() {
         "the file's package is attributed to the module"
     );
 
-    let body = "package app;\nimport java.util.List;\npublic class Edited {\n    int f() { return 12345; }\n}\n";
+    let body = "package app;\n\
+                import java.util.List;\n\
+                public class Edited {\n\
+                \x20   int f() { return 12345; }\n\
+                }\n";
     assert!(
         !module_graph_reruns(&mut db, &logs, edited, body),
         "a method-body edit re-executed module_graph"
     );
 
-    let declaration = "package app;\nimport java.util.List;\nimport java.util.Map;\npublic class Edited {\n    int f() { return 1; }\n    long g;\n}\nclass Extra {}\n";
+    let declaration = "package app;\n\
+                       import java.util.List;\n\
+                       import java.util.Map;\n\
+                       public class Edited {\n\
+                       \x20   int f() { return 1; }\n\
+                       \x20   long g;\n\
+                       }\n\
+                       class Extra {}\n";
     assert!(
         !module_graph_reruns(&mut db, &logs, edited, declaration),
         "a non-package declaration or import edit re-executed module_graph"

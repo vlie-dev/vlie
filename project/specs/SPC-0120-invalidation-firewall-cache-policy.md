@@ -21,19 +21,19 @@ This specification owns the incremental query phases from source text to type in
 
 ## Boundary
 
-| Phase | Query                                   | Cache policy                                                              | Purpose                                                                         |
-| ----- | --------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| 1a    | `diet_cst`                              | LRU `max(1024, 64 * workers) * scale` (`[analysis] diet_trees` overrides) | Declaration-only CST for `item_tree` and background `parser_diagnostics`        |
-| 1b    | `expanded_cst`                          | LRU `max(1024, 64 * workers) * scale` (tracks `diet_cst`)                 | Passthrough to `diet_cst`; macro-expansion hook                                 |
-| 1c    | `full_cst`                              | LRU `max(64, 4 * workers) * scale`                                        | Complete CST with method bodies for open files, syntax checks, and HIR          |
-| 1d    | `lexer_diagnostics`                     | LRU `max(128, 8 * workers) * scale`                                       | Per-file lexer and encoding diagnostics; re-lexes independently of parse mode   |
-| 1e    | `parser_diagnostics`                    | LRU `max(128, 8 * workers) * scale`                                       | Parser errors from `diet_cst` (declarations only); safe for background indexing |
-| 1f    | `syntax_check_diagnostics`              | LRU `max(128, 8 * workers) * scale`                                       | Built-in CST structural checks from `full_cst`; open or analyzed files only     |
-| 1g    | `syntax_diagnostics`                    | LRU `max(128, 8 * workers) * scale`                                       | Aggregated syntax-stage diagnostics from `full_cst`                             |
-| 2     | `item_tree`                             | Persistent (no LRU); reads `SourceFile::persisted` on warm start          | Per-file declaration firewall (`crates/vlie-def/src/queries.rs`)                |
+| Phase | Query                                   | Cache policy                                                              | Purpose                                                                                                   |
+| ----- | --------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 1a    | `diet_cst`                              | LRU `max(1024, 64 * workers) * scale` (`[analysis] diet_trees` overrides) | Declaration-only CST for `item_tree` and background `parser_diagnostics`                                  |
+| 1b    | `expanded_cst`                          | LRU `max(1024, 64 * workers) * scale` (tracks `diet_cst`)                 | Passthrough to `diet_cst`; macro-expansion hook                                                           |
+| 1c    | `full_cst`                              | LRU `max(64, 4 * workers) * scale`                                        | Complete CST with method bodies for open files, syntax checks, and HIR                                    |
+| 1d    | `lexer_diagnostics`                     | LRU `max(128, 8 * workers) * scale`                                       | Per-file lexer and encoding diagnostics; re-lexes independently of parse mode                             |
+| 1e    | `parser_diagnostics`                    | LRU `max(128, 8 * workers) * scale`                                       | Parser errors from `diet_cst` (declarations only); safe for background indexing                           |
+| 1f    | `syntax_check_diagnostics`              | LRU `max(128, 8 * workers) * scale`                                       | Built-in CST structural checks from `full_cst`; open or analyzed files only                               |
+| 1g    | `syntax_diagnostics`                    | LRU `max(128, 8 * workers) * scale`                                       | Aggregated syntax-stage diagnostics from `full_cst`                                                       |
+| 2     | `item_tree`                             | Persistent (no LRU); reads `SourceFile::persisted` on warm start          | Per-file declaration firewall (`crates/vlie-def/src/queries.rs`)                                          |
 | 2a    | `file_package`                          | Persistent (no LRU)                                                       | Package-only projection of `item_tree`; backdates on non-package edits (`crates/vlie-def/src/queries.rs`) |
-| 3     | `function_body`, `class_init_body`      | LRU `max(128, 8 * workers) * scale`                                       | Per-body HIR lowering (`crates/vlie-hir/src/lib.rs`)                            |
-| 4     | `inference_acyclic`, `inference_cyclic` | LRU 128 for acyclic bodies, persistent for fixpoints                      | Per-body type inference (`REQ-1065`)                                            |
+| 3     | `function_body`, `class_init_body`      | LRU `max(128, 8 * workers) * scale`                                       | Per-body HIR lowering (`crates/vlie-hir/src/lib.rs`)                                                      |
+| 4     | `inference_acyclic`, `inference_cyclic` | LRU 128 for acyclic bodies, persistent for fixpoints                      | Per-body type inference (`REQ-1065`)                                                                      |
 
 ## Behaviour
 
