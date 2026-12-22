@@ -62,7 +62,7 @@ In `crates/vlie-lsp`:
 - `navigation.rs` handles `textDocument/references` through `executor::on_document` on a Salsa snapshot:
 - For a workspace file, it resolves `symbol_at` and runs `find_references_by_file`.
 - For a read-only `LibraryDocument`, it resolves `library_symbol_at`, runs `find_references_by_file`, and prepends `library_location` when `include_declaration` is true.
-- With a `partialResultToken`, each file's batch is converted and sent as it becomes available. The final result is empty (`REQ-9827`).
+- With a `partialResultToken`, each file's batch is converted and sent as it becomes available. The final result is empty and follows the last batch (`REQ-9827`).
 
 ## Behaviour
 
