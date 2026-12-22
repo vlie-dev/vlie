@@ -51,9 +51,12 @@ pub fn library(path: &str) -> Uri {
 }
 
 /// The library document path a `vlie-lib:` URI names, or `None` for a URI
-/// of another scheme or with an authority.
+/// of another scheme, with a nonempty authority, or with a relative path.
+/// `vlie-lib:///a/B.java` and `vlie-lib:/a/B.java` differ only in the empty
+/// authority RFC 3986 lets a client omit, so both name `/a/B.java`.
 pub fn library_path(uri: &Uri) -> Option<String> {
-    let rest = uri.0.strip_prefix(LIBRARY_SCHEME)?.strip_prefix("://")?;
+    let rest = uri.0.strip_prefix(LIBRARY_SCHEME)?.strip_prefix(':')?;
+    let rest = rest.strip_prefix("//").unwrap_or(rest);
     if !rest.starts_with('/') {
         return None;
     }
@@ -147,5 +150,57 @@ mod tests {
         assert!(to_path(&uri).is_none());
         assert!(library_path(&Uri::from("file:///0a1b/A.java")).is_none());
         assert!(library_path(&Uri::from("vlie-lib://host/0a1b/A.java")).is_none());
+    }
+
+    #[test]
+    fn a_library_uri_may_omit_its_empty_authority() {
+        for (spelled, path) in [
+            (
+                "vlie-lib:///0a1b/java/util/Properties.java",
+                "/0a1b/java/util/Properties.java",
+            ),
+            (
+                "vlie-lib:/0a1b/java/util/Properties.java",
+                "/0a1b/java/util/Properties.java",
+            ),
+            (
+                "vlie-lib:///0a1b/java/util/Map%24Entry.java",
+                "/0a1b/java/util/Map$Entry.java",
+            ),
+            (
+                "vlie-lib:/0a1b/java/util/Map%24Entry.java",
+                "/0a1b/java/util/Map$Entry.java",
+            ),
+            ("vlie-lib:/0a1b/a%2520b.java", "/0a1b/a%20b.java"),
+        ] {
+            let uri = Uri::from(spelled);
+            assert_eq!(library_path(&uri).as_deref(), Some(path), "{spelled}");
+            assert!(to_path(&uri).is_none());
+            let canonical = library(path.trim_start_matches('/'));
+            assert_eq!(library_path(&canonical).as_deref(), Some(path), "{spelled}");
+        }
+    }
+
+    #[test]
+    fn a_malformed_library_uri_names_no_document() {
+        for spelled in [
+            "vlie-lib://0a1b/A.java",
+            "vlie-lib:0a1b/A.java",
+            "vlie-lib:",
+            "vlie-lib://",
+            "vlie-lib:///",
+            "vlie-libx:/0a1b/A.java",
+            "file:/0a1b/A.java",
+            "vlie-lib:/0a1b/%ZZ.java",
+            "vlie-lib:/0a1b/%FF.java",
+            "vlie-lib:///0a1b/%",
+        ] {
+            let got = library_path(&Uri::from(spelled));
+            if spelled == "vlie-lib:///" {
+                assert_eq!(got.as_deref(), Some("/"));
+            } else {
+                assert!(got.is_none(), "{spelled}");
+            }
+        }
     }
 }

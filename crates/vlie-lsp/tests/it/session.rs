@@ -3132,6 +3132,27 @@ async fn definition_into_the_jdk_opens_library_content() {
     // source and a rendered stub, so UTF-16 columns are byte columns.
     assert_eq!(&line[start..end], "format", "{line}");
 
+    // A client may omit the empty authority; the server reads the same
+    // document, and an invalid address is still invalid params.
+    let omitted = target.replacen("vlie-lib:///", "vlie-lib:/", 1);
+    let again = client
+        .request(30, "workspace/textDocumentContent", json!({"uri": omitted}))
+        .await;
+    assert_eq!(again["result"]["text"].as_str(), Some(text), "{again}");
+    let hover_omitted = client
+        .request(
+            31,
+            "textDocument/hover",
+            json!({"textDocument": {"uri": omitted}, "position": range["start"]}),
+        )
+        .await;
+    assert!(hover_omitted["result"].is_object(), "{hover_omitted}");
+    let host = target.replacen("vlie-lib:///", "vlie-lib://host/", 1);
+    let refused = client
+        .request(32, "workspace/textDocumentContent", json!({"uri": host}))
+        .await;
+    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+
     // SPC-0280: requests on the library document answer from the library.
     let hover = client
         .request(

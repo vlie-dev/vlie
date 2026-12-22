@@ -260,6 +260,10 @@ mod tests {
         assert!(first.cancel.is_cancelled());
         assert!(!second.cancel.is_cancelled());
         assert_eq!(tracker.in_flight(), 1);
+        let omitted = tracker.begin(&Uri::from("vlie-lib:/jdk/Map%24Entry.java"));
+        assert!(second.cancel.is_cancelled());
+        assert!(!omitted.cancel.is_cancelled());
+        assert_eq!(tracker.in_flight(), 1);
     }
 
     /// REQ-1355: `didClose` ends the document's tracked request and

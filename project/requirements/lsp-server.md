@@ -1043,9 +1043,9 @@ When the client supports snippet edits, a code action that inserts generated cod
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-lsp/tests/it/conformance.rs, crates/vlie-service/src/library.rs]
+- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-lsp/tests/it/conformance.rs, crates/vlie-service/src/library.rs, crates/vlie-lsp/src/uri.rs]
 
-When the client supports `workspace/textDocumentContent`, a location the LSP server returns inside a library or JDK class MUST open as read-only content: the class's source where a source archive exists, and a stub rendered from its bytecode otherwise. The location MUST name the archive view the requesting compilation reads, so a class read at a release opens that release's copy again.
+When the client supports `workspace/textDocumentContent`, a location the LSP server returns inside a library or JDK class MUST open as read-only content: the class's source where a source archive exists, and a stub rendered from its bytecode otherwise. The location MUST name the archive view the requesting compilation reads, so a class read at a release opens that release's copy again. The server MUST accept a library address with its empty authority written (`vlie-lib:///<archive>/<path>`) or omitted (`vlie-lib:/<archive>/<path>`) as the same document, emit the written form, and refuse a nonempty authority, a relative path, or a malformed escape as invalid params.
 
 A user who navigates to `String.format` expects to read its declaration, and a path inside a jar file opens nothing in most editors.
 
