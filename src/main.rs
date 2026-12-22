@@ -451,6 +451,7 @@ fn install_check_log() -> bool {
 /// not stop the editor's server.
 fn install_lsp_log() {
     use tracing_subscriber::EnvFilter;
+    use tracing_subscriber::Layer as _;
     use tracing_subscriber::layer::SubscriberExt;
 
     let directive = std::env::var("VLIE_LOG")
@@ -464,9 +465,14 @@ fn install_lsp_log() {
             EnvFilter::new("warn")
         })
     };
+    // An event the client receives typed, with its severity, isn't written
+    // here too: the client labels every stderr line an error.
     let stderr = tracing_subscriber::fmt::layer()
         .with_writer(std::io::stderr)
-        .with_ansi(false);
+        .with_ansi(false)
+        .with_filter(tracing_subscriber::filter::filter_fn(|metadata| {
+            !vlie_lsp::logging::sent_typed(metadata)
+        }));
     let subscriber = tracing_subscriber::registry()
         .with(filter)
         .with(stderr)

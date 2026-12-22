@@ -596,11 +596,11 @@ Without contributed language configurations, VS Code cannot toggle comments, clo
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/vscode/test/integration/documents.test.ts, editors/vscode/test/manifest.test.ts]
+- tests: [crates/vlie-lsp/src/logging.rs, editors/vscode/test/integration/documents.test.ts, editors/vscode/test/manifest.test.ts]
 
-The extension MUST show everything the server writes to stderr in the `Vlie` output channel, regardless of what `vlie.trace.server` is set to.
+The extension MUST show everything the server writes to stderr in the `Vlie` output channel, regardless of what `vlie.trace.server` is set to, and MUST show each routine server warning once, at warning severity.
 
-Server log events reach the client as `$/logTrace` only while tracing is enabled, and a server that fails before `initialize` writes only to stderr, so forwarding stderr unconditionally ensures startup failures always produce a visible log.
+The server sends a routine warning as a typed `window/logMessage` and leaves it off stderr while a client is attached, so the client's stderr pipe, which labels every line an error, never repeats it. Server log events reach the client as `$/logTrace` only while tracing is enabled, and a server that fails before `initialize` writes only to stderr, so forwarding stderr unconditionally ensures startup failures always produce a visible log.
 
 ## REQ-0933
 

@@ -9,7 +9,8 @@
 //! session's client set (REQ-9956, REQ-9821). A process serves one session,
 //! but the sessions are a list, so an in-process test that runs several
 //! gets its own events. [`log_panics`] puts each panic in the same log, as
-//! it starts (REQ-8311).
+//! it starts (REQ-8311). An event also sent typed through `window/logMessage`
+//! stays out of stderr and the trace, so the client shows it once.
 
 use std::any::Any;
 use std::cell::Cell;
@@ -60,6 +61,13 @@ impl Drop for Attached {
     }
 }
 
+/// Whether an event's typed `window/logMessage` or `window/showMessage`
+/// reaches a client, so the stderr log and `$/logTrace` need not repeat it.
+/// Stderr keeps the event when no session is attached to receive it.
+pub fn sent_typed(metadata: &tracing::Metadata<'_>) -> bool {
+    metadata.target() == crate::window::CLIENT_LOG_TARGET && !SESSIONS.lock().is_empty()
+}
+
 /// The `tracing` layer that sends each event to every session's trace.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ClientLog;
@@ -69,7 +77,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for ClientLog {
         // The transport logs every message it reads and writes; sent to the
         // client, each `$/logTrace` would be logged as written and sent
         // again without end, and the client has its own protocol trace.
-        if event.metadata().target().starts_with("async_lsp") {
+        if event.metadata().target().starts_with("async_lsp") || sent_typed(event.metadata()) {
             return;
         }
         if SENDING.with(|sending| sending.replace(true)) {
@@ -219,6 +227,38 @@ mod tests {
             event.record(&mut fields);
             self.0.lock().push(fields.message);
         }
+    }
+
+    /// REQ-0932: an event sent typed through `window/logMessage` is kept
+    /// off stderr while a session is attached and written there otherwise;
+    /// an event of any other target is always written.
+    #[test]
+    fn a_typed_event_is_written_to_stderr_only_without_a_session() {
+        use tracing_subscriber::Layer as _;
+        use tracing_subscriber::layer::SubscriberExt;
+
+        let written = |lines: &Arc<Mutex<Vec<String>>>| {
+            lines.lock().clear();
+            let stderr = Collect(lines.clone()).with_filter(tracing_subscriber::filter::filter_fn(
+                |metadata| !sent_typed(metadata),
+            ));
+            tracing::subscriber::with_default(tracing_subscriber::registry().with(stderr), || {
+                tracing::warn!(target: crate::window::CLIENT_LOG_TARGET, "typed");
+                tracing::warn!("plain");
+            });
+            lines.lock().clone()
+        };
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        assert_eq!(written(&lines), ["typed", "plain"]);
+
+        let client = Client::new(
+            async_lsp::ClientSocket::new_closed(),
+            Arc::new(CapabilityFilter::new()),
+        );
+        let guard = attach(client, SharedTrace::default());
+        assert_eq!(written(&lines), ["plain"]);
+        drop(guard);
+        assert_eq!(written(&lines), ["typed", "plain"]);
     }
 
     /// REQ-8311: a panic is logged once, with its message and location, as

@@ -34,6 +34,12 @@ use crate::bridge::Client;
 use crate::router::Router;
 use crate::server::ServerState;
 
+/// The target of an event the server also sends the client as a typed
+/// `window/logMessage` or `window/showMessage`, which carries its severity.
+/// While a session is attached, the stderr log and `$/logTrace` leave such
+/// an event out, so the client sees it once (REQ-0932, REQ-9822).
+pub const CLIENT_LOG_TARGET: &str = "vlie_lsp::window::client";
+
 /// What the server keeps about the window channels.
 #[derive(Default)]
 pub struct Window {
@@ -150,7 +156,7 @@ impl Window {
 /// Log a failure the server recovered from (REQ-9822).
 pub fn log_error(client: &Client, message: impl Into<String>) {
     let message = message.into();
-    tracing::error!("{message}");
+    tracing::error!(target: CLIENT_LOG_TARGET, "{message}");
     let _ = client.notify::<LogMessageNotification>(LogMessageParams {
         kind: MessageType::Error,
         message,
@@ -160,7 +166,7 @@ pub fn log_error(client: &Client, message: impl Into<String>) {
 /// Log a condition the user should know of, which stopped nothing.
 pub fn log_warning(client: &Client, message: impl Into<String>) {
     let message = message.into();
-    tracing::warn!("{message}");
+    tracing::warn!(target: CLIENT_LOG_TARGET, "{message}");
     let _ = client.notify::<LogMessageNotification>(LogMessageParams {
         kind: MessageType::Warning,
         message,
@@ -199,7 +205,7 @@ pub fn show_once(state: &mut ServerState, key: &str, message: impl Into<String>)
 /// Show a warning to the user through `window/showMessage`.
 pub(crate) fn show_warning(client: &Client, message: impl Into<String>) {
     let message = message.into();
-    tracing::warn!("{message}");
+    tracing::warn!(target: CLIENT_LOG_TARGET, "{message}");
     let _ = client.notify::<ShowMessageNotification>(ShowMessageParams {
         kind: MessageType::Warning,
         message,
