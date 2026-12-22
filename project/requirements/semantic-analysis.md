@@ -1268,6 +1268,7 @@ Two `vlie check` runs on an unchanged tree at the same worker count MUST report 
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [crates/vlie-testsuite/tests/it/workspace_lints.rs]
 
 Analysis code MUST NOT iterate a `std::collections::HashMap` or `HashSet` seeded with `RandomState` where the order reaches output; it uses `FxHashMap` and `FxHashSet`.
 
