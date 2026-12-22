@@ -3271,26 +3271,35 @@ fn lookup_field_in_type<'db>(
                                 | vlie_def::MemberDeclKind::Constructor { .. }
                         )
                 })
-                .map(|m| {
+                .and_then(|m| {
                     // A class file's field typed by one of its class's type
                     // variables (AssertJ's `protected final ACTUAL actual`)
                     // names that variable, which the receiver's arguments
                     // then substitute, as a source field's does.
-                    // A member with no type reference (a `@Metadata`-only
-                    // property with no linked JVM field or getter) has an
-                    // unknown type, `Error`, not no member.
-                    let ty = decl.member_type_ref(ctx.db, m.member_index).map_or_else(
-                        || Type::new_error(ctx.db),
-                        |type_ref| {
-                            crate::context::resolve_type_ref_with_owner(
-                                ctx.db,
-                                ctx.fim(),
-                                &type_ref,
-                                Some(tid),
-                            )
-                        },
-                    );
-                    (ty, m.member_index)
+                    //
+                    // A Kotlin read of a property takes the type its
+                    // `@Metadata` declares, as `member_type_from_index`
+                    // does. A `@Metadata`-only property has no JVM field or
+                    // getter to give a type reference; its type is then
+                    // unknown (`Error`), not "no member". A Java read finds
+                    // no such property at all: javac sees only the class
+                    // file's own fields.
+                    let kotlin = ctx.view.source_view() == vlie_def::SourceView::Declared;
+                    let type_ref = kotlin
+                        .then(|| decl.kotlin_return_type(m.member_index))
+                        .flatten()
+                        .or_else(|| decl.member_type_ref(ctx.db, m.member_index));
+                    let ty = match type_ref {
+                        Some(type_ref) => crate::context::resolve_type_ref_with_owner(
+                            ctx.db,
+                            ctx.fim(),
+                            &type_ref,
+                            Some(tid),
+                        ),
+                        None if kotlin => Type::new_error(ctx.db),
+                        None => return None,
+                    };
+                    Some((ty, m.member_index))
                 });
         }
     };

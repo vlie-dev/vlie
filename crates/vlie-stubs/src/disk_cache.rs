@@ -98,7 +98,8 @@ use crate::jdk_modules::ModuleDescriptor;
 // 57: method signatures retain Java and Kotlin parameter names.
 // 58: cached ct.sym stubs omit the synthetic host class-file version.
 // 59: Kotlin metadata uses structured declarations, types and contracts.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 59;
+// 60: a value class's `f-impl` bridge no longer stands for the member `f`.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 60;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's own schema version is part of each key's fingerprint, so this
@@ -392,7 +393,7 @@ mod tests {
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&(stub, index)).unwrap();
         assert_eq!(
             (CACHE_FORMAT_VERSION, xxhash_rust::xxh3::xxh3_64(&bytes)),
-            (59, 15_123_702_487_943_703_076)
+            (60, 15_123_702_487_943_703_076)
         );
     }
 

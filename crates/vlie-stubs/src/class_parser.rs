@@ -2455,11 +2455,8 @@ mod return_type_presence {
 
     /// Every method parsed from a classfile carries a return type, `void`
     /// included. That is what lets a consumer read "no return type" on a
-    /// bytecode member as *unknown* — the member came from Kotlin `@Metadata`
-    /// alone, with no JVM method to read a signature from — rather than as
-    /// `Unit`. `kotlin.Result.getOrNull` is the shape: `@InlineOnly` and
-    /// inlined away entirely, it has no method in `ResultKt` at all, and
-    /// typing it `Unit` made every call taking its result inapplicable.
+    /// bytecode member as *unknown* rather than as `Unit`: the member is a
+    /// Kotlin `@Metadata` property that links no JVM getter or field.
     #[test]
     fn a_parsed_method_always_has_a_return_type_even_for_void() {
         let (params, ret) = parse_method_descriptor("(I)V").expect("a void descriptor must parse");

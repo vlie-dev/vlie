@@ -6704,39 +6704,74 @@ class A {
         }
     }
 
-    /// Kotlin source over the real `kotlin-stdlib`, whose `Result.getOrNull`
-    /// is `@InlineOnly` and so reaches the index from `@Metadata` alone, with
-    /// no JVM method and no return type. `None` when the jar is absent.
-    fn kotlin_over_stdlib(source: &str) -> Option<(TestDb, vlie_salsa::SourceFile)> {
-        let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
-            vlie_common::testing::lacks("the Kotlin standard library jar", false);
+    /// `source` over the JDK and the real `kotlin-stdlib`, each as its own
+    /// classpath entry. `None` when either is absent.
+    fn over_stdlib(db: &mut TestDb, stdlib: std::path::PathBuf) -> Option<()> {
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
             return None;
         };
-        let (mut db, sf) = TestDb::single_kotlin(source);
-        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from([content_hashed_jar_entry(stdlib)]);
+        let jars: Arc<[vlie_salsa::JarEntry]> =
+            Arc::from([jdk.clone(), content_hashed_jar_entry(stdlib)]);
         let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
         db.db_mut().set_classpath(cp);
         db.seal_workspace();
-        Some((db, sf))
+        Some(())
     }
 
-    /// A metadata-only member has an unknown type, never `Unit`: passing
-    /// `result.getOrNull()` to a `String?` parameter is no inapplicable
-    /// candidate.
+    fn stdlib_jar() -> Option<std::path::PathBuf> {
+        let jar = vlie_stubs::detect_kotlin_stdlib();
+        if vlie_common::testing::lacks("the Kotlin standard library jar", jar.is_some()) {
+            return None;
+        }
+        jar
+    }
+
+    /// `Result.getOrNull` is a member of a value class, which the class file
+    /// holds as a static `getOrNull-impl`. A Kotlin call finds the member by
+    /// its Kotlin name, and its result is no `Unit`: passing it to a
+    /// `String?` parameter reports nothing.
     #[test]
-    fn a_metadata_only_member_result_is_no_inapplicable_candidate() {
-        let Some((db, sf)) = kotlin_over_stdlib(
-            "fun g(r: Result<String>) { take(r.getOrNull()) }\nfun take(s: String?) {}",
-        ) else {
+    fn a_value_class_member_is_found_by_its_kotlin_name() {
+        let Some(stdlib) = stdlib_jar() else {
             return;
         };
+        let (mut db, sf) = TestDb::single_kotlin(
+            "fun g(r: Result<String>) { take(r.getOrNull()) }\nfun take(s: String?) {}",
+        );
+        if over_stdlib(&mut db, stdlib).is_none() {
+            return;
+        }
         let result = inference(db.db(), func_loc(db.db(), sf));
         assert!(
-            !result
+            result.diagnostics.is_empty(),
+            "r.getOrNull() must resolve and take a String?, got {:?}",
+            result.diagnostics
+        );
+    }
+
+    /// A Kotlin `const val` of a companion has no JVM getter or field of its
+    /// own on the companion: the field is the outer class's. A Java read of
+    /// `Uuid.Companion.SIZE_BYTES` finds no field, as javac does, where a
+    /// Kotlin read finds the property.
+    #[test]
+    fn a_java_read_of_a_metadata_only_property_finds_no_field() {
+        let Some(stdlib) = stdlib_jar() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            "class A { int m() { return kotlin.uuid.Uuid.Companion.SIZE_BYTES; } }",
+        );
+        if over_stdlib(&mut db, stdlib).is_none() {
+            return;
+        }
+        let result = inference(db.db(), func_loc(db.db(), sf));
+        assert!(
+            result
                 .diagnostics
                 .iter()
-                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KInapplicableCandidate)),
-            "r.getOrNull() must not be a Unit argument, got {:?}",
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedField)),
+            "javac finds no field SIZE_BYTES on the companion, got {:?}",
             result.diagnostics
         );
     }
