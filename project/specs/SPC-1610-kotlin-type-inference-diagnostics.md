@@ -55,7 +55,7 @@ Every descriptor in this theme has severity `Error`, is emitted by `vlie-infer`,
 
 | Code     | Descriptor                                | Level | Counterpart                                                                 | Stage     | Status  |
 | -------- | ----------------------------------------- | ----- | --------------------------------------------------------------------------- | --------- | ------- |
-| `K10001` | `KRecursionInImplicitTypes`               | Error | `kotlinc["RECURSION_IN_IMPLICIT_TYPES"]`                                    | Inference | Emitted |
+| `K10001` | `KRecursionInImplicitTypes`               | Error | `kotlinc["TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM", "RECURSION_IN_IMPLICIT_TYPES"]` | Inference | Emitted |
 | `K10002` | `KImplicitNothingType`                    | Error | `kotlinc["IMPLICIT_NOTHING_RETURN_TYPE", "IMPLICIT_NOTHING_PROPERTY_TYPE"]` | Inference | Emitted |
 | `K10003` | `KNoInformationForTypeParameter`          | Error | `kotlinc["CANNOT_INFER_PARAMETER_TYPE"]`                                    | Inference | Emitted |
 | `K10004` | `KIncompatibleInferenceBounds`            | Error | `kotlinc["INFERENCE_ERROR", "NEW_INFERENCE_ERROR"]`                         | Inference | Emitted |
@@ -71,7 +71,7 @@ When the constraint solver cannot fix a type variable of a Kotlin generic call, 
 
 - Trigger: `implicit_return_type_diagnostics` (`crates/vlie-infer/src/lib.rs`) finds a Kotlin expression-bodied function with an omitted return type whose `fn_inferred_return_type` is `None`, because the function reaches its own implicit return type, by calling itself or through a cycle of other implicit-return functions. It reports at the declaration's body range, once for each function of the cycle; a function that calls into a cycle without being on it is not reported, and its call is typed `TypeKind::Error`. An explicit return type breaks the dependency. (REQ-6051)
 - Message: `"The implicit return type of '{0}' depends on itself. Declare an explicit return type."`
-- Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR `RECURSION_IN_IMPLICIT_TYPES`.
+- Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR `TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM` (`FirRecursiveProblemChecker`) for functions, and `RECURSION_IN_IMPLICIT_TYPES` for delegated properties.
 
 ### K10002 ImplicitNothingType
 
