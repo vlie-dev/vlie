@@ -1436,14 +1436,20 @@ pub(crate) fn run(
                 }
             }
             compiler.extend(captured_processor_diagnostics(&project, &files));
-            for (failed, error) in config
-                .failed_builds
-                .iter()
-                .map(|b| (&b.path, b.error.lines().next().unwrap_or("")))
-            {
-                eprintln!(
-                    "{name}: the build in {failed} failed upstream, so its files compare with nothing: {error}"
-                );
+            for failed in &config.failed_builds {
+                let path = &failed.path;
+                if failed.unresolved_only {
+                    for line in failed.error.lines() {
+                        eprintln!(
+                            "{name}: the build in {path} left dependencies unresolved: {line}"
+                        );
+                    }
+                } else {
+                    let error = failed.error.lines().next().unwrap_or("");
+                    eprintln!(
+                        "{name}: the build in {path} failed upstream, so its files compare with nothing: {error}"
+                    );
+                }
             }
             for (run, lines) in &failed_runs {
                 eprintln!(

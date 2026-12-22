@@ -64,10 +64,12 @@ pub struct ProjectConfig {
     /// even when the settings script computes a build path (REQ-0678).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub included_builds: Vec<String>,
-    /// The builds whose sync failed, so a measurement over the model can name
-    /// them (REQ-7067): a nested build that keeps the outer model, or the
-    /// root build itself, at path `.`, when its model was salvaged from a
-    /// build that failed or was interrupted (REQ-8698).
+    /// What keeps the model from being complete, so a measurement over it can
+    /// name the builds (REQ-7067): a nested build that failed and keeps the
+    /// outer model, the root build at path `.` when its model was salvaged
+    /// from a run that failed or was interrupted (REQ-8698), and a Gradle
+    /// build, successful or not, whose dependencies did not all resolve
+    /// (REQ-8661).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub failed_builds: Vec<FailedBuild>,
     /// xxHash3 digests of the build files read by the last sync, keyed by
@@ -79,14 +81,21 @@ pub struct ProjectConfig {
     pub build_files: Option<BTreeMap<String, String>>,
 }
 
-/// A build whose sync failed: where it is, relative to the root, and the
-/// start of the error its build tool gave.
+/// A build whose part of the model is incomplete: where it is, relative to
+/// the root, and why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FailedBuild {
     /// The build's directory, relative to the root, `.` for the root build.
     pub path: String,
-    /// The first lines of the error its build tool gave.
+    /// For a failed build, the first lines of the error its build tool gave.
+    /// For unresolved Gradle dependencies, one `module <path>:` line per
+    /// module naming each of them, after the tool's lines when the run also
+    /// failed.
     pub error: String,
+    /// The build itself succeeded and `error` only lists the dependencies it
+    /// could not resolve.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unresolved_only: bool,
 }
 
 impl ProjectConfig {
@@ -141,9 +150,10 @@ impl ProjectConfig {
         self.working_set.is_empty() || self.working_set.iter().any(|p| glob_matches(p, id))
     }
 
-    /// Whether every build of the project synced: no nested build failed and
-    /// the root build's model wasn't salvaged from a failed or interrupted
-    /// run, so the model may be reported as synced (REQ-8698).
+    /// Whether every build of the project synced in full: no nested build
+    /// failed, the root build's model wasn't salvaged from a failed or
+    /// interrupted run and no Gradle dependency was left unresolved, so the
+    /// model may be reported as synced (REQ-8661, REQ-8698).
     pub fn is_complete(&self) -> bool {
         self.failed_builds.is_empty()
     }

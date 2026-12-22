@@ -197,12 +197,16 @@ fn record_root_failure(raw: &mut ProjectConfig, error: String) {
         .iter_mut()
         .find(|failed| failed.path == ".")
     {
-        Some(root) => root.error = format!("{error}\n{}", root.error),
+        Some(root) => {
+            root.error = format!("{error}\n{}", root.error);
+            root.unresolved_only = false;
+        }
         None => raw.failed_builds.insert(
             0,
             FailedBuild {
                 path: ".".into(),
                 error,
+                unresolved_only: false,
             },
         ),
     }
@@ -256,6 +260,32 @@ struct ModelRun {
     failure: Option<String>,
 }
 
+/// Advertises every installed JDK to Gradle's toolchain resolution, so a
+/// build asking for another Java version than `JAVA_HOME`'s gets one that is
+/// already installed rather than a download, which fails without a configured
+/// repository. The paths only add candidates to Gradle's own detection.
+///
+/// A release from [`GradleRelease::TOOLCHAIN_PATHS_AS_SYSTEM_PROPERTY`] takes
+/// them as a system property: it deprecates the project property, which fails
+/// a build running with `org.gradle.warning.mode=fail`. Older releases, and
+/// one of unknown version, read the project property only.
+fn toolchain_paths_arg(release: Option<GradleRelease>, installed: &[PathBuf]) -> Option<PathBuf> {
+    if installed.is_empty() {
+        return None;
+    }
+    let joined = installed
+        .iter()
+        .map(|p| p.display().to_string())
+        .collect::<Vec<_>>()
+        .join(",");
+    let flag = if release.is_some_and(|r| r >= GradleRelease::TOOLCHAIN_PATHS_AS_SYSTEM_PROPERTY) {
+        "-D"
+    } else {
+        "-P"
+    };
+    Some(format!("{flag}org.gradle.java.installations.paths={joined}").into())
+}
+
 /// Run the build's source generators and then the model task, on a JVM the
 /// build's Gradle runs on, and read the model it writes to `output_path`.
 ///
@@ -284,23 +314,7 @@ fn run_model(
         args.push("--info".into());
     }
 
-    // Advertise every locally installed JDK to Gradle's toolchain resolution
-    // so a project whose build requests a Java language version other than
-    // the one active in `JAVA_HOME` (a newer toolchain than this repo's own
-    // pinned version, most commonly) is satisfied from an already-installed
-    // JDK instead of Gradle attempting — and, without a configured
-    // auto-provisioning download repository, failing outright — to fetch one
-    // itself. `org.gradle.java.installations.paths` only *adds* candidates;
-    // Gradle's own auto-detection (system JDKs, `JAVA_HOME`) still applies.
-    if !jvms.installed.is_empty() {
-        let joined = jvms
-            .installed
-            .iter()
-            .map(|p| p.display().to_string())
-            .collect::<Vec<_>>()
-            .join(",");
-        args.push(format!("-Porg.gradle.java.installations.paths={joined}").into());
-    }
+    args.extend(toolchain_paths_arg(release, &jvms.installed));
 
     // The JVM Gradle runs on must be one it can run on, which only a
     // failure says: a build whose settings plugins need a newer JVM than
@@ -519,6 +533,11 @@ fn model_task_options(release: Option<GradleRelease>) -> Vec<PathBuf> {
         // whole class of error — correctness matters far more than speed
         // here.
         "--no-parallel".into(),
+        // The model task resolves inside its task action, which Gradle
+        // deprecates for artifact transforms, so a build's own
+        // `org.gradle.warning.mode=fail` would fail Vlie's extraction, as
+        // elasticsearch's did. The policy is for the build's tasks.
+        "-Dorg.gradle.warning.mode=summary".into(),
         // Isolated Projects forbids exactly what a whole-build model query is:
         // reaching every project from one task. The init script walks
         // `rootProject.allprojects` and reads each project's source sets,
@@ -566,6 +585,10 @@ impl GradleRelease {
 
     /// The first release with a configuration cache.
     const CONFIGURATION_CACHE: Self = Self::new(6, 6);
+
+    /// The first release that reads the toolchain installation paths from a
+    /// system property.
+    const TOOLCHAIN_PATHS_AS_SYSTEM_PROPERTY: Self = Self::new(9, 2);
 
     const fn new(major: u32, minor: u32) -> Self {
         Self { major, minor }
@@ -1314,6 +1337,9 @@ fn wrapper_in(dir: &Path) -> Result<Option<PathBuf>, SyncError> {
 #[cfg(test)]
 #[cfg(unix)]
 mod failure_tests;
+
+#[cfg(test)]
+mod resolution_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3788,6 +3814,23 @@ exit 1
     /// already-installed JDK, so Gradle either failed outright (no
     /// auto-provisioning download repository configured) or tried to fetch
     /// one over the network.
+    #[test]
+    fn toolchain_paths_are_a_system_property_where_gradle_reads_one() {
+        let installed = [PathBuf::from("/a"), PathBuf::from("/b")];
+        for (release, flag) in [
+            (None, "-P"),
+            (Some(GradleRelease::new(9, 1)), "-P"),
+            (Some(GradleRelease::new(9, 2)), "-D"),
+            (Some(GradleRelease::new(10, 0)), "-D"),
+        ] {
+            assert_eq!(
+                toolchain_paths_arg(release, &installed),
+                Some(format!("{flag}org.gradle.java.installations.paths=/a,/b").into()),
+            );
+        }
+        assert_eq!(toolchain_paths_arg(None, &[]), None);
+    }
+
     #[test]
     fn discover_java_installations_finds_a_mise_managed_jdk() {
         let tmp = tempfile::TempDir::new().unwrap();

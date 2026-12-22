@@ -101,16 +101,16 @@ impl Synced {
     }
 }
 
-/// What an incomplete model's failed builds say, one `path: error` each,
-/// or `None` for a complete model.
+/// What an incomplete model's failed builds say, one `path: error` each with
+/// every line of the error, or `None` for a complete model.
 fn failed_builds(config: &vlie_project::ProjectConfig) -> Option<String> {
     (!config.is_complete()).then(|| {
         config
             .failed_builds
             .iter()
-            .map(|b| format!("{}: {}", b.path, b.error.lines().next().unwrap_or("")))
+            .map(|b| format!("{}: {}", b.path, b.error.trim_end()))
             .collect::<Vec<_>>()
-            .join("; ")
+            .join("\n")
     })
 }
 
@@ -202,8 +202,8 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
             window::log_warning(
                 &state.client,
                 format!(
-                    "project sync of {} wrote an incomplete model, as these builds failed: \
-                     {failed}; fix them and run `vlie sync --resync`",
+                    "project sync of {} wrote an incomplete model, as these builds are incomplete:\n\
+                     {failed}\nfix them and run `vlie sync --resync`",
                     synced.root.display()
                 ),
             );
@@ -277,15 +277,17 @@ mod tests {
             vlie_project::FailedBuild {
                 path: ".".into(),
                 error: "* What went wrong:\nDeprecated Gradle features".into(),
+                unresolved_only: false,
             },
             vlie_project::FailedBuild {
                 path: "plugin".into(),
                 error: "Gradle failed: boom".into(),
+                unresolved_only: false,
             },
         ];
         assert_eq!(
             failed_builds(&config).as_deref(),
-            Some(".: * What went wrong:; plugin: Gradle failed: boom")
+            Some(".: * What went wrong:\nDeprecated Gradle features\nplugin: Gradle failed: boom")
         );
     }
 }

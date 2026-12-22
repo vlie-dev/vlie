@@ -538,6 +538,7 @@ fn a_with_sibling_b() -> ProjectConfig {
     b.failed_builds.push(FailedBuild {
         path: "tool".into(),
         error: "failed".into(),
+        unresolved_only: false,
     });
     merge_build(Path::new("/r/a"), &mut a, b, "../b");
     a
@@ -615,6 +616,7 @@ fn the_outermost_model_drops_what_leaves_the_project_root() {
     a.failed_builds.push(FailedBuild {
         path: "../gone".into(),
         error: "failed".into(),
+        unresolved_only: false,
     });
     let mut outer = config("gradle");
     assert!(merge_build(Path::new("/r"), &mut outer, a, "a").is_empty());
@@ -651,6 +653,7 @@ fn the_outermost_model_drops_edges_and_keeps_failed_builds_outside_the_root() {
     outer.failed_builds.push(FailedBuild {
         path: "../gone".into(),
         error: "failed".into(),
+        unresolved_only: false,
     });
     let warnings = confine_to_root(&mut outer).join("\n");
     assert_eq!(outer.modules.len(), 1);

@@ -259,6 +259,8 @@ pub struct SyncOptions {
     pub trust_policy: crate::TrustPolicy,
     /// Optional per-user configuration directory containing `trust.toml`.
     pub trust_config_dir: Option<PathBuf>,
+    /// Whether this syncs a build nested in the one the caller asked for.
+    nested: bool,
     /// The sink each progress and warning line goes to besides `tracing`,
     /// such as stderr in `vlie sync`; `None` logs them through `tracing` only.
     progress: Option<SyncProgress>,
@@ -280,6 +282,7 @@ impl SyncOptions {
             capture: None,
             trust_policy: crate::TrustPolicy::UserList,
             trust_config_dir: None,
+            nested: false,
             progress: None,
             cancel: None,
         }
@@ -315,6 +318,19 @@ impl SyncOptions {
     pub fn with_progress(mut self, sink: impl Fn(&str) + Send + Sync + 'static) -> Self {
         self.progress = Some(SyncProgress(Arc::new(sink)));
         self
+    }
+
+    /// Whether these are the options of the build the caller asked to sync,
+    /// not of a sub-build it references.
+    pub(crate) fn is_root(&self) -> bool {
+        !self.nested
+    }
+
+    /// The options of a build nested in the one the caller asked to sync.
+    pub(super) fn as_nested(&self) -> Self {
+        let mut next = self.clone();
+        next.nested = true;
+        next
     }
 
     /// Set how the caller's trust interacts with the per-user list.

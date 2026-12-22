@@ -426,6 +426,7 @@ fn run_sync(
                             "Could not resolve {}",
                             module.unresolved_dependencies.join(", ")
                         ),
+                        unresolved_only: false,
                     });
                 }
             }
@@ -720,7 +721,7 @@ pub(super) fn build_nested_model(
     }
     let lock = Some(acquire_sync_lock(root)?);
     ensure_workspace_trusted(root, options, build_tool_display(build_system, None))?;
-    build_model(root, options, build_system, None, lock, flight)
+    build_model(root, &options.as_nested(), build_system, None, lock, flight)
 }
 
 /// The tool that syncs the build at `root`: the one `named` on the command

@@ -613,12 +613,7 @@ fn run() -> i32 {
                             "Synced {} module(s) to .vlie/project.json with failures:",
                             config.modules.len()
                         );
-                        for failed in &config.failed_builds {
-                            eprintln!("  the build in {} failed:", failed.path);
-                            for line in failed.error.lines() {
-                                eprintln!("    {line}");
-                            }
-                        }
+                        project_cli::report_incomplete(&config);
                         eprintln!(
                             "The model may be incomplete; fix the failures and re-run \
                              `vlie sync --resync`."

@@ -504,7 +504,7 @@ fn unresolved_dependencies_are_reported_even_when_quiet() {
         r#"{"version": 2, "build_system": "gradle", "#,
         r#""modules": [{"id": ":app", "path": "app", "source_roots": []}], "#,
         r#""failed_builds": [{"path": ".", "error": "module :app: 1 unresolved or skipped "#,
-        r#"dependency: org.missing:lib:1.0 (main)"}]}"#,
+        r#"dependency: org.missing:lib:1.0 (main)", "unresolved_only": true}]}"#,
     );
     let wrapper = root.join("gradlew");
     std::fs::write(
@@ -525,6 +525,20 @@ fn unresolved_dependencies_are_reported_even_when_quiet() {
         assert!(!stderr.contains("Success!"), "{args:?}: {stderr}");
         assert_eq!(stderr.matches("org.missing:lib:1.0").count(), 1, "{stderr}");
         assert!(stderr.contains("module :app"), "{stderr}");
-        let _ = std::fs::remove_file(root.join(".vlie/project.json"));
+        assert!(stderr.contains("left dependencies unresolved"), "{stderr}");
+        assert!(!stderr.contains("failed:"), "{stderr}");
     }
+
+    // A later check of that model says what it lacks.
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--no-sync", "--quiet"])
+        .arg(root)
+        .output()
+        .expect("failed to run vlie binary");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("the synced model is incomplete"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("org.missing:lib:1.0"), "{stderr}");
 }

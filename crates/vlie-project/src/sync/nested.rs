@@ -95,7 +95,7 @@ pub(super) fn nested_build_roots(root: &Path, outer: &ProjectConfig) -> Vec<Path
     let included: Vec<PathBuf> = outer
         .included_builds
         .iter()
-        .map(|p| absolute(root, p))
+        .map(|p| resolved(&absolute(root, p)))
         .collect();
     let module_dirs: Vec<PathBuf> = outer
         .modules
@@ -111,15 +111,36 @@ pub(super) fn nested_build_roots(root: &Path, outer: &ProjectConfig) -> Vec<Path
     };
     let mut found: Vec<PathBuf> = Vec::new();
     for dir in candidates {
+        let dir = resolved(&dir);
         let Some(kind) = build_kind(&dir) else {
             continue;
         };
+        // A build outside `root`, as `includeBuild("../lib")` names, has no
+        // place in the model, whose source paths stay under its root.
+        if !dir.starts_with(root) {
+            continue;
+        }
         let wanted = included.contains(&dir) || kind != outer_kind || sibling_reactor(&dir);
         if wanted && !found.contains(&dir) {
             found.push(dir);
         }
     }
     found
+}
+
+/// `dir` with its `.` and `..` segments resolved as written.
+fn resolved(dir: &Path) -> PathBuf {
+    let mut resolved = PathBuf::new();
+    for part in dir.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                resolved.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => resolved.push(other),
+        }
+    }
+    resolved
 }
 
 fn absolute(root: &Path, path: &str) -> PathBuf {
@@ -148,6 +169,18 @@ pub(super) fn merge_nested_builds(
     let outer_kind = outer.build_system.as_deref().unwrap_or("");
     let outer_is_maven = outer_kind == "maven";
     let outer_is_gradle = outer_kind == "gradle";
+    // A nested sync's sibling is the enclosing build's to model, so only the
+    // build the user synced says what it leaves out.
+    if options.is_root() {
+        for path in &outer.included_builds {
+            if !resolved(&absolute(root, path)).starts_with(root) {
+                options.report_warn(&format!(
+                    "Warning: the included build {path} is outside the project, so its sources \
+                     aren't modeled"
+                ));
+            }
+        }
+    }
     for dir in nested_build_roots(root, outer) {
         options.check_cancelled()?;
         let Ok(rel) = dir.strip_prefix(root) else {
@@ -199,6 +232,7 @@ pub(super) fn merge_nested_builds(
                         .take(super::tool::ERROR_LINES)
                         .collect::<Vec<_>>()
                         .join("\n"),
+                    unresolved_only: false,
                 });
             }
         }
@@ -549,5 +583,22 @@ mod tests {
         assert_eq!(normalize_rel_path("../../x/src"), "../../x/src");
         assert_eq!(normalize_rel_path("lint/../core/"), "core");
         assert_eq!(normalize_rel_path(""), "");
+    }
+
+    /// A build outside the root has no place in the model: merged, its
+    /// `..` source paths made Elasticsearch's model fail to load.
+    #[test]
+    fn a_build_outside_the_root_is_not_merged() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap().join("root");
+        for dir in ["root/a", "root/b", "lib"] {
+            let dir = tmp.path().join(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("settings.gradle"), "").unwrap();
+        }
+        let mut outer = config("gradle");
+        outer.included_builds = vec!["a".into(), "../lib".into(), "a/../b".into()];
+        let found = nested_build_roots(&root, &outer);
+        assert_eq!(found, [root.join("a"), root.join("b")]);
     }
 }

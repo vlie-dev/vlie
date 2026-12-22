@@ -428,6 +428,7 @@ fn model_with_unresolved() -> String {
     config.failed_builds.push(FailedBuild {
         path: ".".into(),
         error: "module :app: 1 unresolved or skipped dependency: org.missing:lib:1.0 (main)".into(),
+        unresolved_only: true,
     });
     serde_json::to_string(&config).unwrap()
 }
@@ -444,6 +445,7 @@ fn unresolved_dependencies_in_a_successful_run_make_the_model_incomplete() {
     assert_eq!(synced.modules.len(), 1);
     assert_eq!(synced.failed_builds.len(), 1, "{:?}", synced.failed_builds);
     assert_eq!(synced.failed_builds[0].path, ".");
+    assert!(synced.failed_builds[0].unresolved_only);
     assert!(
         synced.failed_builds[0]
             .error
@@ -462,6 +464,7 @@ fn a_failed_run_and_unresolved_dependencies_share_the_root_entry() {
     ));
     let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
     assert_eq!(synced.failed_builds.len(), 1, "{:?}", synced.failed_builds);
+    assert!(!synced.failed_builds[0].unresolved_only);
     let error = &synced.failed_builds[0].error;
     assert!(error.contains("a task failed"), "{error}");
     assert!(error.contains("org.missing:lib:1.0"), "{error}");
