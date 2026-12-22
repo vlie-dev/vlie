@@ -10,11 +10,11 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/10-type-inference/SelfRecursiveImplicitReturnIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/SelfRecursiveMethodImplicitReturnIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/MutuallyRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CrossFileMutuallyRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/IndirectRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CrossFileIndirectRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CallToAnOverloadWithDeclaredTypeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/EditDeclaringOneReturnTypeBreaksTheCycle.kt, crates/vlie-infer/src/lib.rs, crates/vlie-analysis/tests/jobs_invariance.rs, tests/diagnostics/kotlin/10-type-inference/TargetedGenericOverloadProbeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/GenericSelfRecursiveImplicitReturnIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/10-type-inference/SelfRecursiveImplicitReturnIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/SelfRecursiveMethodImplicitReturnIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/MutuallyRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CrossFileMutuallyRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/IndirectRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CrossFileIndirectRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CallToAnOverloadWithDeclaredTypeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/EditDeclaringOneReturnTypeBreaksTheCycle.kt, crates/vlie-infer/src/lib.rs, crates/vlie-analysis/tests/jobs_invariance.rs, tests/diagnostics/kotlin/10-type-inference/TargetedGenericOverloadProbeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/GenericSelfRecursiveImplicitReturnIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CallsReachingAnImplicitReturnCycleAreFlagged.kt]
 
-When computing an omitted Kotlin return type depends on that same declaration's inferred return type, directly or through mutual recursion, the type inference MUST report K10001 RecursionInImplicitTypes.
+When computing an omitted Kotlin return type depends on that same declaration's inferred return type, directly or through mutual recursion, the type inference MUST report K10001 RecursionInImplicitTypes. It MUST also report K10001 at each call in a function body whose callee's omitted return type depends, directly or transitively, on such a cycle.
 
 ## REQ-6052
 

@@ -1,0 +1,22 @@
+## Source
+fun a() = b()
+     // ^^^^^ K10001 mutual-recursion
+fun b() = a()
+     // ^^^^^ K10001 mutual-recursion
+fun d() = a()
+       // ^^^ K10001 call-into-cycle
+fun g() = d()
+       // ^^^ K10001 call-into-cycle
+fun e(): Int = a()
+            // ^^^ K10001 call-into-cycle
+fun h() { a() }
+       // ^^^ K10001 call-into-cycle
+
+## Diagnostics
+  (count: 6)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  1:9..1:14     "= b()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'b' depends on itself. Declare an explicit return type.  3:9..3:14     "= a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  5:11..5:14    "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'd' depends on itself. Declare an explicit return type.  7:11..7:14    "d()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  9:16..9:19    "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  11:11..11:14  "a()"

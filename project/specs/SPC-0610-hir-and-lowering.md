@@ -2,7 +2,7 @@
 id: SPC-0610
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states:
   [
     REQ-2600,
@@ -289,7 +289,7 @@ Because `inference_cyclic` retains body results without an LRU (`REQ-1065`), `In
 
 - `ExprTypeMap<'db>` stores `Box<[Option<Type<'db>>]>` (4 bytes per slot) with trailing `None` entries trimmed and zero heap allocation when empty.
 - `SparseMap<K, V>` and `SparseSet<K>` store sorted, deduplicated contiguous `Box<[(K, V)]>` and `Box<[K]>` slices keyed by `SparseKey::key_u32` (arena `RawIdx` or `u32`), binary-searched in `O(log n)` (fitting typical 0–32-entry bodies in 1–2 cache lines), allocating zero bytes when empty, keeping the last value on duplicate keys, and providing deterministic `PartialEq` for Salsa backdating.
-- Eleven rare side tables (`method_ref_resolutions`, `constructor_resolutions`, `type_ref_resolutions` stored as a sorted `Box<[(TypeRefSource<'db>, Type<'db>)]>` binary-searched by `TypeRefSource::sort_key`, `type_names`, `self_recursive_calls`, `final_bindings`, `record_component_types`, `anonymous_creation_throws`, `anonymous_supertypes`, `serializable_functions`, and `implicit_returns_read`, the Kotlin functions whose omitted return type the body uses, stored as a `Box<[FunctionLoc<'db>]>` deduplicated and sorted by interned id) live behind `extras: Option<Box<InferenceExtras<'db>>>`, stored as `None` whenever all eleven tables are empty (`InferenceExtras::is_empty`, checked by `InferenceResult::new`), so a body that reads one implicit return type keeps the allocation alive on that table alone.
+- Thirteen rare side tables (`method_ref_resolutions`, `constructor_resolutions`, `type_ref_resolutions` stored as a sorted `Box<[(TypeRefSource<'db>, Type<'db>)]>` binary-searched by `TypeRefSource::sort_key`, `type_names`, `self_recursive_calls`, `final_bindings`, `record_component_types`, `anonymous_creation_throws`, `anonymous_supertypes`, `serializable_functions`, `compound_assign_operators`, `implicit_return_calls`, the calls whose Kotlin callee omits its return type, and `implicit_returns_read`, the Kotlin functions whose omitted return type the body uses, stored as a `Box<[FunctionLoc<'db>]>` deduplicated and sorted by interned id) live behind `extras: Option<Box<InferenceExtras<'db>>>`, stored as `None` whenever all thirteen tables are empty (`InferenceExtras::is_empty`, checked by `InferenceResult::new`), so a body that reads one implicit return type keeps the allocation alive on that table alone.
 
 ### HIR diagnostics
 

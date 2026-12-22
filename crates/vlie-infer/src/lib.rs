@@ -167,6 +167,28 @@ fn reaches_self<'db>(db: &'db dyn Db, func: FunctionLoc<'db>, reads: &[FunctionL
     false
 }
 
+/// Whether `func`'s omitted return type depends on a cycle: it is recursive
+/// itself, or reads the type of a function that does. Only edges without an
+/// acyclicity proof are walked, and the visited set is local to the call.
+fn reads_cycle<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
+    let mut pending = vec![func];
+    let mut visited = rustc_hash::FxHashSet::default();
+    while let Some(next) = pending.pop() {
+        if !visited.insert(next) {
+            continue;
+        }
+        let node = implicit_return(db, next);
+        if node.acyclic {
+            continue;
+        }
+        if node.ty.is_none() {
+            return true;
+        }
+        pending.extend_from_slice(inference_cyclic(db, next).implicit_returns_read());
+    }
+    false
+}
+
 /// `functions`, each once, sorted by interned id, so two sets compare equal
 /// exactly when they hold the same functions.
 pub(crate) fn sorted_functions<'db>(
@@ -550,6 +572,9 @@ fn inference_inner<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Inferenc
     // Post-pass: a guard's assignments to variables it doesn't declare
     // (J21008), which need the targets' resolutions.
     walk::check_guard_assignments(&mut ctx);
+    // Post-pass: the calls whose callee has an omitted return type, which
+    // K10001 reports at when that type depends on a cycle.
+    walk::record_implicit_return_calls(&mut ctx);
     Arc::new(ctx.fixup())
 }
 
@@ -735,8 +760,57 @@ fn implicit_return_type_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagno
             Some(_) => {}
         }
     }
-
+    out.extend(poisoned_call_diagnostics(db, file));
     out
+}
+
+/// K10001 at each call of a Kotlin body whose callee's omitted return type
+/// depends on a cycle (kotlinc's `RECURSION_IN_IMPLICIT_TYPES` at the call
+/// that reads the poisoned type). A body whose own implicit return type is
+/// recursive reports at its declaration alone.
+fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    let tree = vlie_def::queries::item_tree(db, file);
+    for func in file_functions(db, file) {
+        let calls = inference(db, func);
+        let mut calls = calls.implicit_return_calls().peekable();
+        if calls.peek().is_none() {
+            continue;
+        }
+        let on_cycle = func
+            .function_item(db, tree)
+            .is_some_and(|item| item.return_type.is_none() && item.has_expression_body)
+            && fn_inferred_return_type(db, func).is_none();
+        if on_cycle {
+            continue;
+        }
+        let bwsm = function_body(db, func);
+        for (call, callee) in calls {
+            if !reads_cycle(db, callee) {
+                continue;
+            }
+            let range = bwsm.source_map.expr_range(call);
+            if range.is_empty() {
+                continue;
+            }
+            if let Some(name) = function_name(db, callee) {
+                out.push(Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::KRecursionInImplicitTypes,
+                    range,
+                    [name],
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// The declared name of `func`, a function of any source file.
+fn function_name(db: &dyn Db, func: FunctionLoc<'_>) -> Option<smol_str::SmolStr> {
+    let file = db.lookup_file(func.file(db))?;
+    let tree = vlie_def::queries::item_tree(db, file);
+    let item = func.function_item(db, tree)?;
+    Some(smol_str::SmolStr::new(item.name.as_str()))
 }
 
 fn empty_inference_result<'db>() -> InferenceResult<'db> {
@@ -3150,6 +3224,21 @@ class A {
     }
 
     #[test]
+    fn calls_reaching_a_cycle_are_flagged_in_methods_too() {
+        let src = "class C {\n    fun a() = b()\n    fun b() = a()\n    fun d() = a()\n    fun ok() = 1\n    fun p() = ok()\n    fun h() { d(); p() }\n}\n";
+        let (mut db, sf) = TestDb::single_kotlin(src);
+        db.seal_workspace();
+        let db = db.db();
+        let lines: Vec<u32> = type_diagnostics(db, sf)
+            .iter()
+            .filter(|d| d.kind == vlie_common::DiagnosticKind::KRecursionInImplicitTypes)
+            .map(|d| src[..usize::from(d.range.start())].matches('\n').count() as u32 + 1)
+            .collect();
+        // a, b on the cycle; the call in d; the call to d in h. Not `ok`.
+        assert_eq!(lines, vec![2, 3, 4, 7]);
+    }
+
+    #[test]
     fn implicit_return_chain_retains_only_direct_edges() {
         use std::fmt::Write;
 
@@ -3207,8 +3296,8 @@ class A {
 
     /// K10001 depends on the program alone. Whichever bodies are inferred
     /// before the diagnostics, in whichever order, every member of the cycle
-    /// `a -> b -> c -> a` reports it, and `d`, which calls into the cycle
-    /// without being on it, doesn't.
+    /// `a -> b -> c -> a` reports it at its declaration, and `d`, which calls
+    /// into the cycle without being on it, reports it at that call.
     #[test]
     fn implicit_recursion_reports_every_member_whatever_is_inferred_first() {
         let src = "fun a() = b()\nfun b() = c()\nfun c() = a()\nfun d() = a()\n";
@@ -3222,7 +3311,7 @@ class A {
                 }
                 assert_eq!(
                     implicit_recursions(db.db(), &[sf]),
-                    [["a", "b", "c"]],
+                    [["a", "b", "c", "a"]],
                     "after inferring {:?} first",
                     &order[..forced]
                 );

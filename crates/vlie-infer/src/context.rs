@@ -410,6 +410,10 @@ pub(crate) struct InferenceContext<'db> {
     /// (see [`InferenceContext::implicit_return_type`]). A cell, because the
     /// readers hold the context shared.
     implicit_returns_read: std::cell::RefCell<FxHashSet<FunctionLoc<'db>>>,
+    /// The calls whose chosen callee has an omitted return type, which
+    /// [`crate::walk::record_implicit_return_calls`] fills once the call
+    /// resolutions are complete.
+    pub(crate) implicit_return_calls: FxHashMap<ExprId<'db>, FunctionLoc<'db>>,
     /// Each Java lambda passed as an argument to an invocation that has one
     /// candidate member, whose function type the lambda alone must meet:
     /// javac reports a body that doesn't as that candidate's inapplicability,
@@ -824,6 +828,7 @@ impl<'db> InferenceContext<'db> {
             final_bindings: FxHashSet::default(),
             hidden_members: FxHashSet::default(),
             implicit_returns_read: std::cell::RefCell::default(),
+            implicit_return_calls: FxHashMap::default(),
             lone_candidate_lambdas: FxHashSet::default(),
             keep_target_captures: false,
             binding_types: FxHashMap::default(),
@@ -1415,6 +1420,9 @@ impl<'db> InferenceContext<'db> {
                     .into_inner()
                     .into_iter()
                     .collect(),
+            ),
+            implicit_return_calls: SparseMap::from_entries(
+                self.implicit_return_calls.into_iter().collect(),
             ),
             compound_assign_operators: SparseMap::from_entries(
                 self.compound_assign_operators.into_iter().collect(),

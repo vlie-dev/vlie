@@ -2,7 +2,7 @@
 id: SPC-0130
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states:
   [
     REQ-1075,
@@ -131,7 +131,7 @@ The driver supports cancellation of in-flight batches in two modes (`REQ-7372`):
 3. CLI formatters sort by file and position (`src/output.rs`).
 
 - **Jobs invariance (`REQ-1078`, `REQ-7370`, `REQ-7401`, `REQ-7402`, `REQ-8540`)**:
-- `crates/vlie-analysis/tests/jobs_invariance.rs` analyzes every file of the diagnostics gold suite's recursion fixtures (`tests/diagnostics/{java,kotlin}/10-type-inference/`: self-recursion including explicit type arguments, overload probes in both declaration orders, and direct two-member and indirect `a -> b -> c -> a` cycles within one file and across files), mutually recursive Java control bodies and a mixed batch through `Schedule::LongestFirst` at 1, 2 and 8 workers, 5 runs each, on a fresh database for every run and for the serial baseline. It asserts that every run reports the same complete diagnostics, context included, in the same order, and that each fixture reports the diagnostics it states at the fixture positions it states: `K10001` on every member of each Kotlin cycle, and the one `J08001` each Java fixture states in its last cycle member.
+- `crates/vlie-analysis/tests/jobs_invariance.rs` analyzes every file of the diagnostics gold suite's recursion fixtures (`tests/diagnostics/{java,kotlin}/10-type-inference/`: self-recursion including explicit type arguments, overload probes in both declaration orders, and direct two-member and indirect `a -> b -> c -> a` cycles within one file and across files), mutually recursive Java control bodies and a mixed batch through `Schedule::LongestFirst` at 1, 2 and 8 workers, 5 runs each, on a fresh database for every run and for the serial baseline. It asserts that every run reports the same complete diagnostics, context included, in the same order, and that each fixture reports the diagnostics it states at the fixture positions it states: `K10001` on every member of each Kotlin cycle and at each call that reaches one, and the one `J08001` each Java fixture states in its last cycle member.
 - `cargo xtask check-jobs` (`crates/vlie-xtask/src/check_jobs.rs`) runs `vlie check` on a real corpus project at `--jobs 1` twice (determinism control, `REQ-8540`), `--jobs 2`, and `--jobs 0` (all cores), alongside `cargo xtask check-corpus --verify-determinism` (`crates/vlie-corpus/src/check_corpus/check.rs`).
 - On merge groups, manual verification, and eligible nightly runs, `.github/workflows/ci.yml` runs `jobs-invariance` with the downloaded `xtask` and `vlie` binaries. It invokes `xtask check-jobs --project hikaricp --binary "$RUNNER_TEMP/ci-bins/vlie"` (`REQ-7402`).
 - **Full-pipeline fuzzing (`REQ-9892`)**: `fuzz/fuzz_targets/full_pipeline.rs` (`fuzz/Cargo.toml`) exercises the complete pipeline from parse to semantic diagnostics under `cargo fuzz` on mutated corpus inputs.
