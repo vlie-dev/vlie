@@ -629,7 +629,8 @@ pub(crate) mod tests {
                 })
             });
         });
-        wire.initialize().await;
+        // Platform loading can invalidate held snapshots independently of the edit.
+        wire.initialize_full(json!({})).await;
         let uri = "file:///held/A.java";
         wire.notify(
             "textDocument/didOpen",

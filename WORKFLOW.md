@@ -75,6 +75,13 @@ the queue, ensure they read as the final commit message. After review and the
 required checks, use Merge Queue to squash. Verify the resulting message on
 `main` when testing a rule or template change.
 
+Dependabot proposals use the same review and squash process. CI accepts
+GitHub-verified Dependabot commits that modify supported dependency manifests
+and lockfiles. The metadata workflow prepares the squash title, short body,
+and `Refs` link to the PR itself. The bot's verified identity supplies
+provenance for these generated updates. Human contributions require author
+DCO sign-off. The bot workflow runs from `main` and updates PR metadata.
+
 ## Review
 
 Review behavior against the issue and the requirements. Check that the change

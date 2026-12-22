@@ -30,7 +30,8 @@ await build({
   platform: "node",
   format: "cjs",
   target: "node20",
-  external: ["vscode", "mocha"],
+  // Bundle Mocha and its ESM imports for the VS Code 1.91 CommonJS test host.
+  external: ["vscode"],
   outdir: out,
   // The package is "type": "module", and the test host loads these with require.
   outExtension: { ".js": ".cjs" },

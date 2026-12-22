@@ -16,6 +16,7 @@ on:
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
@@ -50,7 +51,7 @@ jobs:
       clients: ${{ steps.filter.outputs.clients }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'merge_group'
+        if: github.event_name == 'merge_group' || github.event.pull_request.user.login == 'dependabot[bot]'
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -61,7 +62,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           RUN_ID: ${{ github.run_id }}
           CURRENT_SHA: ${{ github.sha }}
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           quick=true
           rust=true
@@ -85,26 +87,26 @@ jobs:
               vscode=true
               clients=true
               ;;
-            merge_group)
-              if paths=$(git -c core.quotePath=false diff --name-only --no-renames "$BASE_SHA" "$CURRENT_SHA" --); then
-                if grep -Eq '(^|/)Cargo\.(toml|lock)$|^(deny\.toml|mise\.toml|rust-toolchain\.toml|\.github/workflows/(ci|deny)\.yml)$' <<< "$paths"; then deny=true; fi
-                if grep -Eq '^grammars/|^(mise\.toml|\.github/workflows/(ci|grammars)\.yml)$' <<< "$paths"; then grammars=true; fi
-                if grep -Eq '^(grammars/|editors/vscode/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|vscode)\.yml)$' <<< "$paths"; then vscode=true; fi
-                if grep -Eq '^(grammars/|editors/(neovim|emacs|helix|sublime)/)|^(mise\.toml|editors/test_clients\.py|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|clients)\.yml)$' <<< "$paths"; then clients=true; fi
-              else
-                deny=true
-                grammars=true
-                vscode=true
-                clients=true
-              fi
-              ;;
           esac
+          if [ "$EVENT" = merge_group ] || { [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" = 'dependabot[bot]' ]; }; then
+            if paths=$(git -c core.quotePath=false diff --name-only --no-renames "$BASE_SHA" "$CURRENT_SHA" --); then
+              if grep -Eq '(^|/)Cargo\.(toml|lock)$|^(deny\.toml|mise\.toml|rust-toolchain\.toml|\.github/workflows/(ci|deny)\.yml)$' <<< "$paths"; then deny=true; fi
+              if grep -Eq '^grammars/|^(mise\.toml|\.github/workflows/(ci|grammars)\.yml)$' <<< "$paths"; then grammars=true; fi
+              if grep -Eq '^(grammars/|editors/vscode/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|vscode)\.yml)$' <<< "$paths"; then vscode=true; fi
+              if grep -Eq '^(grammars/|editors/(neovim|emacs|helix|sublime)/)|^(mise\.toml|editors/test_clients\.py|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|clients)\.yml)$' <<< "$paths"; then clients=true; fi
+            else
+              deny=true
+              grammars=true
+              vscode=true
+              clients=true
+            fi
+          fi
           printf 'quick=%s\nrust=%s\ndeny=%s\ngrammars=%s\nvscode=%s\nclients=%s\n' \
             "$quick" "$rust" "$deny" "$grammars" "$vscode" "$clients" >> "$GITHUB_OUTPUT"
 
   contribution:
     name: Contribution policy
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -513,6 +515,7 @@ jobs:
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           QUICK: ${{ needs.changes.outputs.quick }}
           RUST: ${{ needs.changes.outputs.rust }}
           DENY: ${{ needs.changes.outputs.deny }}
@@ -521,7 +524,7 @@ jobs:
           CLIENTS: ${{ needs.changes.outputs.clients }}
         run: |
           expected=(changes)
-          if [ "$EVENT" = pull_request ]; then expected+=(contribution); fi
+          if [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" != 'dependabot[bot]' ]; then expected+=(contribution); fi
           if [ "$QUICK" = true ]; then expected+=(fmt codegen lint-md workflow-tools); fi
           if [ "$RUST" = true ]; then expected+=(check clippy build test gold jobs-invariance docs); fi
           if [ "$DENY" = true ]; then expected+=(dependency-policy); fi
@@ -534,3 +537,13 @@ jobs:
             | all($required[]; $jobs[.].result == "success")
               and all(.[]; .result == "success" or .result == "skipped")
           ' <<< "$NEEDS_JSON" || { jq 'map_values(.result)' <<< "$NEEDS_JSON"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Verify the Dependabot update and squash text
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/check-contribution.py
