@@ -26,10 +26,16 @@ See [the project record](project/README.md) for precise behavior and coverage.
 ## Try it
 
 Download a matching binary from [GitHub Releases](https://github.com/vlie-dev/vlie/releases)
-when available, or build from source. On macOS, check a download with
-`tools/verify-macos-release.sh <dir> <version> <platform>`; it confirms the
-checksum, the Developer ID signature, and Apple's notarization, and each
-release's notes record the result for Intel and Apple Silicon:
+when available.
+
+On macOS, check a download with
+`tools/verify-macos-release.sh <dir> <version> <platform>`, run from a checkout
+of this repository (the script is not a release asset). It confirms the
+checksum, the Developer ID signature, and Apple's notarization. Each release's
+notes record the result for Intel and Apple Silicon; an unsigned binary is
+listed as not verified and fails the signature check.
+
+Or build from source:
 
 ```sh
 cargo build --locked --profile dist -p vlie

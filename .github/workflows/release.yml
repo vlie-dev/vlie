@@ -540,11 +540,9 @@ jobs:
           status=$(jq -r --arg platform "$PLATFORM" '.signing[$platform]' "$download/build-info.json")
           if [ "$status" != "signed and notarized" ]; then
             echo "::warning title=Unverified binary::$PLATFORM is $status, so there is no signature to verify"
-            printf '%s not verified: the binary is %s\n' "$PLATFORM" "$status" > "$result"
-          else
-            tools/verify-macos-release.sh "$download" "$VERSION" "$PLATFORM" | tee "$RUNNER_TEMP/verification.log"
-            tail -n 1 "$RUNNER_TEMP/verification.log" > "$result"
           fi
+          tools/verify-macos-release.sh "$download" "$VERSION" "$PLATFORM" "$status" | tee "$RUNNER_TEMP/verification.log"
+          tail -n 1 "$RUNNER_TEMP/verification.log" > "$result"
           cat "$result" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
