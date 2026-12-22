@@ -339,14 +339,7 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             // its local unless it selects an assignment operator; when
             // inference leaves the choice open, only a `var` can take the
             // value operator, which reassigns it.
-            let cfg =
-                crate::builder::kotlin_cfg(&bwsm.body, &bwsm.scopes, &|assignment, b| match infer
-                    .compound_assign_operator(assignment)
-                {
-                    Some(vlie_hir::CompoundAssignOperator::Assign) => false,
-                    Some(vlie_hir::CompoundAssignOperator::Value) => true,
-                    None => bwsm.body.bindings[b].is_mutable,
-                });
+            let cfg = crate::builder::kotlin_body_cfg(&bwsm, &infer);
 
             // K21001: a local read where the variable is not definitely assigned
             // on every incoming path. The definite-assignment dataflow is

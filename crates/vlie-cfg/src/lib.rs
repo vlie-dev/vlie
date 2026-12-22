@@ -37,6 +37,7 @@ mod exhaustiveness;
 mod field_init;
 #[path = "flow_diagnostics.rs"]
 mod flow;
+mod flow_body;
 mod liveness;
 mod reachability;
 mod ssa;
@@ -54,6 +55,7 @@ pub use definite_assignment::{
 pub use dominators::{DominanceFrontiers, Dominators};
 pub use exhaustiveness::expected_exhaustive_switches;
 pub use flow::{file_flow_diagnostics, flow_diagnostics, set_memo_capacity};
+pub use flow_body::FlowBody;
 pub use liveness::{DeadStore, Liveness, LivenessResult, UnreadLocal, liveness};
 pub use reachability::{UnreachableResult, reachable_blocks, unreachable_blocks, unreachable_code};
 pub use ssa::{Phi, SsaBlock, SsaForm, SsaOp, SsaVar, reaching_definition};

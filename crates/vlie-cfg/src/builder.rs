@@ -76,6 +76,22 @@ pub(crate) fn kotlin_cfg<'db>(
     build_body(builder)
 }
 
+/// The Kotlin graph of a lowered body. A compound assignment writes its local
+/// unless inference selects an assignment operator; when inference leaves the
+/// choice open, only a `var` can take the value operator, which reassigns it.
+pub(crate) fn kotlin_body_cfg<'db>(
+    bwsm: &vlie_hir::BodyWithSourceMap<'db>,
+    infer: &vlie_hir::InferenceResult<'db>,
+) -> Cfg<'db> {
+    kotlin_cfg(&bwsm.body, &bwsm.scopes, &|assignment, b| match infer
+        .compound_assign_operator(assignment)
+    {
+        Some(vlie_hir::CompoundAssignOperator::Assign) => false,
+        Some(vlie_hir::CompoundAssignOperator::Value) => true,
+        None => bwsm.body.bindings[b].is_mutable,
+    })
+}
+
 fn build_body<'db>(mut builder: CfgBuilder<'_, 'db>) -> Cfg<'db> {
     builder.build();
     let cfg = builder.finish();

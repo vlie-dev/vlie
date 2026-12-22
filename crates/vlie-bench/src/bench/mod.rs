@@ -10,11 +10,13 @@
 //! turns a base and a change into the table a pull request carries. `lsp`
 //! times each request class of the language server against its budget,
 //! `keystroke` times one keystroke's incremental reparse in process, and
-//! `format` times formatting one file in process.
+//! `format` times formatting one file in process, and `flow` times each flow
+//! pass on every function body.
 
 mod check;
 mod compare;
 mod edit;
+mod flow;
 mod format;
 mod keystroke;
 mod lsp;
@@ -41,6 +43,9 @@ enum BenchCommand {
     Edit(edit::EditArgs),
     /// Measure parser throughput on the test corpus.
     Parse(parse::ParseArgs),
+    /// Time each flow pass on every function body of the probe set against
+    /// its per-body budget, in process (REQ-2727 to REQ-2730).
+    Flow(flow::FlowArgs),
     /// Time formatting a 1,000-line Java and Kotlin file against the 100 ms
     /// budget, in process (REQ-3902).
     Format(format::FormatArgs),
@@ -65,6 +70,7 @@ pub(crate) fn run(args: BenchArgs) -> Result<()> {
         BenchCommand::Check(args) => check::run(&args),
         BenchCommand::Edit(args) => edit::run(args),
         BenchCommand::Parse(args) => parse::run(args),
+        BenchCommand::Flow(args) => flow::run(args),
         BenchCommand::Format(args) => format::run(args),
         BenchCommand::Compare(args) => compare::run(&args),
         BenchCommand::Workspace(args) => workspace::run(&args),
