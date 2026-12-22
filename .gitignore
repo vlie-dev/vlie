@@ -32,6 +32,3 @@ tools/*/out/
 # Benchmark baselines (local only)
 target/criterion/
 proptest-regressions/
-
-# meow.review annotation store
-/.cache/meow-review/annotations.json
