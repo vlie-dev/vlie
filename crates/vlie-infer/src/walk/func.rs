@@ -2366,6 +2366,18 @@ fn member_signature<'db>(
     None
 }
 
+/// The result a method reference reads off a bytecode member: its return
+/// type, resolved by `resolve`. A class file's method always states one,
+/// `void` included, so a member with none has an unknown result, `Error`,
+/// never `Unit`.
+fn bytecode_member_result<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    return_type: Option<TypeRef>,
+    resolve: impl FnOnce(TypeRef) -> Type<'db>,
+) -> Type<'db> {
+    return_type.map_or_else(|| Type::new_error(db), resolve)
+}
+
 /// [`member_signature`]'s single-owner search, with no supertype walk — see
 /// [`member_signature`] for the inherited-member fallback built on top of
 /// this.
@@ -2489,10 +2501,9 @@ fn member_signature_direct<'db>(
         .iter()
         .map(resolve_ref)
         .collect();
-    let ret = decl
-        .member_type_ref(ctx.db, m.member_index)
-        .map(|r| resolve_ref(&r))
-        .unwrap_or_else(|| Type::new_unit(ctx.db));
+    let ret = bytecode_member_result(ctx.db, decl.member_type_ref(ctx.db, m.member_index), |r| {
+        resolve_ref(&r)
+    });
     let is_static = m.modifiers.contains(vlie_def::Modifiers::STATIC);
     Some((params, ret, is_static, Some(m.member_index)))
 }
@@ -4968,5 +4979,27 @@ mod suspend_sam_tests {
             .is_none(),
             "no Continuation argument means this is not a suspend function type"
         );
+    }
+}
+
+#[cfg(test)]
+mod bytecode_member_result_tests {
+    use super::bytecode_member_result;
+    use vlie_salsa::TestDb;
+    use vlie_types::{Type, TypeKind};
+
+    #[test]
+    fn a_bytecode_member_with_no_return_type_has_an_unknown_result() {
+        let (db, _) = TestDb::single_java("class A {}");
+        let ty = bytecode_member_result(db.db(), None, |_| Type::new_unit(db.db()));
+        assert!(matches!(ty.kind(db.db()), TypeKind::Error), "{ty:?}");
+    }
+
+    #[test]
+    fn a_bytecode_member_with_a_return_type_has_it_resolved() {
+        let (db, _) = TestDb::single_java("class A {}");
+        let ret = vlie_def::TypeRef::named([], vlie_def::Name::new("Object"));
+        let ty = bytecode_member_result(db.db(), Some(ret), |_| Type::new_unit(db.db()));
+        assert_eq!(ty, Type::new_unit(db.db()));
     }
 }

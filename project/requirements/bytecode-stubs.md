@@ -229,6 +229,7 @@ Classpath prefetch MUST run on its own pool, separate from the analysis pool, ca
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-infer/src/lib.rs, crates/vlie-infer/src/walk/func.rs, crates/vlie-stubs/tests/it/jar_integration.rs, tests/diagnostics/kotlin/11-call-application/MetadataOnlyPropertyReadIsTypedByItsMetadataIsClean.kt, tests/diagnostics/kotlin/11-call-application/MetadataOnlyPropertyReadOfOtherTypeIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/InlineOnlyStdlibMemberResultIsAcceptedIsClean.kt]
 
 When a bytecode member carries no return type, the analyzer MUST treat its return type as unknown (`Error`), never as `Unit`.
 

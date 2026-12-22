@@ -1297,9 +1297,14 @@ class A {
     /// disk cache keys on the hash, so a fixed one would serve the stubs of
     /// the jar before `mise run fixtures-jar` last rebuilt it.
     fn fixture_jar_entry() -> vlie_salsa::JarEntry {
+        content_hashed_jar_entry(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../vlie-stubs/tests/fixtures/java-fixtures.jar"),
+        )
+    }
+
+    fn content_hashed_jar_entry(jar: std::path::PathBuf) -> vlie_salsa::JarEntry {
         use std::hash::{Hash, Hasher};
-        let jar = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../vlie-stubs/tests/fixtures/java-fixtures.jar");
         let bytes = std::fs::read(&jar).unwrap();
         let mut hash = [0u8; 16];
         for (seed, half) in hash.chunks_mut(8).enumerate() {
@@ -6697,6 +6702,78 @@ class A {
                 t.kind(db.db())
             );
         }
+    }
+
+    /// `source` over the JDK and the real `kotlin-stdlib`, each as its own
+    /// classpath entry. `None` when either is absent.
+    fn over_stdlib(db: &mut TestDb, stdlib: std::path::PathBuf) -> Option<()> {
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+            return None;
+        };
+        let jars: Arc<[vlie_salsa::JarEntry]> =
+            Arc::from([jdk.clone(), content_hashed_jar_entry(stdlib)]);
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        Some(())
+    }
+
+    fn stdlib_jar() -> Option<std::path::PathBuf> {
+        let jar = vlie_stubs::detect_kotlin_stdlib();
+        if vlie_common::testing::lacks("the Kotlin standard library jar", jar.is_some()) {
+            return None;
+        }
+        jar
+    }
+
+    /// `Result.getOrNull` is a member of a value class, which the class file
+    /// holds as a static `getOrNull-impl`. A Kotlin call finds the member by
+    /// its Kotlin name, and its result is no `Unit`: passing it to a
+    /// `String?` parameter reports nothing.
+    #[test]
+    fn a_value_class_member_is_found_by_its_kotlin_name() {
+        let Some(stdlib) = stdlib_jar() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_kotlin(
+            "fun g(r: Result<String>) { take(r.getOrNull()) }\nfun take(s: String?) {}",
+        );
+        if over_stdlib(&mut db, stdlib).is_none() {
+            return;
+        }
+        let result = inference(db.db(), func_loc(db.db(), sf));
+        assert!(
+            result.diagnostics.is_empty(),
+            "r.getOrNull() must resolve and take a String?, got {:?}",
+            result.diagnostics
+        );
+    }
+
+    /// A Kotlin `const val` of a companion has no JVM getter or field of its
+    /// own on the companion: the field is the outer class's. A Java read of
+    /// `Uuid.Companion.SIZE_BYTES` finds no field, as javac does, where a
+    /// Kotlin read finds the property.
+    #[test]
+    fn a_java_read_of_a_metadata_only_property_finds_no_field() {
+        let Some(stdlib) = stdlib_jar() else {
+            return;
+        };
+        let (mut db, sf) = TestDb::single_java(
+            "class A { int m() { return kotlin.uuid.Uuid.Companion.SIZE_BYTES; } }",
+        );
+        if over_stdlib(&mut db, stdlib).is_none() {
+            return;
+        }
+        let result = inference(db.db(), func_loc(db.db(), sf));
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedField)),
+            "javac finds no field SIZE_BYTES on the companion, got {:?}",
+            result.diagnostics
+        );
     }
 
     /// Finds the newest jar under `<local repo>/<group_path>/<artifact>/*/`.

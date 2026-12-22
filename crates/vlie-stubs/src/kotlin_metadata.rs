@@ -506,6 +506,22 @@ fn descriptor_arity(desc: &str) -> Option<usize> {
     Some(count)
 }
 
+/// Whether `member` is the static `<name>-impl` a value class compiles the
+/// instance function `func` to.
+fn is_value_class_impl(member: &MemberStub, func: &KotlinFunction) -> bool {
+    matches!(
+        member.kind,
+        MemberKind::Method {
+            is_static: true,
+            ..
+        }
+    ) && func.receiver.is_none()
+        && member
+            .name
+            .strip_suffix("-impl")
+            .is_some_and(|name| name == func.name)
+}
+
 fn is_method(m: &MemberStub) -> bool {
     matches!(m.kind, MemberKind::Method { .. })
 }
@@ -598,7 +614,12 @@ fn enrich_members(
             &func.name,
             function_arity(func),
             is_method,
-        );
+        )
+        // A value class compiles its member `f` to a static `f-impl` taking
+        // the receiver first. That method is no member Kotlin names `f`, so
+        // the function is kept as a member typed from its metadata, which a
+        // Kotlin call `result.getOrNull()` finds.
+        .map(|found| found.filter(|&i| !is_value_class_impl(&stub.members[i], func)));
         match index {
             Err(AmbiguousArity) => continue,
             Ok(Some(i)) => {

@@ -1,0 +1,13 @@
+## Source
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
+
+fun takeString(s: String) {}
+
+@OptIn(ExperimentalUuidApi::class)
+fun g() = takeString(Uuid.Companion.SIZE_BYTES)
+       // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ K11003 metadata-only-property-of-other-type
+
+## Diagnostics
+  (count: 1)
+K11003    KInapplicableCandidate               None of the candidates for 'takeString' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  7:11..7:48    "takeString(Uuid.Companion.SIZE_BYTES)"

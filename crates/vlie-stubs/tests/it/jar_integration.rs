@@ -1495,3 +1495,26 @@ fn coroutines_suspend_and_variance_are_decoded() {
         vlie_stubs::KotlinVariance::Out
     );
 }
+
+/// A value class compiles its member `getOrNull` to a static
+/// `getOrNull-impl`, which no Kotlin call names. The member Kotlin names is
+/// typed from the class's `@Metadata`.
+#[test]
+fn a_value_class_member_is_named_by_its_kotlin_name() {
+    let Some(jar_path) = detect_kotlin_stdlib() else {
+        lacks("the Kotlin standard library jar", false);
+        return;
+    };
+    let mut reader = JarReader::from_path(&jar_path).expect("open kotlin-stdlib JAR");
+    let bytes = reader
+        .read_class_bytes("kotlin/Result.class")
+        .expect("read kotlin/Result.class");
+    let stub = parse_class_from_bytes(&bytes).expect("parse kotlin.Result");
+    let member = stub
+        .members
+        .iter()
+        .find(|m| m.name == "getOrNull")
+        .expect("kotlin.Result has a member named getOrNull");
+    assert!(member.kotlin_info.is_some());
+    assert!(member.signature.return_type.is_some());
+}
