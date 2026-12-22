@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Vlie Development Team
+# SPDX-License-Identifier: Apache-2.0
+#
+# Verify downloaded release assets: the checksums, the build provenance
+# attestation of every archive and VSIX, and the SBOM attestation that must
+# match the published SBOM file.
+#
+# usage: tools/verify-release.sh <tag> <asset-dir> [<owner/repo>]
+#
+# Needs the GitHub CLI (`gh`, 2.49 or later), `jq` and `sha256sum` (or
+# `shasum -a 256`). Verification reads the public attestation record, so it
+# needs no repository access beyond `gh auth login` for API rate limits.
+set -euo pipefail
+
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
+  echo "usage: $0 <tag> <asset-dir> [<owner/repo>]" >&2
+  exit 2
+fi
+tag=$1
+dir=$2
+repo=${3:-vlie-dev/vlie}
+workflow="$repo/.github/workflows/release.yml"
+sbom_type=https://cyclonedx.org/bom
+
+cd "$dir"
+test -f SHA256SUMS || { echo "::error::$dir has no SHA256SUMS" >&2; exit 1; }
+if command -v sha256sum > /dev/null; then
+  sha256sum --check SHA256SUMS
+else
+  shasum -a 256 --check SHA256SUMS
+fi
+
+shopt -s nullglob
+assets=(vlie-*.tar.gz vlie-*.zip vlie-*.vsix)
+if [ "${#assets[@]}" -ne 16 ]; then
+  echo "::error::expected 8 archives and 8 VSIX files, found ${#assets[@]}" >&2
+  exit 1
+fi
+
+for asset in "${assets[@]}"; do
+  # Each asset is vouched for by this repository's release workflow, run for this tag.
+  gh attestation verify "$asset" --repo "$repo" \
+    --signer-workflow "$workflow" --source-ref "refs/tags/$tag" > /dev/null
+  case "$asset" in
+    *.vsix) sbom="$asset.cdx.json" ;;
+    *) sbom="${asset%.tar.gz}"; sbom="${sbom%.zip}.cdx.json" ;;
+  esac
+  test -f "$sbom" || { echo "::error::$asset has no SBOM $sbom" >&2; exit 1; }
+  attested=$(gh attestation verify "$asset" --repo "$repo" \
+    --signer-workflow "$workflow" --source-ref "refs/tags/$tag" \
+    --predicate-type "$sbom_type" --format json \
+    | jq -S '.[0].verificationResult.statement.predicate')
+  published=$(jq -S . "$sbom")
+  if [ "$attested" != "$published" ]; then
+    echo "::error::$sbom differs from the SBOM attested for $asset" >&2
+    exit 1
+  fi
+  echo "verified $asset"
+done

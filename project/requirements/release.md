@@ -176,6 +176,18 @@ When a tag `v<version>` whose version is the workspace version is pushed, the re
 
 The packaging workflow selects the official server archive for each VSIX target. Checksums bind the packaged binary to its release archive and let users verify the published files.
 
+## REQ-0964
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: static
+- tests: [tools/test-release-workflow.py, editors/vscode/test/release-workflow.test.ts]
+
+A published release MUST include a CycloneDX SBOM for each server archive and each VSIX package, and a signed attestation that binds each archive and VSIX digest to the release workflow run and each SBOM to its asset. The publish step MUST verify the downloaded draft assets with `tools/verify-release.sh` before it makes the release public.
+
+A checksum alone shows that a download matches a published file, not what the file contains or which workflow produced it. A recipient can verify the build origin and the inventory of the binary or extension they install.
+
 ## REQ-9961
 
 - class: non-functional

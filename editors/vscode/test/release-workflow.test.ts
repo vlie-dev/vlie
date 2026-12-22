@@ -35,7 +35,9 @@ describe("the path from a release tag to the packages (REQ-0954)", () => {
   });
 
   it("attaches the assembled packages to the GitHub release", () => {
-    expect(job("release")).toContain("needs: [meta, bundle, verify-macos, verify-windows]");
+    expect(job("release")).toContain(
+      "needs: [meta, bundle, provenance, sbom, verify-macos, verify-windows]",
+    );
     expect(job("release")).toContain("name: ${{ needs.bundle.outputs.artifact }}");
     expect(job("release")).toContain('gh release create "$TAG" dist/*');
   });
@@ -83,7 +85,9 @@ describe("Windows Authenticode signing and verification (REQ-9961, REQ-9964)", (
     const verify = job("verify-windows");
     expect(verify).toContain("needs: [meta, bundle]");
     expect(verify).toContain("./tools/verify-windows-release.ps1 -Archive $archive -Subject");
-    expect(job("release")).toContain("needs: [meta, bundle, verify-macos, verify-windows]");
+    expect(job("release")).toContain(
+      "needs: [meta, bundle, provenance, sbom, verify-macos, verify-windows]",
+    );
   });
 
   it("links the run and the verification result from the release notes", () => {
@@ -138,5 +142,36 @@ describe.skipIf(!hasPwsh)("tools/verify-windows-release.ps1", () => {
     const result = run();
     expect(result.status).not.toBe(0);
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("SBOMs and attestations for the release assets (REQ-0964)", () => {
+  it("inventories every server archive and every VSIX", () => {
+    expect(job("build")).toContain("tools/release-sbom.py server");
+    expect(job("vscode")).toContain("release-sbom.py vsix");
+    expect(job("vscode")).toContain("*.cdx.json");
+    expect(job("bundle")).toContain('"${#inventories[@]}" -ne 16');
+  });
+
+  it("attests provenance and SBOMs only for a signed tag run", () => {
+    for (const name of ["provenance", "sbom"]) {
+      expect(job(name)).toContain("needs.meta.outputs.publish == 'true'");
+      expect(job(name)).toContain("id-token: write");
+      expect(job(name)).toContain("attestations: write");
+    }
+    expect(job("provenance")).toContain("subject-checksums: dist/SHA256SUMS");
+    expect(job("sbom")).toContain("actions/attest-sbom@");
+  });
+
+  it("verifies the draft and the published downloads before and after publishing", () => {
+    const release = job("release");
+    expect(release).toContain(
+      "needs: [meta, bundle, provenance, sbom, verify-macos, verify-windows]",
+    );
+    const gate = release.indexOf('tools/verify-release.sh "$TAG" "$RUNNER_TEMP/draft"');
+    const publish = release.indexOf("--draft=false");
+    expect(gate).toBeGreaterThan(-1);
+    expect(gate).toBeLessThan(publish);
+    expect(release.indexOf('"$RUNNER_TEMP/published"')).toBeGreaterThan(publish);
   });
 });

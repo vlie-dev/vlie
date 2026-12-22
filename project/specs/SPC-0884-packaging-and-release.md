@@ -2,7 +2,7 @@
 id: SPC-0884
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-22
 states:
   [
     REQ-0902,
@@ -23,6 +23,7 @@ states:
     REQ-0962,
     REQ-0963,
     REQ-9961,
+    REQ-0964,
   ]
 ---
 
@@ -30,10 +31,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                         |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** (server release archives, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not) |
-| Owning paths         | `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml`        |
+| Field                | Value                                                                                                                                                                                                                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state | **Partially implemented** (server release archives, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                              |
+| Owning paths         | `tools/release-sbom.py`, `tools/verify-release.sh`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml` |
 
 ## Scope
 
@@ -93,12 +94,21 @@ Packaging and publishing constraints for these artifacts:
 - `editors/vscode/server/` is removed in a `finally` block on both success and failure so a later `vsce package` cannot pick up a stale binary, and `editors/vscode/.gitignore` ignores `*.vsix` and `server/`.
 - Local packaging stays separate from CI dry runs so the release workflow never accepts unsigned or unreleased binaries; revisit only if frequent releases make local builds unused for a month.
 
+### SBOMs and attestations
+
+`tools/release-sbom.py` writes CycloneDX 1.5 JSON (`REQ-0964`). The `server` command inventories the normal dependency closure of the `vlie` package for one Rust target from `cargo metadata --locked --filter-platform`, with each crate's license expression, `pkg:cargo` identifier, and the checksum recorded in `Cargo.lock`. The `vsix` command combines that server inventory with the production packages of `editors/vscode/package-lock.json` (dev, optional, and bundled-away packages excluded), each with its `integrity` digest. Each `build` job writes `vlie-<version>-<platform>.cdx.json` beside its archive, and the `vscode` job writes `vlie-<version>-<platform>.vsix.cdx.json` beside each package. The `bundle` job requires all 16 inventories and publishes them as release assets.
+
+On a signed tag run only, the `provenance` job attests every digest listed in `SHA256SUMS` (the eight archives and eight VSIX files) with `actions/attest-build-provenance`, and one `sbom` job per platform attests that platform's archive and VSIX against their inventories with `actions/attest-sbom`. These jobs hold `id-token: write` and `attestations: write`; the `release` job needs all of them. Before it makes a draft public, `release` downloads the draft assets and runs `tools/verify-release.sh <tag> <dir> <owner/repo>`, and it runs the same script on a fresh download after publication. The script checks `SHA256SUMS`, requires 8 archives and 8 VSIX files, and for each asset runs `gh attestation verify` against the repository, the `release.yml` signer workflow, and the `refs/tags/<tag>` source ref. It then verifies the CycloneDX attestation and requires its predicate to equal the published `.cdx.json` file.
+
+A recipient verifies a download with the same procedure: download the assets and `SHA256SUMS` of a release into one directory, authenticate `gh`, and run `tools/verify-release.sh v<version> <directory>`. A single asset verifies with `gh attestation verify <asset> --repo vlie-dev/vlie`.
+
 ## Failure paths
 
-| Condition                                                             | Behavior                                                                               |
-| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `--assets` lacks `SHA256SUMS` or any of the 8 archives                | `scripts/package.ts` exits before packaging, naming missing files (`REQ-0953`)         |
-| Archive SHA-256 differs from `SHA256SUMS` (or missing entry)          | `verifyArchive` throws before packaging, naming the archive (`REQ-0951`)               |
-| Local `--server` binary reports a different version or invalid output | `scripts/package-local.ts` exits before packaging and names both versions (`REQ-0963`) |
-| Package contains `.jar`, JDK/JRE binary, or extension dependencies    | `scripts/check-package.ts` fails before packaging (`REQ-0926`)                         |
-| Tag differs from root `Cargo.toml` version                            | `.github/workflows/release.yml` stops before building server archives (`REQ-0953`)     |
+| Condition                                                                               | Behavior                                                                               |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `--assets` lacks `SHA256SUMS` or any of the 8 archives                                  | `scripts/package.ts` exits before packaging, naming missing files (`REQ-0953`)         |
+| Archive SHA-256 differs from `SHA256SUMS` (or missing entry)                            | `verifyArchive` throws before packaging, naming the archive (`REQ-0951`)               |
+| Local `--server` binary reports a different version or invalid output                   | `scripts/package-local.ts` exits before packaging and names both versions (`REQ-0963`) |
+| Package contains `.jar`, JDK/JRE binary, or extension dependencies                      | `scripts/check-package.ts` fails before packaging (`REQ-0926`)                         |
+| Fewer than 16 SBOMs, or a missing attestation, SBOM, or digest mismatch on verification | `bundle` or `tools/verify-release.sh` fails and the release stays a draft (`REQ-0964`) |
+| Tag differs from root `Cargo.toml` version                                              | `.github/workflows/release.yml` stops before building server archives (`REQ-0953`)     |

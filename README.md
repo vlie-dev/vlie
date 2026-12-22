@@ -26,7 +26,8 @@ See [the project record](project/README.md) for precise behavior and coverage.
 ## Try it
 
 Download a matching binary from [GitHub Releases](https://github.com/vlie-dev/vlie/releases)
-when available.
+when available. Each release carries SBOMs and build attestations; verify a
+download with `tools/verify-release.sh v<version> <directory>`.
 
 On macOS, check a download with
 `tools/verify-macos-release.sh <dir> <version> <platform>`, run from a checkout

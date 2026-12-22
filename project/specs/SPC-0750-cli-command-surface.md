@@ -44,6 +44,7 @@ states:
     REQ-9962,
     REQ-9963,
     REQ-9964,
+    REQ-0964,
     REQ-9506,
     REQ-6221,
     REQ-6225,
@@ -251,7 +252,7 @@ All eight targets build natively on same-architecture runners rather than cross-
 | `win32-x64`         | `x86_64-pc-windows-msvc`     | `windows-2025`     | `.zip`         | Static CRT (`+crt-static`), no VC++ redist  |
 | `win32-arm64`       | `aarch64-pc-windows-msvc`    | `windows-11-arm`   | `.zip`         | Static CRT (`+crt-static`), no VC++ redist  |
 
-Each asset is named `vlie-<version>-<platform>.tar.gz` (or `.zip` on Windows), accompanied by `<archive>.sha256` and one combined `SHA256SUMS` file (`REQ-9960`). The archive checksums and VSIX checksums share one `SHA256SUMS`. Pre-alpha versions `0.0.N` and later odd-minor versions publish as GitHub pre-releases. A retry can complete a draft before it is published. `build-info.json` records the version, commit SHA, and build identifier derived from the UTC commit date.
+Each asset is named `vlie-<version>-<platform>.tar.gz` (or `.zip` on Windows), accompanied by `<archive>.sha256` and one combined `SHA256SUMS` file (`REQ-9960`). The archive checksums and VSIX checksums share one `SHA256SUMS`. Pre-alpha versions `0.0.N` and later odd-minor versions publish as GitHub pre-releases. A retry can complete a draft before it is published. `build-info.json` records the version, commit SHA, and build identifier derived from the UTC commit date. Each archive and VSIX also has a CycloneDX SBOM (`<asset>.cdx.json`) and signed build-provenance and SBOM attestations, and the publish step verifies them with `tools/verify-release.sh` (`REQ-0964`; see `SPC-0884`).
 
 #### Release signing and security
 
@@ -260,7 +261,7 @@ Each asset is named `vlie-<version>-<platform>.tar.gz` (or `.zip` on Windows), a
 - **Windows (`win32-*`):** The `build` legs compile the two Windows binaries unsigned and upload them. A `sign-windows` job on `windows-2025` compiles nothing, runs in the protected GitHub environment `release-signing` (a stable OIDC subject for the Entra federated credential), and alone holds `id-token: write`. It logs in with `azure/login` (secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`) and signs both binaries with `Azure/artifact-signing-action`, so the private key stays in Azure Artifact Signing, using SHA-256 and the service's RFC 3161 timestamp (variables `ARTIFACT_SIGNING_ENDPOINT`, `ARTIFACT_SIGNING_ACCOUNT`, `ARTIFACT_SIGNING_PROFILE`). It then requires `Get-AuthenticodeSignature` to report `Valid`, a timestamp countersignature, and a signer subject containing the variable `WINDOWS_SIGNER_SUBJECT` (`REQ-9961`). A `package-windows` leg per architecture (`windows-2025` and `windows-11-arm`) runs `vlie version` and `vlie --version` on the signed binary and builds the archive. No certificate or password is stored in the repository.
 - **Windows verification (`REQ-9961`):** `tools/verify-windows-release.ps1 -Archive <zip> -Subject <signer>` fails unless the `<archive>.sha256` beside the archive exists and matches, and the extracted `vlie.exe` has a `Valid` Authenticode signature, a trusted timestamp, and a signer subject containing `<signer>`. The `verify-windows` job runs it with `WINDOWS_SIGNER_SUBJECT` on the `win32-x64` and `win32-arm64` archives recorded as `signed` in the assembled distribution, and the `release` job needs it, so an archive that does not verify blocks publication. The release notes list each platform's signing status, link the workflow run, and state the `verify-windows` result and the signer. Recipients run the same script on a downloaded `signed` archive.
 - **Missing secrets policy:** When all signing secrets and variables for a platform are absent, the binary ships unsigned with a workflow warning naming the platform (`REQ-9964`); when only a subset is set, the job fails.
-- **Workflow hardening:** All GitHub Actions are pinned to commit SHAs, checkouts set `persist-credentials: false`, only the final `release` job requests `contents: write`, and only the `sign-windows` job requests `id-token: write` for federated signing. Releases are published via `gh release` directly rather than a third-party release action so no third-party code holds `contents: write`.
+- **Workflow hardening:** All GitHub Actions are pinned to commit SHAs, checkouts set `persist-credentials: false`, and only the final `release` job requests `contents: write`. Only the `sign-windows` job, for federated signing, and the attestation jobs request `id-token: write`, and only the attestation jobs request `attestations: write`. Releases are published via `gh release` directly rather than a third-party release action so no third-party code holds `contents: write`.
 
 #### Verifying a downloaded macOS binary
 

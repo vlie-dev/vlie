@@ -18,6 +18,7 @@ TOOLS = Path(__file__).resolve().parent
 RELEASE = runpy.run_path(TOOLS / "release-notes.py")
 CONTRIBUTION = runpy.run_path(TOOLS / "check-contribution.py")
 HEADERS = runpy.run_path(TOOLS / "license-headers.py")
+SBOM = runpy.run_path(TOOLS / "release-sbom.py")
 
 
 class Versions(unittest.TestCase):
@@ -118,6 +119,68 @@ esac""",
         self.assertEqual(self.verify("unsigned", checksum="0" * 64).returncode, 1)
         self.assertEqual(self.verify("unsigned", binary="exit 3").returncode, 1)
         self.assertEqual(self.verify("null").returncode, 1)
+
+
+class Inventories(unittest.TestCase):
+    @staticmethod
+    def dep(pkg, *kinds):
+        return {"pkg": pkg, "dep_kinds": [{"kind": kind} for kind in kinds]}
+
+    def metadata(self):
+        packages = [
+            {"id": "vlie", "name": "vlie", "version": "1.0.0", "license": "Apache-2.0", "source": None},
+            {"id": "serde", "name": "serde", "version": "1.0.1", "license": "MIT/Apache-2.0",
+             "source": "registry+https://github.com/rust-lang/crates.io-index"},
+            {"id": "cc", "name": "cc", "version": "2.0.0", "license": "MIT", "source": "registry+x"},
+            {"id": "testonly", "name": "testonly", "version": "3.0.0", "license": "MIT", "source": "registry+x"},
+        ]
+        nodes = [
+            {"id": "vlie", "deps": [self.dep("serde", None), self.dep("cc", "build"), self.dep("testonly", "dev")]},
+            {"id": "serde", "deps": []},
+            {"id": "cc", "deps": []},
+            {"id": "testonly", "deps": []},
+        ]
+        return {"packages": packages}, {"nodes": nodes}
+
+    def test_server_lists_only_the_linked_dependency_closure(self):
+        metadata, resolve = self.metadata()
+        bom = SBOM["server"](metadata, resolve, "0.0.7")
+        self.assertEqual(bom["bomFormat"], "CycloneDX")
+        self.assertEqual([c["name"] for c in bom["components"]], ["serde"])
+        self.assertEqual(bom["components"][0]["purl"], "pkg:cargo/serde@1.0.1")
+        self.assertEqual(bom["components"][0]["licenses"], [{"expression": "MIT OR Apache-2.0"}])
+        self.assertEqual(bom["metadata"]["component"]["bom-ref"], "pkg:generic/vlie@0.0.7")
+        self.assertIn(
+            {"ref": "pkg:generic/vlie@0.0.7", "dependsOn": ["pkg:cargo/serde@1.0.1"]},
+            [d for d in bom["dependencies"] if d["ref"] == "pkg:generic/vlie@0.0.7"],
+        )
+
+    def test_lock_checksums_attach_to_registry_crates(self):
+        metadata, resolve = self.metadata()
+        bom = SBOM["server"](metadata, resolve, "0.0.7")
+        lock = '[[package]]\nname = "serde"\nversion = "1.0.1"\nchecksum = "' + "ab" * 32 + '"\n'
+        bom = SBOM["with_lock_checksums"](bom, lock)
+        self.assertEqual(bom["components"][0]["hashes"], [{"alg": "SHA-256", "content": "ab" * 32}])
+
+    def test_vsix_combines_the_server_and_production_npm_packages(self):
+        metadata, resolve = self.metadata()
+        server = SBOM["server"](metadata, resolve, "0.0.7")
+        lock = {"packages": {
+            "": {"name": "vlie"},
+            "node_modules/vscode-languageclient": {
+                "version": "12.0.0", "license": "MIT", "integrity": "sha512-AAAA"},
+            "node_modules/@types/node": {"version": "9.9.9", "dev": True},
+            "node_modules/vscode-languageclient/node_modules/@scope/pkg": {"version": "1.2.3"},
+        }}
+        bom = SBOM["vsix"](server, lock, "0.0.7", "linux-x64-glibc")
+        refs = [c["bom-ref"] for c in bom["components"]]
+        self.assertIn("pkg:generic/vlie@0.0.7", refs)
+        self.assertIn("pkg:cargo/serde@1.0.1", refs)
+        self.assertIn("pkg:npm/vscode-languageclient@12.0.0", refs)
+        self.assertIn("pkg:npm/%40scope/pkg@1.2.3", refs)
+        self.assertNotIn("pkg:npm/%40types/node@9.9.9", refs)
+        self.assertEqual(bom["metadata"]["component"]["name"], "vlie-vscode-linux-x64-glibc")
+        self.assertEqual(refs, sorted(refs))
 
 
 class SquashMessages(unittest.TestCase):
