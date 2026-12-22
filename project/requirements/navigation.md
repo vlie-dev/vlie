@@ -383,7 +383,7 @@ Signature help MUST trigger on `(` and `,` in both Java and Kotlin.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/queries.rs, crates/vlie-lsp/tests/it/invalidation.rs, crates/vlie-service/src/hover.rs]
+- tests: [crates/vlie-def/src/queries.rs, crates/vlie-lsp/tests/it/invalidation.rs]
 
 A comment-only edit MUST NOT invalidate the `ItemTree`.
 

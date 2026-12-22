@@ -207,69 +207,152 @@ fn a_query_that_reads_the_edited_document_is_caught() {
     }
 }
 
-/// An edit to a doc comment, one that changes the file's length before the
-/// annotations and declarations after it, re-executes no query that reads
-/// the file's declarations.
-#[test]
-fn a_doc_comment_edit_recomputes_no_semantic_query() {
-    let java = |header: &str, doc: &str| {
-        format!(
-            "{header}import java.util.List;\n\
+/// The tracked queries that read a file's declarations through `item_tree`
+/// and hold no source position of their own: the import map, its
+/// diagnostics and a type's declaration. (`workspace_type_index` also reads
+/// the content hash for the persistent store, so it runs on every edit and
+/// backdates.)
+const DECLARATION_READERS: [&str; 3] = ["file_import_map", "resolution_diagnostics", "type_decl"];
+
+/// The names of the queries in `events`.
+fn executed(events: &[String]) -> Vec<&str> {
+    events.iter().map(|event| query_name(event)).collect()
+}
+
+/// One document of `language` whose comments the test edits: `header` sits
+/// above the imports, `doc` inside the doc comment of `f` and `tag` in the
+/// doc comment of `Marked`, which a Java `@deprecated` block tag deprecates.
+/// `lib.Util` is a workspace class, so the import resolves with no
+/// diagnostic that records a position.
+fn commented(language: Language, header: &str, doc: &str, tag: &str) -> String {
+    match language {
+        Language::Java => format!(
+            "{header}package app;\n\
+             import lib.Util;\n\
              class Edited {{\n\
              \x20   /** Counts.{doc} */\n\
              \x20   @Deprecated int f(@SuppressWarnings(\"x\") int p) {{ return p; }}\n\
-             \x20   List<String> names;\n\
+             \x20   Util names;\n\
              \x20   int g() {{ return f(1); }}\n\
-             }}\n"
-        )
-    };
-    let kotlin = |header: &str, doc: &str| {
-        format!(
-            "{header}import kotlin.math.max\n\
+             }}\n\
+             /** Marked.{tag} */\n\
+             class Marked {{}}\n"
+        ),
+        _ => format!(
+            "{header}package app\n\
+             import lib.Util\n\
              class Edited {{\n\
              \x20   /** Counts.{doc} */\n\
-             \x20   @Deprecated(\"old\") fun f(x: Int = 2): Int = max(x, 1)\n\
+             \x20   @Deprecated(\"old\") fun f(x: Int = 2): Int = x\n\
+             \x20   val names: Util? = null\n\
              \x20   fun g(): Int = f(1)\n\
-             }}\n"
-        )
-    };
-    type Render<'a> = &'a dyn Fn(&str, &str) -> String;
-    let cases: [(Language, Render, &str); 2] = [
-        (Language::Java, &java, "f(1"),
-        (Language::Kotlin, &kotlin, "f(1"),
-    ];
-    for (language, render, needle) in cases {
+             }}\n\
+             /** Marked.{tag} */\n\
+             class Marked\n"
+        ),
+    }
+}
+
+/// Edits `file` to `text` and returns the names of the queries the requests
+/// then execute.
+fn edit_and_run(
+    db: &mut TestDb,
+    logs: &Logs,
+    file: SourceFile,
+    text: &str,
+    at: TextSize,
+) -> Vec<String> {
+    db.set_file_text(file, text);
+    *logs.lock() = Some(Vec::new());
+    run_every_class(db, file, at);
+    let logged = logs.lock().take().unwrap_or_default();
+    executed(&logged).into_iter().map(str::to_owned).collect()
+}
+
+/// A comment edit, one that changes the file's length before the imports,
+/// the annotations and the declarations, backdates `item_tree`, so the
+/// queries that read the declarations stay memoized (REQ-1371). The queries
+/// that carry source positions, `full_cst`, `function_body` and the
+/// inference over a body, legitimately run again when the comment moves a
+/// body. Toggling Java's `@deprecated` block tag changes `ItemTree` and
+/// runs its readers again.
+#[test]
+fn a_doc_comment_edit_leaves_the_declaration_readers_memoized() {
+    let library = "package lib;\npublic class Util {}\n";
+    for language in [Language::Java, Language::Kotlin] {
         let logs: Logs = Arc::new(Mutex::new(None));
         let mut db = TestDb::with_logs(logs.clone());
         db.db_mut()
             .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
-        let before = render("", "");
+        let before = commented(language, "", "", "");
         let file = db.add_file_lang(&before, language).0;
+        db.add_file_lang(library, language);
         db.seal_workspace();
-        let at = TextSize::from(before.find(needle).unwrap() as u32);
-        let keys = keys_of(&db, file);
+        let at = TextSize::from(before.find("f(1").unwrap() as u32);
+        *logs.lock() = Some(Vec::new());
         for (request, found) in run_every_class(&db, file, at) {
             assert!(found, "{language:?}: {request} found nothing");
         }
-        // A longer doc comment shifts every declaration after it.
-        db.set_file_text(file, &render("", " More words, which are longer."));
-        *logs.lock() = Some(Vec::new());
-        run_every_class(&db, file, at);
-        let ran = reexecuted(&logs, &keys);
-        // The queries that read the declarations `ItemTree` holds, and
-        // not the positions a body's tree carries, stay memoized.
-        let semantic: Vec<_> = ran
-            .iter()
-            .filter(|event| {
-                matches!(
-                    query_name(event),
-                    "inference"
-                        | "file_import_map"
-                        | "resolution_diagnostics"
-                        | "lookup_class_decl"
-                )
-            })
-            .collect();
-        assert!(semantic.is_empty(), "{language:?}: {semantic:#?}");
+        let warmed = executed(&logs.lock().take().unwrap_or_default())
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        for reader in DECLARATION_READERS {
+            assert!(
+                warmed.iter().any(|name| name == reader),
+                "{language:?}: the warm run never executed {reader}: {warmed:?}"
+            );
+        }
+
+        // A header above the imports and longer doc comments move every
+        // declaration, and the imports with them.
+        let edited = commented(
+            language,
+            "/* a license header, long enough to move every offset */\n",
+            " More words, which are longer.",
+            " Longer.",
+        );
+        let ran = edit_and_run(&mut db, &logs, file, &edited, at);
+        assert!(
+            ran.iter().any(|name| name == "unversioned_item_tree"),
+            "{language:?}: the edit re-extracts the tree, which backdates: {ran:?}"
+        );
+        assert!(
+            !ran.iter().any(|name| name == "item_tree"),
+            "{language:?}: item_tree ran again, so its tree changed: {ran:?}"
+        );
+        for reader in DECLARATION_READERS {
+            assert!(
+                !ran.iter().any(|name| name == reader),
+                "{language:?}: {reader} ran again after a comment edit: {ran:?}"
+            );
+        }
+    }
+}
+
+/// A Java `@deprecated` block tag deprecates the declaration (JLS 9.6.4.6),
+/// so toggling it changes `ItemTree` and the readers of the declarations run
+/// again, where an ordinary comment edit leaves them memoized.
+#[test]
+fn toggling_a_deprecated_doc_tag_reruns_the_declaration_readers() {
+    let library = "package lib;\npublic class Util {}\n";
+    let logs: Logs = Arc::new(Mutex::new(None));
+    let mut db = TestDb::with_logs(logs.clone());
+    db.db_mut()
+        .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+    let before = commented(Language::Java, "", "", "");
+    let file = db.add_file_lang(&before, Language::Java).0;
+    db.add_file_lang(library, Language::Java);
+    db.seal_workspace();
+    let at = TextSize::from(before.find("f(1").unwrap() as u32);
+    run_every_class(&db, file, at);
+    let tagged = commented(Language::Java, "", "", "\n * @deprecated Use Edited.");
+    let ran = edit_and_run(&mut db, &logs, file, &tagged, at);
+    assert!(ran.iter().any(|name| name == "item_tree"), "{ran:?}");
+    for reader in ["file_import_map", "type_decl"] {
+        assert!(
+            ran.iter().any(|name| name == reader),
+            "{reader} did not run again after `@deprecated` was added: {ran:?}"
+        );
     }
 }
