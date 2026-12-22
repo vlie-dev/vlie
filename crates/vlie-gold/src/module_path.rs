@@ -15,9 +15,10 @@
 //! `patcharchive/<module>/...` into a JAR the fixture's compilation patches
 //! into `<module>` with `--patch-module <module>=<jar>`.
 //!
-//! Each JAR is built once per content into the system temporary directory,
-//! under a name the content's hash decides, so two runs of one fixture share
-//! it and a changed fixture gets a JAR, and a stub cache entry, of its own.
+//! Each JAR is built once per content and JDK into the system temporary
+//! directory, under a name their hash decides, so two runs of one fixture
+//! share it, and a changed fixture or another JDK gets a JAR, and a stub cache
+//! entry, of its own.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -183,17 +184,19 @@ fn jdk_home() -> Option<PathBuf> {
     Some(image.parent()?.parent()?.to_path_buf())
 }
 
-/// Builds `<name>.jar` from `files`, or reuses the one an earlier run built
-/// from the same content.
-fn build_jar(
+/// The fingerprint of everything `<name>.jar` is built from: the JDK, since
+/// its javac decides the class file version, the JARs it compiles against and
+/// its files. The JDK is told apart by its home and by its `release` file,
+/// which an upgrade in place rewrites.
+fn jar_hash(
     home: &Path,
     role: Role,
     name: &str,
     files: &[&FixtureFile],
     module_path: &[vlie_salsa::JarEntry],
-) -> Result<vlie_salsa::JarEntry, String> {
-    let mut content = format!("{role:?}\0{name}");
-    // The JARs it compiles against are part of what it is built from.
+) -> ContentHash {
+    let release = std::fs::read_to_string(home.join("release")).unwrap_or_default();
+    let mut content = format!("{role:?}\0{name}\0{}\0{release}", home.display());
     for jar in module_path {
         content.push('\0');
         content.push_str(&jar.path.to_string_lossy());
@@ -204,7 +207,19 @@ fn build_jar(
         content.push('\0');
         content.push_str(&file.content);
     }
-    let hash = ContentHash::of(&content);
+    ContentHash::of(&content)
+}
+
+/// Builds `<name>.jar` from `files`, or reuses the one an earlier run built
+/// with the same JDK from the same content.
+fn build_jar(
+    home: &Path,
+    role: Role,
+    name: &str,
+    files: &[&FixtureFile],
+    module_path: &[vlie_salsa::JarEntry],
+) -> Result<vlie_salsa::JarEntry, String> {
+    let hash = jar_hash(home, role, name, files, module_path);
     let dir = std::env::temp_dir()
         .join("vlie-gold-module-path")
         .join(hash.to_string());
@@ -299,6 +314,23 @@ fn run(command: &mut Command) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_jar_built_by_another_jdk_is_not_reused() {
+        let root = std::env::temp_dir().join(format!("vlie-gold-jdk-key-{}", std::process::id()));
+        let (home, other) = (root.join("a"), root.join("b"));
+        for dir in [&home, &other] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("release"), "JAVA_VERSION=\"25\"\n").unwrap();
+        }
+        let key = |home: &Path| jar_hash(home, Role::ClassPath, "lib", &[], &[]).to_string();
+        let first = key(&home);
+        assert_eq!(key(&home), first);
+        assert_ne!(key(&other), first);
+        std::fs::write(home.join("release"), "JAVA_VERSION=\"27\"\n").unwrap();
+        assert_ne!(key(&home), first);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn a_reused_class_directory_that_lost_its_files_is_repaired() {
