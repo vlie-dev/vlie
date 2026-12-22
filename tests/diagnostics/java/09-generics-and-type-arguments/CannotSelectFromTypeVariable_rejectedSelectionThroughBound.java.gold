@@ -1,6 +1,6 @@
 ## Source
 //! tests: J09001 selection-through-bound-checked
-//! verdict: javac 25.0.5 reject h=f4aac3d141979ec4 compiler.err.non-static.cant.be.ref(-,kindname.method)@16:10 compiler.err.non-static.cant.be.ref(-,kindname.variable)@18:18 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@20:14 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:21 compiler.err.unreported.exception.need.to.catch.or.throw@24:13 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@26:10 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@28:10 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@30:21 compiler.err.report.access@32:10 compiler.err.report.access@34:18 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@38:10
+//! verdict: javac 25.0.5 reject h=bf09d836a70f2da0 compiler.err.non-static.cant.be.ref(-,kindname.method)@17:10 compiler.err.non-static.cant.be.ref(-,kindname.variable)@19:18 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@21:14 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@23:21 compiler.err.unreported.exception.need.to.catch.or.throw@25:13 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@27:10 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@29:10 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@31:21 compiler.err.report.access@33:10 compiler.err.report.access@35:18 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@37:17 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@39:32 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@43:10
 import java.io.IOException;
 interface Named { static String id() { return "n"; } }
 class Bound {
@@ -11,6 +11,7 @@ class Bound {
     static void io() throws IOException {}
     private static void hidden() {}
     private static int secret;
+    static class Member { static class Deeper {} }
 }
 class Holder<T extends Bound> {
     void members() {
@@ -34,6 +35,10 @@ class Holder<T extends Bound> {
 //      ^ J09001 private-method
         int p = T.secret;
 //              ^ J09001 private-field
+        T.Member.nope();
+//      ^ J06005
+        int q = T.Member.Deeper.nope;
+//              ^ J06006
     }
     <V extends Bound & Named> void intersection() {
         V.id();
@@ -42,16 +47,18 @@ class Holder<T extends Bound> {
 }
 
 ## Diagnostics
-  (count: 11)
-J07001    NonStaticReferenceFromStaticContext  Non-static member 'im' cannot be referenced from a static context. Make it static, or access it through an instance.  16:9..16:15   "T.im()"
-          reported  16:10
-J07001    NonStaticReferenceFromStaticContext  Non-static member 'fi' cannot be referenced from a static context. Make it static, or access it through an instance.  18:17..18:21  "T.fi"
-J11003    ArgumentTypeMismatch                 Argument 1 of 'sm' requires 'int' but 'String' was passed. Convert the argument, or pick a matching overload.  20:14..20:17  ""x""
-J08001    TypeMismatch                         Incompatible types: 'int' cannot be converted to 'String'. Convert the value, or change the declared type.  22:20..22:24  "T.sf"
-J23001    UnreportedCheckedException           Unreported exception 'IOException' must be caught or declared. Add it to the method's 'throws' clause, or wrap the call in try/catch.  24:9..24:15   "T.io()"
-J09001    CannotSelectFromTypeVariable         Cannot select from the type variable 'T'. Type variables are erased at runtime — pass a 'Class<T>' instead.  26:9..26:17   "T.absent"
-J09001    CannotSelectFromTypeVariable         Cannot select from the type variable 'T'. Type variables are erased at runtime — pass a 'Class<T>' instead.  28:9..28:13   "T.fi"
-J09001    CannotSelectFromTypeVariable         Cannot select from the type variable 'T'. Type variables are erased at runtime — pass a 'Class<T>' instead.  30:20..30:24  "T.im"
-J09001    CannotSelectFromTypeVariable         Cannot select from the type variable 'T'. Type variables are erased at runtime — pass a 'Class<T>' instead.  32:9..32:17   "T.hidden"
-J09001    CannotSelectFromTypeVariable         Cannot select from the type variable 'T'. Type variables are erased at runtime — pass a 'Class<T>' instead.  34:17..34:25  "T.secret"
-J09001    CannotSelectFromTypeVariable         Cannot select from the type variable 'V'. Type variables are erased at runtime — pass a 'Class<T>' instead.  38:9..38:13   "V.id"
+  (count: 13)
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'im' cannot be referenced from a static context. Make it static, or access it through an instance.  17:9..17:15   "T.im()"
+          reported  17:10
+J07001    NonStaticReferenceFromStaticContext  Non-static member 'fi' cannot be referenced from a static context. Make it static, or access it through an instance.  19:17..19:21  "T.fi"
+J11003    ArgumentTypeMismatch                 Argument 1 of 'sm' requires 'int' but 'String' was passed. Convert the argument, or pick a matching overload.  21:14..21:17  ""x""
+J08001    TypeMismatch                         Incompatible types: 'int' cannot be converted to 'String'. Convert the value, or change the declared type.  23:20..23:24  "T.sf"
+J23001    UnreportedCheckedException           Unreported exception 'IOException' must be caught or declared. Add it to the method's 'throws' clause, or wrap the call in try/catch.  25:9..25:15   "T.io()"
+J09001    CannotSelectFromTypeVariable         Cannot select from the type variable 'T'. Type variables are erased at runtime — pass a 'Class<T>' instead.  27:9..27:17   "T.absent"
+J09001    CannotSelectFromTypeVariable         Cannot select from the type variable 'T'. Type variables are erased at runtime — pass a 'Class<T>' instead.  29:9..29:13   "T.fi"
+J09001    CannotSelectFromTypeVariable         Cannot select from the type variable 'T'. Type variables are erased at runtime — pass a 'Class<T>' instead.  31:20..31:24  "T.im"
+J09001    CannotSelectFromTypeVariable         Cannot select from the type variable 'T'. Type variables are erased at runtime — pass a 'Class<T>' instead.  33:9..33:17   "T.hidden"
+J09001    CannotSelectFromTypeVariable         Cannot select from the type variable 'T'. Type variables are erased at runtime — pass a 'Class<T>' instead.  35:17..35:25  "T.secret"
+J06005    UnresolvedMethod                     Cannot find method 'nope'. Check the name, the argument types, or the receiver's type.  37:9..37:24   "T.Member.nope()"
+J06006    UnresolvedField                      Cannot resolve field 'nope' on type 'Deeper'. Check the spelling or the receiver's type.  39:17..39:37  "T.Member.Deeper.nope"
+J09001    CannotSelectFromTypeVariable         Cannot select from the type variable 'V'. Type variables are erased at runtime — pass a 'Class<T>' instead.  43:9..43:13   "V.id"

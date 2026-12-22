@@ -1,5 +1,5 @@
 //! tests: J09001 selection-through-bound-checked
-//! verdict: javac 25.0.5 reject h=f4aac3d141979ec4 compiler.err.non-static.cant.be.ref(-,kindname.method)@16:10 compiler.err.non-static.cant.be.ref(-,kindname.variable)@18:18 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@20:14 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:21 compiler.err.unreported.exception.need.to.catch.or.throw@24:13 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@26:10 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@28:10 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@30:21 compiler.err.report.access@32:10 compiler.err.report.access@34:18 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@38:10
+//! verdict: javac 25.0.5 reject h=bf09d836a70f2da0 compiler.err.non-static.cant.be.ref(-,kindname.method)@17:10 compiler.err.non-static.cant.be.ref(-,kindname.variable)@19:18 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@21:14 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@23:21 compiler.err.unreported.exception.need.to.catch.or.throw@25:13 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@27:10 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@29:10 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@31:21 compiler.err.report.access@33:10 compiler.err.report.access@35:18 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@37:17 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@39:32 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@43:10
 import java.io.IOException;
 interface Named { static String id() { return "n"; } }
 class Bound {
@@ -10,6 +10,7 @@ class Bound {
     static void io() throws IOException {}
     private static void hidden() {}
     private static int secret;
+    static class Member { static class Deeper {} }
 }
 class Holder<T extends Bound> {
     void members() {
@@ -33,6 +34,10 @@ class Holder<T extends Bound> {
 //      ^ J09001 private-method
         int p = T.secret;
 //              ^ J09001 private-field
+        T.Member.nope();
+//      ^ J06005
+        int q = T.Member.Deeper.nope;
+//              ^ J06006
     }
     <V extends Bound & Named> void intersection() {
         V.id();
