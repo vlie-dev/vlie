@@ -281,13 +281,14 @@ pub(crate) fn identifier_at(root: &SyntaxNode, offset: TextSize) -> Option<Synta
 /// Every inferable body of `file`, which every request that reads what a
 /// name resolves to searches: its functions and constructors at any depth,
 /// a Java method's anonymous and local class members, its Java field
-/// initializers and its Java annotations' element values (ADR-0766).
+/// initializers, its Kotlin property initializers and `init` blocks and its Java annotations' element values (ADR-0766).
 pub(crate) fn file_bodies<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<FunctionLoc<'db>> {
     let mut seen = rustc_hash::FxHashSet::default();
     vlie_hir::all_file_functions(db, file)
         .into_iter()
         .chain(vlie_hir::file_functions(db, file))
         .chain(vlie_hir::file_field_initializers(db, file))
+        .chain(vlie_hir::file_kotlin_initializers(db, file))
         .chain(vlie_hir::file_annotation_bodies(db, file))
         .filter(|func| seen.insert(*func))
         .collect()

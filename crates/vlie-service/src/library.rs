@@ -498,6 +498,7 @@ pub fn library_hover(
         &symbol,
         document.language,
         range,
+        None,
     )
 }
 
