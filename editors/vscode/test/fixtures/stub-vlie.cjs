@@ -2,7 +2,7 @@
 // A stand-in for `vlie` in the integration tests. `version` prints the version
 // line; `lsp` serves an empty language server and appends one JSON line per
 // event to the file VLIE_STUB_LOG names.
-const { appendFileSync, readFileSync } = require("node:fs");
+const { appendFileSync, existsSync, readFileSync } = require("node:fs");
 
 if (process.argv[2] === "version") {
   process.stdout.write("vlie 0.0.1\n");
@@ -46,6 +46,15 @@ connection.onInitialize((params) => {
     serverInfo: { name: "vlie", version: "0.0.1" },
     experimental: { vlie: { requests: ["vlie/syntaxTree", "vlie/itemTree", "vlie/metrics"] } },
   };
+});
+// While the file `<log>.hang-shutdown` exists, `shutdown` never answers, as a
+// server that cannot finish shutting down; the client times out and kills it.
+connection.onShutdown(() => {
+  log({ event: "shutdown" });
+  if (existsSync(`${process.env.VLIE_STUB_LOG}.hang-shutdown`)) {
+    return new Promise(() => {});
+  }
+  return undefined;
 });
 connection.onInitialized(async () => {
   const [vlie] = await connection.workspace.getConfiguration([{ section: "vlie" }]);

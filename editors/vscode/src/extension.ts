@@ -18,7 +18,7 @@ import {
 import { DEBUG_VIEWS, advertisedRequests, debugText, unknownDocumentMessage } from "./debug.ts";
 import { closedHandler, missingServerMessage, releaseUrl } from "./messages.ts";
 import { protocolUri } from "./library.ts";
-import { stopForRestart } from "./restart.ts";
+import { retireClient } from "./restart.ts";
 import { executeCommandMiddleware } from "./references.ts";
 import { locateServer, serverEnv } from "./server.ts";
 import { IndexingTracker, statusFor, type ServerState } from "./status.ts";
@@ -197,7 +197,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       },
       errorHandler: {
         error: () => ({ action: ErrorAction.Continue }),
-        closed: closedHandler({ doNotRestart: CloseAction.DoNotRestart }, reportExit),
+        closed: closedHandler({ doNotRestart: CloseAction.DoNotRestart }, () => {
+          // A retired client's late exit is not a crash of the current server.
+          if (client === created) {
+            reportExit();
+          }
+        }),
       },
       middleware: {
         handleWorkDoneProgress: (token, params, next) => {
@@ -253,6 +258,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     created.onRequest(ShowMessageRequest.type, answerMessageRequest);
     context.subscriptions.push(
       created.onDidChangeState(({ newState }) => {
+        if (client !== created) {
+          return;
+        }
         if (newState === State.Starting) {
           crashed = false;
           show("starting");
@@ -291,18 +299,33 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
   };
 
+  // Retires the current client, whatever its state, and starts a new one: a
+  // retired client is never started again, since the library kills a server
+  // that ignored `shutdown` after the stop rejects and that exit would close a
+  // restarted client's connection too (REQ-0928).
+  let replacing: Promise<void> = Promise.resolve();
+  const replaceNow = async (): Promise<void> => {
+    const old = client;
+    client = undefined;
+    if (old) {
+      await retireClient(
+        {
+          starting: () => old.state === State.Starting,
+          start: () => old.start(),
+          stop: () => old.stop(),
+          dispose: () => old.dispose(),
+        },
+        (message) => output.error(message),
+      );
+    }
+    await start();
+  };
+  // One replacement at a time, so two requests never leave two clients.
+  const replaceClient = (): Promise<void> => (replacing = replacing.then(replaceNow, replaceNow));
+
   context.subscriptions.push(
     // The process restart; the server's own `vlie.restart` only reindexes.
-    vscode.commands.registerCommand("vlie.restartServer", async () => {
-      if (!client) {
-        await start();
-        return;
-      }
-      if (client.isRunning()) {
-        await stopForRestart(client, (message) => output.error(message));
-      }
-      await client.start();
-    }),
+    vscode.commands.registerCommand("vlie.restartServer", replaceClient),
     vscode.commands.registerCommand("vlie.showOutput", () => output.show()),
     vscode.workspace.registerTextDocumentContentProvider("vlie-debug", debugDocuments),
     ...DEBUG_VIEWS.map((view) =>
@@ -354,10 +377,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           now.env !== started.env ||
           (now.path !== "" && now.path !== started.path))
       ) {
-        // A stop that times out must not strand the extension without a client.
-        await stopForRestart(client, (message) => output.error(message));
-        client = undefined;
-        await start();
+        await replaceClient();
       } else {
         await client?.sendNotification(DidChangeConfigurationNotification.type, { settings: null });
       }
@@ -368,10 +388,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         event.affectsConfiguration("vlie.java.enabled") ||
         event.affectsConfiguration("vlie.kotlin.enabled")
       ) {
-        const old = client;
-        client = undefined;
-        await old?.dispose();
-        await start();
+        await replaceClient();
       }
     }),
     vscode.env.onDidChangeTelemetryEnabled(() =>
