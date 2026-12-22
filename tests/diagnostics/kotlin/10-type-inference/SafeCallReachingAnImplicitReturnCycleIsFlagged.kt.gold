@@ -1,0 +1,26 @@
+## Source
+fun a() = b()
+     // ^^^^^ K10001 mutual-recursion
+fun b() = a()
+     // ^^^^^ K10001 mutual-recursion
+fun String.ext() = a()
+                // ^^^ K10001 call-into-cycle
+class V {
+    fun m() = a()
+           // ^^^ K10001 call-into-cycle
+}
+fun k(s: String?, v: V?) {
+    s?.ext()
+ // ^^^^^^^^ K10001 call-into-cycle
+    v?.m()
+ // ^^^^^^ K10001 call-into-cycle
+}
+
+## Diagnostics
+  (count: 6)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  1:9..1:14     "= b()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'b' depends on itself. Declare an explicit return type.  3:9..3:14     "= a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  5:20..5:23    "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  8:15..8:18    "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'ext' depends on itself. Declare an explicit return type.  12:5..12:13   "s?.ext()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'm' depends on itself. Declare an explicit return type.  14:5..14:11   "v?.m()"

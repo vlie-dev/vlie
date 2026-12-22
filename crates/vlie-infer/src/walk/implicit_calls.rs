@@ -9,9 +9,10 @@
 //! resolutions are complete, so the recorded calls are a function of the
 //! body alone and not of the order the walk met them in.
 
+use rustc_hash::FxHashMap;
 use vlie_common::Language;
 use vlie_def::{Item, MemberItem};
-use vlie_hir::{ExprId, FunctionLoc};
+use vlie_hir::{Expr, ExprId, FunctionLoc};
 use vlie_salsa::{DeclOrigin, TypeId};
 
 use crate::context::InferenceContext;
@@ -28,9 +29,22 @@ pub(crate) fn record_implicit_return_calls(ctx: &mut InferenceContext<'_>) {
         .iter()
         .filter_map(|(call, resolved)| Some((call, (*resolved)?)))
         .collect();
+    // The call a `?.` guards is lowered without a source node of its own,
+    // so the whole safe call stands for it.
+    let safe_calls: FxHashMap<ExprId<'_>, ExprId<'_>> = ctx
+        .bwsm
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(id, expr)| match expr {
+            Expr::SafeCall { call, .. } => Some((*call, id)),
+            _ => None,
+        })
+        .collect();
     for (call, (owner, member_index)) in calls {
         if let Some(callee) = implicit_return_callee(ctx, owner, member_index) {
-            ctx.implicit_return_calls.insert(call, callee);
+            let site = safe_calls.get(&call).copied().unwrap_or(call);
+            ctx.implicit_return_calls.insert(site, callee);
         }
     }
 }
