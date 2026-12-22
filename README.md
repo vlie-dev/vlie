@@ -42,6 +42,13 @@ cargo build --locked --profile dist -p vlie
 ./target/dist/vlie version
 ```
 
+On Windows, check a downloaded `win32` archive against its checksum and
+Authenticode signature with `tools/verify-windows-release.ps1`:
+
+```powershell
+./tools/verify-windows-release.ps1 -Archive vlie-<version>-win32-x64.zip
+```
+
 For a Maven or Gradle project you trust:
 
 ```sh
