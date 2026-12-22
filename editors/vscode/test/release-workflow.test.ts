@@ -74,7 +74,9 @@ describe("Windows Authenticode signing and verification (REQ-9961, REQ-9964)", (
 
   it("builds unsigned with a warning when no signing setting exists", () => {
     expect(job("sign-windows")).toContain("has no Windows signing configuration");
-    expect(job("sign-windows")).toContain("only $present of the $($names.Count) Windows signing settings");
+    expect(job("sign-windows")).toContain(
+      "only $present of the $($names.Count) Windows signing settings",
+    );
   });
 
   it("verifies the signed archives before the release is published", () => {
