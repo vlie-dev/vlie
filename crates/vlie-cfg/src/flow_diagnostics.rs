@@ -136,19 +136,14 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
         if is_java_file(db, func)
             && let Some(sf) = db.lookup_file(func.file(db))
         {
-            let fim = vlie_resolve::file_import_map(db, sf);
-            let constants = vlie_resolve::constant::body_constants(db, func);
-            let expected_exhaustive = crate::exhaustiveness::expected_exhaustive_switches(
-                db,
-                vlie_def::ClassViewKey::of_file(db, func.file(db)),
-                &bwsm.body,
-                &infer,
-            );
             // The pattern variables a statement doesn't introduce after it
             // are out of the tree the graph resolves locals against, as they
             // are out of name resolution's (JLS 6.3.2).
-            let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, func, &bwsm);
-            let cfg = crate::cfg(&bwsm.body, &scopes, &constants, &expected_exhaustive);
+            let inputs = crate::flow_body::JavaInputs::gather(db, func, sf, &bwsm, &infer);
+            let fim = &inputs.fim;
+            let scopes = &inputs.scopes;
+            let expected_exhaustive = &inputs.expected_exhaustive;
+            let cfg = inputs.graph(&bwsm.body);
 
             // J21001: a local read where the variable is not definitely assigned
             // on every incoming path, a lambda body's reads included.
@@ -197,16 +192,16 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             // J21007: a local captured by a lambda must be effectively final
             // (JLS 4.12.4). A capture is a read, inside a lambda body, of a
             // binding declared in the enclosing method.
-            collect_effectively_final_captures(&bwsm, &scopes, &cfg, &mut out);
+            collect_effectively_final_captures(&bwsm, scopes, &cfg, &mut out);
             collect_inner_class_captures(db, func, &bwsm, &cfg, &mut out);
             collect_resource_variables(&bwsm, &infer, &cfg, &mut out);
-            collect_unreferenced_resources(db, func, &bwsm, &scopes, &infer, &mut out);
+            collect_unreferenced_resources(db, func, &bwsm, scopes, &infer, &mut out);
 
             // J19007, J22009 and J20008 read whether a switch group or a
             // `finally` completes normally. javac reports them past a syntax
             // error too, and an erroneous expression statement completes
             // normally in both judgements, so no parse gate holds them back.
-            collect_completion_diagnostics(db, &fim, func, &bwsm, &expected_exhaustive, &mut out);
+            collect_completion_diagnostics(db, fim, func, &bwsm, expected_exhaustive, &mut out);
 
             // J50002 / J50003: error recovery around a `Missing` node can
             // drop a read, which would leave a used local looking unused, so
@@ -228,15 +223,15 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
                 // by source position.
                 let reach = vlie_resolve::completion::body_reachability(
                     db,
-                    &fim,
+                    fim,
                     func,
                     &bwsm,
-                    &expected_exhaustive,
+                    expected_exhaustive,
                 );
                 let mut earliest: FxHashMap<Option<ExprId<'db>>, rowan::TextRange> =
                     FxHashMap::default();
                 for (owner, range) in
-                    unreachable_statements(db, &fim, func, &bwsm, &reach, &expected_exhaustive)
+                    unreachable_statements(db, fim, func, &bwsm, &reach, expected_exhaustive)
                 {
                     let slot = earliest.entry(owner).or_insert(range);
                     if range.start() < slot.start() {
@@ -276,11 +271,11 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
                 for &(switch, arm) in cfg.switch_arm_blocks.iter() {
                     let walk = vlie_resolve::completion::reachability_from(
                         db,
-                        &fim,
+                        fim,
                         func,
                         &bwsm,
                         arm,
-                        &expected_exhaustive,
+                        expected_exhaustive,
                     );
                     if !walk.can_complete_normally {
                         continue;
@@ -326,7 +321,7 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
                     &bwsm.body,
                     &bwsm.source_map,
                     &infer,
-                    &expected_exhaustive,
+                    expected_exhaustive,
                     &mut out,
                 );
             }
@@ -339,14 +334,7 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             // its local unless it selects an assignment operator; when
             // inference leaves the choice open, only a `var` can take the
             // value operator, which reassigns it.
-            let cfg =
-                crate::builder::kotlin_cfg(&bwsm.body, &bwsm.scopes, &|assignment, b| match infer
-                    .compound_assign_operator(assignment)
-                {
-                    Some(vlie_hir::CompoundAssignOperator::Assign) => false,
-                    Some(vlie_hir::CompoundAssignOperator::Value) => true,
-                    None => bwsm.body.bindings[b].is_mutable,
-                });
+            let cfg = crate::flow_body::kotlin_body_cfg(&bwsm, &infer);
 
             // K21001: a local read where the variable is not definitely assigned
             // on every incoming path. The definite-assignment dataflow is

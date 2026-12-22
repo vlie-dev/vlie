@@ -17,12 +17,15 @@ workspace = true
 [dependencies]
 vlie = { path = "../.." }
 vlie-analysis = { path = "../vlie-analysis" }
+vlie-cfg = { path = "../vlie-cfg" }
 vlie-common = { path = "../vlie-common" }
 vlie-corpus = { path = "../vlie-corpus" }
 vlie-formatter = { path = "../vlie-formatter" }
+vlie-hir = { path = "../vlie-hir" }
 vlie-lsp = { path = "../vlie-lsp" }
 vlie-parser = { path = "../vlie-parser" }
 vlie-project = { path = "../vlie-project" }
+vlie-salsa = { path = "../vlie-salsa" }
 vlie-stubs = { path = "../vlie-stubs" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }

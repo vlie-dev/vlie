@@ -118,8 +118,9 @@ Every dataflow operation over a CFG MUST be total, with no case that panics.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: evaluation
+- tests: [crates/vlie-bench/src/bench/flow.rs]
 
 CFG construction for one function body SHOULD take less than 1 ms.
 
@@ -127,8 +128,9 @@ CFG construction for one function body SHOULD take less than 1 ms.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: evaluation
+- tests: [crates/vlie-bench/src/bench/flow.rs]
 
 Definite-assignment analysis of one function body SHOULD take less than 0.5 ms.
 
@@ -136,8 +138,9 @@ Definite-assignment analysis of one function body SHOULD take less than 0.5 ms.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: evaluation
+- tests: [crates/vlie-bench/src/bench/flow.rs]
 
 Liveness analysis of one function body SHOULD take less than 0.5 ms.
 
@@ -145,8 +148,9 @@ Liveness analysis of one function body SHOULD take less than 0.5 ms.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: evaluation
+- tests: [crates/vlie-bench/src/bench/flow.rs]
 
 Reachability analysis of one function body SHOULD take less than 0.1 ms.
 

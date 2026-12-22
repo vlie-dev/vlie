@@ -958,6 +958,12 @@ impl Session {
         self.loaded.jobs.threads()
     }
 
+    /// The loaded project's database, for a caller that measures one query
+    /// beneath [`Self::diagnostics`].
+    pub fn database(&self) -> &VlieDatabase {
+        &self.loaded.db
+    }
+
     /// `file`'s absolute path.
     pub fn path(&self, file: FileId) -> &Path {
         self.loaded.vfs.file_path(file)
