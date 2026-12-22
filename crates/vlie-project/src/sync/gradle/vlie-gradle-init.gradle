@@ -1055,6 +1055,26 @@ allprojects {
                 files.addAll(taskCp.files)
                 files
             }
+            // Whether the compile classpath configuration of `set` declares a
+            // dependency on `p` itself, directly or through the
+            // configurations it extends.
+            def declaresOwnProject = { p, set ->
+                try {
+                    def conf = p.configurations.findByName(set.compileClasspathConfigurationName)
+                    return conf != null && conf.allDependencies
+                        .withType(org.gradle.api.artifacts.ProjectDependency).any { dep ->
+                            def path
+                            try {
+                                path = dep.path
+                            } catch (MissingPropertyException ignored) {
+                                path = dep.dependencyProject.path
+                            }
+                            path == p.path
+                        }
+                } catch (Exception ignored) {
+                    return false
+                }
+            }
             def model = [version: @SCHEMA@, build_system: 'gradle', modules: [], jar_pool: []]
             def jarIndex = [:]
             def internJar = { entry ->
@@ -1567,6 +1587,14 @@ allprojects {
                             if (onClasspath) {
                                 dependsOn << other.name
                             }
+                        }
+                        // `implementation(project(project.path))` is the
+                        // project's own `main`, whether or not the resolved
+                        // classpath could be read.
+                        if (ss.name != 'main' && !compilationRoots['main'].isEmpty() &&
+                                !dependsOn.contains('main') &&
+                                declaresOwnProject(proj, ss)) {
+                            dependsOn << 'main'
                         }
                         def compilation = [
                             name: ss.name,

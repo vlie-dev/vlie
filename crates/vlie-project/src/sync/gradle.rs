@@ -1321,6 +1321,53 @@ mod tests {
         }
     }
 
+    /// A test suite that declares `implementation(project(project.path))`
+    /// depends on the project's `main`, as junit-pioneer's `demoTests` does,
+    /// though the suite's compile classpath can't be read. Needs `gradle` on
+    /// `PATH`, as the tests above do.
+    #[test]
+    fn a_suite_on_its_own_project_depends_on_main_without_a_readable_classpath() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("settings.gradle", "rootProject.name = 'p'\n");
+        write(
+            "build.gradle",
+            "plugins { id 'java'; id 'jvm-test-suite' }\n\
+             testing {\n\
+               suites {\n\
+                 demoTests(JvmTestSuite) {\n\
+                   dependencies { implementation(project(project.path)) }\n\
+                   sources { java { srcDir('src/demo/java') } }\n\
+                 }\n\
+               }\n\
+             }\n\
+             tasks.named('compileDemoTestsJava') {\n\
+               classpath = files({ throw new IllegalStateException('unreadable') })\n\
+             }\n",
+        );
+        write("src/main/java/p/A.java", "package p; public class A {}\n");
+        write("src/demo/java/d/D.java", "package d; class D { p.A a; }\n");
+
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let config = sync_gradle(&root, &options).unwrap();
+
+        let demo = config.modules[0]
+            .effective_compilations()
+            .into_iter()
+            .find(|c| c.name == "demoTests")
+            .unwrap();
+        assert_eq!(demo.depends_on, ["main"]);
+    }
+
     /// A compile task whose classpath the build sets, as caffeine compiles
     /// its generated `codeGen` set against `main`'s output and runtime
     /// classpath, gives its compilation that classpath: the jars and the
