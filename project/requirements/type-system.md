@@ -307,7 +307,7 @@ Member lookup on an intersection-typed receiver MUST search each component in de
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-infer/src/type_printer.rs]
+- tests: [crates/vlie-infer/src/type_printer/tests.rs]
 
 A new `TypePrinter` MUST default to a maximum depth of 3, Kotlin-style display, and short names.
 
@@ -317,7 +317,7 @@ A new `TypePrinter` MUST default to a maximum depth of 3, Kotlin-style display, 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-infer/src/type_printer.rs]
+- tests: [crates/vlie-infer/src/type_printer/tests.rs]
 
 The type printer MUST display each type kind according to the following Kotlin-style and Java-style conventions:
 
@@ -326,13 +326,13 @@ The type printer MUST display each type kind according to the following Kotlin-s
 | `Error`                   | `<error>`                                | `<error>`                  |
 | `Never`                   | `Nothing`                                | `<never>`                  |
 | `Unit`                    | `Unit`                                   | `void`                     |
-| `Primitive` (e.g., `Int`) | `kotlin.Int` (or `Int` with short names) | `int`                      |
+| `Primitive` (e.g., `Int`) | `Int`                                    | `int`                      |
 | `Applied`                 | `List<String>`                           | `List<String>`             |
 | `Array(T)`                | `Array<T>`                               | `T[]`                      |
 | `Function`                | `(Int) -> String`                        | `(Int) -> String`          |
 | `TypeParam`               | `T` (declared type parameter name)       | `T`                        |
 | `Intersection`            | `A & B`                                  | `A & B`                    |
-| `Flexible(L, U)`          | `T!` (platform type shorthand)           | `T!`                       |
+| `Flexible(L, U)`          | `L` with the `!` platform suffix         | `L` (no nullability suffix) |
 | `Alias`                   | alias name (not expansion)               | alias name (not expansion) |
 
 ## REQ-2102
@@ -341,7 +341,7 @@ The type printer MUST display each type kind according to the following Kotlin-s
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-infer/src/type_printer.rs]
+- tests: [crates/vlie-infer/src/type_printer/tests.rs]
 
 The type printer MUST append `?` to a `Nullable` type, `!` to an `Unknown` type, and nothing to a `NotNull` type, after the kind display and before truncation.
 
@@ -351,7 +351,7 @@ The type printer MUST append `?` to a `Nullable` type, `!` to an `Unknown` type,
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-infer/src/type_printer.rs]
+- tests: [crates/vlie-infer/src/type_printer/tests.rs]
 
 The type printer MUST display a covariant argument as `out T` in Kotlin style and `? extends T` in Java style, a contravariant argument as `in T` or `? super T`, and a star projection as `*` or `?`.
 
@@ -361,7 +361,7 @@ The type printer MUST display a covariant argument as `out T` in Kotlin style an
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-infer/src/type_printer.rs]
+- tests: [crates/vlie-infer/src/type_printer/tests.rs]
 
 When a function type or an intersection type carries a nullability suffix, the type printer MUST wrap it in parentheses, so `((A) -> B)?` and `(A & B)?` read differently from `(A) -> B?` and `A & B?`.
 
@@ -371,7 +371,7 @@ When a function type or an intersection type carries a nullability suffix, the t
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-infer/src/type_printer.rs]
+- tests: [crates/vlie-infer/src/type_printer/tests.rs]
 
 When display recursion exceeds the printer's maximum depth, measured by nesting of applied type arguments, intersection components, array elements, and function parameter and return types, the type printer MUST print `...` in place of the inner type.
 
@@ -381,7 +381,7 @@ When display recursion exceeds the printer's maximum depth, measured by nesting 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-infer/src/type_printer.rs]
+- tests: [crates/vlie-infer/src/type_printer/tests.rs]
 
 With short names on, the type printer MUST display an applied type by the last segment of its class path, and with short names off, by its fully qualified name.
 
@@ -391,7 +391,7 @@ With short names on, the type printer MUST display an applied type by the last s
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-infer/src/type_printer.rs]
+- tests: [crates/vlie-infer/src/type_printer/tests.rs]
 
 The type printer MUST display a type alias by the alias name, not by its expansion.
 
@@ -421,7 +421,7 @@ The analyzer MUST treat a Kotlin core type and its JVM mapped counterpart, such 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-infer/src/type_printer.rs]
+- tests: [crates/vlie-infer/src/type_printer/tests.rs]
 
 The type printer MUST show the Kotlin spelling of a mapped type in a Kotlin file and the Java spelling in a Java file.
 

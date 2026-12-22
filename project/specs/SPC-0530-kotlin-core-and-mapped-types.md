@@ -108,7 +108,7 @@ Kotlin core types keep distinct `TypeId`s rather than mapping to JVM `TypeId`s a
 | `kotlin.collections.Iterator`, `kotlin.collections.MutableIterator`          | `java.util.Iterator`              |
 | `kotlin.collections.ListIterator`, `kotlin.collections.MutableListIterator`  | `java.util.ListIterator`          |
 
-`vlie_def::kotlin_mapped_name` provides the inverse mapping from JVM names to read-only Kotlin names (excluding `java.util.Map.Entry`).
+`vlie_def::kotlin_mapped_name` provides the inverse mapping from JVM names to read-only Kotlin names, including `java.util.Map.Entry` as `kotlin.collections.Map.Entry`.
 
 `vlie_def::same_mapped_type(db, platform, a, b)` returns `true` when `a == b` or when `a` and `b` have distinct dotted FQNs that canonicalize to the same `jvm_mapped_name` (which includes read-only/mutable Kotlin collection pairs that share a JVM FQN). Only JVM and Android compilations map these names. Other targets require identical type IDs.
 
@@ -116,6 +116,7 @@ Current consumers:
 
 - **`SubtypeChecker`** (`crates/vlie-infer/src/subtype_checker/mod.rs`): Uses `same_mapped_type` in `check_nominal_subtype_impl` and `raw_subtype` so `java.util.List<String>` and `kotlin.collections.List<String>` share base identity and compare type arguments positionally (REQ-2151, REQ-2153).
 - **Constraint reduction** (`crates/vlie-infer/src/infer/java.rs::reduce_with`): Decomposes type arguments positionally when `lb != rb`, `la.len == ra.len`, and `same_mapped_type(db, lb, rb)` holds (REQ-2153, REQ-2157).
+- **`TypePrinter`** (`crates/vlie-infer/src/type_printer.rs`): Spells a mapped class in the requesting file's language, with `kotlin_mapped_name` in Kotlin style and `jvm_mapped_name` in Java style (REQ-2152).
 - **Kotlin-to-Java projection** (`vlie_def::jvm_projection`, `vlie_infer::java_view`): Uses `jvm_mapped_name` alongside separate rules for primitives, boxed wrappers, `Array`, `IntArray`, `Unit`, `Nothing`, and `FunctionN`.
 
 `parameterized_supertypes` does not synthesize mapped-type edges; it walks the stdlib's own supertype chain.

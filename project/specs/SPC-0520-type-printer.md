@@ -2,7 +2,7 @@
 id: SPC-0520
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-22
 states:
   [
     REQ-2100,

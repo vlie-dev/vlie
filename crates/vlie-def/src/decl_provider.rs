@@ -2089,6 +2089,7 @@ pub fn kotlin_mapped_name(jvm: &str) -> Option<&'static str> {
         "java.util.List" => "kotlin.collections.List",
         "java.util.Set" => "kotlin.collections.Set",
         "java.util.Map" => "kotlin.collections.Map",
+        "java.util.Map.Entry" => "kotlin.collections.Map.Entry",
         "java.util.Iterator" => "kotlin.collections.Iterator",
         "java.util.ListIterator" => "kotlin.collections.ListIterator",
         _ => return None,

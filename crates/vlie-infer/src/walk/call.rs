@@ -4531,7 +4531,16 @@ fn kotlin_side_of_mapped<'db>(
 ) -> Option<TypeId<'db>> {
     let fqn = owner.fqn(ctx.db);
     let jvm = format!("{}.{}", fqn.package, fqn.class_path.join("."));
-    let (package, name) = vlie_def::kotlin_mapped_name(&jvm)?.rsplit_once('.')?;
+    // The package is the leading lowercase segments; a nested class such as
+    // `Map.Entry` keeps its outer class in the name.
+    let kotlin = vlie_def::kotlin_mapped_name(&jvm)?;
+    let class_start = kotlin
+        .split('.')
+        .take_while(|seg| !seg.starts_with(char::is_uppercase))
+        .map(|seg| seg.len() + 1)
+        .sum::<usize>();
+    let (package, name) = kotlin.split_at(class_start.checked_sub(1)?);
+    let name = name.strip_prefix('.')?;
     vlie_def::resolve_type_id_from(ctx.db, ctx.file, package, name)
 }
 

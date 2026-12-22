@@ -967,7 +967,7 @@ impl<'db> InferenceContext<'db> {
     /// A [`TypePrinter`] whose display convention matches the file's language,
     /// so Java diagnostics render `int`/`boolean` (not Kotlin's `Int`/`Boolean`).
     pub(crate) fn type_printer(&self) -> crate::TypePrinter<'db> {
-        let kotlin = matches!(self.file_import_map.language, vlie_common::Language::Kotlin);
+        let kotlin = self.file_import_map.language != vlie_common::Language::Java;
         crate::TypePrinter::new(self.db).with_kotlin_style(kotlin)
     }
 
