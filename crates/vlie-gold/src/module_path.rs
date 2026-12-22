@@ -87,7 +87,37 @@ pub fn class_directory(files: &[FixtureFile]) -> Result<Option<vlie_salsa::JarEn
             }
         }
     }
+    // A directory an earlier run left may have lost files, as a temporary
+    // directory cleaner removes them, so each class file is checked and
+    // written again when it is missing or differs.
+    for (path, bytes) in &classes {
+        repair_class_file(&dir.join(path), bytes).map_err(|e| e.to_string())?;
+    }
     Ok(Some(vlie_salsa::JarEntry::new(dir, *hash.as_bytes())))
+}
+
+/// Makes the file at `target` hold `bytes`, writing it only when it doesn't,
+/// through a unique sibling moved into place so a concurrent reader never
+/// sees a truncated file.
+fn repair_class_file(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if std::fs::read(target).is_ok_and(|held| held == bytes) {
+        return Ok(());
+    }
+    static REPAIRS: AtomicU64 = AtomicU64::new(0);
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut name = target.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(
+        ".repair-{}-{}",
+        std::process::id(),
+        REPAIRS.fetch_add(1, Ordering::Relaxed)
+    ));
+    let staged = target.with_file_name(name);
+    std::fs::write(&staged, bytes)?;
+    std::fs::rename(&staged, target).inspect_err(|_| {
+        let _ = std::fs::remove_file(&staged);
+    })
 }
 
 /// The JARs a fixture's `classpath/<jar>/` files compile into, in JAR name
@@ -268,6 +298,38 @@ fn run(command: &mut Command) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reused_class_directory_that_lost_its_files_is_repaired() {
+        let payload = b"\xca\xfe\xba\xbe\x00\x00\x00\x45repaired-class-dir-test";
+        let hex: String = payload.iter().map(|b| format!("{b:02x}")).collect();
+        let unique = format!(
+            "classfiles/Repair_{}.class",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let files = vec![FixtureFile {
+            name: Some(unique.clone()),
+            language: vlie_common::Language::Java,
+            content: hex,
+            module_id: None,
+            module_deps: None,
+            first_line: 0,
+        }];
+        let rel = unique.strip_prefix("classfiles/").unwrap();
+        let first = class_directory(&files).unwrap().unwrap();
+        let class_file = first.path.join(rel);
+        std::fs::remove_file(&class_file).unwrap();
+        let second = class_directory(&files).unwrap().unwrap();
+        assert_eq!(second.path, first.path);
+        assert_eq!(std::fs::read(&class_file).unwrap(), payload);
+        std::fs::write(&class_file, b"stale").unwrap();
+        class_directory(&files).unwrap().unwrap();
+        assert_eq!(std::fs::read(&class_file).unwrap(), payload);
+        let _ = std::fs::remove_dir_all(first.path);
+    }
 
     #[test]
     fn concurrent_class_directory_publishes_complete_files() {

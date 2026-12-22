@@ -739,3 +739,44 @@ fn a_file_over_the_size_limit_is_never_indexed() {
     let big_id = pipeline.vfs().lookup(&big).expect("it fits now");
     assert_eq!(summary.added, vec![big_id], "{summary:?}");
 }
+
+/// A project reached through a symlinked directory, as `/var` reaches
+/// `/private/var` on macOS, keeps the class files on its classpath after an
+/// edit: the edited revision's classpath index holds what a fresh one does.
+#[cfg(unix)]
+#[test]
+fn a_class_directory_stays_on_the_classpath_after_an_edit_through_a_symlink() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let real = tmp.path().join("real");
+    let link = tmp.path().join("link");
+    std::fs::create_dir_all(real.join("classes")).unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    std::fs::write(real.join("classes/Lib.class"), b"\xca\xfe\xba\xbe").unwrap();
+    let source = link.join("Use.java");
+    std::fs::write(&source, "class Use { Lib lib; }").unwrap();
+
+    let (mut db, mut pipeline) = bootstrapped(&link);
+    let classes = link.join("classes");
+    let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from([vlie_salsa::JarEntry::new(
+        classes.clone(),
+        *vlie_common::ContentHash::of_classpath_entry(&classes)
+            .unwrap()
+            .as_bytes(),
+    )]);
+    let classpath = vlie_salsa::ClasspathInput::new(&db, jars);
+    db.set_classpath(classpath);
+    let holds_lib = |db: &VlieDatabase| {
+        vlie_stubs::classpath_jar_indexes(db, db.classpath().unwrap())
+            .iter()
+            .any(|index| index.contains("Lib"))
+    };
+    assert!(holds_lib(&db), "the class directory is indexed at first");
+    let id = pipeline.vfs().lookup(&source).unwrap();
+
+    std::fs::write(&source, "class Use { Lib lib; int edited; }").unwrap();
+    submit(&pipeline, &source, ChangeKind::Modified);
+    let summary = apply(&mut db, &mut pipeline, &link);
+
+    assert_eq!(summary.modified, vec![id]);
+    assert!(holds_lib(&db), "the class directory survives the edit");
+}
