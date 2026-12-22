@@ -2252,6 +2252,45 @@ mod tests {
         assert_eq!(model.modules.len(), 2);
     }
 
+    /// Looking up generator tasks must realize only those tasks: an
+    /// unrelated lazily registered task that throws on creation must not
+    /// fail `vlieGenerate`.
+    #[test]
+    fn a_broken_unrelated_task_does_not_fail_source_generation() {
+        let Ok(gradle) = which::which("gradle") else {
+            lacks("gradle on PATH", false);
+            return;
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        std::fs::write(root.join("settings.gradle"), "rootProject.name = 'broken'").unwrap();
+        std::fs::write(
+            root.join("build.gradle"),
+            r#"plugins { id 'java' }
+            tasks.register('boom') { throw new GradleException('boom') }
+            def gen = tasks.register('genSources') {
+                def out = file('build/generated/gen')
+                outputs.dir(out)
+                doLast { out.mkdirs(); new File(out, 'Gen.java').text = 'class Gen {}' }
+            }
+            sourceSets.main.java.srcDir(gen)"#,
+        )
+        .unwrap();
+        let script = bundled_gradle_init_script().unwrap();
+        let output = Command::new(gradle)
+            .current_dir(&root)
+            .args(script.model_args(None))
+            .args(["vlieGenerate", "--offline"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(root.join("build/generated/gen/Gen.java").is_file());
+    }
+
     /// Recovery must preserve a complete model for promotion and must
     /// never treat a read failure as a malformed model to delete.
     #[test]

@@ -460,7 +460,17 @@ allprojects {
                 } catch (Exception ignored) {
                 }
             }
-            tasks.addAll(project.tasks.matching { task -> wanted.contains(task.name) })
+            // Look generators up by name: `matching` would realize every lazily
+            // registered task, and one that throws on creation would fail the
+            // whole `vlieGenerate`. Each generator is realized on its own so a
+            // failing one is reported by name and the others still run.
+            project.tasks.names.findAll { wanted.contains(it) }.each { taskName ->
+                try {
+                    tasks << project.tasks.named(taskName).get()
+                } catch (Throwable failure) {
+                    logger.warn("Source generator ${project.path}:${taskName} cannot be created: $failure")
+                }
+            }
             if (!project.plugins.hasPlugin('java')) {
                 return tasks
             }
