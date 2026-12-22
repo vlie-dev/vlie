@@ -18,12 +18,10 @@ use vlie_parser::{SyntaxNode, SyntaxToken};
 use crate::navigation::{header_name, is_type_declaration};
 
 use super::{
-    CompletionItem, CompletionKind, Completions, JAVA_KEYWORDS, KOTLIN_KEYWORDS, Position, capped,
-    in_scope, name_score, position, rank_candidates, simple_item, statement_start, still_declaring,
+    CompletionItem, CompletionKind, Completions, GATHERED, JAVA_KEYWORDS, KOTLIN_KEYWORDS,
+    Position, capped, in_scope, name_score, position, rank_candidates, simple_item,
+    statement_start, still_declaring,
 };
-
-/// The most candidates a list is chosen from (REQ-1347).
-const GATHERED: usize = 1_000;
 
 /// The completions at the cursor, after the token `before`, from the syntax
 /// tree `root` alone, for the typed `prefix` that `replace` spans.

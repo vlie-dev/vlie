@@ -2528,6 +2528,80 @@ async fn inline_completion_suggests_the_first_candidate() {
     }
 }
 
+/// REQ-8775: a plain name ranks a keyword, a local, a member and a type of
+/// the file's package before a type that needs an import, and the labels
+/// carry that order as zero-padded sort text. Inline completion suggests the
+/// nearest candidate, not a remote type that would need an import.
+#[tokio::test]
+async fn completion_ranks_nearby_names_before_types_that_need_an_import() {
+    let edit = "package q;\nclass Edit {\n  int thinField;\n  void f(int thickLocal) { thi }\n}\n\
+                class Third {}\n";
+    let files = [
+        ("q/Edit.java", edit),
+        (
+            "p/util/ThisHelper.java",
+            "package p.util;\npublic class ThisHelper {}\n",
+        ),
+        (
+            "p/util/ThreadPool.java",
+            "package p.util;\npublic class ThreadPool {}\n",
+        ),
+    ];
+    let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
+    let at = position(edit, "{ thi");
+    let at = json!({"line": at["line"], "character": at["character"].as_u64().unwrap() + 5});
+    let mut items = Vec::new();
+    for id in 2..60 {
+        let found = client
+            .request(
+                id,
+                "textDocument/completion",
+                json!({"textDocument": {"uri": uris[0]}, "position": at}),
+            )
+            .await;
+        items = found["result"]["items"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        if items.iter().any(|i| i["label"] == "ThisHelper") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let labels: Vec<&str> = items.iter().filter_map(|i| i["label"].as_str()).collect();
+    let rank = |name: &str| {
+        labels
+            .iter()
+            .position(|l| *l == name)
+            .unwrap_or_else(|| panic!("{name} missing from {labels:?}"))
+    };
+    assert!(rank("this") < rank("ThisHelper"), "{labels:?}");
+    assert!(rank("thickLocal") < rank("ThisHelper"), "{labels:?}");
+    assert!(rank("thinField") < rank("ThisHelper"), "{labels:?}");
+    assert!(rank("thickLocal") < rank("thinField"), "{labels:?}");
+    assert!(rank("this") < rank("thinField"), "{labels:?}");
+    assert!(rank("thinField") < rank("Third"), "{labels:?}");
+    assert!(rank("Third") < rank("ThisHelper"), "{labels:?}");
+    let sort: Vec<&str> = items
+        .iter()
+        .filter_map(|i| i["sortText"].as_str())
+        .collect();
+    let expected: Vec<String> = (0..items.len()).map(|n| format!("{n:04}")).collect();
+    assert_eq!(sort, expected);
+    let inline = client
+        .request(
+            100,
+            "textDocument/inlineCompletion",
+            json!({
+                "textDocument": {"uri": uris[0]},
+                "position": at,
+                "context": {"triggerKind": 2}
+            }),
+        )
+        .await;
+    assert_eq!(inline["result"][0]["insertText"], "thickLocal", "{inline}");
+}
+
 /// REQ-9930: completion ranks a Kotlin member by its uses once the
 /// background collection has counted them.
 #[tokio::test]
