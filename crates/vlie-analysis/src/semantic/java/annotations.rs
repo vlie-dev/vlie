@@ -651,7 +651,8 @@ impl CyclicAnnotationElementVisitor {
             let type_ref = vlie_def::java_type_ref(&ret);
             // The element type is written in `ann`'s own file and scope, which
             // may differ from the file being checked.
-            let Some(elem_tid) = vlie_resolve::resolve_type_ref_in_class(cx.db(), tid, &type_ref)
+            let Some(elem_tid) =
+                vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), tid, &type_ref)
             else {
                 continue;
             };
@@ -1408,7 +1409,7 @@ fn container_of<'db>(
         .descendants()
         .find(|d| d.kind() == SyntaxKind::CLASS_LITERAL_EXPR)?;
     let type_ref = super::annotation_values::qualifier_type_ref(&literal.children().next()?)?;
-    let container = vlie_resolve::resolve_type_ref_in_class(cx.db(), tid, &type_ref)?;
+    let container = vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), tid, &type_ref)?;
     if !matches!(
         cx.type_decl(container).kind(cx.db()),
         DeclKind::AnnotationDecl

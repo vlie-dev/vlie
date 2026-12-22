@@ -123,7 +123,9 @@ impl SemanticVisitor for KotlinCyclicInheritanceVisitor {
                 continue;
             };
             for sref in item.superclass.iter().chain(item.interfaces.iter()) {
-                let Some(sid) = vlie_resolve::resolve_type_ref_in_class(cx.db(), tid, sref) else {
+                let Some(sid) =
+                    vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), tid, sref)
+                else {
                     continue;
                 };
                 if sid == start {
@@ -245,7 +247,8 @@ impl SemanticVisitor for KotlinValueClassRecursiveContainmentVisitor {
             let Some(param_type) = value_class_param_type(&item) else {
                 return;
             };
-            let Some(next) = vlie_resolve::resolve_type_ref_in_class(cx.db(), current, param_type)
+            let Some(next) =
+                vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), current, param_type)
             else {
                 return;
             };
@@ -703,7 +706,9 @@ fn classify_override_target(
             continue;
         };
         for sref in item.superclass.iter().chain(item.interfaces.iter()) {
-            let Some(sid) = vlie_resolve::resolve_type_ref_in_class(cx.db(), cur, sref) else {
+            let Some(sid) =
+                vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), cur, sref)
+            else {
                 // Unresolved supertype: a hidden member could be the real,
                 // overridable target — stay silent.
                 return OverrideTarget::Overridable;
@@ -959,7 +964,9 @@ impl SemanticVisitor for KotlinAbstractMemberNotImplementedVisitor {
                 continue;
             };
             for sref in item.superclass.iter().chain(item.interfaces.iter()) {
-                let Some(sid) = vlie_resolve::resolve_type_ref_in_class(cx.db(), cur, sref) else {
+                let Some(sid) =
+                    vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), cur, sref)
+                else {
                     return; // opaque supertype — suppress
                 };
                 let Some(sitem) = class_item_of(cx, sid) else {
@@ -1026,7 +1033,7 @@ fn source_supertype_closure<'db>(
         budget -= 1;
         let item = class_item_of(cx, cur)?;
         for sref in item.superclass.iter().chain(item.interfaces.iter()) {
-            let sid = vlie_resolve::resolve_type_ref_in_class(cx.db(), cur, sref)?;
+            let sid = vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), cur, sref)?;
             // Confirm the supertype is a readable source class.
             class_item_of(cx, sid)?;
             if !seen.contains(&sid) {
@@ -1125,7 +1132,9 @@ impl SemanticVisitor for KotlinInheritedMemberConflictVisitor {
             .iter()
             .chain(this_item.interfaces.iter())
         {
-            let Some(sid) = vlie_resolve::resolve_type_ref_in_class(cx.db(), tid, sref) else {
+            let Some(sid) =
+                vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), tid, sref)
+            else {
                 return;
             };
             if class_item_of(cx, sid).is_none() {
@@ -1237,7 +1246,8 @@ impl SemanticVisitor for KotlinOverrideReturnTypeMismatchVisitor {
             .filter_map(|m| match m {
                 vlie_def::MemberItem::Method(f) if f.modifiers.contains(Modifiers::OVERRIDE) => {
                     let ret = f.return_type.as_ref()?;
-                    let rid = vlie_resolve::resolve_type_ref_in_class(cx.db(), tid, ret)?;
+                    let rid =
+                        vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), tid, ret)?;
                     Some((SmolStr::new(f.name.as_str()), f.params.len(), rid))
                 }
                 _ => None,
@@ -1260,7 +1270,8 @@ impl SemanticVisitor for KotlinOverrideReturnTypeMismatchVisitor {
             for m in sitem.members.iter() {
                 if let vlie_def::MemberItem::Method(f) = m
                     && let Some(ret) = f.return_type.as_ref()
-                    && let Some(rid) = vlie_resolve::resolve_type_ref_in_class(cx.db(), sid, ret)
+                    && let Some(rid) =
+                        vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), sid, ret)
                 {
                     candidates.push((SmolStr::new(f.name.as_str()), f.params.len(), rid));
                 }
@@ -1380,7 +1391,8 @@ impl SemanticVisitor for KotlinOverridePropertyTypeMismatchVisitor {
             .filter_map(|m| match m {
                 vlie_def::MemberItem::Property(p) if p.modifiers.contains(Modifiers::OVERRIDE) => {
                     let ty = p.type_ref.as_ref()?;
-                    let id = vlie_resolve::resolve_type_ref_in_class(cx.db(), tid, ty)?;
+                    let id =
+                        vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), tid, ty)?;
                     Some((SmolStr::new(p.name.as_str()), id))
                 }
                 _ => None,
@@ -1400,7 +1412,8 @@ impl SemanticVisitor for KotlinOverridePropertyTypeMismatchVisitor {
             for m in sitem.members.iter() {
                 if let vlie_def::MemberItem::Property(p) = m
                     && let Some(ty) = p.type_ref.as_ref()
-                    && let Some(id) = vlie_resolve::resolve_type_ref_in_class(cx.db(), sid, ty)
+                    && let Some(id) =
+                        vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), sid, ty)
                 {
                     candidates.push((SmolStr::new(p.name.as_str()), id));
                 }
@@ -1528,7 +1541,9 @@ impl SemanticVisitor for KotlinVarOverriddenByValVisitor {
                 continue;
             };
             for sref in item.superclass.iter().chain(item.interfaces.iter()) {
-                let Some(sid) = vlie_resolve::resolve_type_ref_in_class(cx.db(), cur, sref) else {
+                let Some(sid) =
+                    vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), cur, sref)
+                else {
                     continue;
                 };
                 if let Some(sitem) = class_item_of(cx, sid) {
@@ -2410,7 +2425,9 @@ fn lookup_super_call_target(
             }
         }
         for sref in item.superclass.iter().chain(item.interfaces.iter()) {
-            let Some(sid) = vlie_resolve::resolve_type_ref_in_class(cx.db(), cur, sref) else {
+            let Some(sid) =
+                vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), cur, sref)
+            else {
                 return SuperCallLookup::Opaque;
             };
             if !seen.contains(&sid) {
@@ -2639,7 +2656,8 @@ fn member_present_in_closure(cx: &SemanticContext<'_>, start: TypeId<'_>, name: 
             return true;
         }
         for sref in item.superclass.iter().chain(item.interfaces.iter()) {
-            if let Some(sid) = vlie_resolve::resolve_type_ref_in_class(cx.db(), cur, sref)
+            if let Some(sid) =
+                vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), cur, sref)
                 && !seen.contains(&sid)
             {
                 seen.push(sid);

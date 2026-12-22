@@ -491,8 +491,10 @@ fn a_multi_release_definition_opens_its_compilations_view() {
     .jar_releases([(id("old"), 8), (id("new"), 17)].into())
     .new(db.db());
     db.db_mut().set_file_compilations(compilations);
+    // The process shares decoded archives by content hash, so this jar's
+    // hash is one no other test's archive has.
     let jars: Arc<[vlie_salsa::JarEntry]> = [8, 17]
-        .map(|release| vlie_salsa::JarEntry::at_release(jar.clone(), [7u8; 16], release))
+        .map(|release| vlie_salsa::JarEntry::at_release(jar.clone(), [0x6a; 16], release))
         .into();
     let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
     db.db_mut().set_classpath(classpath);
@@ -504,7 +506,7 @@ fn a_multi_release_definition_opens_its_compilations_view() {
             other => panic!("{needle} has no library destination: {other:?}"),
         }
     };
-    let hash = "07".repeat(16);
+    let hash = "6a".repeat(16);
     for (document, archive) in [
         (open(old, old_text, "Gate"), format!("{hash}-8")),
         (open(new, new_text, "Gate"), format!("{hash}-17")),

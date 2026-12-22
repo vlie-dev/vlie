@@ -173,10 +173,11 @@ pub(crate) fn workspace_type_is_importable(
     };
     let index = vlie_def::workspace_type_index(db);
     let visible = vlie_def::visible_types(db, from.file_id(db), index.lookup(package, top));
-    let Some(tid) = visible.iter().copied().find(|tid| {
-        matches!(tid.origin(db), DeclOrigin::Source(f)
-                if vlie_salsa::same_declaring_file(db, f, symbol.file))
-    }) else {
+    let Some(tid) = visible
+        .iter()
+        .copied()
+        .find(|tid| matches!(tid.origin(db), DeclOrigin::Source(f) if f == symbol.file))
+    else {
         return false;
     };
     let own_package = crate::navigation::file_package(db, from);

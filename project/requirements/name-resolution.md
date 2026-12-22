@@ -463,7 +463,7 @@ A Kotlin `internal` declaration MUST be visible in its compilation, in source se
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/it/multiplatform.rs, crates/vlie-salsa/src/declaring.rs, crates/vlie-salsa/src/refinement.rs, crates/vlie-def/src/actuals.rs, tests/diagnostics/kotlin/03-imports-and-packages/ImportOfActualClassIsClean.kt]
+- tests: [tests/it/multiplatform.rs, crates/vlie-salsa/src/declaring.rs, crates/vlie-salsa/src/refinement.rs, crates/vlie-def/src/actuals.rs, crates/vlie-service/src/multiplatform_tests.rs, tests/diagnostics/kotlin/03-imports-and-packages/ImportOfActualClassIsClean.kt]
 
 A declaration in a Kotlin multiplatform source set MUST have one identity in every compilation that refines the source set. A compilation that sees an `expect` class and its `actual` MUST read one class, the `actual`. A compilation of another module MUST see the source set its dependency names and the ones that set refines, and no class of a sibling target.
 

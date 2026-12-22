@@ -158,6 +158,16 @@ pub(super) fn type_receiver_call<'db>(
             }
         };
     };
+    // An extension in scope answers before a member the call can't access.
+    if fallback == ArityFallback::Refused
+        && let ResolvedName::Member {
+            owner,
+            member_index,
+        } = &candidate.name
+        && super::resolve::kotlin_member_denied(ctx, *owner, *member_index)
+    {
+        return None;
+    }
     // An inner supertype carries the enclosing type the clause naming it
     // gives (`extends Out<Long>.A`), which a return type naming an
     // enclosing class's parameter reads.

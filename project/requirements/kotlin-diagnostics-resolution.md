@@ -38,8 +38,9 @@ When a qualified Kotlin type reference names an entry of an enum declaration, th
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/06-resolution/FunctionTypedPropertyCallIsClean.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt]
 
 When a Kotlin callee, bare name, qualifier segment, or member access resolves to no value anywhere in the resolution tower, the type inference MUST report K06004 UnresolvedReference.
 
@@ -65,8 +66,9 @@ When a Kotlin nested class is reached, as a reference or a constructor call, thr
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/06-resolution/PropertyThatCantBeInvokedIsFlagged.kt]
 
 When a Kotlin call's callee is a value whose fully known type is neither a function type nor reachable by any invoke member or extension, the type inference MUST report K06007 FunctionExpected.
 

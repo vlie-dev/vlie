@@ -921,10 +921,10 @@ pub(super) fn check_member_visible<'db>(
     if visibility == vlie_def::Visibility::Internal
         && matches!(owner.origin(ctx.db), DeclOrigin::Source(_))
         && !super::flow::is_java(ctx)
-        && matches!(
+        && (matches!(
             &ctx.bwsm.body.exprs[expr_id],
             vlie_hir::Expr::FieldAccess { .. }
-        )
+        ) || member_is_value(ctx, owner, member_index))
     {
         // The Kotlin visibility visitor places the diagnostic on the member name.
         return;
@@ -979,6 +979,30 @@ pub(super) fn check_top_level_visible<'db>(
             ctx.expr_diagnostic_range(expr_id),
             [name, SmolStr::new_static("private"), owner],
         ));
+}
+
+/// Whether the Kotlin body under inference can't access the source member
+/// `member_index` of `owner`. A private one is accessible in the class that
+/// declares it and in the classes nested there, and a companion object's in
+/// the class around it too, wherever in the file the access is.
+pub(super) fn kotlin_member_denied<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> bool {
+    let Some((visibility, _)) = member_visibility_and_name(ctx, owner, member_index) else {
+        return false;
+    };
+    if visibility != vlie_def::Visibility::Private
+        || ctx.type_decl(owner).is_kotlin_file_facade(ctx.db)
+    {
+        return access_denied(ctx, owner, visibility, false);
+    }
+    !lexical_enclosing_classes(ctx)
+        .into_iter()
+        .any(|(class, _)| {
+            class == owner || vlie_def::companion_type_id(ctx.db, class) == Some(owner)
+        })
 }
 
 /// Whether code in the function under inference may not use a member of
@@ -3353,6 +3377,63 @@ fn lookup_field_in_type<'db>(
     None
 }
 
+/// The field or property a member access selects.
+pub(super) struct SelectedField<'db> {
+    /// The class that declares it.
+    pub(super) owner: TypeId<'db>,
+    /// Its index among the declaring class's members.
+    pub(super) member_index: u32,
+    /// Its type, as the receiver sees it: a field declared with the class's
+    /// own type parameter (`A first;` in `Pair<A, B>`) has the receiver's
+    /// type argument for it.
+    pub(super) ty: Type<'db>,
+}
+
+/// The field or property `name` that the class of `receiver_t` or a supertype
+/// declares.
+pub(super) fn select_field<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver_t: Type<'db>,
+    name: &str,
+) -> Option<SelectedField<'db>> {
+    let TypeKind::Applied { base, .. } = receiver_t.kind(ctx.db) else {
+        return None;
+    };
+    let selected = |owner, owner_ty, ty, member_index| SelectedField {
+        owner,
+        member_index,
+        ty: field_type_through_receiver(ctx, owner, member_index, ty, receiver_t, owner_ty),
+    };
+    // Java reads a field of a Kotlin multi-file facade on whichever part
+    // declares it.
+    for part in vlie_def::source_facade_parts(ctx.db, *base) {
+        if let Some((ty, index)) = lookup_field_in_type(ctx, part, name) {
+            return Some(selected(part, receiver_t, ty, index));
+        }
+    }
+    // Not found among direct members — walk the supertypes. A Java access
+    // selects the field `java_inherited_field_owner` names; Kotlin takes the
+    // first declaring supertype in the walk's order.
+    let is_java = super::flow::is_java(ctx);
+    let java_owner = if is_java {
+        java_inherited_field_owner(ctx, *base, name)
+    } else {
+        None
+    };
+    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t)
+        .iter()
+        .find_map(|&super_ty| {
+            let TypeKind::Applied { base: owner, .. } = super_ty.kind(ctx.db) else {
+                return None;
+            };
+            if is_java && java_owner != Some(*owner) {
+                return None;
+            }
+            let (ty, index) = lookup_field_in_type(ctx, *owner, name)?;
+            Some(selected(*owner, super_ty, ty, index))
+        })
+}
+
 /// Infer the type of `receiver.field_name`.
 ///
 /// Looks up the named field/property in the receiver's class by scanning the
@@ -3603,113 +3684,29 @@ pub(super) fn infer_field_access<'db>(
         return InferTy::Resolved(object_type(ctx.db, ctx.view));
     };
 
-    // Java reads a field of a Kotlin multi-file facade on whichever part
-    // declares it.
-    let direct = vlie_def::source_facade_parts(ctx.db, *owner_tid)
-        .into_iter()
-        .find_map(|part| {
-            lookup_field_in_type(ctx, part, field_name).map(|(ty, index)| (part, ty, index))
-        });
-    if let Some((declaring, resolved_ty, member_idx)) = direct {
-        let owner_tid = &declaring;
+    if let Some(field) = select_field(ctx, receiver_t, field_name) {
         // Record the field resolution for LSP (owner type, member index).
         ctx.in_progress
             .field_resolutions
-            .insert(expr_id, Some((*owner_tid, member_idx)));
-        check_member_visible(ctx, *owner_tid, member_idx, expr_id);
+            .insert(expr_id, Some((field.owner, field.member_index)));
+        check_member_visible(ctx, field.owner, field.member_index, expr_id);
         report_instance_field_through_type(
             ctx,
             expr_id,
             receiver_expr,
-            *owner_tid,
-            member_idx,
+            field.owner,
+            field.member_index,
             field_name,
         );
-        // A field declared with the class's own bare type parameter (`A first;`
-        // in `Pair<A, B>`) resolves to `TypeParam { owner: owner_tid, .. }` (see
-        // `resolve_type_ref_with_owner`) — substitute it with the receiver's
-        // actual type argument (`Box` in `Pair<Box, Box> p; p.first`).
-        let resolved_ty = field_type_through_receiver(
-            ctx,
-            *owner_tid,
-            member_idx,
-            resolved_ty,
-            receiver_t,
-            receiver_t,
-        );
-        let resolved_ty = explicit_this_smartcast(
+        return InferTy::Resolved(explicit_this_smartcast(
             ctx,
             expr_id,
             receiver_expr,
             field_name,
-            *owner_tid,
-            member_idx,
-            resolved_ty,
-        );
-        return InferTy::Resolved(resolved_ty);
-    }
-
-    // Not found among direct members — walk the supertypes. A Java access
-    // selects the field `java_inherited_field_owner` names; Kotlin takes the
-    // first declaring supertype in the walk's order.
-    let is_java = matches!(ctx.fim().language, vlie_common::Language::Java);
-    let java_owner = if is_java {
-        java_inherited_field_owner(ctx, *owner_tid, field_name)
-    } else {
-        None
-    };
-    let mut selected_super: Option<(Type<'db>, TypeId<'db>, Type<'db>, u32)> = None;
-    for super_ty in crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t)
-        .iter()
-        .copied()
-    {
-        let TypeKind::Applied {
-            base: super_tid, ..
-        } = super_ty.kind(ctx.db)
-        else {
-            continue;
-        };
-        if is_java && java_owner != Some(*super_tid) {
-            continue;
-        }
-        let Some((resolved_ty, member_idx)) = lookup_field_in_type(ctx, *super_tid, field_name)
-        else {
-            continue;
-        };
-        selected_super = Some((super_ty, *super_tid, resolved_ty, member_idx));
-        break;
-    }
-    if let Some((super_ty, super_tid, resolved_ty, member_idx)) = selected_super {
-        ctx.in_progress
-            .field_resolutions
-            .insert(expr_id, Some((super_tid, member_idx)));
-        check_member_visible(ctx, super_tid, member_idx, expr_id);
-        report_instance_field_through_type(
-            ctx,
-            expr_id,
-            receiver_expr,
-            super_tid,
-            member_idx,
-            field_name,
-        );
-        let resolved_ty = field_type_through_receiver(
-            ctx,
-            super_tid,
-            member_idx,
-            resolved_ty,
-            receiver_t,
-            super_ty,
-        );
-        let resolved_ty = explicit_this_smartcast(
-            ctx,
-            expr_id,
-            receiver_expr,
-            field_name,
-            super_tid,
-            member_idx,
-            resolved_ty,
-        );
-        return InferTy::Resolved(resolved_ty);
+            field.owner,
+            field.member_index,
+            field.ty,
+        ));
     }
 
     // A `.Name` selection where `Name` is a *nested type* of the owner is a

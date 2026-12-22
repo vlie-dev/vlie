@@ -226,7 +226,7 @@ impl SemanticVisitor for KotlinTypeArgBoundsVisitor {
             let arg_ty = applied(cx.db(), arg_tid);
             for bound_ref in bound_refs {
                 let Some(bound_tid) =
-                    vlie_resolve::resolve_type_ref_in_class(cx.db(), tid, bound_ref)
+                    vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), tid, bound_ref)
                 else {
                     continue;
                 };

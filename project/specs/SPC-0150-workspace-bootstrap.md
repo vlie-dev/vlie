@@ -60,7 +60,7 @@ This specification defines how a workspace on disk is discovered, scanned, and i
 
 ## Behaviour
 
-Bootstrap walks each compilation’s `kmp_depends_on` graph and includes inherited source roots once. Shared files have a view in the declaring source set and each refining compilation. A refining view reads the file in its compilation's own context, its classpath, language settings and `actual` classes, and declares nothing: the declaring source set's view names every declaration (`SPC-0700`). A Common view omits the JDK platform. Friend access runs from the requesting compilation to the named friend and does not imply the reverse edge. Compilation Kotlin arguments take precedence over module defaults.
+Bootstrap walks each compilation’s `kmp_depends_on` graph and includes inherited source roots once. Shared files have a view in the declaring source set and each refining compilation. A refining view reads the file in its compilation's own context, its classpath, language settings and `actual` classes, and declares nothing: the declaring source set's view names every declaration (`SPC-0700`). A declaration's signature therefore resolves against the declaring source set's class path, whichever compilation reads it (`SPC-0720`). A Common view omits the JDK platform. Friend access runs from the requesting compilation to the named friend and does not imply the reverse edge. Compilation Kotlin arguments take precedence over module defaults.
 
 ```mermaid
 flowchart LR

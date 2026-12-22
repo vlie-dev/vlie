@@ -53,11 +53,7 @@ pub(super) fn record_in_place_lambda_args<'db>(
         return;
     }
 
-    let trailing_lambda = if ctx.bwsm.source_map.trailing_lambda_calls.contains(&expr_id) {
-        TrailingLambda::Present
-    } else {
-        TrailingLambda::Absent
-    };
+    let trailing_lambda = super::call::trailing_lambda_of(ctx, expr_id);
     let has_explicit_receiver = receiver.is_some();
     let has_implicit_this = !has_explicit_receiver
         && (super::receivers::kotlin_this(ctx, None).is_some()

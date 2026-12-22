@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states:
   [
     REQ-5851,
@@ -107,6 +107,8 @@ Taken together, the codes in this theme report unresolved references at callees,
 - Property or field (`infer_field_access`): `recv.member` is absent from the receiver's class and every resolved supertype, after enum-entry selection and in-scope extension suppression, with a source owner and fully resolved supertype chain. (REQ-5854)
 - A member access through a source class or interface name (`Foo.bar` or Java `J.stat`) whose class has no companion object and whose static scope holds no such member reports `K06004`, matching kotlinc 2.x. (REQ-9948)
 - Resolved without a report: locals, parameters, loop and destructuring variables, implicit receivers, class members, extensions, top-level functions, import-map names, a same-file top-level property, an in-scope type or type parameter, a same-file classifier or enum entry, an enclosing `context(...)` parameter, `it` in a parameterless lambda, and primary-constructor `val`/`var` parameters. A name unresolved only because the environment lacks a stdlib member table (`length`, `println`) reports like any other unresolved reference.
+- A call `x.p(…)` that no member function `p` takes reads the property `p` that the class of `x` or a supertype declares, and invokes its value. A class name as the receiver reads its companion object's property. An accessible value of a function type gives the call that function type's result and answers before an extension function named `p`. Another value is asked after the extensions: it reports `K06007` when it can't be invoked, and otherwise leaves the call's type unknown. (REQ-5854, REQ-5857)
+- A call on a receiver of unknown type takes only an extension as its candidate. A function or class member that declares no receiver doesn't answer it, so the call reports nothing and its type is unknown. (REQ-5854, REQ-6102)
 - A bare, receiver-less constructor call such as `Plain` inside a function body resolves as a constructor call whether the class is declared in the same file or another file, and never reports `K06004`. (REQ-8512)
 - Message: `"Unresolved reference '{0}'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it."`
 - Emission: inference (`crates/vlie-infer/src/walk/call.rs`, `crates/vlie-infer/src/walk/resolve.rs`); FIR `UNRESOLVED_REFERENCE` at an explicit use, `HAS_NEXT_MISSING` and `NEXT_MISSING` at a `for` loop’s iterable for the corresponding implicit calls. One code unifies Java's name, method, and qualifier-segment split.
