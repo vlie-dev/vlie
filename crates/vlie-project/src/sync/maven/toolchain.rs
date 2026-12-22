@@ -248,7 +248,7 @@ pub(super) struct HostJdk {
 
 impl HostJdk {
     pub(super) fn find() -> Self {
-        let home = super::super::capture_java_home();
+        let home = super::super::jdk::find().ok();
         let feature = home.as_deref().and_then(vlie_common::jdk_feature_version);
         Self { home, feature }
     }

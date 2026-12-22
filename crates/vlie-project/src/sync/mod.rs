@@ -9,6 +9,9 @@ mod config;
 mod gradle;
 mod hashes;
 mod inputs;
+mod jdk;
+#[cfg(all(test, unix))]
+mod jdk_tests;
 mod maven;
 mod nested;
 mod options;
@@ -464,12 +467,14 @@ fn with_capture(options: &SyncOptions) -> (SyncOptions, Option<String>) {
     let mut options = options.clone();
     let mut uncaptured = None;
     if options.capture.is_none() {
-        options.capture = match capture_java_home() {
-            None => {
-                uncaptured = Some("no JDK was found to build the capture plugin".to_string());
+        options.capture = match jdk::find() {
+            Err(miss) => {
+                uncaptured = Some(format!(
+                    "no JDK was found to build the capture plugin: {miss}"
+                ));
                 None
             }
-            Some(home) => capture::CaptureKit::prepare(&home).or_else(|| {
+            Ok(home) => capture::CaptureKit::prepare(&home).or_else(|| {
                 uncaptured = Some(format!(
                     "the capture plugin didn't build with the JDK at {}",
                     home.display()
@@ -733,23 +738,6 @@ pub(super) fn build_nested_model(
     let lock = Some(acquire_sync_lock(root)?);
     ensure_workspace_trusted(root, options, build_tool_display(build_system, None))?;
     build_model(root, options, build_system, None, lock, flight)
-}
-
-/// The JDK the build runs on, which builds the capture plugin and whose
-/// javac the capture's wrapper runs: `JAVA_HOME`, or the one whose `javac`
-/// is on the path, as Maven and Gradle themselves pick it.
-fn capture_java_home() -> Option<PathBuf> {
-    let has_javac = |home: &PathBuf| {
-        let bin = home.join("bin");
-        bin.join("javac").exists() || bin.join("javac.exe").exists()
-    };
-    std::env::var_os("JAVA_HOME")
-        .map(PathBuf::from)
-        .filter(has_javac)
-        .or_else(|| {
-            let javac = which::which("javac").ok()?.canonicalize().ok()?;
-            Some(javac.parent()?.parent()?.to_path_buf())
-        })
 }
 
 /// The tool that syncs the build at `root`: the one `named` on the command
