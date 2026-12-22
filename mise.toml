@@ -162,12 +162,6 @@ description = "Check the dependency graph against deny.toml"
 run = "cargo xtask sweep"
 description = "Remove the build variants in target/ no build has used for a day, keeping each crate's newest (`-- --dry-run` lists them)"
 
-# Outside `gate`, because the record carries coverage findings older than any
-# one change: compare its counts with `main`'s and add none.
-[tasks.record-check]
-run = "paw check"
-description = "Check the record under project/ and its indexes"
-
 [tasks.watch]
 run = "cargo watch -x 'clippy --workspace --all-targets'"
 description = "Watch for changes and run clippy"

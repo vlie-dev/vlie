@@ -20,8 +20,7 @@ that apply to the change.
 Requirements define the obligations. Specifications describe implemented
 behavior. Open decisions, unimplemented features, and verified defects live
 in GitHub issues. Update the record and test links when behavior changes.
-Keep the machine-readable commit policy in [.meowpaw/profile.toml](.meowpaw/profile.toml)
-consistent with the workflow. Use American English.
+Use American English.
 
 ## Own the mechanism
 
