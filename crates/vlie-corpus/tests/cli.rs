@@ -97,3 +97,95 @@ fn corpus_check_exits_nonzero_when_allowlist_entry_has_empty_reason() {
         "expected allowlist reason error on stderr, got:\n{stderr}"
     );
 }
+
+/// Writes a minimal `corpus-report.json` of units `a`, `b`, and `c` plus any
+/// other `failing` name; the `failing` units fail round-trip and the rest pass.
+fn write_report(dir: &std::path::Path, name: &str, failing: &[&str]) -> std::path::PathBuf {
+    let mut names = vec!["a", "b", "c"];
+    for extra in failing {
+        if !names.contains(extra) {
+            names.push(extra);
+        }
+    }
+    let units: Vec<String> = names
+        .iter()
+        .map(|n| {
+            let failure = if failing.contains(n) {
+                r#""x""#
+            } else {
+                "null"
+            };
+            format!(r#"{{"name":"{n}","roundtrip_failure":{failure},"structural_failures":[]}}"#)
+        })
+        .collect();
+    let path = dir.join(name);
+    std::fs::write(
+        &path,
+        format!(
+            r#"{{"schema_version":3,"totals":{{"read_errors":0,"panics":0,"failed_units":{},"hir_unexpected_missing":0,"hir_arena_violations":0}},"projects":[{{"path":"java/P.java","units":[{}],"unit_panics":[],"hir_panics":[],"hir_unexpected_missing":0,"hir_arena_violations":0,"skipped_reason":null}}]}}"#,
+            failing.len(),
+            units.join(",")
+        ),
+    )
+    .expect("failed to write the report fixture");
+    path
+}
+
+fn compare(baseline: &std::path::Path, candidate: &std::path::Path) -> std::process::Output {
+    Command::new(vlie_corpus_bin())
+        .args(["corpus", "compare"])
+        .arg(baseline)
+        .arg(candidate)
+        .output()
+        .expect("failed to run vlie-corpus binary")
+}
+
+/// REQ-7918: `vlie-corpus corpus compare` prints the net delta and exits zero
+/// for a net reduction.
+#[test]
+fn corpus_compare_passes_a_net_reduction_and_prints_the_delta() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let baseline = write_report(tmp.path(), "base.json", &["a", "b"]);
+    let better = write_report(tmp.path(), "better.json", &["a"]);
+    let output = compare(&baseline, &better);
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("mismatches: 2 -> 1 (net -1)"));
+}
+
+/// REQ-7918: a newly failing unit, an equal nonzero count, and a baseline
+/// failure missing from the candidate each fail the command.
+#[test]
+fn corpus_compare_fails_without_a_clean_reduction() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let baseline = write_report(tmp.path(), "base.json", &["a", "b"]);
+    let swapped = write_report(tmp.path(), "swapped.json", &["c"]);
+    let output = compare(&baseline, &swapped);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("java/P.java :: c"));
+
+    let one = write_report(tmp.path(), "one.json", &["a"]);
+    assert!(!compare(&one, &one).status.success());
+}
+
+/// REQ-7918: reports without any mismatch have nothing to reduce and pass.
+#[test]
+fn corpus_compare_passes_two_clean_reports() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let clean = write_report(tmp.path(), "clean.json", &[]);
+    assert!(compare(&clean, &clean).status.success());
+}
+
+/// REQ-7918: a file that is not a corpus report is an error, never a clean report.
+#[test]
+fn corpus_compare_rejects_unreadable_and_malformed_reports() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let baseline = write_report(tmp.path(), "base.json", &["a"]);
+    let empty = tmp.path().join("empty.json");
+    std::fs::write(&empty, "{}").unwrap();
+    assert!(!compare(&baseline, &empty).status.success());
+    assert!(
+        !compare(&baseline, &tmp.path().join("missing.json"))
+            .status
+            .success()
+    );
+}
