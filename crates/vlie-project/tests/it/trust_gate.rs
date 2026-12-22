@@ -356,7 +356,7 @@ fn sibling_reactor_inherits_trust(client_trusted: bool) {
     workspace.write("vendored/.git/HEAD", "ref: refs/heads/main\n");
 
     // Only the outer root is trusted.
-    let outer_only = sync(root, &options()).unwrap();
+    let outer_only = sync(root, &options()).expect("the sync succeeds");
     assert!(line_count(&android_runs) > 0);
     assert_eq!(
         line_count(&vendored_runs),
@@ -382,7 +382,7 @@ fn sibling_reactor_inherits_trust(client_trusted: bool) {
 
     // With its own grant, the vendored reactor syncs and its modules merge.
     workspace.trust(&root.join("vendored"));
-    let both = sync(root, &options()).unwrap();
+    let both = sync(root, &options()).expect("the sync succeeds");
     assert!(line_count(&vendored_runs) > 0);
     assert!(both.failed_builds.is_empty(), "{:?}", both.failed_builds);
     let ids: Vec<&str> = both.modules.iter().map(|m| m.id.as_str()).collect();
@@ -392,7 +392,11 @@ fn sibling_reactor_inherits_trust(client_trusted: bool) {
     // reactors hold.
     if !client_trusted {
         workspace.revoke(root);
-        assert!(sync(root, &options()).unwrap_err().is_untrusted());
+        assert!(
+            sync(root, &options())
+                .expect_err("the sync is refused")
+                .is_untrusted()
+        );
     }
 }
 
