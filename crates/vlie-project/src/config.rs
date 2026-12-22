@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::format::{FormatConfigError, FormatSection, RawFormatTable};
 use serde::Deserialize;
 use vlie_common::{Category, JavaVersion, KotlinVersion, ParseKotlinVersionError, Severity};
 
@@ -29,6 +30,7 @@ pub struct Config {
     pub lint: LintSection,
     pub analysis: AnalysisSection,
     pub extensions: ExtensionsSection,
+    pub format: FormatSection,
 }
 
 /// The `[extensions]` table (ADR-0686): the extension ids to run on every
@@ -133,6 +135,8 @@ pub enum ConfigError {
         "invalid extension id {id:?} in [extensions]: expected lowercase letters, digits, \"-\" and \"_\""
     )]
     InvalidExtensionId { id: String },
+    #[error(transparent)]
+    Format(#[from] FormatConfigError),
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -145,6 +149,8 @@ struct RawConfig {
     analysis: RawAnalysisSection,
     #[serde(default)]
     extensions: RawExtensionsSection,
+    #[serde(default)]
+    format: RawFormatTable,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -255,7 +261,10 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
         return Err(ConfigError::InvalidExtensionId { id: id.clone() });
     }
 
+    let format = raw.format.validate()?;
+
     Ok(Config {
+        format,
         extensions: ExtensionsSection {
             enable: raw.extensions.enable,
             disable: raw.extensions.disable,

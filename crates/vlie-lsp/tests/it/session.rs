@@ -6374,3 +6374,99 @@ async fn a_changed_generated_lint_setting_reaches_push_and_pull_clients() {
         }
     }
 }
+
+/// REQ-8872, REQ-3308, REQ-9831: formatting, range formatting, and
+/// format-on-save resolve the same per-file settings as `vlie fmt`. The
+/// language tables of `.vlie.toml` win over `.editorconfig`, which wins over
+/// the request's `tabSize`; `.kts` follows the Kotlin table.
+#[tokio::test]
+async fn editor_formatting_applies_language_tables_and_editorconfig() {
+    let java = "class A{\nvoid f(){int x=1; /* inline */}}\n";
+    let kotlin = "class B{\nfun f(){val x=1 // keep\n}}\n";
+    let script = "fun f(){println(1)}\n";
+    let (mut client, _workspace, uris) = session_on(
+        &[
+            ("A.java", java),
+            ("B.kt", kotlin),
+            ("build.kts", script),
+            (
+                ".vlie.toml",
+                "[format.java]\nindent_width = 2\n\n[format.kotlin]\nindent_width = 3\n",
+            ),
+            (
+                ".editorconfig",
+                "root = true\n[*]\nindent_size = 8\n[*.kts]\nindent_size = 5\n",
+            ),
+        ],
+        json!({}),
+    )
+    .await;
+    for (uri, language, text) in [(&uris[1], "kotlin", kotlin), (&uris[2], "kotlin", script)] {
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": text}}),
+            )
+            .await;
+    }
+    // The request asks for eight spaces; the project's widths decide.
+    let options = json!({"tabSize": 8, "insertSpaces": true});
+    let expectations = [
+        (
+            0,
+            "class A {\n  void f() {\n    int x = 1; /* inline */\n  }\n}\n",
+        ),
+        (
+            1,
+            "class B {\n   fun f() {\n      val x = 1 // keep\n   }\n}\n",
+        ),
+        (2, "fun f() {\n   println(1)\n}\n"),
+    ];
+    let mut id = 10;
+    for (index, expected) in expectations {
+        id += 1;
+        let response = client
+            .request(
+                id,
+                "textDocument/formatting",
+                json!({"textDocument": {"uri": uris[index]}, "options": options}),
+            )
+            .await;
+        assert_eq!(response["result"][0]["newText"], expected, "{response}");
+    }
+
+    // Format-on-save carries no editor options and gets the same layout.
+    client
+        .notify(
+            "workspace/didChangeConfiguration",
+            json!({"settings": {"vlie": {"formatOnSave": true}}}),
+        )
+        .await;
+    for (index, expected) in expectations {
+        id += 1;
+        let saved = client
+            .request(
+                id,
+                "textDocument/willSaveWaitUntil",
+                json!({"textDocument": {"uri": uris[index]}, "reason": 1}),
+            )
+            .await;
+        assert_eq!(saved["result"][0]["newText"], expected, "{saved}");
+    }
+}
+
+/// REQ-8872: without `.vlie.toml` or `.editorconfig`, the editor's own
+/// `tabSize` and `insertSpaces` decide the layout.
+#[tokio::test]
+async fn editor_options_apply_when_the_project_sets_no_format_settings() {
+    let (mut client, _workspace, uris) =
+        session_on(&[("A.java", "class A{int x;}\n")], json!({})).await;
+    let response = client
+        .request(
+            2,
+            "textDocument/formatting",
+            json!({"textDocument": {"uri": uris[0]}, "options": {"tabSize": 2, "insertSpaces": true}}),
+        )
+        .await;
+    assert_eq!(response["result"][0]["newText"], "class A {\n  int x;\n}\n");
+}

@@ -20,6 +20,7 @@ tracing = { workspace = true }
 walkdir = "2"
 which = "8"
 regex-lite = "0.1"
+globset = "0.4"
 rustc-hash = { workspace = true }
 xxhash-rust = { workspace = true }
 dirs = "7"

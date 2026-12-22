@@ -1373,3 +1373,126 @@ fn interrupt(child: &std::process::Child) {
     let sent = unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child.id()) };
     assert_ne!(sent, 0, "sending Ctrl+Break to the watch process failed");
 }
+
+/// Lays out a mixed Java/Kotlin project whose `.vlie.toml` sets a different
+/// indentation per language and whose `.editorconfig` sets properties for
+/// both, as `fmt_applies_language_tables_and_editorconfig_per_file` and the
+/// format error test read it.
+fn write_mixed_format_project(root: &std::path::Path) {
+    let src = root.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(
+        root.join(".vlie.toml"),
+        "[format.java]\nindent_width = 2\n\n[format.kotlin]\nindent_width = 3\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(".editorconfig"),
+        "root = true\n\n[*]\nindent_size = 8\nmax_line_length = 60\n\n[*.kts]\nindent_size = 5\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("A.java"),
+        "class A{ // keep\nvoid f(){int x=1; /* inline */}}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("B.kt"),
+        "class B{ // keep\nfun f(){val x=1 /* inline */}}\n",
+    )
+    .unwrap();
+    std::fs::write(src.join("build.kts"), "fun f(){println(1) // keep\n}\n").unwrap();
+}
+
+/// REQ-8872, REQ-3308: `vlie fmt` resolves settings per file. Each
+/// language table overrides indentation independently, `.kts` scripts follow
+/// the Kotlin table, `.vlie.toml` beats `.editorconfig`, `.editorconfig`
+/// supplies what `.vlie.toml` leaves unset, comments survive, and a second
+/// run changes nothing.
+#[test]
+fn fmt_applies_language_tables_and_editorconfig_per_file() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    write_mixed_format_project(root);
+
+    let run = |flag: &str| {
+        Command::new(crate::vlie_bin())
+            .args(["fmt", flag, root.to_str().unwrap()])
+            .output()
+            .expect("failed to run vlie fmt")
+    };
+    let formatted = Command::new(crate::vlie_bin())
+        .args(["fmt", root.to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie fmt");
+    assert_eq!(formatted.status.code(), Some(0));
+    let read = |name: &str| std::fs::read_to_string(root.join("src").join(name)).unwrap();
+
+    let java = read("A.java");
+    assert!(java.contains("\n  void f() {\n    int x = 1;"), "{java}");
+    assert!(java.contains("class A { // keep"), "{java}");
+    assert!(java.contains("/* inline */"), "{java}");
+    let kotlin = read("B.kt");
+    assert!(
+        kotlin.contains("\n   fun f() {\n      val x = 1"),
+        "{kotlin}"
+    );
+    assert!(
+        kotlin.contains("// keep") && kotlin.contains("/* inline */"),
+        "{kotlin}"
+    );
+    let script = read("build.kts");
+    assert!(script.contains("{\n   println(1)"), "{script}");
+    assert!(script.contains("// keep"), "{script}");
+
+    assert_eq!(run("--check").status.code(), Some(0), "second run is clean");
+}
+
+/// REQ-8872: a language table holding `use_editorconfig`, or an invalid
+/// value, makes `vlie fmt` exit `2` and name the key; without `.vlie.toml`
+/// the defaults apply (four spaces).
+#[test]
+fn fmt_reports_invalid_format_settings_and_falls_back_to_defaults() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::write(root.join("A.java"), "class A{int x;}\n").unwrap();
+
+    std::fs::write(
+        root.join(".vlie.toml"),
+        "[format.kotlin]\nuse_editorconfig = false\n",
+    )
+    .unwrap();
+    let rejected = Command::new(crate::vlie_bin())
+        .args(["fmt", root.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(rejected.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&rejected.stderr);
+    assert!(
+        stderr.contains("[format.kotlin].use_editorconfig"),
+        "{stderr}"
+    );
+
+    std::fs::write(root.join(".vlie.toml"), "[format]\nindent_width = 99\n").unwrap();
+    let invalid = Command::new(crate::vlie_bin())
+        .args(["fmt", root.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("[format].indent_width"));
+    assert_eq!(
+        std::fs::read_to_string(root.join("A.java")).unwrap(),
+        "class A{int x;}\n"
+    );
+
+    std::fs::remove_file(root.join(".vlie.toml")).unwrap();
+    let defaults = Command::new(crate::vlie_bin())
+        .args(["fmt", root.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(defaults.status.code(), Some(0));
+    assert_eq!(
+        std::fs::read_to_string(root.join("A.java")).unwrap(),
+        "class A {\n    int x;\n}\n"
+    );
+}

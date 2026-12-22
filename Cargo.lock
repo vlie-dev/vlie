@@ -3973,6 +3973,7 @@ name = "vlie-project"
 version = "0.0.1"
 dependencies = [
  "dirs",
+ "globset",
  "parking_lot 0.13.0",
  "regex-lite",
  "roxmltree",

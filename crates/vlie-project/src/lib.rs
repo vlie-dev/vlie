@@ -15,6 +15,7 @@
 pub mod config;
 pub mod convention;
 pub mod detector;
+pub mod format;
 pub mod resolve;
 pub mod sync;
 pub mod trust;
@@ -26,6 +27,10 @@ pub use config::{
 };
 pub use convention::{SourceLanguage, SourceRootEntry, SourceRootKind};
 pub use detector::{ConventionModel, ConventionModule, JavaVersion, detect_project};
+pub use format::{
+    FormatConfigError, FormatOverrides, FormatSection, FormatSettings, IndentKind,
+    editorconfig_overrides,
+};
 pub use resolve::{
     DepResolver, JdkDetector, ResolveError, ResolvedClasspath, ResolvedJar, UnresolvedArchive,
     compute_jar_hash, resolve_classpath,

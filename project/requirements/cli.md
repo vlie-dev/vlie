@@ -887,6 +887,7 @@ The check-corpus harness MUST download its real-world projects from GitHub into 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-project/src/format.rs, tests/it/smoke.rs, crates/vlie-lsp/tests/it/session.rs]
 
 The formatter SHOULD apply `indent_size`, `indent_style`, `max_line_length`, `trim_trailing_whitespace`, and `insert_final_newline` from the nearest applicable `.editorconfig` sections, with `.vlie.toml` `[format]` keys taking precedence and `[format].use_editorconfig = false` opting out.
 

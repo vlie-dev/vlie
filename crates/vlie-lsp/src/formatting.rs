@@ -9,12 +9,15 @@
 //! all delegate to protocol-agnostic `vlie-service` wrappers backed by
 //! `vlie-formatter` and never read or write any CLI format cache (`REQ-1425`).
 
+use gen_lsp_types::Uri;
 use gen_lsp_types::{
     DocumentFormattingRequest, DocumentOnTypeFormattingRequest, DocumentRangeFormattingRequest,
     DocumentRangesFormattingRequest, FormattingOptions, Range, TextEdit,
     WillSaveTextDocumentWaitUntilRequest,
 };
 use rowan::TextRange;
+use vlie_common::Language;
+use vlie_project::{FormatOverrides, IndentKind};
 use vlie_service::formatting::{FormatOptions, IndentStyle};
 
 use crate::executor::on_document;
@@ -22,18 +25,44 @@ use crate::router::Router;
 use crate::server::ServerState;
 use crate::structure::Text;
 
-/// Converts LSP [`FormattingOptions`] into formatter [`FormatOptions`].
-fn options_from_lsp(options: &FormattingOptions) -> FormatOptions {
-    let indent_style = if options.insert_spaces {
-        IndentStyle::Spaces
-    } else {
-        IndentStyle::Tabs
+/// The formatter options for the document `uri` names: the project's
+/// `.vlie.toml` and the nearest `.editorconfig` decide, and `editor` (the
+/// request's `tabSize` and `insertSpaces`) fills what neither sets, so an
+/// editor request and `vlie fmt` format a file alike (`REQ-8872`).
+fn options_for(
+    state: &ServerState,
+    uri: &Uri,
+    editor: Option<&FormattingOptions>,
+) -> FormatOptions {
+    let Some(path) = crate::uri::to_path(uri) else {
+        return FormatOptions::default();
     };
-    let indent_width = u8::try_from(options.tab_size.clamp(1, 16)).unwrap_or(4);
+    let language = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map_or(Language::Unknown, Language::from_extension);
+    let editor = editor.map_or_else(FormatOverrides::default, |options| FormatOverrides {
+        indent_style: Some(if options.insert_spaces {
+            IndentKind::Space
+        } else {
+            IndentKind::Tab
+        }),
+        indent_width: u8::try_from(options.tab_size.clamp(1, 16)).ok(),
+        line_width: None,
+    });
+    let section = state
+        .project_config
+        .as_ref()
+        .map(|config| config.format.clone())
+        .unwrap_or_default();
+    let settings = section.resolve(language, &path, editor);
     FormatOptions {
-        indent_style,
-        indent_width,
-        ..FormatOptions::default()
+        indent_style: match settings.indent_style {
+            IndentKind::Space => IndentStyle::Spaces,
+            IndentKind::Tab => IndentStyle::Tabs,
+        },
+        indent_width: settings.indent_width,
+        line_width: settings.line_width,
     }
 }
 
@@ -49,7 +78,7 @@ fn byte_range(text: &Text, range: Range) -> TextRange {
 pub fn register(router: &mut Router<ServerState>) {
     router.request::<DocumentFormattingRequest, _>(|state, params| {
         let uri = params.text_document.uri;
-        let options = options_from_lsp(&params.options);
+        let options = options_for(state, &uri, Some(&params.options));
         on_document::<DocumentFormattingRequest, _, _>(
             state,
             &uri,
@@ -73,7 +102,7 @@ pub fn register(router: &mut Router<ServerState>) {
     router.request::<DocumentRangeFormattingRequest, _>(|state, params| {
         let uri = params.text_document.uri;
         let range = params.range;
-        let options = options_from_lsp(&params.options);
+        let options = options_for(state, &uri, Some(&params.options));
         on_document::<DocumentRangeFormattingRequest, _, _>(
             state,
             &uri,
@@ -97,7 +126,7 @@ pub fn register(router: &mut Router<ServerState>) {
     router.request::<DocumentRangesFormattingRequest, _>(|state, params| {
         let uri = params.text_document.uri;
         let ranges = params.ranges;
-        let options = options_from_lsp(&params.options);
+        let options = options_for(state, &uri, Some(&params.options));
         on_document::<DocumentRangesFormattingRequest, _, _>(
             state,
             &uri,
@@ -129,7 +158,7 @@ pub fn register(router: &mut Router<ServerState>) {
         let uri = params.text_document.uri;
         let position = params.position;
         let typed = params.ch;
-        let options = options_from_lsp(&params.options);
+        let options = options_for(state, &uri, Some(&params.options));
         on_document::<DocumentOnTypeFormattingRequest, _, _>(
             state,
             &uri,
@@ -160,6 +189,7 @@ pub fn register(router: &mut Router<ServerState>) {
     router.request::<WillSaveTextDocumentWaitUntilRequest, _>(|state, params| {
         let enabled = state.settings.format_on_save;
         let uri = params.text_document.uri;
+        let options = options_for(state, &uri, None);
         let pending = enabled.then(|| {
             on_document::<WillSaveTextDocumentWaitUntilRequest, _, _>(
                 state,
@@ -167,8 +197,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 None,
                 move |db, document, text| {
                     document.workspace()?;
-                    let edit =
-                        vlie_service::format(db, &document.syntax(), &FormatOptions::default())?;
+                    let edit = vlie_service::format(db, &document.syntax(), &options)?;
                     Some(vec![TextEdit {
                         range: text.range(edit.range),
                         new_text: edit.new_text,
