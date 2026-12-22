@@ -1230,7 +1230,7 @@ When a compilation's model names a class directory of a compiler whose sources V
 
 The model `vlie sync` writes MUST give each compilation its classpath in the order the build passes it to javac, each entry an archive of the model's pool or a compilation of a module: for Gradle the compile task's `classpath`, and for Maven the module's own main classes first for its tests, then `dependency:build-classpath`'s list with each reactor module in its place.
 
-For a Kotlin Multiplatform producer, the entry for the metadata archive that consumer's `commonMain` resolves MUST name the producer's root source set, not a source set that depends on it.
+For a Kotlin Multiplatform producer, each consumer source set's entry MUST name the producer compilation of the variant that source set compiles against: a shared source set the root source set that owns the metadata archive (`commonMain`, else the first source set by name that has no parent among the target's), a JVM source set the JVM compilation, and an Android source set the Android variant's compilation.
 
 javac reads the first copy of a class the class path holds. guava's tests read `PublicSuffixPatterns` from the `guava` module, which the build lists before `java-allocation-instrumenter`, a jar that bundles an older copy; a comparison that put every jar before the modules read the jar's and reported 16 setup lines.
 

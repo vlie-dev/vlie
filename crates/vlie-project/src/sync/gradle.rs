@@ -1502,77 +1502,201 @@ mod tests {
         assert_ne!(running.file_name(), Some("jre".as_ref()));
     }
 
-    /// A KMP producer's metadata jar is shared by every `*Main` compilation of
-    /// its metadata target. A consumer's `commonMain` resolves to the root
-    /// compilation, not to whichever sibling (`webMain`) came last.
+    /// Syncs a producer and a consumer that both use the Kotlin plugin's model
+    /// shape, and returns the classpath of each consumer source set. The
+    /// producer's `producer_targets` script decides which compilations exist.
     ///
-    /// Runs the real init script, so it needs `gradle` on `PATH`.
-    #[test]
-    fn kmp_metadata_jar_is_owned_by_the_root_compilation() {
-        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
-            return;
-        }
+    /// Every producer variant is a consumable configuration carrying its own
+    /// jar, and each consumer classpath configuration asks for one variant, as
+    /// Gradle's variant selection does.
+    fn kmp_consumer_classpaths(
+        producer_targets: &str,
+        consumer_targets: &str,
+        consumer_configurations: &[&str],
+    ) -> Vec<(String, Vec<ClasspathItem>)> {
         let tmp = tempfile::TempDir::new().unwrap();
         let root = tmp.path().canonicalize().unwrap();
-        for path in [
-            "producer/src/commonMain/kotlin",
-            "consumer/src/commonMain/kotlin",
-        ] {
-            std::fs::create_dir_all(root.join(path)).unwrap();
+        for module in ["producer", "consumer"] {
+            std::fs::create_dir_all(root.join(module).join("src/commonMain/kotlin")).unwrap();
         }
         std::fs::write(
             root.join("settings.gradle"),
             "rootProject.name = 'kmp'\ninclude ':producer', ':consumer'",
         )
         .unwrap();
+        let prelude = r#"
+            def source = { n, parents ->
+                new Expando(name:n, dependsOn:parents,
+                    kotlin:new Expando(srcDirs:[file("src/$n/kotlin")]))
+            }
+            def variant = Attribute.of('vlie.variant', String)
+        "#;
+        let producer_variants = r#"
+            ['metadata', 'jvm', 'android'].each { v ->
+                def jar = tasks.register("${v}Jar", Jar) {
+                    archiveFileName = "producer-${v}.jar"
+                    destinationDirectory = layout.buildDirectory.dir('libs')
+                }
+                configurations.create("${v}Elements") {
+                    canBeConsumed = true
+                    canBeResolved = false
+                    attributes.attribute(variant, v)
+                    outgoing.artifact(jar)
+                }
+            }
+        "#;
         std::fs::write(
             root.join("producer/build.gradle"),
-            r#"
-            def source = { n, parents ->
-                new Expando(name:n, dependsOn:parents, kotlin:new Expando(srcDirs:[file("src/$n/kotlin")]))
-            }
-            def common = source('commonMain', [])
-            def web = source('webMain', [common])
-            tasks.register('metadataJar', Jar) {
-                archiveFileName = 'producer-metadata.jar'
-                destinationDirectory = layout.buildDirectory.dir('libs')
-            }
-            def output = new Expando(classesDirs: files())
-            def metadata = new Expando(platformType:'common', artifactsTaskName:'metadataJar',
-                compilations:[new Expando(defaultSourceSet:common, output:output),
-                              new Expando(defaultSourceSet:web, output:output)])
-            extensions.add('kotlin', new Expando(targets:[metadata], sourceSets:[common, web]))
-            "#,
+            format!("{prelude}{producer_variants}{producer_targets}"),
         )
         .unwrap();
+        let consumer_variants: String = consumer_configurations
+            .iter()
+            .map(|entry| {
+                let (name, wanted) = entry.split_once('=').unwrap();
+                format!(
+                    "configurations.create('{name}') {{
+                        canBeResolved = true
+                        canBeConsumed = false
+                        attributes.attribute(variant, '{wanted}')
+                    }}
+                    dependencies.add('{name}', project(':producer'))\n"
+                )
+            })
+            .collect();
         std::fs::write(
             root.join("consumer/build.gradle"),
-            r#"
-            def common = new Expando(name:'commonMain', dependsOn:[],
-                kotlin:new Expando(srcDirs:[file('src/commonMain/kotlin')]))
-            def jar = rootProject.project(':producer').layout.buildDirectory.file('libs/producer-metadata.jar')
-            def task = new Expando(libraries: files(jar))
-            def target = new Expando(platformType:'common', compilations:[new Expando(defaultSourceSet:common, compileTaskProvider:task)])
-            extensions.add('kotlin', new Expando(targets:[target], sourceSets:[common]))
-            "#,
+            format!("{prelude}{consumer_variants}{consumer_targets}"),
         )
         .unwrap();
         let mut options = SyncOptions::new(root.clone());
         options.offline = true;
         let model = sync_gradle(&root, &options).unwrap();
         let consumer = model.modules.iter().find(|m| m.id == ":consumer").unwrap();
-        let common = consumer
+        consumer
             .compilations
             .iter()
-            .find(|c| c.name == "commonMain")
-            .unwrap();
-        assert_eq!(
-            common.classpath,
-            [ClasspathItem::Compilation {
-                module: ":producer".into(),
-                compilation: "commonMain".into(),
-            }]
+            .map(|c| (c.name.clone(), c.classpath.clone()))
+            .collect()
+    }
+
+    fn edge(compilation: &str) -> Vec<ClasspathItem> {
+        vec![ClasspathItem::Compilation {
+            module: ":producer".into(),
+            compilation: compilation.into(),
+        }]
+    }
+
+    fn classpath_of<'a>(
+        all: &'a [(String, Vec<ClasspathItem>)],
+        name: &str,
+    ) -> &'a Vec<ClasspathItem> {
+        &all.iter().find(|(n, _)| n == name).unwrap().1
+    }
+
+    /// Each consumer source set compiles against the producer variant Gradle
+    /// selects for it: `commonMain` the metadata jar, owned by the root shared
+    /// source set rather than by the last one (`webMain`); `jvmMain` the JVM
+    /// jar; `androidMain` the Android variant, never the metadata jar.
+    ///
+    /// Runs the real init script, so it needs `gradle` on `PATH`.
+    #[test]
+    fn kmp_consumer_edges_follow_the_variant_each_source_set_selects() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let producer = r#"
+            def common = source('commonMain', [])
+            def web = source('webMain', [common])
+            def jvm = source('jvmMain', [common])
+            def debug = source('androidDebug', [common])
+            def target = { platform, jar, comps ->
+                new Expando(platformType:platform, artifactsTaskName:jar, compilations:comps)
+            }
+            def comp = { set, name, classpath ->
+                new Expando(name:name, defaultSourceSet:set,
+                    compileDependencyConfigurationName:classpath,
+                    output:new Expando(classesDirs:files()))
+            }
+            extensions.add('kotlin', new Expando(
+                targets:[
+                    target('common', 'metadataJar',
+                        [comp(common, 'main', 'metadata'), comp(web, 'main', 'metadata')]),
+                    target('jvm', 'jvmJar', [comp(jvm, 'main', 'jvmCompileClasspath')]),
+                    target('androidJvm', 'androidJar',
+                        [comp(debug, 'debug', 'debugCompileClasspath')])],
+                sourceSets:[common, web, jvm, debug]))
+        "#;
+        let consumer = r#"
+            def common = source('commonMain', [])
+            def jvm = source('jvmMain', [common])
+            def android = source('androidMain', [common])
+            def debug = source('androidDebug', [android])
+            def comp = { set, name, classpath, sets ->
+                new Expando(name:name, defaultSourceSet:set,
+                    compileDependencyConfigurationName:classpath, allKotlinSourceSets:sets)
+            }
+            extensions.add('kotlin', new Expando(
+                targets:[
+                    new Expando(platformType:'common',
+                        compilations:[comp(common, 'main', 'metadata', [common])]),
+                    new Expando(platformType:'jvm',
+                        compilations:[comp(jvm, 'main', 'jvmCompileClasspath', [jvm, common])]),
+                    new Expando(platformType:'androidJvm', compilations:[
+                        comp(debug, 'debug', 'debugCompileClasspath', [debug, android, common])])],
+                sourceSets:[common, jvm, android, debug]))
+        "#;
+        let all = kmp_consumer_classpaths(
+            producer,
+            consumer,
+            &[
+                "commonMainResolvableDependenciesMetadata=metadata",
+                "jvmMainResolvableDependenciesMetadata=metadata",
+                "jvmCompileClasspath=jvm",
+                "androidMainResolvableDependenciesMetadata=metadata",
+                "debugCompileClasspath=android",
+            ],
         );
+        assert_eq!(classpath_of(&all, "commonMain"), &edge("commonMain"));
+        assert_eq!(classpath_of(&all, "jvmMain"), &edge("jvmMain"));
+        assert_eq!(classpath_of(&all, "androidMain"), &edge("androidDebug"));
+        assert_eq!(classpath_of(&all, "androidDebug"), &edge("androidDebug"));
+    }
+
+    /// With no `commonMain`, the metadata jar still has one deterministic
+    /// owner: the first source set, by name, that has no parent among the
+    /// target's own.
+    ///
+    /// Runs the real init script, so it needs `gradle` on `PATH`.
+    #[test]
+    fn kmp_metadata_jar_has_one_owner_without_a_common_main() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let producer = r#"
+            def first = source('sharedMain', [])
+            def second = source('nativeMain', [])
+            def comps = [first, second].collect { new Expando(name:'main', defaultSourceSet:it,
+                output:new Expando(classesDirs:files())) }
+            extensions.add('kotlin', new Expando(
+                targets:[new Expando(platformType:'common', artifactsTaskName:'metadataJar',
+                    compilations:comps)],
+                sourceSets:[first, second]))
+        "#;
+        let consumer = r#"
+            def common = source('commonMain', [])
+            def comp = new Expando(name:'main', defaultSourceSet:common,
+                compileDependencyConfigurationName:'metadata', allKotlinSourceSets:[common])
+            extensions.add('kotlin', new Expando(
+                targets:[new Expando(platformType:'common', compilations:[comp])],
+                sourceSets:[common]))
+        "#;
+        let all = kmp_consumer_classpaths(
+            producer,
+            consumer,
+            &["commonMainResolvableDependenciesMetadata=metadata"],
+        );
+        assert_eq!(classpath_of(&all, "commonMain"), &edge("nativeMain"));
     }
 
     #[test]
