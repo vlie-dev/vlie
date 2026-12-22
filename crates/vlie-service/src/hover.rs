@@ -587,10 +587,10 @@ impl<'a> DocLinks<'a> {
         while let Some(at) = rest.find(['[', '`']) {
             out.push_str(&rest[..at]);
             let after = &rest[at..];
-            if after.starts_with('`') {
+            if let Some(tail) = after.strip_prefix('`') {
                 code = !code;
                 out.push('`');
-                rest = &after[1..];
+                rest = tail;
                 continue;
             }
             let linked = (!code)
