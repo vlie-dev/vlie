@@ -283,11 +283,11 @@ pub fn jar_module<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Option<Arc<JarModule
 fn jar_module_once(path: &Path) -> Option<Arc<JarModule>> {
     static MEMO: Mutex<FxHashMap<u64, Option<Arc<JarModule>>>> =
         Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
-    let fingerprint = archive_fingerprint(path, None);
+    let (fingerprint, is_dir) = archive_fingerprint_and_kind(path, None);
     if let Some(module) = MEMO.lock().get(&fingerprint) {
         return module.clone();
     }
-    let module = crate::automatic_module::jar_module(path).map(Arc::new);
+    let module = crate::automatic_module::jar_module_of(path, is_dir).map(Arc::new);
     MEMO.lock().insert(fingerprint, module.clone());
     module
 }
@@ -320,14 +320,16 @@ type Services = FxHashMap<SmolStr, Vec<SmolStr>>;
 fn services_once(path: &Path) -> Arc<Services> {
     static MEMO: Mutex<FxHashMap<u64, Arc<Services>>> =
         Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
-    if path.is_dir() {
-        return Arc::new(read_services(path));
+    // The kind comes from the metadata the fingerprint reads anyway, and a
+    // directory is read without digesting its tree.
+    let (fingerprint, is_dir) = entry_fingerprint(path, None, false);
+    if is_dir {
+        return Arc::new(read_directory_services(path));
     }
-    let fingerprint = archive_fingerprint(path, None);
     if let Some(services) = MEMO.lock().get(&fingerprint) {
         return services.clone();
     }
-    let services = Arc::new(read_services(path));
+    let services = Arc::new(read_archive_services(path));
     MEMO.lock().insert(fingerprint, services.clone());
     services
 }
@@ -344,37 +346,52 @@ pub fn service_providers<'db>(db: &'db dyn Db, jar: JarId<'db>, service: &str) -
 /// declares, read from disk with no database, for a tool that reads a path
 /// no workspace holds, such as a build's processor path.
 pub fn archive_service_providers(path: &Path, service: &str) -> Vec<SmolStr> {
-    read_services(path).remove(service).unwrap_or_default()
+    // Opened as an archive first, which costs no `stat`; a path that is no
+    // archive is read as a class directory.
+    let mut services = match crate::jar::open_archive(path) {
+        Ok(archive) => read_archive_services_from(archive),
+        Err(_) => read_directory_services(path),
+    };
+    services.remove(service).unwrap_or_default()
 }
 
 const SERVICES_DIR: &str = "META-INF/services/";
 
-fn read_services(path: &Path) -> FxHashMap<SmolStr, Vec<SmolStr>> {
-    let mut services = FxHashMap::default();
-    let mut add = |service: &str, text: &str| {
-        let providers: &mut Vec<SmolStr> = services.entry(SmolStr::new(service)).or_default();
-        for line in text.lines() {
-            let name = line.split('#').next().unwrap_or("").trim();
-            if !name.is_empty() && !providers.iter().any(|p| p == name) {
-                providers.push(SmolStr::new(name));
-            }
+/// Accumulates the providers each `META-INF/services` file lists.
+fn add_providers(services: &mut Services, service: &str, text: &str) {
+    let providers: &mut Vec<SmolStr> = services.entry(SmolStr::new(service)).or_default();
+    for line in text.lines() {
+        let name = line.split('#').next().unwrap_or("").trim();
+        if !name.is_empty() && !providers.iter().any(|p| p == name) {
+            providers.push(SmolStr::new(name));
         }
-    };
-    if path.is_dir() {
-        let Ok(entries) = std::fs::read_dir(path.join(SERVICES_DIR)) else {
-            return services;
-        };
-        for entry in entries.filter_map(Result::ok) {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if let Ok(text) = std::fs::read_to_string(entry.path()) {
-                add(&name, &text);
-            }
-        }
-        return services;
     }
-    let Ok(mut archive) = crate::jar::open_archive(path) else {
+}
+
+fn read_directory_services(path: &Path) -> Services {
+    let mut services = Services::default();
+    let Ok(entries) = std::fs::read_dir(path.join(SERVICES_DIR)) else {
         return services;
     };
+    for entry in entries.filter_map(Result::ok) {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if let Ok(text) = std::fs::read_to_string(entry.path()) {
+            add_providers(&mut services, &name, &text);
+        }
+    }
+    services
+}
+
+fn read_archive_services(path: &Path) -> Services {
+    crate::jar::open_archive(path)
+        .map(read_archive_services_from)
+        .unwrap_or_default()
+}
+
+fn read_archive_services_from<R: std::io::Read + std::io::Seek>(
+    mut archive: zip::ZipArchive<R>,
+) -> Services {
+    let mut services = Services::default();
     let names: Vec<String> = archive
         .file_names()
         .filter_map(Result::ok)
@@ -387,7 +404,7 @@ fn read_services(path: &Path) -> FxHashMap<SmolStr, Vec<SmolStr>> {
         };
         let mut text = String::new();
         if std::io::Read::read_to_string(&mut entry, &mut text).is_ok() {
-            add(&name[SERVICES_DIR.len()..], &text);
+            add_providers(&mut services, &name[SERVICES_DIR.len()..], &text);
         }
     }
     services
@@ -597,9 +614,7 @@ fn build_archive_index(archive: &Path, hash: [u8; 16], release: Option<u16>) -> 
     }
 
     // Miss: build from the archive, then persist for other processes.
-    let index = if archive.is_dir() {
-        build_directory_index(archive)
-    } else if let (true, Some(release)) = (crate::jar::is_ct_sym_path(archive), release) {
+    let index = if let (true, Some(release)) = (crate::jar::is_ct_sym_path(archive), release) {
         build_ct_sym_index(archive, release).unwrap_or_else(|e| {
             tracing::warn!("failed to build ct.sym index: {}", e);
             JarClassIndex::default()
@@ -610,10 +625,17 @@ fn build_archive_index(archive: &Path, hash: [u8; 16], release: Option<u16>) -> 
             JarClassIndex::default()
         })
     } else {
-        build_jar_index(archive, release).unwrap_or_else(|e| {
-            tracing::warn!("failed to build jar index: {}", e);
-            JarClassIndex::default()
-        })
+        // An archive is opened as one, which costs no `stat`; only a path
+        // that fails to open as an archive is asked whether it is a class
+        // directory.
+        match build_jar_index(archive, release) {
+            Ok(index) => index,
+            Err(_) if archive.is_dir() => build_directory_index(archive),
+            Err(e) => {
+                tracing::warn!("failed to build jar index: {}", e);
+                JarClassIndex::default()
+            }
+        }
     };
     let index = Arc::new(index);
     // The scan hashed the archive before this build reopened it. Bytes
@@ -687,11 +709,25 @@ const INDEX_SCHEMA_VERSION: u32 = 26;
 /// invalidates when the archive is replaced (e.g. a JDK upgrade at the same path),
 /// and the release it is read at, which selects a different view of one file.
 fn archive_fingerprint(archive: &Path, release: Option<u16>) -> u64 {
-    archive_fingerprint_with(
+    archive_fingerprint_and_kind(archive, release).0
+}
+
+/// [`archive_fingerprint`] and whether `archive` is a directory, which the
+/// metadata read for the fingerprint already says, so a caller that
+/// dispatches on the kind needs no second `stat`.
+fn archive_fingerprint_and_kind(archive: &Path, release: Option<u16>) -> (u64, bool) {
+    entry_fingerprint(archive, release, true)
+}
+
+/// [`archive_fingerprint_and_kind`], digesting a directory's class files only
+/// when `digest_directory` is set; otherwise a directory's key is its path.
+fn entry_fingerprint(archive: &Path, release: Option<u16>, digest_directory: bool) -> (u64, bool) {
+    keyed_fingerprint(
         archive,
         release,
         INDEX_SCHEMA_VERSION,
         crate::disk_cache::CACHE_FORMAT_VERSION,
+        digest_directory,
     )
 }
 
@@ -700,12 +736,23 @@ fn archive_fingerprint(archive: &Path, release: Option<u16>) -> u64 {
 /// `ClassStub`s for Kotlin built-ins, so the stub table's format version is
 /// part of the key: a stub layout change leaves every older index unreachable
 /// rather than decoding it wrongly.
+#[cfg(test)]
 fn archive_fingerprint_with(
     archive: &Path,
     release: Option<u16>,
     index_schema: u32,
     stub_format: u32,
 ) -> u64 {
+    keyed_fingerprint(archive, release, index_schema, stub_format, true).0
+}
+
+fn keyed_fingerprint(
+    archive: &Path,
+    release: Option<u16>,
+    index_schema: u32,
+    stub_format: u32,
+    digest_directory: bool,
+) -> (u64, bool) {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     index_schema.hash(&mut h);
@@ -716,9 +763,12 @@ fn archive_fingerprint_with(
         release.hash(&mut h);
     }
     let Ok(meta) = std::fs::metadata(archive) else {
-        return h.finish();
+        return (h.finish(), false);
     };
     if meta.is_dir() {
+        if !digest_directory {
+            return (h.finish(), true);
+        }
         // A class *directory*'s own mtime only moves when an entry is added or
         // removed, so it cannot stand in for the tree's content the way an
         // archive's can. Digest every class file's own name, size and
@@ -738,7 +788,7 @@ fn archive_fingerprint_with(
             .collect();
         files.sort_unstable();
         files.hash(&mut h);
-        return h.finish();
+        return (h.finish(), true);
     }
     meta.len().hash(&mut h);
     if let Ok(mtime) = meta.modified()
@@ -746,7 +796,7 @@ fn archive_fingerprint_with(
     {
         dur.as_nanos().hash(&mut h);
     }
-    h.finish()
+    (h.finish(), false)
 }
 
 /// Salsa tracked query that builds class indexes for all JARs in a [`ClasspathInput`].
@@ -1067,19 +1117,20 @@ const MERGED_INDEX_MEMO: usize = 32;
 /// - For JARs: `java/lang/String.class`
 /// - For jimage: `/java.base/java/lang/String.class`
 fn read_class_bytes(jar_path: &Path, class_path: &str) -> Result<Vec<u8>, ReadError> {
-    if jar_path.is_dir() {
-        // A class *directory* on the classpath: the entry name is the path
-        // under the root, exactly as it would be inside a JAR.
-        return Ok(std::fs::read(jar_path.join(class_path))?);
-    }
     if is_jimage_path(jar_path) {
         let source = JdkSource::JImage {
             path: jar_path.to_path_buf(),
         };
         read_jdk_class(&source, class_path).map_err(ReadError::Jdk)
     } else {
-        let mut jar = JarReader::from_path(jar_path).map_err(ReadError::Jar)?;
-        jar.read_class_bytes(class_path).map_err(ReadError::Jar)
+        match JarReader::from_path(jar_path) {
+            Ok(mut jar) => jar.read_class_bytes(class_path).map_err(ReadError::Jar),
+            // A class *directory* on the classpath: the entry name is the
+            // path under the root, exactly as it would be inside a JAR. Only
+            // a path that does not open as an archive is asked.
+            Err(_) if jar_path.is_dir() => Ok(std::fs::read(jar_path.join(class_path))?),
+            Err(e) => Err(ReadError::Jar(e)),
+        }
     }
 }
 
@@ -1825,6 +1876,35 @@ mod class_directory {
             archive_fingerprint(root, None),
             "a changed class file must change the directory's fingerprint"
         );
+    }
+
+    /// The fingerprint reports a path's kind from the metadata it reads, so a
+    /// caller needs no second `stat` to tell a class directory from a JAR.
+    #[test]
+    fn the_fingerprint_reports_the_entry_kind() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let jar = tmp.path().join("a.jar");
+        std::fs::write(&jar, b"PK\x05\x06").unwrap();
+        assert!(!archive_fingerprint_and_kind(&jar, None).1);
+        assert!(archive_fingerprint_and_kind(tmp.path(), None).1);
+        assert!(!archive_fingerprint_and_kind(&tmp.path().join("missing"), None).1);
+    }
+
+    /// A class directory's services and class bytes are read although the
+    /// archive reader is tried first.
+    #[test]
+    fn a_class_directory_is_read_after_the_archive_reader_declines_it() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join("META-INF/services")).unwrap();
+        std::fs::write(root.join("META-INF/services/p.Svc"), "q.Impl # c\n").unwrap();
+        std::fs::write(root.join("A.class"), b"\xca\xfe").unwrap();
+        assert_eq!(
+            archive_service_providers(root, "p.Svc"),
+            vec![SmolStr::new("q.Impl")]
+        );
+        assert_eq!(read_class_bytes(root, "A.class").unwrap(), b"\xca\xfe");
+        assert!(read_class_bytes(&root.join("none.jar"), "A.class").is_err());
     }
 
     /// An archive index embeds the Kotlin built-ins' `ClassStub`s, so an index

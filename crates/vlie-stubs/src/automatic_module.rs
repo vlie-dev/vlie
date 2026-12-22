@@ -40,7 +40,20 @@ pub struct JarModule {
 /// javac's `Locations.ModulePathLocationHandler` reads one; it has no
 /// automatic name.
 pub fn jar_module(jar_path: &Path) -> Option<JarModule> {
-    if jar_path.is_dir() {
+    jar_module_of(jar_path, is_directory(jar_path))
+}
+
+/// Whether `path` is a directory, for a caller that holds no metadata of
+/// it. A caller that has already read the path's metadata passes its kind
+/// to [`jar_module_of`] instead of asking again.
+fn is_directory(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| meta.is_dir())
+}
+
+/// [`jar_module`] for a path whose kind the caller already knows, so a JAR
+/// classpath entry costs no `stat` beyond the one that told its kind.
+pub(crate) fn jar_module_of(jar_path: &Path, is_dir: bool) -> Option<JarModule> {
+    if is_dir {
         let bytes = std::fs::read(jar_path.join("module-info.class")).ok()?;
         let descriptor = module_descriptor_from_class_bytes(&bytes)?;
         return Some(JarModule {
@@ -70,8 +83,8 @@ pub fn jar_module(jar_path: &Path) -> Option<JarModule> {
 /// the name its file name gives, which Gradle's module detector leaves on
 /// the class path (ADR-0678).
 pub fn declared_module(path: &Path) -> Option<JarModule> {
-    if path.is_dir() {
-        return jar_module(path);
+    if is_directory(path) {
+        return jar_module_of(path, true);
     }
     if let Some(descriptor) = real_module_descriptor(path) {
         return Some(JarModule {
