@@ -264,7 +264,9 @@ fn assert_regions_preserved(
         "source:\n{}",
         src
     );
-    let out = format_source(src, language, opts).unwrap().code;
+    let out = format_source(src, language, opts)
+        .map_err(|error| TestCaseError::fail(error.to_string()))?
+        .code;
     let mut rest = out.as_str();
     for region in expected {
         let at = rest.find(region);
