@@ -2,7 +2,7 @@
 id: SPC-0610
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states:
   [
     REQ-2600,
@@ -216,6 +216,7 @@ Defined in `crates/vlie-hir/src/expr.rs`:
 - `binding_names`: Identifier `TextRange` of each source-declared binding (`binding_name_range`).
 - `unresolved_jump_labels`: Kotlin labeled jumps (`return@forEach`, etc.) targeting an enclosing inline call site for inference to resolve.
 - `labeled_exprs` and `trailing_lambda_calls`: Explicit `label@` `LabelId`s attached to lowered expressions (unwrapping `Expr::Annotated`) and Kotlin `Expr::Call` nodes whose final argument was written as a trailing lambda outside parentheses.
+- `implicit_return_funs` and `block_braces`: Kotlin `Expr::Lambda` nodes of a `fun` with an expression body and no return type, and the offset of the `{` of each `Expr::Block` written with braces (a lambda literal's body records none).
 - Diagnostic positioning and semantic metadata maps: `report_sites` (where a synthetic node such as enhanced-`for` `next`, implicit `super`, or TWR `close` reports diagnostics), `catch_keywords`, `statement_keywords`, `binding_pattern_heads` (JLS 14.11.1 fall-through into pattern bindings), `member_names`, `conflicting_pattern_variables` (JLS 6.3.1), `invocation_sites`, `selection_sites`, `method_selection_sites`, `resource_closes` (`ResourceClose::{Declared, Expression}`), and `parenthesized`.
 - Java lowering unwraps `PAREN_EXPR` to its inner `ExprId` and records the outermost parenthesized `TextRange` in `BodySourceMap::parenthesized` rather than adding an `Expr::Paren` HIR node, so flow, constant evaluation, inference, and shared Kotlin/Java walkers never need to unwrap parentheses for the single `Attr.visitParens` rule (`J01107`).
 - `diagnostics`: Reserved exclusively for internal recursion-depth limit diagnostics (`J90002` `JInternalLimit` / `K90002` `KInternalLimit`) emitted by `LoweringCtx::depth_exceeded` (`REQ-9889`).
@@ -289,7 +290,7 @@ Because `inference_cyclic` retains body results without an LRU (`REQ-1065`), `In
 
 - `ExprTypeMap<'db>` stores `Box<[Option<Type<'db>>]>` (4 bytes per slot) with trailing `None` entries trimmed and zero heap allocation when empty.
 - `SparseMap<K, V>` and `SparseSet<K>` store sorted, deduplicated contiguous `Box<[(K, V)]>` and `Box<[K]>` slices keyed by `SparseKey::key_u32` (arena `RawIdx` or `u32`), binary-searched in `O(log n)` (fitting typical 0–32-entry bodies in 1–2 cache lines), allocating zero bytes when empty, keeping the last value on duplicate keys, and providing deterministic `PartialEq` for Salsa backdating.
-- Eleven rare side tables (`method_ref_resolutions`, `constructor_resolutions`, `type_ref_resolutions` stored as a sorted `Box<[(TypeRefSource<'db>, Type<'db>)]>` binary-searched by `TypeRefSource::sort_key`, `type_names`, `self_recursive_calls`, `final_bindings`, `record_component_types`, `anonymous_creation_throws`, `anonymous_supertypes`, `serializable_functions`, and `implicit_returns_read`, the Kotlin functions whose omitted return type the body uses, stored as a `Box<[FunctionLoc<'db>]>` deduplicated and sorted by interned id) live behind `extras: Option<Box<InferenceExtras<'db>>>`, stored as `None` whenever all eleven tables are empty (`InferenceExtras::is_empty`, checked by `InferenceResult::new`), so a body that reads one implicit return type keeps the allocation alive on that table alone.
+- Thirteen rare side tables (`method_ref_resolutions`, `constructor_resolutions`, `type_ref_resolutions` stored as a sorted `Box<[(TypeRefSource<'db>, Type<'db>)]>` binary-searched by `TypeRefSource::sort_key`, `type_names`, `self_recursive_calls`, `final_bindings`, `record_component_types`, `anonymous_creation_throws`, `anonymous_supertypes`, `serializable_functions`, `compound_assign_operators`, `implicit_return_calls`, the calls whose Kotlin callee omits its return type, and `implicit_returns_read`, the Kotlin functions whose omitted return type the body uses, stored as a `Box<[FunctionLoc<'db>]>` deduplicated and sorted by interned id) live behind `extras: Option<Box<InferenceExtras<'db>>>`, stored as `None` whenever all thirteen tables are empty (`InferenceExtras::is_empty`, checked by `InferenceResult::new`), so a body that reads one implicit return type keeps the allocation alive on that table alone.
 
 ### HIR diagnostics
 

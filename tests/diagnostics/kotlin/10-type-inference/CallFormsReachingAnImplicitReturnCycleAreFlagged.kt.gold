@@ -1,0 +1,90 @@
+## Source
+package forms
+
+fun a() = b()
+     // ^^^^^ K10001 mutual-recursion
+fun b() = a()
+     // ^^^^^ K10001 mutual-recursion
+open class Helper {
+    fun s() = a()
+           // ^^^ K10001 call-into-cycle
+}
+open class Base {
+    companion object {
+        fun inherited() = 1
+    }
+}
+class C : Base() {
+    fun d() = a()
+           // ^^^ K10001 call-into-cycle
+    fun ok() = 1
+    fun p() = ok()
+    fun methods() { d(); p() }
+                 // ^^^ K10001 call-into-cycle
+    companion object : Helper()
+    fun companions() { println(s()) }
+                            // ^^^ K10001 call-into-cycle
+}
+fun packaged() { forms.a() }
+              // ^^^^^^^^^ K10001 call-into-cycle
+            // ^ K10001 call-into-cycle
+fun locals(): Int {
+    fun first() = a()
+               // ^^^ K10001 call-into-cycle
+    fun second() = first()
+                // ^^^^^^^ K10001 call-into-cycle
+    println(second())
+         // ^^^^^^^^ K10001 call-into-cycle
+    return 1
+}
+fun blocks(flag: Boolean) {
+    if (flag) {
+           // ^ K10001 call-into-cycle
+        a()
+     // ^^^ K10001 call-into-cycle
+    }
+    val x = if (flag) { a() } else { 1 }
+                     // ^^^ K10001 call-into-cycle
+                   // ^ K10001 call-into-cycle
+}
+fun loops(flag: Boolean) {
+    do {
+    // ^ K10001 call-into-cycle
+        a()
+     // ^^^ K10001 call-into-cycle
+    } while (flag)
+    { a() }
+   // ^^^ K10001 call-into-cycle
+    println(1)
+}
+fun lambdas() {
+    listOf(1).forEach { a() }
+                     // ^^^ K10001 call-into-cycle
+    println(1)
+}
+fun acyclic() {
+    fun one() = 1
+    one()
+}
+
+## Diagnostics
+  (count: 19)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  3:9..3:14     "= b()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'b' depends on itself. Declare an explicit return type.  5:9..5:14     "= a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  8:15..8:18    "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  17:15..17:18  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'd' depends on itself. Declare an explicit return type.  21:21..21:24  "d()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 's' depends on itself. Declare an explicit return type.  24:32..24:35  "s()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  27:16..27:17  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  27:18..27:27  "forms.a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  31:19..31:22  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'first' depends on itself. Declare an explicit return type.  33:20..33:27  "first()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'second' depends on itself. Declare an explicit return type.  35:13..35:21  "second()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  40:15..40:16  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  42:9..42:12   "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  45:23..45:24  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  45:25..45:28  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  50:8..50:9    "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  52:9..52:12   "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  55:7..55:10   "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  60:25..60:28  "a()"

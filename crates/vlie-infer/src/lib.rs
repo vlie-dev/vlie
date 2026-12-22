@@ -167,6 +167,28 @@ fn reaches_self<'db>(db: &'db dyn Db, func: FunctionLoc<'db>, reads: &[FunctionL
     false
 }
 
+/// Whether `func`'s omitted return type depends on a cycle: it is recursive
+/// itself, or reads the type of a function that does. Only edges without an
+/// acyclicity proof are walked, and the visited set is local to the call.
+fn reads_cycle<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
+    let mut pending = vec![func];
+    let mut visited = rustc_hash::FxHashSet::default();
+    while let Some(next) = pending.pop() {
+        if !visited.insert(next) {
+            continue;
+        }
+        let node = implicit_return(db, next);
+        if node.acyclic {
+            continue;
+        }
+        if node.ty.is_none() {
+            return true;
+        }
+        pending.extend_from_slice(inference_cyclic(db, next).implicit_returns_read());
+    }
+    false
+}
+
 /// `functions`, each once, sorted by interned id, so two sets compare equal
 /// exactly when they hold the same functions.
 pub(crate) fn sorted_functions<'db>(
@@ -188,7 +210,8 @@ pub(crate) fn sorted_functions<'db>(
 /// `None` means the type depends on itself (`fun f() = f()`, or a cycle through
 /// other functions), which
 /// [`RecursionInImplicitTypes`](vlie_common::DiagnosticKind::KRecursionInImplicitTypes)
-/// reports for every function on the cycle. A non-recursive function always has
+/// reports for every function on the cycle and at the calls that reach one. A
+/// non-recursive function always has
 /// `Some(ty)`, with `ty` falling back to `Error` when the body tail has no
 /// recorded type.
 pub fn fn_inferred_return_type<'db>(
@@ -550,6 +573,9 @@ fn inference_inner<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Inferenc
     // Post-pass: a guard's assignments to variables it doesn't declare
     // (J21008), which need the targets' resolutions.
     walk::check_guard_assignments(&mut ctx);
+    // Post-pass: the calls whose callee has an omitted return type, which
+    // K10001 reports at when that type depends on a cycle.
+    walk::record_implicit_return_calls(&mut ctx);
     Arc::new(ctx.fixup())
 }
 
@@ -676,9 +702,11 @@ fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagn
 /// [`ImplicitNothingType`](vlie_common::DiagnosticKind::KImplicitNothingType) when
 /// the inferred tail type is `Nothing` (`TypeKind::Never`), e.g. a `throw` body.
 ///
-/// Emitted once per declaration (not per call site) at the function's body range.
-/// Only Kotlin expression-bodied functions with no declared return type qualify;
-/// a declared return type is treated as explicit intent and suppresses both.
+/// The declaration reports are emitted once per function, at its body range.
+/// Only Kotlin expression-bodied functions with no declared return type qualify
+/// for them; a declared return type is treated as explicit intent and suppresses
+/// both. K10001 also reports at the calls that reach a cycle, in any Kotlin body,
+/// one with a declared return type included ([`poisoned_call_diagnostics`]).
 fn implicit_return_type_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
     use vlie_common::{Diagnostic, DiagnosticKind};
     use vlie_def::queries::item_tree;
@@ -735,8 +763,99 @@ fn implicit_return_type_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagno
             Some(_) => {}
         }
     }
-
+    out.extend(poisoned_call_diagnostics(db, file));
     out
+}
+
+/// K10001 at each call of a Kotlin body whose callee's omitted return type
+/// depends on a cycle (kotlinc's `RECURSION_IN_IMPLICIT_TYPES` at the call
+/// that reads the poisoned type). A body whose own implicit return type is
+/// recursive reports at its declaration alone.
+fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    let tree = vlie_def::queries::item_tree(db, file);
+    for func in file_functions(db, file) {
+        let calls = inference(db, func);
+        let mut calls = calls.implicit_return_calls().peekable();
+        if calls.peek().is_none() {
+            continue;
+        }
+        let on_cycle = func
+            .function_item(db, tree)
+            .is_some_and(|item| item.return_type.is_none() && item.has_expression_body)
+            && fn_inferred_return_type(db, func).is_none();
+        if on_cycle {
+            continue;
+        }
+        let bwsm = function_body(db, func);
+        let mut poisoned = rustc_hash::FxHashMap::default();
+        for (call, callee) in calls {
+            if !reads_cycle(db, callee) {
+                continue;
+            }
+            // A call names the function it calls, a local one included.
+            let name = match &bwsm.body.exprs[call] {
+                vlie_hir::Expr::Call { method_name, .. } => Some(method_name.clone()),
+                _ => function_name(db, callee),
+            };
+            let range = bwsm.source_map.expr_range(call);
+            if let Some(name) = name
+                && !range.is_empty()
+            {
+                out.push(Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::KRecursionInImplicitTypes,
+                    range,
+                    [name.clone()],
+                ));
+                poisoned.insert(call, name);
+            }
+        }
+        out.extend(poisoned_block_diagnostics(&bwsm, &poisoned));
+    }
+    out
+}
+
+/// K10001 at the `{` of each block whose value is a call in `poisoned`, as
+/// kotlinc reports the block's type. A lambda literal's body records no brace.
+fn poisoned_block_diagnostics<'db>(
+    bwsm: &vlie_hir::BodyWithSourceMap<'db>,
+    poisoned: &rustc_hash::FxHashMap<vlie_hir::ExprId<'db>, smol_str::SmolStr>,
+) -> Vec<Diagnostic> {
+    use vlie_hir::{Expr, Stmt};
+    if poisoned.is_empty() {
+        return Vec::new();
+    }
+    let body = &bwsm.body;
+    let mut out = Vec::new();
+    for (block, expr) in body.exprs.iter() {
+        let Expr::Block { stmts, tail, .. } = expr else {
+            continue;
+        };
+        let value = tail.or_else(|| match stmts.last().map(|s| &body.stmts[*s]) {
+            Some(Stmt::Expr(expr)) => Some(*expr),
+            _ => None,
+        });
+        let Some(name) = value.and_then(|value| poisoned.get(&value)) else {
+            continue;
+        };
+        let Some(&start) = bwsm.source_map.block_braces.get(&block) else {
+            continue;
+        };
+        out.push(Diagnostic::with_args(
+            vlie_common::DiagnosticKind::KRecursionInImplicitTypes,
+            rowan::TextRange::at(start, rowan::TextSize::new(1)),
+            [name.clone()],
+        ));
+    }
+    out
+}
+
+/// The declared name of `func`, a function of any source file.
+fn function_name(db: &dyn Db, func: FunctionLoc<'_>) -> Option<smol_str::SmolStr> {
+    let file = db.lookup_file(func.file(db))?;
+    let tree = vlie_def::queries::item_tree(db, file);
+    let item = func.function_item(db, tree)?;
+    Some(smol_str::SmolStr::new(item.name.as_str()))
 }
 
 fn empty_inference_result<'db>() -> InferenceResult<'db> {
@@ -3207,8 +3326,8 @@ class A {
 
     /// K10001 depends on the program alone. Whichever bodies are inferred
     /// before the diagnostics, in whichever order, every member of the cycle
-    /// `a -> b -> c -> a` reports it, and `d`, which calls into the cycle
-    /// without being on it, doesn't.
+    /// `a -> b -> c -> a` reports it at its declaration, and `d`, which calls
+    /// into the cycle without being on it, reports it at that call.
     #[test]
     fn implicit_recursion_reports_every_member_whatever_is_inferred_first() {
         let src = "fun a() = b()\nfun b() = c()\nfun c() = a()\nfun d() = a()\n";
@@ -3222,7 +3341,7 @@ class A {
                 }
                 assert_eq!(
                     implicit_recursions(db.db(), &[sf]),
-                    [["a", "b", "c"]],
+                    [["a", "b", "c", "a"]],
                     "after inferring {:?} first",
                     &order[..forced]
                 );

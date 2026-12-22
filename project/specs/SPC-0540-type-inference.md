@@ -2,7 +2,7 @@
 id: SPC-0540
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states:
   [
     REQ-2200,
@@ -79,7 +79,7 @@ flowchart TD
 - `infer_body_cycle_initial` increments `counters::CYCLE_SEEDS` (`vlie_infer::cycle_initials`) and returns an empty `InferenceResult` so mutually recursive bodies converge without panicking (REQ-2210). Because `Error` types compare equal under structural `PartialEq`, cycle recovery terminates without repeated iterations (REQ-7921).
 - Returns an owned `Arc<InferenceResult>`, never arena-borrowed data from the walk (REQ-8556).
 - **`fn_inferred_return_type(db, func: FunctionLoc) -> Option<Type>`**:
-- The private uncapped `implicit_return` fixpoint stores the return type and a flag proving the dependency graph below this function is acyclic. The seed (`implicit_return_cycle_initial`) increments `counters::CYCLE_SEEDS` and has neither a type nor a proof. A typed tail with proven acyclic callees establishes the flag. Otherwise a local visited set tracks a search through direct `InferenceResult::implicit_returns_read` edges, skipping proven acyclic branches. A path back to the starting function gives `None` and `K10001 KRecursionInImplicitTypes`. A call into a cycle alone does not. No return memo stores the transitive closure.
+- The private uncapped `implicit_return` fixpoint stores the return type and a flag proving the dependency graph below this function is acyclic. The seed (`implicit_return_cycle_initial`) increments `counters::CYCLE_SEEDS` and has neither a type nor a proof. A typed tail with proven acyclic callees establishes the flag. Otherwise a local visited set tracks a search through direct `InferenceResult::implicit_returns_read` edges, skipping proven acyclic branches. A path back to the starting function gives `None` and `K10001 KRecursionInImplicitTypes`. A function that only calls into a cycle is not itself recursive; `K10001` reports at its call instead (`SPC-1610`). No return memo stores the transitive closure.
 - Wrapped by `inferred_member_return_type`, which converts Kotlin inferred return types to JVM types via `java_view::kotlin_type_for_java` when read from a `SourceView::Jvm` view.
 - **`type_diagnostics(db, file: SourceFile) -> Arc<[Diagnostic]>`**:
 - Tracked with `lru = 128` and `returns(clone)`.
@@ -132,13 +132,13 @@ After `walk_body` finishes and before `fixup`, `inference_inner` runs ten post-p
 1. `check_exceptions`: Checked-exception flow (`J23001`, `J23003`, `SPC-0650`).
 2. `check_unexpected_type`: Type-name-as-value misuse (`J08006`).
 3. `check_deprecated_uses`: Deprecated member/type references (`J30001`, `J30002`).
-4. `check_division_by_zero`: Integral division by constant zero (`J32002`).
-5. `check_serializable_access`: Inaccessible members in serializable lambdas/classes (`J31015`, `J31016`).
-6. `check_requires_identity`: Value-based classes where identity is required (`J32006`).
-7. `check_lints`: Off-by-default javac lints (`J07007`, `J08012`, `J09011`–`J09021`, `J29002`, etc.).
-8. `check_switch_labels`: Combined Java switch-label checks (`J22003`–`J22008`, `J22012`–`J22019`), including JEP 507 preview primitive selectors (`boolean`, `long`, `float`, `double`), canonical `NaN` and signed-zero duplicate detection, constant-label compatibility, and unconditionally-exact pattern dominance and unconditionality (`REQ-9753`).
-9. `check_final_field_assignments`: Invalid assignments to `final` fields (`J21006`).
-10. `check_guard_assignments`: Assignments to outer variables inside switch guards (`J21008`).
+4. `check_serializable_access`: Inaccessible members in serializable lambdas/classes (`J31015`, `J31016`).
+5. `check_requires_identity`: Value-based classes where identity is required (`J32006`).
+6. `check_lints`: Off-by-default javac lints (`J07007`, `J08012`, `J09011`–`J09021`, `J29002`, etc.).
+7. `check_switch_labels`: Combined Java switch-label checks (`J22003`–`J22008`, `J22012`–`J22019`), including JEP 507 preview primitive selectors (`boolean`, `long`, `float`, `double`), canonical `NaN` and signed-zero duplicate detection, constant-label compatibility, and unconditionally-exact pattern dominance and unconditionality (`REQ-9753`).
+8. `check_final_field_assignments`: Invalid assignments to `final` fields (`J21006`).
+9. `check_guard_assignments`: Assignments to outer variables inside switch guards (`J21008`).
+10. `record_implicit_return_calls`: The calls of a Kotlin body whose callee omits its return type, for `K10001` at call sites (`SPC-1610`). It runs last, on the completed call resolutions.
 
 ### Phase 4: Fixup and compact `InferenceResult`
 
@@ -160,7 +160,7 @@ During fixup:
 - `J01107` (`JIllegalParenthesizedExpression`) is emitted for parenthesized type names.
 - Resolution maps convert `(TypeId, member_index)` and `ResolvedName` entries into `DefId`s using `member_def_id` (REQ-2211):
 - **Inline fields on `InferenceResult`**: `expr_types: ExprTypeMap`, `call_resolutions: SparseMap`, `path_resolutions: SparseMap`, `field_resolutions: SparseMap`, `binding_types: SparseMap`, `diagnostics: Box<[Diagnostic]>`.
-- **Boxed rare tables (`extras: Option<Box<InferenceExtras>>`)**: `method_ref_resolutions`, `constructor_resolutions`, `type_ref_resolutions`, `type_names`, `self_recursive_calls`, `final_bindings`, `record_component_types`, `anonymous_creation_throws`, `anonymous_supertypes`, `serializable_functions`, and `compound_assign_operators`.
+- **Boxed rare tables (`extras: Option<Box<InferenceExtras>>`)**: `method_ref_resolutions`, `constructor_resolutions`, `type_ref_resolutions`, `type_names`, `self_recursive_calls`, `final_bindings`, `record_component_types`, `anonymous_creation_throws`, `anonymous_supertypes`, `serializable_functions`, `implicit_returns_read`, `implicit_return_calls`, and `compound_assign_operators`.
 - **`compound_assign_operators` contract (`SparseMap<ExprId, CompoundAssignOperator>`)**: For a Kotlin compound assignment `x op= e`, `vlie-infer` (`walk/assign_operator.rs`) records, for a Kotlin built-in target type, the operator the language gives it: `Value` for numbers, `Char`, `String` and read-only collections, and `Assign` for mutable collections, `java.util` ones and their subtypes included, since JVM signatures erase the read-only and mutable split. For any other type it looks up the assignment operator (`plusAssign`, …) and the value operator (`plus`, …) among the target type's members and the extension functions in scope, and records `Assign` when the assignment operator alone applies to `e`, or both apply and the value operator's result isn't assignable to `x`; `Value` when the value operator alone applies and its result is assignable. An ambiguous or unresolved assignment records nothing. `InferenceResult::compound_assign_operator(expr)` reads it, and flow lowers the write it implies (`SPC-0620`).
 - **`type_names` contract (`SparseMap<ExprId, TypeName>`)**: `vlie-infer` records `TypeName::Type(TypeId)` for bare type paths (`infer_path`) and nested-type or package-qualified type segments (`infer_field_access`), and `TypeName::ClassLiteral(TypeId)` for class literals (`Expr::ClassLiteral`, peeling array dimensions to the element class). `InferenceResult::type_name(expr)` returns both variants so `vlie_service::spelling::resolutions` maps them to `DefKind::Type` (filtering out bare type paths already present in `path_resolutions`), whereas `InferenceResult::named_type(expr)` excludes `ClassLiteral` so completion distinguishes static type qualifiers from `Class<?>` values. Storing `type_names` in boxed `InferenceExtras` keeps empty bodies zero-cost and preserves Salsa backdating; move `type_names` to a dedicated navigation query if it adds more than 2% peak memory on corpus `vlie check` runs.
 

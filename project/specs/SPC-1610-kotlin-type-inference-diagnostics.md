@@ -2,7 +2,7 @@
 id: SPC-1610
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states:
   [
     REQ-6051,
@@ -36,7 +36,7 @@ Theme `10` covers Kotlin constraint-solver failures: a type parameter nothing co
 
 - Every code is a model by-product of `vlie-infer`; the poison is `TypeKind::Error` on the unfixed variable so the rest of the constraint system keeps solving.
 - `K10001` and `K10002` rest on the implicit return-type model: an expression-bodied Kotlin function with no declared return type derives its return type from its body tail through the tracked fixpoint query `implicit_return`, which the untracked public function `fn_inferred_return_type` wraps, rather than typing all calls to omitted-return-type functions as `TypeKind::Error` (which would lose precise typing for non-recursive implicit-return calls).
-- **Implicit-return graph**. A body's inference records the direct functions whose omitted returns it uses (`InferenceContext::record_implicit_return`, stored as `InferenceResult::implicit_returns_read`). For members and top-level functions, `CandidateResult` carries the inferred type and its declaring function through substitution. Probing a result to guide argument typing or compare candidates records no edge. Consuming the selected result records the edge, including when a generic call supplies all type arguments explicitly. The `implicit_return` fixpoint checks whether these direct edges lead back to the function (`SPC-0540`).
+- **Implicit-return graph**. A body's inference records the direct functions whose omitted returns it uses (`InferenceContext::record_implicit_return`, stored as `InferenceResult::implicit_returns_read`). For members and top-level functions, `CandidateResult` carries the inferred type and its declaring function through substitution. Probing a result to guide argument typing or compare candidates records no edge. Consuming the selected result records the edge, including when a generic call supplies all type arguments explicitly. The `implicit_return` fixpoint checks whether these direct edges lead back to the function (`SPC-0540`). The call-site check walks the same edges from the callee, skipping proven acyclic branches, with a visited set local to the walk.
 - **Recursion contract:** `fn_inferred_return_type` returns `None` exactly for a function that reaches itself, and `Some(ty)` for every other function (falling back to `Some(Type::new_error)` when untyped or bodyless). Callers, including Java JVM-view callers through `inferred_member_return_type`, treat `None` as `TypeKind::Error`. The verdict depends on the program alone, so it is the same at every job count, for every schedule of the batch driver (`SPC-0130`) and for every LSP request order.
 - `K10003` through `K10005` run through the call-site constraint entry point `walk::solve::solve` under `KotlinPolicy` (`infer/kotlin.rs`, sharing the solve loop and reduction core with `JavaPolicy`) and report Kotlin diagnostic kinds through `detect_no_information_for_type_param` and `report_inference_failure` in `walk/call.rs`. Java diamond and generic-constructor inference belong to `J10001`.
 
@@ -69,7 +69,13 @@ When the constraint solver cannot fix a type variable of a Kotlin generic call, 
 
 ### K10001 RecursionInImplicitTypes
 
-- Trigger: `implicit_return_type_diagnostics` (`crates/vlie-infer/src/lib.rs`) finds a Kotlin expression-bodied function with an omitted return type whose `fn_inferred_return_type` is `None`, because the function reaches its own implicit return type, by calling itself or through a cycle of other implicit-return functions. It reports at the declaration's body range, once for each function of the cycle; a function that calls into a cycle without being on it is not reported, and its call is typed `TypeKind::Error`. An explicit return type breaks the dependency. (REQ-6051)
+- Trigger: `implicit_return_type_diagnostics` (`crates/vlie-infer/src/lib.rs`) finds a Kotlin expression-bodied function with an omitted return type whose `fn_inferred_return_type` is `None`, because the function reaches its own implicit return type, by calling itself or through a cycle of other implicit-return functions. It reports at the declaration's body range, once for each function of the cycle. An explicit return type breaks the dependency. (REQ-6051)
+- Call sites: `K10001` also reports at each call whose callee's omitted return type depends on a cycle, naming the callee. The callee is on a cycle, or reads, directly or through other implicit-return functions, the type of a function that is. This covers expression and block bodies, including functions with a declared return type. A body whose own implicit return type is recursive reports at its declaration alone.
+  - A body's inference records its calls to omitted-return-type Kotlin functions in `InferenceResult::implicit_return_calls`. A post-pass (`walk/implicit_calls.rs`) derives the table from the completed call resolutions, so it doesn't depend on evaluation order.
+  - A safe call `a?.f()` reports at the whole safe call.
+  - A call of a local `fun` whose expression body is a recorded call, and whose return type is omitted, reports too, naming the local function.
+  - A block written with braces whose value is a reported call also reports at its `{`: a function body, an `if`, `when` or loop body, or a `try` block. A lambda literal's body reports at its calls alone.
+  - The reports cover the bodies `file_functions` lists, and the calls inference resolves to a member or to such a local function. That list holds no member of a Kotlin nested class, companion object or anonymous object. A read of a variable that holds a poisoned value, operator conventions such as `a + b`, callable references, property initializers, property accessors and parameter default values report nothing.
 - Message: `"The implicit return type of '{0}' depends on itself. Declare an explicit return type."`
 - Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR `RECURSION_IN_IMPLICIT_TYPES`.
 
@@ -136,10 +142,11 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `K10001` | `member-self-recursion`  | a member function whose implicit return type is its own call                                  |
 | `K10001` | `mutual-recursion`       | two functions whose implicit return types are each other's, in one file and across two files  |
 | `K10001` | `indirect-recursion`     | a cycle `a -> b -> c -> a` of implicit return types, in one file and across three files       |
+| `K10001` | `call-into-cycle`        | calls that only reach a cycle, directly and transitively, in expression and block bodies      |
 
 ## Failure paths
 
-- `K10001`: types every call to a function on the cycle as `TypeKind::Error`.
+- `K10001`: types every call to a function on the cycle as `TypeKind::Error`, and reports at each recorded call that reaches the cycle.
 - `K10002`: uses the declared type if present, otherwise `TypeKind::Error`.
 - `K10003`, `K10004`: pin the offending variable to `TypeKind::Error` while remaining variables keep solving; lower-bound LUB recovery remains for constrained variables.
 - `K10005`: clamps the inferred type to the declared bound.

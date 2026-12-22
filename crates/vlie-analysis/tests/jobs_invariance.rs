@@ -178,7 +178,7 @@ fn assert_jobs_invariant(batch: &Batch) -> Vec<String> {
 /// type, whose implicit-typed sibling is a candidate never chosen, report
 /// none; the Java bodies infer `var` locals through methods with declared
 /// return types, the control, and report the one mismatch each states.
-const RECURSION_FIXTURES: [(&str, &str, &[&str]); 13] = [
+const RECURSION_FIXTURES: [(&str, &str, &[&str]); 14] = [
     (KOTLIN_THEME, "TargetedGenericOverloadProbeIsClean.kt", &[]),
     (
         KOTLIN_THEME,
@@ -214,6 +214,19 @@ const RECURSION_FIXTURES: [(&str, &str, &[&str]); 13] = [
         KOTLIN_THEME,
         "CrossFileIndirectRecursiveImplicitReturnsAreFlagged.kt",
         &["K10001@2:9", "K10001@4:9", "K10001@6:9"],
+    ),
+    (
+        KOTLIN_THEME,
+        "CallsReachingAnImplicitReturnCycleAreFlagged.kt",
+        &[
+            "K10001@1:9",
+            "K10001@3:9",
+            "K10001@5:11",
+            "K10001@7:11",
+            "K10001@9:16",
+            "K10001@11:9",
+            "K10001@11:11",
+        ],
     ),
     (
         KOTLIN_THEME,

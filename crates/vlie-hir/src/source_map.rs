@@ -76,6 +76,13 @@ pub struct BodySourceMap<'db> {
     /// Kotlin `Expr::Call` nodes whose last argument was written as a trailing lambda
     /// outside parentheses (`f { ... }`, `f(a) { ... }`).
     pub trailing_lambda_calls: FxHashSet<ExprId<'db>>,
+    /// Kotlin `Expr::Lambda` nodes of a `fun` written with an expression body
+    /// and no return type, whose type the body gives it.
+    pub implicit_return_funs: FxHashSet<ExprId<'db>>,
+    /// Where the `{` of each Kotlin block written with braces stands, keyed by
+    /// its `Expr::Block`, whose own range starts at the node's leading trivia.
+    /// A lambda literal's body is written without a block of its own.
+    pub block_braces: FxHashMap<ExprId<'db>, rowan::TextSize>,
     /// Where a diagnostic on a synthetic expression is reported, for one that
     /// stands for source text another expression owns: an enhanced `for`'s
     /// `next()` call reports at the iterable. The expression stays synthetic

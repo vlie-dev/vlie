@@ -315,6 +315,10 @@ pub struct InferenceExtras<'db> {
     /// once, sorted by its interned id: the edges of the implicit-return
     /// graph that decides `KRecursionInImplicitTypes` (K10001).
     pub implicit_returns_read: Box<[FunctionLoc<'db>]>,
+    /// The Kotlin call expressions of the body whose chosen callee has an
+    /// omitted return type, keyed by the call: where the callee's type
+    /// poisons the body when it depends on a cycle (K10001).
+    pub implicit_return_calls: SparseMap<ExprId<'db>, FunctionLoc<'db>>,
     /// The operator each Kotlin compound assignment selects, keyed by the
     /// assignment, for one whose selection is decided.
     pub compound_assign_operators: SparseMap<ExprId<'db>, CompoundAssignOperator>,
@@ -345,6 +349,7 @@ impl<'db> InferenceExtras<'db> {
             && self.anonymous_supertypes.is_empty()
             && self.serializable_functions.is_empty()
             && self.implicit_returns_read.is_empty()
+            && self.implicit_return_calls.is_empty()
             && self.compound_assign_operators.is_empty()
     }
 }
@@ -533,6 +538,18 @@ impl<'db> InferenceResult<'db> {
         self.extras
             .as_deref()
             .map_or(&[], |e| &e.implicit_returns_read[..])
+    }
+
+    /// The calls of the body whose callee has an omitted return type, with
+    /// that callee, in ascending call order (see
+    /// [`InferenceExtras::implicit_return_calls`]).
+    pub fn implicit_return_calls(
+        &self,
+    ) -> impl Iterator<Item = (ExprId<'db>, FunctionLoc<'db>)> + '_ {
+        self.extras
+            .as_deref()
+            .into_iter()
+            .flat_map(|e| e.implicit_return_calls.iter().map(|(call, f)| (call, *f)))
     }
 
     /// The operator selected for `expr`, when inference can determine one.

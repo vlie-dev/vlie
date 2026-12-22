@@ -309,6 +309,7 @@ pub(super) fn lower_kt_do_while_stmt<'db>(
                 },
                 &block,
             );
+            super::record_brace(ctx, body, &block);
             (body, cond)
         }
         Some(statement) => {
