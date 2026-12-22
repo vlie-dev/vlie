@@ -57,13 +57,13 @@ pub use decl_queries::{
     compilation_sees, copies_differ, declarations_in, declared_member, declared_member_loc,
     declared_nested_type_id, declared_nested_type_id_in, enclosing_class_type_id,
     enclosing_instance_class, hierarchy_copies_differ, inherited_nested_types,
-    inherited_nested_types_in, is_friend_archive, is_importable_from, is_importable_from_in,
-    is_internal_proprietary, later_copy_supertypes, locate_class_path, method_type_param_owner,
-    own_view_dependence, package_declares_types, package_exists, resolve_nested_type,
-    resolve_nested_type_in, resolve_type_id, resolve_type_id_from, resolve_type_id_in_view,
-    source_extensions, source_facade, source_facade_name, source_facade_parts,
-    source_method_type_param_owner, source_package_member, type_decl, type_decl_from, type_decl_in,
-    visible_types, workspace_type_index,
+    inherited_nested_types_in, inherited_nested_types_through, is_friend_archive,
+    is_importable_from, is_importable_from_in, is_internal_proprietary, later_copy_supertypes,
+    locate_class_path, method_type_param_owner, own_view_dependence, package_declares_types,
+    package_exists, resolve_nested_type, resolve_nested_type_in, resolve_type_id,
+    resolve_type_id_from, resolve_type_id_in_view, source_extensions, source_facade,
+    source_facade_name, source_facade_parts, source_method_type_param_owner, source_package_member,
+    type_decl, type_decl_from, type_decl_in, visible_types, workspace_type_index,
 };
 pub use import_spans::{ImportSpan, LazyImportSpans};
 pub use item_tree::{
