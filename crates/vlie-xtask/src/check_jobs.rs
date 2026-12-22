@@ -67,6 +67,7 @@ pub fn run(args: CheckJobsArgs) -> Result<()> {
 
     let mut failures = Vec::new();
     let mut nondeterministic = Vec::new();
+    let mut incomplete = Vec::new();
     for project in &projects {
         let name = project
             .file_name()
@@ -79,7 +80,14 @@ pub fn run(args: CheckJobsArgs) -> Result<()> {
         let mut baseline: Option<Run> = None;
         let mut verdict = "same";
         for (index, jobs) in JOB_COUNTS.iter().enumerate() {
-            let output = run_check(&binary, project, jobs)?;
+            let output = match run_check(&binary, project, jobs) {
+                Ok(output) => output,
+                Err(error) => {
+                    verdict = "INCOMPLETE";
+                    incomplete.push(format!("{name}: {error:#}"));
+                    break;
+                }
+            };
             let Some(base_output) = &baseline else {
                 baseline = Some(output);
                 continue;
@@ -107,8 +115,15 @@ pub fn run(args: CheckJobsArgs) -> Result<()> {
         println!("{verdict}");
     }
 
-    for report in nondeterministic.iter().chain(&failures) {
+    for report in incomplete.iter().chain(&nondeterministic).chain(&failures) {
         eprintln!("\n{report}");
+    }
+    if !incomplete.is_empty() {
+        bail!(
+            "`vlie check` did not complete on {} project(s); {} more differed",
+            incomplete.len(),
+            nondeterministic.len() + failures.len()
+        );
     }
     if !nondeterministic.is_empty() {
         bail!(
@@ -160,6 +175,9 @@ impl Run {
 fn run_check(binary: &Path, project: &Path, jobs: &str) -> Result<Run> {
     let output = Command::new(binary)
         .arg("check")
+        // A stale corpus model would be refused as untrusted, as in
+        // `check-corpus`.
+        .arg("--no-sync")
         .arg("--jobs")
         .arg(jobs)
         .arg(project)

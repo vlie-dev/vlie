@@ -275,7 +275,7 @@ A user opening a Java or Kotlin file expects immediate syntax coloring, clear fe
 - verification: behavioural
 - tests: [editors/vscode/test/lookup.test.ts, editors/vscode/test/release-assets.test.ts]
 
-The VS Code editor extension SHOULD publish one platform-specific package for each supported release target (`win32-x64`, `win32-arm64`, `linux-x64`, `linux-arm64`, `alpine-x64`, `alpine-arm64`, `darwin-x64`, and `darwin-arm64`), each bundling the matching-version `vlie` and `vlied` binaries, while also supporting binary discovery on `PATH` or through a user-configured path override.
+The VS Code editor extension SHOULD publish one platform-specific package for each supported release target (`win32-x64`, `win32-arm64`, `linux-x64`, `linux-arm64`, `alpine-x64`, `alpine-arm64`, `darwin-x64`, and `darwin-arm64`), each bundling the matching-version `vlie` binary, while also supporting binary discovery on `PATH` or through a user-configured path override.
 
 Bundled binaries let users start editing with no separate installation step, while `PATH` discovery and an explicit path override allow running locally built or externally managed binaries.
 

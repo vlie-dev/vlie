@@ -33,10 +33,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                              |
-| Owning crates / modules | `vlie-starlark` (`lib.rs`, `manifest.rs`, `engine.rs`, `api.rs`), `vlie-workspace::extensions`, `vlie-def::extensions`, `vlie-analysis`, `vlie-lsp` (`diagnostics.rs`, `delivery.rs`), `extensions/lombok/`                                                                                                                                                                                                            |
+| Field                   | Value                                                                                                                                                                                                       |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Partially implemented**                                                                                                                                                                                   |
+| Owning crates / modules | `vlie-starlark` (`lib.rs`, `manifest.rs`, `engine.rs`, `api.rs`), `vlie-workspace::extensions`, `vlie-def::extensions`, `vlie-analysis`, `vlie-lsp` (`diagnostics.rs`, `delivery.rs`), `extensions/lombok/` |
 
 ## Scope
 

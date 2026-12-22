@@ -67,7 +67,7 @@ states:
 
 | Field          | Value                                                                                                                                                                                                                                                                                                                                  |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Implemented** — core subcommands (`check`, `fmt`, `sync`, `trust`, `lsp`, `version`, hidden `bench`) and the 7-platform release pipeline.                                                                                                                                                                                            |
+| State          | **Implemented** — core subcommands (`check`, `fmt`, `sync`, `trust`, `lsp`, `version`, hidden `bench`) and the eight-platform release pipeline.                                                                                                                                                                                        |
 | Owning modules | Root `vlie` package (`src/main.rs`, `src/project_cli.rs`, `src/lib.rs`, `src/fmt.rs`, `src/output.rs`, `src/agent.rs`, `src/bench.rs`), `vlie-formatter`, `vlie-common` (`depth.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
 
 ## Scope
@@ -240,16 +240,16 @@ Pushing a tag `v<version>` runs `.github/workflows/release.yml`, which publishes
 
 All eight targets build natively on same-architecture runners rather than cross-compiling so every binary runs `vlie version` and `vlie --version` after signing on its target architecture before packaging (and macOS signing/notarization requires macOS runners). Linux archive names identify the architecture and C library. The VS Code packager maps those archive names to the editor's target identifiers. Each target compiles with `cargo build --locked --profile dist -p vlie --target "$TARGET"` (`REQ-7032`), signs, verifies that both `vlie version` and `vlie --version` print `vlie <version>` (`REQ-9962`), and packages with `LICENSE` at archive root:
 
-| Platform            | Rust target                 | Runner             | Archive format | Runtime requirements                        |
-| ------------------- | --------------------------- | ------------------ | -------------- | ------------------------------------------- |
-| `linux-x64-glibc`   | `x86_64-unknown-linux-gnu`  | `ubuntu-22.04`     | `.tar.gz`      | glibc 2.35 or later                         |
-| `linux-arm64-glibc` | `aarch64-unknown-linux-gnu` | `ubuntu-22.04-arm` | `.tar.gz`      | glibc 2.35 or later                         |
-| `linux-x64-musl`    | `x86_64-unknown-linux-musl` | `ubuntu-24.04`     | `.tar.gz`      | Static musl binary (`musl-tools`)           |
-| `linux-arm64-musl`  | `aarch64-unknown-linux-musl`| `ubuntu-24.04-arm` | `.tar.gz`      | Static musl binary (`musl-tools`)           |
-| `darwin-x64`        | `x86_64-apple-darwin`       | `macos-15-intel`   | `.tar.gz`      | macOS 11+ (`MACOSX_DEPLOYMENT_TARGET=11.0`) |
-| `darwin-arm64`      | `aarch64-apple-darwin`      | `macos-15`         | `.tar.gz`      | macOS 11+ (`MACOSX_DEPLOYMENT_TARGET=11.0`) |
-| `win32-x64`         | `x86_64-pc-windows-msvc`    | `windows-2025`     | `.zip`         | Static CRT (`+crt-static`), no VC++ redist  |
-| `win32-arm64`       | `aarch64-pc-windows-msvc`   | `windows-11-arm`   | `.zip`         | Static CRT (`+crt-static`), no VC++ redist  |
+| Platform            | Rust target                  | Runner             | Archive format | Runtime requirements                        |
+| ------------------- | ---------------------------- | ------------------ | -------------- | ------------------------------------------- |
+| `linux-x64-glibc`   | `x86_64-unknown-linux-gnu`   | `ubuntu-22.04`     | `.tar.gz`      | glibc 2.35 or later                         |
+| `linux-arm64-glibc` | `aarch64-unknown-linux-gnu`  | `ubuntu-22.04-arm` | `.tar.gz`      | glibc 2.35 or later                         |
+| `linux-x64-musl`    | `x86_64-unknown-linux-musl`  | `ubuntu-24.04`     | `.tar.gz`      | Static musl binary (`musl-tools`)           |
+| `linux-arm64-musl`  | `aarch64-unknown-linux-musl` | `ubuntu-24.04-arm` | `.tar.gz`      | Static musl binary (`musl-tools`)           |
+| `darwin-x64`        | `x86_64-apple-darwin`        | `macos-15-intel`   | `.tar.gz`      | macOS 11+ (`MACOSX_DEPLOYMENT_TARGET=11.0`) |
+| `darwin-arm64`      | `aarch64-apple-darwin`       | `macos-15`         | `.tar.gz`      | macOS 11+ (`MACOSX_DEPLOYMENT_TARGET=11.0`) |
+| `win32-x64`         | `x86_64-pc-windows-msvc`     | `windows-2025`     | `.zip`         | Static CRT (`+crt-static`), no VC++ redist  |
+| `win32-arm64`       | `aarch64-pc-windows-msvc`    | `windows-11-arm`   | `.zip`         | Static CRT (`+crt-static`), no VC++ redist  |
 
 Each asset is named `vlie-<version>-<platform>.tar.gz` (or `.zip` on Windows), accompanied by `<archive>.sha256` and one combined `SHA256SUMS` file (`REQ-9960`). The archive checksums and VSIX checksums share one `SHA256SUMS`. Pre-alpha versions `0.0.N` and later odd-minor versions publish as GitHub pre-releases. A retry can complete a draft before it is published. `build-info.json` records the version, commit SHA, and build identifier derived from the UTC commit date.
 

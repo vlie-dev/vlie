@@ -20,11 +20,11 @@ states:
 
 ## Status
 
-| Aspect         | Current state                                                                                                           |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Standalone module with unit tests; unused by Salsa parse queries, `parse_java`, and `parse_kotlin`                      |
-| Owning crate   | `vlie-parser` (`crates/vlie-parser/src/token_cache/mod.rs`)                                                             |
-| Related specs  | `SPC-0400` (parsing pipeline), `SPC-0410` (lexer), `SPC-0170` (subtree reparse)                                         |
+| Aspect         | Current state                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------------------- |
+| Implementation | Standalone module with unit tests; unused by Salsa parse queries, `parse_java`, and `parse_kotlin` |
+| Owning crate   | `vlie-parser` (`crates/vlie-parser/src/token_cache/mod.rs`)                                        |
+| Related specs  | `SPC-0400` (parsing pipeline), `SPC-0410` (lexer), `SPC-0170` (subtree reparse)                    |
 
 ## Scope
 

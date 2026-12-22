@@ -319,6 +319,6 @@ Keeping editor plugins alongside the server allows a plugin change and its corre
 - verification: static
 - tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts]
 
-A pull request MUST run an editor plugin's checks or the grammars' checks only when the change modifies that component, or a specification or grammar that component relies on.
+A pull request MUST run an editor plugin's checks or the grammars' checks only when the change modifies that component, or a specification, grammar, or release workflow that component relies on.
 
 Scoping checks by affected path prevents every server-only change from paying the build and verification cost of every editor's toolchain.

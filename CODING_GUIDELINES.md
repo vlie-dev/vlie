@@ -254,7 +254,7 @@ that defines or calls a tracked query:
   `class_item`) instead of pointer equality (`Arc::ptr_eq`) on query outputs,
   because pointer equality defeats Salsa backdating and cascades invalidation
   across untouched declarations.
-- Treat `#[salsa_value(unsafe(non_salsa_values))]` as a last resort (#1041)
+- Treat `#[salsa_value(unsafe(non_salsa_values))]` as a last resort (#119)
   with a named blocker; prefer `Copy` interned IDs and typed arena indices.
 
 ## Errors

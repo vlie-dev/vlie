@@ -313,7 +313,10 @@ impl ChangeScope {
             if path.starts_with("editors/vscode/")
                 || path.starts_with("grammars/")
                 || path == "project/specs/SPC-0880-editor-integrations.md"
-                || matches!(path.as_str(), "mise.toml" | ".github/workflows/vscode.yml")
+                || matches!(
+                    path.as_str(),
+                    "mise.toml" | ".github/workflows/vscode.yml" | ".github/workflows/release.yml"
+                )
             {
                 run_vscode = true;
             }
@@ -675,6 +678,37 @@ fn tool_on_path(binary: &str) -> bool {
     false
 }
 
+/// The tools a `tier` run over `scope` applies and `has_tool` cannot find.
+///
+/// A check that applies is never skipped for want of its tool: the run fails
+/// before any step. A check that doesn't apply is skipped, tool or no tool.
+/// `--fast` needs nothing beyond Cargo, falling back to `cargo test` without
+/// nextest.
+fn missing_tools(
+    tier: Tier,
+    scope: &ChangeScope,
+    has_tool: impl Fn(&str) -> bool,
+) -> Vec<&'static str> {
+    if tier == Tier::Fast {
+        return Vec::new();
+    }
+    let push = tier == Tier::Push;
+    let markdown = push || !scope.changed_markdown.is_empty();
+    [
+        ("cargo-nextest", push),
+        ("cargo-deny", scope.run_deny),
+        (
+            "mise",
+            push && (scope.run_grammars || scope.run_vscode || scope.run_clients),
+        ),
+        ("markdownlint-cli2", markdown),
+        ("prettier", markdown),
+    ]
+    .into_iter()
+    .filter_map(|(tool, needed)| (needed && !has_tool(tool)).then_some(tool))
+    .collect()
+}
+
 pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
     let total_started = Instant::now();
     let tier = if args.push {
@@ -727,27 +761,8 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
 
     let mut runner = Runner::new(&root, &budget, args.dry_run);
     let mut failed = false;
-    if !args.dry_run && tier != Tier::Fast {
-        let required = [
-            ("cargo-nextest", tier == Tier::Push),
-            ("cargo-deny", scope.run_deny),
-            (
-                "mise",
-                tier == Tier::Push && (scope.run_grammars || scope.run_vscode || scope.run_clients),
-            ),
-            (
-                "markdownlint-cli2",
-                tier == Tier::Push || !scope.changed_markdown.is_empty(),
-            ),
-            (
-                "prettier",
-                tier == Tier::Push || !scope.changed_markdown.is_empty(),
-            ),
-        ];
-        let missing: Vec<_> = required
-            .into_iter()
-            .filter_map(|(tool, needed)| (needed && !tool_on_path(tool)).then_some(tool))
-            .collect();
+    if !args.dry_run {
+        let missing = missing_tools(tier, &scope, tool_on_path);
         if !missing.is_empty() {
             bail!(
                 "required verification tools missing from PATH: {}",
@@ -835,47 +850,22 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
     // 4. Crate unit & integration tests
     match tier {
         Tier::Push => {
-            if runner.has_nextest {
-                let mut cmd_args = strs(&[
-                    "nextest",
-                    "run",
-                    "--workspace",
-                    "--no-fail-fast",
-                    "--test-threads",
-                ]);
-                cmd_args.push(jobs_str.clone());
-                if !runner.run_cmd(
-                    "workspace tests (nextest)",
-                    cargo,
-                    &cmd_args,
-                    &cargo_env,
-                    true,
-                )? {
-                    failed = true;
-                }
-            } else {
-                let mut cmd_args = strs(&[
-                    "test",
-                    "--workspace",
-                    "--lib",
-                    "--no-fail-fast",
-                    "--",
-                    "--test-threads",
-                ]);
-                cmd_args.push(jobs_str.clone());
-                if !runner.run_cmd(
-                    "workspace unit tests (cargo test)",
-                    cargo,
-                    &cmd_args,
-                    &cargo_env,
-                    true,
-                )? {
-                    failed = true;
-                }
-                runner.skip(
-                    "workspace integration tests (nextest)",
-                    "cargo-nextest not on PATH; ran --lib + testsuite/layers/diagnostics",
-                );
+            let mut cmd_args = strs(&[
+                "nextest",
+                "run",
+                "--workspace",
+                "--no-fail-fast",
+                "--test-threads",
+            ]);
+            cmd_args.push(jobs_str.clone());
+            if !runner.run_cmd(
+                "workspace tests (nextest)",
+                cargo,
+                &cmd_args,
+                &cargo_env,
+                true,
+            )? {
+                failed = true;
             }
         }
         Tier::Commit | Tier::Fast => {
@@ -1083,53 +1073,43 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
 
     // 9. Dependency policy (when manifests, Cargo.lock, or deny.toml changed)
     if tier != Tier::Fast && scope.run_deny {
-        if tool_on_path("cargo-deny") {
-            if !runner.run_cmd(
-                "cargo deny",
-                cargo,
-                &strs(&["deny", "check", "advisories", "bans", "licenses", "sources"]),
-                &[],
-                false,
-            )? {
-                failed = true;
-            }
-        } else {
-            runner.skip("cargo deny", "cargo-deny not on PATH");
+        if !runner.run_cmd(
+            "cargo deny",
+            cargo,
+            &strs(&["deny", "check", "advisories", "bans", "licenses", "sources"]),
+            &[],
+            false,
+        )? {
+            failed = true;
         }
     } else if tier != Tier::Fast {
         runner.skip("cargo deny", "no Cargo.toml/Cargo.lock/deny.toml changes");
     }
 
     // 10. Grammars & VS Code extension checks (push tier, when touched)
-    if tier == Tier::Push && scope.run_grammars {
-        if tool_on_path("mise") {
-            if !runner.run_cmd(
-                "ci:grammars",
-                "mise",
-                &strs(&["run", "ci:grammars"]),
-                &[],
-                false,
-            )? {
-                failed = true;
-            }
-        } else {
-            runner.skip("ci:grammars", "mise not on PATH");
-        }
+    if tier == Tier::Push
+        && scope.run_grammars
+        && !runner.run_cmd(
+            "ci:grammars",
+            "mise",
+            &strs(&["run", "ci:grammars"]),
+            &[],
+            false,
+        )?
+    {
+        failed = true;
     }
-    if tier == Tier::Push && scope.run_vscode {
-        if tool_on_path("mise") {
-            if !runner.run_cmd(
-                "ci:vscode",
-                "mise",
-                &strs(&["run", "ci:vscode"]),
-                &[],
-                false,
-            )? {
-                failed = true;
-            }
-        } else {
-            runner.skip("ci:vscode", "mise not on PATH");
-        }
+    if tier == Tier::Push
+        && scope.run_vscode
+        && !runner.run_cmd(
+            "ci:vscode",
+            "mise",
+            &strs(&["run", "ci:vscode"]),
+            &[],
+            false,
+        )?
+    {
+        failed = true;
     }
     if tier == Tier::Push
         && scope.run_clients
@@ -1151,27 +1131,19 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
         } else {
             scope.changed_markdown
         };
-        if tool_on_path("markdownlint-cli2") {
-            if !runner.run_cmd(
-                "markdownlint-cli2",
-                "markdownlint-cli2",
-                &targets,
-                &[],
-                false,
-            )? {
-                failed = true;
-            }
-        } else {
-            runner.skip("markdownlint-cli2", "tool not on PATH");
+        if !runner.run_cmd(
+            "markdownlint-cli2",
+            "markdownlint-cli2",
+            &targets,
+            &[],
+            false,
+        )? {
+            failed = true;
         }
-        if tool_on_path("prettier") {
-            let mut p_args = vec!["--check".to_owned()];
-            p_args.extend(targets);
-            if !runner.run_cmd("prettier --check", "prettier", &p_args, &[], false)? {
-                failed = true;
-            }
-        } else {
-            runner.skip("prettier --check", "tool not on PATH");
+        let mut p_args = vec!["--check".to_owned()];
+        p_args.extend(targets);
+        if !runner.run_cmd("prettier --check", "prettier", &p_args, &[], false)? {
+            failed = true;
         }
     } else {
         runner.skip("markdown checks", "no Markdown changes");
@@ -1415,6 +1387,49 @@ mod tests {
             ChangeScope::classify(&graph, vec!["editors/vscode/package.json".to_owned()], true);
         assert!(!vscode_scope.run_grammars);
         assert!(vscode_scope.run_vscode);
+
+        let release_scope = ChangeScope::classify(
+            &graph,
+            vec![".github/workflows/release.yml".to_owned()],
+            true,
+        );
+        assert!(release_scope.run_vscode);
+    }
+
+    #[test]
+    fn an_applicable_check_without_its_tool_is_missing() {
+        let graph = sample_graph();
+        let scope = ChangeScope::classify(
+            &graph,
+            vec![
+                "Cargo.toml".to_owned(),
+                "README.md".to_owned(),
+                "grammars/java.tmLanguage.json".to_owned(),
+            ],
+            true,
+        );
+        assert_eq!(
+            missing_tools(Tier::Push, &scope, |_| false),
+            [
+                "cargo-nextest",
+                "cargo-deny",
+                "mise",
+                "markdownlint-cli2",
+                "prettier"
+            ]
+        );
+        assert_eq!(
+            missing_tools(Tier::Commit, &scope, |_| false),
+            ["cargo-deny", "markdownlint-cli2", "prettier"]
+        );
+        assert!(missing_tools(Tier::Push, &scope, |_| true).is_empty());
+        assert!(missing_tools(Tier::Fast, &scope, |_| false).is_empty());
+    }
+
+    #[test]
+    fn a_check_that_does_not_apply_needs_no_tool() {
+        let scope = ChangeScope::classify(&sample_graph(), Vec::new(), true);
+        assert!(missing_tools(Tier::Commit, &scope, |_| false).is_empty());
     }
 
     #[test]

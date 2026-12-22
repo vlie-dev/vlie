@@ -21,12 +21,12 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                 |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| State                   | Partially implemented                                                                                                 |
-| Owning crate and module | `vlie-infer`: `crates/vlie-infer/src/type_printer.rs` (re-exported as `vlie_infer::{TypePrinter, TypePart}`)          |
-| Parent specification    | `SPC-0500` (type representation)                                                                                      |
-| Related specifications  | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0310` (hover and signature help), `SPC-0860` (inlay hints)        |
+| Field                   | Value                                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
+| State                   | Partially implemented                                                                                          |
+| Owning crate and module | `vlie-infer`: `crates/vlie-infer/src/type_printer.rs` (re-exported as `vlie_infer::{TypePrinter, TypePart}`)   |
+| Parent specification    | `SPC-0500` (type representation)                                                                               |
+| Related specifications  | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0310` (hover and signature help), `SPC-0860` (inlay hints) |
 
 `TypePrinter` and structured `TypePart` rendering cover all 13 `TypeKind` variants, Kotlin and Java styles, nullability suffixes, parenthesization, short and qualified `FqName` formatting, and depth truncation. Each `TypeId` renders its stored `FqName` verbatim.
 

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Known issues
+
+- The v0.0.1 Alpine x64 and ARM64 VSIX packages have not been installed and
+  verified in Dev Containers.
+
 ## [0.0.1] - 2026-12-21
 
 First public pre-alpha of Vlie, a native language server and command-line
@@ -28,8 +33,6 @@ analyzer for Java and Kotlin.
 - GitHub release assets include a server archive and a platform-specific VSIX
   for Windows, macOS, and Linux on x64 and ARM64. Linux has separate glibc and
   musl builds. Each VSIX bundles the matching server for its workspace host.
-  The Alpine x64 and ARM64 packages have not yet been installed and verified in
-  Dev Containers.
 
 ### Security
 
