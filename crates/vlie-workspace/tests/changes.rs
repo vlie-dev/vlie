@@ -739,3 +739,54 @@ fn a_file_over_the_size_limit_is_never_indexed() {
     let big_id = pipeline.vfs().lookup(&big).expect("it fits now");
     assert_eq!(summary.added, vec![big_id], "{summary:?}");
 }
+
+/// A project reached through a symlinked directory, as `/var` reaches
+/// `/private/var` on macOS, whose model names a class directory through that
+/// link, still resolves the class in the edited file.
+#[cfg(unix)]
+#[test]
+fn a_class_directory_stays_on_the_classpath_after_an_edit_through_a_symlink() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let real = tmp.path().join("real");
+    let link = tmp.path().join("link");
+    for dir in ["classes", "src", ".vlie"] {
+        std::fs::create_dir_all(real.join(dir)).unwrap();
+    }
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    // `public class Lib extends java.lang.Object`, with no members.
+    let class_file: &[u8] = b"\xca\xfe\xba\xbe\x00\x00\x00\x41\x00\x05\
+        \x07\x00\x02\x01\x00\x03Lib\x07\x00\x04\x01\x00\x10java/lang/Object\
+        \x00\x21\x00\x01\x00\x03\x00\x00\x00\x00\x00\x00\x00\x00";
+    std::fs::write(real.join("classes/Lib.class"), class_file).unwrap();
+    let classes = link.join("classes");
+    let model = format!(
+        r#"{{"version":3,"modules":[{{"id":":app","path":".",
+        "source_roots":[{{"path":"src","kind":"source","language":"java"}}],
+        "dependencies":[{{"id":"lib","group":"g","artifact":"lib","version":"1",
+        "path":"{}"}}]}}]}}"#,
+        classes.display()
+    );
+    std::fs::write(real.join(".vlie/project.json"), model).unwrap();
+    let source = link.join("src/Use.java");
+    std::fs::write(&source, "class Use { Lib lib; }").unwrap();
+
+    let (mut db, mut pipeline) = bootstrapped(&link);
+    let warnings = vlie_workspace::bootstrap_classpath(&mut db, &link);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let id = pipeline.vfs().lookup(&source).unwrap();
+    // What analyzing `Use.java` reports: nothing while `Lib` resolves.
+    let reported = |db: &VlieDatabase| -> Vec<String> {
+        vlie_analysis::all_diagnostics(db, db.lookup_file(id).unwrap())
+            .iter()
+            .map(|d| format!("{} {}", d.code(), d.message()))
+            .collect()
+    };
+    assert_eq!(reported(&db), Vec::<String>::new(), "before the edit");
+
+    std::fs::write(&source, "class Use { Lib lib; int edited; }").unwrap();
+    submit(&pipeline, &source, ChangeKind::Modified);
+    let summary = apply(&mut db, &mut pipeline, &link);
+
+    assert_eq!(summary.modified, vec![id]);
+    assert_eq!(reported(&db), Vec::<String>::new(), "after the edit");
+}

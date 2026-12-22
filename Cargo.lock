@@ -4170,6 +4170,7 @@ dependencies = [
  "smol_str",
  "tempfile",
  "tracing",
+ "vlie-analysis",
  "vlie-common",
  "vlie-project",
  "vlie-salsa",
