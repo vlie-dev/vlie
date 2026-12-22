@@ -39,8 +39,7 @@ new parallel worktree when you have a compatible local build tree to copy.
 Pull requests get formatting, codegen, Markdown, SPDX header, and contribution
 checks. Merge Queue runs the full gate on the synthetic merge commit, including
 applicable dependency, grammar, and editor checks. The required check is **CI**. CodeQL
-analyzes pull requests once they are ready for review (never drafts), pushes to `main`, and
-a weekly schedule. Scheduled
+code scanning is off: its analyses held the runners the merge queue needs. Scheduled
 corpus and compiler-oracle runs cover a broader set of source projects. Use
 `workflow_dispatch` for a full main verification run before tagging.
 
