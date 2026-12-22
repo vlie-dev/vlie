@@ -38,6 +38,56 @@ def vlieJavacArgs = { task ->
     args
 }
 
+// What lenient resolution left out, by project path, then by what is missing
+// (a coordinate, a missing file or a failed resolution), with the source sets it
+// affects and the cause. One dependency reported by several Gradle APIs, or
+// by several source sets, is one entry. `vlieResolutionFailureReport` turns
+// them into one line per module for the model's `failed_builds`.
+def vlieResolutionFailures = new TreeMap()
+def vlieFirstLine = { text ->
+    def lines = String.valueOf(text).readLines()
+    lines.isEmpty() ? '' : lines.first().trim()
+}
+def vlieNoteResolutionFailure = { String projectPath, String sourceSet, String what, String cause ->
+    def modules = vlieResolutionFailures.get(projectPath, new TreeMap())
+    def entry = modules.get(what, [sets: new TreeSet(), cause: cause])
+    entry.sets << sourceSet
+}
+// Records every way resolving `conf` for `sourceSet` dropped something:
+// modules Gradle could not resolve, and failures of the lenient artifact view
+// (an unbuilt artifact transform), unless the module report already names them.
+def vlieNoteConfigurationFailures = { proj, String sourceSet, conf, lenientConfiguration, view ->
+    def note = { what, cause -> vlieNoteResolutionFailure(proj.path, sourceSet, what, cause) }
+    def named = []
+    try {
+        lenientConfiguration?.unresolvedModuleDependencies?.each { unresolved ->
+            def what = unresolved.selector.toString()
+            named << what
+            note(what, vlieFirstLine(unresolved.problem?.message))
+        }
+    } catch (Exception failure) {
+        note("${conf.name} resolution".toString(), vlieFirstLine(failure))
+    }
+    try {
+        view?.artifacts?.failures?.each { failure ->
+            def message = vlieFirstLine(failure.message)
+            if (!named.any { message.contains(it) }) {
+                note(message, '')
+            }
+        }
+    } catch (Exception failure) {
+        note("${conf.name} resolution".toString(), vlieFirstLine(failure))
+    }
+}
+def vlieResolutionFailureReport = {
+    vlieResolutionFailures.collect { projectPath, entries ->
+        def items = entries.collect { what, entry ->
+            "${what} (${entry.sets.join(', ')}${entry.cause ? ': ' + entry.cause : ''})".toString()
+        }
+        "module ${projectPath}: ${items.size()} unresolved or skipped ${items.size() == 1 ? 'dependency' : 'dependencies'}: ${items.join('; ')}".toString()
+    }
+}
+
 // Extract normalized file paths passed on --module-path (-p) or --patch-module
 // in a JavaCompile task's assembled javac arguments.
 def vlieModulePathFiles = { proj, args ->
@@ -853,12 +903,17 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
             if (cfg == null) {
                 return out
             }
+            def view = null
             try {
-                cfg.incoming.artifactView {
+                view = cfg.incoming.artifactView {
                     lenient = true
-                }.files.each { f -> out << f }
-            } catch (Exception ignored) {
+                }
+                view.files.each { f -> out << f }
+            } catch (Exception failure) {
+                vlieNoteResolutionFailure(proj.path, cfgName, "${cfgName} resolution".toString(),
+                    vlieFirstLine(failure))
             }
+            vlieNoteConfigurationFailures(proj, cfgName, cfg, null, view)
             out
         }
 
@@ -1561,9 +1616,11 @@ allprojects {
                             ss.compileClasspathConfigurationName
                         )
                         if (conf && conf.canBeResolved) {
+                            def resolved = null
+                            def view = null
                             try {
-                                def resolved = conf.resolvedConfiguration.lenientConfiguration
-                            resolved.getArtifacts().each { art ->
+                                resolved = conf.resolvedConfiguration.lenientConfiguration
+                                resolved.getArtifacts().each { art ->
                                     def mid = art.moduleVersion.id
                                     def gav = "${mid.group}:${mid.name}:${mid.version}"
                                     def entry = [
@@ -1582,29 +1639,40 @@ allprojects {
                                         ref: internJar(entry), scope: scope,
                                     ]
                                 }
-                            } catch (Exception ignored) {
+                            } catch (Exception failure) {
+                                vlieNoteResolutionFailure(proj.path, ss.name,
+                                    "${conf.name} module artifacts".toString(), vlieFirstLine(failure))
                             }
                             try {
-                                conf.incoming.artifactView { it.lenient = true }
-                                    .files.each { f ->
-                                        if (!f.isFile() && !f.isDirectory()) {
-                                            return
+                                view = conf.incoming.artifactView { it.lenient = true }
+                                view.files.each { f ->
+                                    if (!f.isFile() && !f.isDirectory()) {
+                                        // An unbuilt output of this build is its producer's to
+                                        // make, not a gap in the classpath.
+                                        if (!rootProject.allprojects.any { f.toPath().startsWith(it.buildDir.toPath()) }) {
+                                            vlieNoteResolutionFailure(proj.path, ss.name,
+                                                "missing file ${f.absolutePath}".toString(), '')
                                         }
-                                        def entry = [
-                                            id: f.absolutePath,
-                                            group: '',
-                                            artifact: f.name,
-                                            version: '',
-                                            path: f.absolutePath,
-                                            scope: scope,
-                                            direct: true,
-                                        ]
-                                        module.dependency_refs << [
+                                        return
+                                    }
+                                    def entry = [
+                                        id: f.absolutePath,
+                                        group: '',
+                                        artifact: f.name,
+                                        version: '',
+                                        path: f.absolutePath,
+                                        scope: scope,
+                                        direct: true,
+                                    ]
+                                    module.dependency_refs << [
                                         ref: internJar(entry), scope: scope,
                                     ]
-                                    }
-                            } catch (Exception ignored) {
+                                }
+                            } catch (Exception failure) {
+                                vlieNoteResolutionFailure(proj.path, ss.name,
+                                    "${conf.name} file dependencies".toString(), vlieFirstLine(failure))
                             }
+                            vlieNoteConfigurationFailures(proj, ss.name, conf, resolved, view)
                         }
                         try {
                             javacClasspathOf(proj, ss).each { f ->
@@ -2117,6 +2185,10 @@ allprojects {
             } catch (Exception ignored) {
             }
 
+            def resolutionReport = vlieResolutionFailureReport()
+            if (!resolutionReport.isEmpty()) {
+                model.failed_builds = [[path: '.', error: resolutionReport.join('\n')]]
+            }
             def outputFile = new File(rootProject.projectDir, '.vlie/sync-output.json')
             outputFile.parentFile.mkdirs()
             outputFile.text = groovy.json.JsonOutput.prettyPrint(

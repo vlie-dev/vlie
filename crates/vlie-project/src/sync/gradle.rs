@@ -176,13 +176,7 @@ fn extract_model(
     drop_javac_operands(&mut raw);
     pin_legacy_source_platform(&mut raw, java_home, &jvms.installed);
     if let Some(error) = failure {
-        raw.failed_builds.insert(
-            0,
-            FailedBuild {
-                path: ".".into(),
-                error,
-            },
-        );
+        record_root_failure(&mut raw, error);
     }
     // The raw output is removed only once the model is written, which is
     // what makes its presence mean "an earlier sync didn't finish", which
@@ -191,6 +185,27 @@ fn extract_model(
         config: raw,
         raw_output: Some(output_path),
     })
+}
+
+/// Records why the root build did not finish in `raw`'s entry for it. The
+/// init script's own entry, which names what lenient resolution left out,
+/// is the same build's, so both causes share one entry: the exit or
+/// interruption first, then the unresolved dependencies.
+fn record_root_failure(raw: &mut ProjectConfig, error: String) {
+    match raw
+        .failed_builds
+        .iter_mut()
+        .find(|failed| failed.path == ".")
+    {
+        Some(root) => root.error = format!("{error}\n{}", root.error),
+        None => raw.failed_builds.insert(
+            0,
+            FailedBuild {
+                path: ".".into(),
+                error,
+            },
+        ),
+    }
 }
 
 /// The model an interrupted earlier run left at `output_path`, which the
@@ -1607,6 +1622,104 @@ mod tests {
             )],
         );
         assert_eq!(demo.depends_on, ["testFixtures"]);
+    }
+
+    /// REQ-8661, REQ-1129: a dependency Gradle cannot resolve is reported once
+    /// for its module, naming the coordinate and the source sets it affects,
+    /// while the module's other dependencies and the healthy modules keep
+    /// theirs, and the model is incomplete. A build that resolves everything
+    /// reports nothing.
+    ///
+    /// Runs the real init script, so it needs `gradle` on `PATH`.
+    #[test]
+    fn an_unresolvable_dependency_is_reported_once_per_module_and_the_rest_resolves() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(
+            "settings.gradle",
+            "rootProject.name = 'p'\ninclude 'healthy', 'broken'\n",
+        );
+        for name in ["healthy", "broken"] {
+            write(
+                &format!("{name}/src/main/java/p/A.java"),
+                "package p; class A {}\n",
+            );
+            write(
+                &format!("{name}/src/test/java/p/ATest.java"),
+                "package p; class ATest {}\n",
+            );
+            write(&format!("{name}/libs/a.jar"), "");
+        }
+        let build = |extra: &str| {
+            format!(
+                "plugins {{ id 'java' }}\nrepositories {{ maven {{ url = uri('{}') }} }}\n\
+                 dependencies {{ implementation files('libs/a.jar')\n{extra} }}\n",
+                root.join("no-repository").display()
+            )
+        };
+        write("healthy/build.gradle", &build(""));
+        write(
+            "broken/build.gradle",
+            &build(
+                "implementation 'org.missing:lib:1.0'\ntestImplementation 'org.missing:other:2.0'",
+            ),
+        );
+
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let config = sync_gradle(&root, &options).unwrap();
+
+        assert!(!config.is_complete());
+        assert_eq!(config.failed_builds.len(), 1, "{:?}", config.failed_builds);
+        let report = &config.failed_builds[0];
+        assert_eq!(report.path, ".");
+        let lines: Vec<&str> = report.error.lines().collect();
+        assert_eq!(lines.len(), 1, "one warning per module: {lines:?}");
+        assert!(lines[0].starts_with("module :broken:"), "{}", lines[0]);
+        assert_eq!(
+            lines[0].matches("org.missing:lib:1.0 (").count(),
+            1,
+            "{}",
+            lines[0]
+        );
+        assert!(
+            lines[0].contains("org.missing:lib:1.0 (main, test"),
+            "{}",
+            lines[0]
+        );
+        assert!(
+            lines[0].contains("org.missing:other:2.0 (test"),
+            "{}",
+            lines[0]
+        );
+
+        let jar = root.join("healthy/libs/a.jar");
+        for id in [":healthy", ":broken"] {
+            let module = config.modules.iter().find(|m| m.id == id).unwrap();
+            let main = module
+                .effective_compilations()
+                .into_iter()
+                .find(|c| c.name == "main")
+                .unwrap();
+            let jar = if id == ":healthy" {
+                jar.clone()
+            } else {
+                root.join("broken/libs/a.jar")
+            };
+            assert!(
+                module.compilation_archives(&config, &main).contains(&jar),
+                "{id} lost {}",
+                jar.display()
+            );
+        }
     }
 
     /// A compile task whose classpath the build sets, as caffeine compiles

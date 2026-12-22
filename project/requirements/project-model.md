@@ -124,7 +124,7 @@ A model that fails the validation the reader applies MUST NOT be written: the wr
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/failure_tests.rs, tests/it/sync_cli.rs]
+- tests: [crates/vlie-project/src/sync/maven/failure_tests.rs, tests/it/sync_cli.rs, tests/it/smoke.rs]
 
 When `vlie sync` fails and writes no usable model, it MUST exit with a non-zero status and an actionable message.
 
@@ -134,7 +134,7 @@ When `vlie sync` fails and writes no usable model, it MUST exit with a non-zero 
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle/failure_tests.rs, crates/vlie-project/src/sync/maven/failure_tests.rs, crates/vlie-project/src/sync/nested.rs, tests/it/sync_cli.rs]
+- tests: [crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/gradle/failure_tests.rs, crates/vlie-project/src/sync/maven/failure_tests.rs, crates/vlie-project/src/sync/nested.rs, tests/it/sync_cli.rs]
 
 When some modules fail to sync, `vlie sync` MUST warn once per failed module and write the modules that succeeded.
 
