@@ -801,7 +801,7 @@ Java and Kotlin have no color literal, and these Android calls are the color val
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/structure.rs]
+- tests: [crates/vlie-service/src/structure.rs, crates/vlie-service/src/structure/labels.rs]
 
 `textDocument/linkedEditingRange` MUST link a Java statement label with every `break` and `continue` that names it, and a Kotlin `label@` with every `@label` that names it.
 

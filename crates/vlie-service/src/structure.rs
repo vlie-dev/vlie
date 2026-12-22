@@ -802,6 +802,15 @@ mod tests {
         assert_eq!(found[1].start(), offset(text, "a }"));
     }
 
+    /// REQ-9846: the outermost range keeps the file's own trivia.
+    #[test]
+    fn the_outermost_selection_keeps_file_trivia() {
+        let text = "\n// head\nclass A {}\n\n";
+        let (db, file) = java(text);
+        let chain = &selection_ranges(db.db(), &file, &[offset(text, "A {")])[0];
+        assert_eq!(&text[*chain.last().unwrap()], text);
+    }
+
     #[test]
     fn urls_end_where_the_address_does() {
         use super::links::urls;

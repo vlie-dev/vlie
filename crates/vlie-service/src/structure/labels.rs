@@ -89,3 +89,35 @@ fn label_target(token: &SyntaxToken) -> Option<SyntaxNode> {
     }
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    fn at(text: &str, needle: &str) -> TextSize {
+        TextSize::from(text.find(needle).unwrap() as u32)
+    }
+
+    /// REQ-9851: a value named like the label is not a use of the label, and
+    /// sequential same-named Java labels stay apart.
+    #[test]
+    fn labels_ignore_same_named_values_and_separate_siblings() {
+        let text = "fun f(x: Int) { x@ run { return@x x } }";
+        let mut db = TestDb::new();
+        let file = SyntaxDocument::File(db.add_kotlin(text).0);
+        let found = linked_label_ranges(db.db(), &file, at(text, "x@"));
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(found.iter().all(|r| !text[*r].is_empty()));
+        assert_eq!(found[1].start(), at(text, "x x"));
+        let text = "class A { void f() { a: for (;;) { break a; } a: for (;;) { continue a; } } }";
+        let (db, file) = {
+            let mut db = TestDb::new();
+            let file = SyntaxDocument::File(db.add_java(text).0);
+            (db, file)
+        };
+        let found = linked_label_ranges(db.db(), &file, at(text, "a:"));
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[1].start(), at(text, "a; }"));
+    }
+}
