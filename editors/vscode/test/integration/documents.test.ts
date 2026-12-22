@@ -106,10 +106,16 @@ describe("what the server prints and what it doesn't hold (ADR-0482)", () => {
     );
     assert.equal(vscode.workspace.getConfiguration("vlie").get("trace.server"), "off");
     const failure = logged("stub-vlie: failure before initialize");
-    assert.ok(failure.every((line) => /\[error\]/.test(line)), failure.join("\n"));
+    assert.ok(
+      failure.every((line) => /\[error\]/.test(line)),
+      failure.join("\n"),
+    );
     const warning = logged("stub-vlie: routine warning");
     assert.ok(warning.length > 0);
-    assert.ok(warning.every((line) => /\[warning\]/.test(line)), warning.join("\n"));
+    assert.ok(
+      warning.every((line) => /\[warning\]/.test(line)),
+      warning.join("\n"),
+    );
   });
 
   it("opens no view when the server doesn't hold the document (REQ-0933)", async () => {
