@@ -1,4 +1,4 @@
-//! enable: K29001
+//! options: -Wextra
 //! tests: K29001 file-suppression
 //! expect: none
 @file:Suppress("UNUSED_VARIABLE")

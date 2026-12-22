@@ -118,7 +118,7 @@ Each ID in `enable` and `disable` must be 1–64 ASCII characters consisting onl
 6. **Global `[lint].severity`**: `lint_default_severity`, if set.
 7. **Default**: `base`.
 
-A diagnostic resolved to `None` is dropped before formatting (`REQ-3312`), and every surviving diagnostic is formatted at its resolved severity. In `vlie check` and `vlie lsp`, `vlie_salsa::check_enabled` also consults `DiagnosticsConfig` before running configurable checks alongside the compilation's `-Xlint`, `-Xdoclint`, `-nowarn`, and `-XD` options.
+A diagnostic resolved to `None` is dropped before formatting (`REQ-3312`), and every surviving diagnostic is formatted at its resolved severity. In `vlie check` and `vlie lsp`, `vlie_salsa::check_enabled` also consults `DiagnosticsConfig` before running configurable checks alongside the compilation's `-Xlint`, `-Xdoclint`, `-nowarn`, and `-XD` options and, for Kotlin, its kotlinc `-Wextra`.
 
 ## Failure paths
 

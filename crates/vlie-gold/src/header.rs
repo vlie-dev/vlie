@@ -21,7 +21,9 @@
 //! - `release:` sets the Java release, such as `17`.
 //! - `language-version:` sets the Kotlin language version, such as `1.9`.
 //! - `options:` accepts Kotlin `-XXLanguage:+Feature` and `-XXLanguage:-Feature`
-//!   switches for features in [`vlie_common::KOTLIN_FEATURES`].
+//!   switches for features in [`vlie_common::KOTLIN_FEATURES`], their opt-in
+//!   flags, and `-Wextra`, which turns on the Kotlin warnings kotlinc reports
+//!   only under it.
 //! - `preview: true` compiles the fixture's Java with `--enable-preview`.
 //! - `verdict:` holds the reference compiler's recorded verdict, written by
 //!   `cargo xtask verdict` in the grammar of [`vlie_common::Verdict`].
@@ -139,8 +141,9 @@ pub struct FixtureHeader {
     pub compilation: Vec<String>,
     /// The Kotlin language version from `language-version:`.
     pub language_version: Option<KotlinVersion>,
-    /// Kotlin feature arguments from `options:`, kept separate from javac's options.
-    pub language_features: Vec<String>,
+    /// Kotlin compiler arguments from `options:` (feature switches and
+    /// `-Wextra`), kept separate from javac's options.
+    pub kotlin_args: Vec<String>,
     /// Whether `preview: true` enables Java preview features.
     pub preview: bool,
     /// The recorded compiler verdict from `verdict:`.
@@ -330,9 +333,8 @@ impl FixtureHeader {
                     }
                 }
                 "options" => {
-                    let words =
-                        parse_options("options", value, Some(&mut header.language_features))
-                            .map_err(error)?;
+                    let words = parse_options("options", value, Some(&mut header.kotlin_args))
+                        .map_err(error)?;
                     header.options.extend(words);
                 }
                 "module-options" => {
@@ -392,9 +394,10 @@ fn parse_options(
             features.push(word.to_string());
             continue;
         }
-        // A kotlinc opt-in flag, as `-Xwhen-guards`, turns its feature on.
+        // A kotlinc opt-in flag, as `-Xwhen-guards`, turns its feature on,
+        // and `-Wextra` turns on the warnings kotlinc reports only under it.
         if let Some(features) = language_features.as_deref_mut()
-            && vlie_common::KotlinFeatures::opt_in(word).is_some()
+            && (vlie_common::KotlinFeatures::opt_in(word).is_some() || *word == "-Wextra")
         {
             features.push(word.to_string());
             continue;
@@ -540,12 +543,19 @@ mod tests {
         .unwrap();
         assert_eq!(header.options, ["-nowarn"]);
         assert_eq!(
-            header.language_features,
+            header.kotlin_args,
             ["-XXLanguage:+ForbidParenthesizedLhsInAssignments"]
         );
         for invalid in ["+Unknown", "ForbidParenthesizedLhsInAssignments", "-"] {
             assert!(FixtureHeader::parse(&format!("//! options: -XXLanguage:{invalid}")).is_err());
         }
+    }
+
+    #[test]
+    fn wextra_is_a_kotlin_argument() {
+        let header = FixtureHeader::parse("//! options: -Wextra -nowarn\n").unwrap();
+        assert_eq!(header.options, ["-nowarn"]);
+        assert_eq!(header.kotlin_args, ["-Wextra"]);
     }
 
     #[test]

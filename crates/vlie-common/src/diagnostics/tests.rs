@@ -74,6 +74,11 @@ fn liveness_warnings_preserve_the_compiler_keys_and_require_opt_in() {
         assert_eq!(kind.default_severity(), Severity::Warning, "{code}");
         assert_eq!(kind.tag(), Some(DiagnosticTag::Unnecessary), "{code}");
         assert!(kind.configurable() && !kind.enabled_by_default(), "{code}");
+        assert_eq!(
+            kind.kotlinc_extra_warning(),
+            code.starts_with("K29"),
+            "{code}"
+        );
     }
 }
 

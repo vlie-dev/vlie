@@ -1,5 +1,5 @@
 //! tests: K29001 read-by-loop-or-nested-code
-//! enable: K29001, K29002, K29003, K29004
+//! options: -Wextra
 //! expect: none
 // Each local is read by a loop's own condition or the code after the loop, a
 // local function, an anonymous function, a callable reference, a string

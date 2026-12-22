@@ -3462,6 +3462,114 @@ mod tests {
         );
     }
 
+    /// REQ-9721: a module whose kotlinc arguments carry `-Wextra` runs the
+    /// K29 liveness checks on its files, and a module without it leaves
+    /// them off.
+    #[test]
+    fn a_modules_wextra_turns_on_the_k29_liveness_checks() {
+        let check = |args: &[&str], off: &[&str], levels: &[(&str, vlie_common::Severity)]| {
+            let tmp = tempfile::TempDir::new().unwrap();
+            std::fs::write(tmp.path().join("build.gradle"), "").unwrap();
+            let src = tmp.path().join("src/main/kotlin");
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::write(src.join("Main.kt"), "fun main() { val x = 1 }").unwrap();
+            let config = vlie_project::ProjectConfig {
+                build_files: None,
+                module_edges_complete: None,
+                included_builds: Vec::new(),
+                failed_builds: Vec::new(),
+                jar_pool: Vec::new(),
+                working_set: Vec::new(),
+                version: 1,
+                synced_at: None,
+                build_system: Some("gradle".to_string()),
+                modules: vec![vlie_project::ModuleConfig {
+                    dependency_refs: Vec::new(),
+                    id: ":".to_string(),
+                    display_name: None,
+                    path: None,
+                    source_roots: vec![vlie_project::sync::SourceRootConfig {
+                        path: "src/main/kotlin".to_string(),
+                        kind: "source".to_string(),
+                        language: Some("kotlin".to_string()),
+                        generated: false,
+                        package_prefix: None,
+                        excludes: Vec::new(),
+                    }],
+                    dependencies: Vec::new(),
+                    module_deps: Vec::new(),
+                    compiler: Some(vlie_project::sync::CompilerConfig {
+                        java_release: None,
+                        java_source: None,
+                        java_target: None,
+                        kotlin_version: Some("2.1.20".to_string()),
+                        kotlin_api_version: None,
+                        kotlin_language_version: None,
+                        kotlin_plugin_ids: Vec::new(),
+                        annotation_processors: Vec::new(),
+                        java_compiler_args: Vec::new(),
+                        java_compiler_command_line: false,
+                        kotlin_compiler_args: args.iter().map(|a| a.to_string()).collect(),
+                    }),
+                    compilations: Vec::new(),
+                    java_module: None,
+                    declared_java_module: None,
+                    coordinates: None,
+                    exported_classpath: Vec::new(),
+                    unresolved_dependencies: Vec::new(),
+                }],
+            };
+            vlie_project::write_project_config(tmp.path(), &config).unwrap();
+            let mut db = VlieDatabase::new();
+            let mut vfs = Vfs::new();
+            let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+            let main = report
+                .files_indexed
+                .iter()
+                .copied()
+                .find(|&id| vfs.file_path(id).file_name().unwrap() == "Main.kt")
+                .unwrap();
+            let config = vlie_salsa::DiagnosticsConfig::new(
+                &db,
+                off.iter().map(|c| c.to_string()).collect(),
+                Default::default(),
+                levels.iter().map(|(c, s)| (c.to_string(), *s)).collect(),
+                Default::default(),
+                true,
+                None,
+                None,
+            );
+            vlie_salsa::Db::set_diagnostics_config(&mut db, config);
+            vlie_common::DiagnosticKind::ALL
+                .iter()
+                .copied()
+                .filter(|kind| kind.kotlinc_extra_warning())
+                .map(|kind| vlie_salsa::check_enabled(&db, main, kind))
+                .collect::<Vec<_>>()
+        };
+        use vlie_common::Severity;
+        assert_eq!(check(&["-Wextra"], &[], &[]), [true; 4]);
+        assert_eq!(check(&["-progressive"], &[], &[]), [false; 4]);
+        assert_eq!(check(&[], &[], &[]), [false; 4]);
+        // kotlinc prints no warning under `-nowarn`, `-Wextra` included.
+        assert_eq!(check(&["-Wextra", "-nowarn"], &[], &[]), [false; 4]);
+        // A `[lint.rules]` entry decides per code: `"off"` silences one
+        // code and leaves the others on, and a level turns a code on in a
+        // module without `-Wextra`.
+        assert_eq!(
+            check(&["-Wextra"], &["K29001"], &[]),
+            [false, true, true, true]
+        );
+        assert_eq!(
+            check(&["-Wextra"], &[], &[("K29002", Severity::Error)]),
+            [true; 4]
+        );
+        assert_eq!(
+            check(&[], &[], &[("K29002", Severity::Error)]),
+            [false, true, false, false]
+        );
+    }
+
     /// REQ-8268, REQ-8269, REQ-8271: a Java file decodes with its module's
     /// `-encoding`, a module that states none decodes as UTF-8 and records
     /// the byte it can't map, and a file read again decodes the same way.

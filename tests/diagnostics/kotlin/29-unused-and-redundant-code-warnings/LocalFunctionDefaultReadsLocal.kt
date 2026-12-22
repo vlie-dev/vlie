@@ -1,5 +1,5 @@
 //! tests: K29001 local-function-default
-//! enable: K29001, K29002, K29003, K29004
+//! options: -Wextra
 //! expect: none
 fun localDefault(): Int {
     val base = 3

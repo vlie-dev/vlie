@@ -319,10 +319,11 @@ A javac 25 warning key is in scope when its condition can be decided from the so
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
+- tests: [crates/vlie-workspace/src/bootstrap.rs, tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable.kt]
 
-When kotlinc reports an in-scope warning on a line of a Kotlin source file, Vlie MUST be able to report a warning-level diagnostic on that line, enabled by default exactly when kotlinc reports that warning without an opt-in compiler flag.
+When kotlinc reports an in-scope warning on a line of a Kotlin source file, Vlie MUST be able to report a warning-level diagnostic on that line, enabled by default exactly when kotlinc reports that warning without an opt-in compiler flag, and enabled for a module whose compiler arguments carry the flag that opts in (`-Wextra`).
 
 ## REQ-9722
 

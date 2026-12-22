@@ -166,7 +166,8 @@ pub trait Db: salsa::Database {
 /// is off costs nothing (REQ-3915). A check that can't be turned off returns
 /// `true` without reading anything, so it records no dependency. A
 /// configurable one reads the configuration, and a javac lint warning also
-/// the options of `file`'s compilation, inside the calling query, which is
+/// the options of `file`'s compilation, and a kotlinc `-Wextra` warning its
+/// kotlinc arguments, inside the calling query, which is
 /// what makes a change to either re-run exactly the queries whose checks it
 /// switches. Whether a check can be turned off follows `kind`'s level in
 /// `file` ([`diagnostic_level`]), which only a descriptor whose level depends
@@ -185,6 +186,9 @@ pub trait Db: salsa::Database {
 pub fn check_enabled(db: &dyn Db, file: FileId, kind: vlie_common::DiagnosticKind) -> bool {
     let base = diagnostic_level(db, file, kind);
     check_enabled_at(db, kind, base, || {
+        if kind.kotlinc_extra_warning() {
+            return kotlinc_options_of(db, file).is_some_and(|options| options.extra_warnings);
+        }
         if kind.javac_lint().is_none() {
             return kind.enabled_by_default();
         }

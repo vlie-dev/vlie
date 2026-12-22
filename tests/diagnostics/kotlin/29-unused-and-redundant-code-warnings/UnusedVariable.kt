@@ -1,4 +1,4 @@
-//! enable: K29001
+//! options: -Wextra
 fun use(value: Any?) {}
 
 fun unused() {

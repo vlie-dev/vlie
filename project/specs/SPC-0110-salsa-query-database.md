@@ -84,7 +84,7 @@ Every tracked query in the workspace takes `&dyn Db`, the single database trait 
 
 ## Behaviour
 
-`FileCompilations` stores the effective `KotlincOptions`, a shared map of module archive coordinates, target platform, direct friends and refinement edges of each compilation. A compiler invocation keeps the ordered raw arguments alongside the language and API versions, JVM target and default mode, module name, opt-ins, explicit API mode, progressive mode, context parameters, ordered JSR-305 settings, friend paths, language features and plugin options. Java plugin entries retain the plugin name and arguments. These records are data only. Build diagnostics distinguish `BuildKotlinc` from `BuildJavac`. A tracked lookup returns each file’s effective options so a change to an unrelated classpath can leave its target versions unchanged.
+`FileCompilations` stores the effective `KotlincOptions`, a shared map of module archive coordinates, target platform, direct friends and refinement edges of each compilation. A compiler invocation keeps the ordered raw arguments alongside the language and API versions, JVM target and default mode, module name, opt-ins, explicit API mode, progressive mode, whether `-Wextra` turns on kotlinc's extra warnings (which `-nowarn` silences), context parameters, ordered JSR-305 settings, friend paths, language features and plugin options. Java plugin entries retain the plugin name and arguments. These records are data only. Build diagnostics distinguish `BuildKotlinc` from `BuildJavac`. A tracked lookup returns each file’s effective options so a change to an unrelated classpath can leave its target versions unchanged.
 
 ### Writing and durability
 
