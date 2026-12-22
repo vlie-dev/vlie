@@ -310,4 +310,4 @@ HIR lowering owns no structural or language-rule diagnostics (`REQ-2624`) and re
 - A Kotlin function with a CST `ERROR` where a body is expected lowers to `Some(Expr::Missing)` mapped to that error node.
 - Abstract, interface, native, `expect`, and Kotlin primary-constructor declarations lower with `body_expr: None` (`REQ-2605`).
 - A declaration whose CST node cannot be located yields `empty_body_with_source_map` (`body_expr: None`).
-- `validate_body` (`crates/vlie-hir/src/lib.rs`) checks arena index bounds (`REQ-2601`); corpus checking (`crates/vlie-corpus/src/corpus/check/hir.rs`) additionally verifies that `Expr::Missing` maps to a CST `SyntaxKind::ERROR` node.
+- `validate_body` (`crates/vlie-hir/src/lib.rs`) checks arena index bounds (`REQ-2601`) and that every `Expr::SafeCall`'s `call` is an `Expr::Call` or `Expr::FieldAccess` (`REQ-2603`); `lower_kt_safe_access_expr` always builds a `FieldAccess` on the receiver, so `a?.` with no member name lowers to `SafeCall` over a `FieldAccess` named `MISSING_NAME`; corpus checking (`crates/vlie-corpus/src/corpus/check/hir.rs`) additionally verifies that `Expr::Missing` maps to a CST `SyntaxKind::ERROR` node.

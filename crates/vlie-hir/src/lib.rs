@@ -1012,7 +1012,8 @@ pub fn all_file_functions<'db>(
 }
 
 /// Validate HIR arena consistency: every `ExprId`/`PatId`/`StmtId`/`BindingId`/`LabelId`
-/// referenced from any node must resolve within the corresponding arena.
+/// referenced from any node must resolve within the corresponding arena, and every
+/// `Expr::SafeCall::call` must be an `Expr::Call` or `Expr::FieldAccess`.
 ///
 /// Intended for `cargo xtask corpus check` — not called in the real engine.
 /// Returns a list of human-readable violation strings; empty means the body is consistent.
@@ -1138,10 +1139,6 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
                 value: rhs,
                 ..
             }
-            | Expr::SafeCall {
-                receiver: lhs,
-                call: rhs,
-            }
             | Expr::Elvis {
                 expr: lhs,
                 fallback: rhs,
@@ -1152,6 +1149,20 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
             } => {
                 check_expr!(*lhs, ctx);
                 check_expr!(*rhs, ctx);
+            }
+            Expr::SafeCall { receiver, call } => {
+                check_expr!(*receiver, ctx);
+                check_expr!(*call, ctx);
+                if (call.into_raw().into_u32() as usize) < body.exprs.len()
+                    && !matches!(
+                        body.exprs[*call],
+                        Expr::Call { .. } | Expr::FieldAccess { .. }
+                    )
+                {
+                    violations.push(format!(
+                        "{ctx}: SafeCall target {call:?} must be Call or FieldAccess"
+                    ));
+                }
             }
             Expr::UnaryOp { expr: e, .. }
             | Expr::Throw(e)
