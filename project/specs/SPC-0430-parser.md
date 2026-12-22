@@ -2,7 +2,7 @@
 id: SPC-0430
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states:
   [
     REQ-1680,
@@ -299,7 +299,7 @@ Reparse boundaries by mode:
 
 ### Operator grouping (`REQ-9011`)
 
-Binary, unary, ternary, assignment, `instanceof`, range, infix, elvis, `is`, `in`, and `as` expressions nest by the precedence and associativity of the Java and Kotlin language specifications. Left-associative binary chains nest to the left; Java ternary and assignment expressions nest to the right. A compiler emits no diagnostic for a wrong grouping, so `crates/vlie-parser/tests/it/operator_precedence.rs` renders each operator expression as one parenthesized group and asserts the grouping for every precedence level of both languages.
+Binary, unary, postfix, ternary, assignment, `instanceof`, range, infix, elvis, `is`, `in`, and `as` expressions nest by the precedence and associativity of the Java and Kotlin language grammars. Left-associative binary chains nest to the left; Java ternary and assignment expressions nest to the right. A wrong grouping need not produce a compiler diagnostic, so `crates/vlie-parser/tests/it/operator_precedence.rs` renders each operator expression as one parenthesized group and asserts each adjacent precedence pair of both languages, the left associativity of Kotlin elvis, infix, and range chains, and Kotlin statement-level assignment.
 
 ## Failure paths
 

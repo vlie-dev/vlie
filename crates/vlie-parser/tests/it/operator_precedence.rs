@@ -4,9 +4,9 @@
 //! Operator precedence and associativity of the Java and Kotlin expression
 //! parsers.
 //!
-//! A compiler never reports a diagnostic when an operator binds the wrong way
-//! (`1 + 2 * 3` parses either way), so the compiler-oracle suites cannot catch
-//! it. These tests pin the observable grouping instead: every operator
+//! A wrong grouping need not produce a diagnostic (`1 + 2 * 3` is valid either
+//! way), so diagnostic comparison alone cannot catch it. These tests pin the
+//! observable grouping instead: every operator
 //! expression renders as one parenthesized group, so `1 + 2 * 3` must render
 //! as `(1 + (2 * 3))`.
 
@@ -16,6 +16,7 @@ use vlie_parser::{AstNode, ParseMode, SyntaxNode, parse_java, parse_kotlin};
 const JAVA_OPERATOR_KINDS: &[SyntaxKind] = &[
     SyntaxKind::BINARY_EXPR,
     SyntaxKind::UNARY_EXPR,
+    SyntaxKind::POSTFIX_EXPR,
     SyntaxKind::TERNARY_EXPR,
     SyntaxKind::ASSIGN_EXPR,
     SyntaxKind::INSTANCEOF_EXPR,
@@ -24,6 +25,8 @@ const JAVA_OPERATOR_KINDS: &[SyntaxKind] = &[
 const KOTLIN_OPERATOR_KINDS: &[SyntaxKind] = &[
     SyntaxKind::KT_BINARY_EXPR,
     SyntaxKind::KT_UNARY_EXPR,
+    SyntaxKind::KT_POSTFIX_EXPR,
+    SyntaxKind::KT_ASSIGNMENT_STMT,
     SyntaxKind::KT_AS_EXPR,
     SyntaxKind::KT_IS_EXPR,
     SyntaxKind::KT_IN_EXPR,
@@ -86,6 +89,18 @@ fn kotlin(expr: &str) -> String {
     )
 }
 
+/// Like [`kotlin`], for a statement such as an assignment.
+fn kotlin_stmt(stmt: &str) -> String {
+    let source = format!("fun f() {{ {stmt} }}\n");
+    let parse = parse_kotlin(&source, ParseMode::Full);
+    assert!(parse.errors().is_empty(), "`{stmt}`: {:?}", parse.errors());
+    grouping(
+        parse.tree().syntax(),
+        KOTLIN_OPERATOR_KINDS,
+        SyntaxKind::KT_NAME_EXPR,
+    )
+}
+
 #[test]
 fn java_multiplicative_binds_tighter_than_additive() {
     assert_eq!(java("1 + 2 * 3"), "(1 + (2 * 3))");
@@ -122,12 +137,20 @@ fn java_logical_and_binds_tighter_than_logical_or() {
     assert_eq!(java("a || b && c"), "(a || (b && c))");
     assert_eq!(java("a && b || c"), "((a && b) || c)");
     assert_eq!(java("a || b | c"), "(a || (b | c))");
+    assert_eq!(java("a && b | c"), "(a && (b | c))");
+    assert_eq!(java("a | b && c"), "((a | b) && c)");
 }
 
 #[test]
 fn java_unary_binds_tighter_than_binary() {
     assert_eq!(java("-a * b"), "((- a) * b)");
     assert_eq!(java("!a && b"), "((! a) && b)");
+}
+
+#[test]
+fn java_postfix_binds_tighter_than_prefix() {
+    assert_eq!(java("-a++"), "(- (a ++))");
+    assert_eq!(java("a++ * b"), "((a ++) * b)");
 }
 
 #[test]
@@ -192,6 +215,8 @@ fn kotlin_equality_is_below_comparison() {
 #[test]
 fn kotlin_conjunction_binds_tighter_than_disjunction() {
     assert_eq!(kotlin("a || b && c"), "(a || (b && c))");
+    assert_eq!(kotlin("a && b == c"), "(a && (b == c))");
+    assert_eq!(kotlin("a == b && c"), "((a == b) && c)");
     assert_eq!(kotlin("a && b || c"), "((a && b) || c)");
 }
 
@@ -199,6 +224,33 @@ fn kotlin_conjunction_binds_tighter_than_disjunction() {
 fn kotlin_unary_binds_tighter_than_binary() {
     assert_eq!(kotlin("-a * b"), "((- a) * b)");
     assert_eq!(kotlin("!a && b"), "((! a) && b)");
+    assert_eq!(kotlin("-a as Int"), "((- a) as Int)");
+}
+
+#[test]
+fn kotlin_postfix_binds_tighter_than_prefix() {
+    assert_eq!(kotlin("-a++"), "(- (a ++))");
+    assert_eq!(kotlin("a++ * b"), "((a ++) * b)");
+}
+
+#[test]
+fn kotlin_is_checks_sit_between_elvis_and_equality() {
+    assert_eq!(kotlin("a ?: b is C"), "((a ?: b) is C)");
+    assert_eq!(kotlin("a is C == b"), "((a is C) == b)");
+    assert_eq!(kotlin("a !is C && b"), "((a ! is C) && b)");
+}
+
+#[test]
+fn kotlin_elvis_infix_and_range_chains_group_to_the_left() {
+    assert_eq!(kotlin("a ?: b ?: c"), "((a ?: b) ?: c)");
+    assert_eq!(kotlin("a shl b shr c"), "((a shl b) shr c)");
+    assert_eq!(kotlin("a..b..c"), "((a .. b) .. c)");
+}
+
+#[test]
+fn kotlin_assignment_is_below_every_binary_operator() {
+    assert_eq!(kotlin_stmt("a = b || c"), "(a = (b || c))");
+    assert_eq!(kotlin_stmt("a += b ?: c"), "(a += (b ?: c))");
 }
 
 #[test]
