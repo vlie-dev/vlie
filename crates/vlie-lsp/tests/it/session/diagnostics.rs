@@ -117,20 +117,30 @@ async fn workspace_pull_streams_open_views_first_and_descriptors_last() {
             "languageId": "java", "version": 7, "text": format!("class A{i} {{ Missing field; }}")
         }})).await;
     }
-    let response = client
-        .request(
-            2,
-            "workspace/diagnostic",
-            json!({
-                "previousResultIds": [], "partialResultToken": "batch"
-            }),
-        )
-        .await;
+    // The opens' own writes may cancel a pull after it streamed a chunk. Each
+    // attempt has its own token, so only the answered one's chunks are read.
+    let mut id = 2;
+    let (response, token) = loop {
+        let token = format!("batch-{id}");
+        client.send(&json!({
+            "jsonrpc": "2.0", "id": id, "method": "workspace/diagnostic",
+            "params": {"previousResultIds": [], "partialResultToken": token}
+        }));
+        let response = client.response(id).await;
+        if !super::interrupted(&response) {
+            break (response, token);
+        }
+        id += 1;
+    };
     assert_eq!(response["result"]["items"], json!([]), "{response}");
     let mut reports = Vec::new();
     for length in [64, 2] {
-        let progress = client.notification("$/progress").await;
-        assert_eq!(progress["params"]["token"], "batch");
+        let progress = loop {
+            let progress = client.notification("$/progress").await;
+            if progress["params"]["token"] == token.as_str() {
+                break progress;
+            }
+        };
         let items = progress["params"]["value"]["items"].as_array().unwrap();
         assert_eq!(items.len(), length);
         reports.extend_from_slice(items);
@@ -158,7 +168,7 @@ async fn workspace_pull_streams_open_views_first_and_descriptors_last() {
         .collect();
     let next = client
         .request(
-            3,
+            id + 1,
             "workspace/diagnostic",
             json!({"previousResultIds": previous}),
         )
