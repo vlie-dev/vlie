@@ -203,7 +203,7 @@ Listing and revoking differ in what they need. Listing names no workspace and de
 
 ### `vlie lsp [OPTIONS]`
 
-- **`vlie lsp`** (no options): Initializes plain-text stderr logging (`VLIE_LOG`, else `RUST_LOG`, else `warn`), enables phase spans if `VLIE_PHASES` is set, and calls `vlie_lsp::serve_stdio` to speak JSON-RPC LSP on stdin/stdout while keeping all logs and errors on stderr (`REQ-8863`). `vlie lsp` takes no transport or client-name options because every in-scope editor client launches stdio child processes and identifies itself via `initialize.clientInfo`. `initialize` returns `serverInfo: {"name": "vlie", "version": "<version>"}` matching `[workspace.package].version` (`REQ-9963`).
+- **`vlie lsp`** (no options): Initializes plain-text stderr logging (`VLIE_LOG`, else `RUST_LOG`, else `warn`), enables phase spans if `VLIE_PHASES` is set, and calls `vlie_lsp::serve_stdio` to speak JSON-RPC LSP on stdin/stdout while keeping stdout to protocol messages and writing the log to stderr, except events the server sends the client typed through `window/logMessage` while it is attached (`REQ-8863`, `REQ-9955`). `vlie lsp` takes no transport or client-name options because every in-scope editor client launches stdio child processes and identifies itself via `initialize.clientInfo`. `initialize` returns `serverInfo: {"name": "vlie", "version": "<version>"}` matching `[workspace.package].version` (`REQ-9963`).
 - **`vlie lsp --settings-schema`**: Prints `vlie_lsp::workspace::settings_schema` as pretty JSON Schema on stdout and exits `0` without starting the protocol loop (`REQ-9952`, `SPC-0266`).
 
 ### `vlie version [OPTIONS]`

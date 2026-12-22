@@ -90,14 +90,18 @@ async fn open_build_file_answers_a_minimal_client_with_the_location() {
     );
 }
 
-/// The message about a malformed `.vlie.toml`, and the method it came by.
+/// The message about a malformed `.vlie.toml`, and the method it came by:
+/// `window/showMessage` when the client takes one, else the log message.
 async fn config_warning(capabilities: Value) -> (String, String) {
+    let shown = capabilities["window"]["showMessage"].is_object();
     let config = (".vlie.toml", "[lint\n");
     let (mut client, _workspace) = session(&[config], capabilities, false).await;
     let warning = |message: &Value| {
-        message["params"]["message"]
-            .as_str()
-            .is_some_and(|text| text.contains(".vlie.toml"))
+        // A shown notice is logged too, which the popup doesn't replace.
+        (message["method"] == "window/showMessage" || !shown)
+            && message["params"]["message"]
+                .as_str()
+                .is_some_and(|text| text.contains(".vlie.toml"))
     };
     let deadline = deadline();
     let message = match client.skipped.iter().position(warning) {

@@ -225,6 +225,70 @@ fn the_log_goes_to_stderr_and_never_to_stdout() {
     assert!(messages > 0, "the initialize result is on stdout");
 }
 
+/// REQ-0932: with the trace off, a routine warning reaches the client once,
+/// as a `window/logMessage` of type Warning, and isn't written to stderr,
+/// where the client would label it an error.
+#[test]
+fn a_routine_warning_is_sent_typed_and_kept_off_stderr() {
+    let workspace = workspace();
+    let root = vlie_lsp::uri::from_path(workspace.path()).0;
+    let frames = [
+        json!({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"processId": null, "rootUri": root, "capabilities": {}}
+        }),
+        json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
+        json!({"jsonrpc": "2.0", "method": "vlie/unknownNotification", "params": {}}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "shutdown"}),
+        json!({"jsonrpc": "2.0", "method": "exit"}),
+    ];
+    let mut child = Command::new(crate::vlie_bin())
+        .arg("lsp")
+        .env_remove("VLIE_LOG")
+        .env_remove("RUST_LOG")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("vlie lsp starts");
+    let mut stdin = child.stdin.take().unwrap();
+    for frame in frames {
+        let body = frame.to_string();
+        write!(stdin, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+    }
+    stdin.flush().unwrap();
+    let drain = |mut pipe: Box<dyn Read + Send>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            pipe.read_to_end(&mut bytes).unwrap();
+            bytes
+        })
+    };
+    let stdout = drain(Box::new(child.stdout.take().unwrap()));
+    let stderr = drain(Box::new(child.stderr.take().unwrap()));
+    wait_within(
+        &mut child,
+        SESSION_BOUND,
+        "the server still runs after exit,",
+    );
+    let stderr = String::from_utf8_lossy(&stderr.join().unwrap()).into_owned();
+    let stdout = stdout.join().unwrap();
+    let mut stdout = BufReader::new(stdout.as_slice());
+    let mut typed = Vec::new();
+    while let Some(message) = read_message(&mut stdout).unwrap() {
+        assert_ne!(message["method"], "$/logTrace", "{message}");
+        if message["method"] == "window/logMessage" {
+            typed.push(message);
+        }
+    }
+    assert_eq!(typed.len(), 1, "{typed:?}");
+    assert_eq!(typed[0]["params"]["type"], 2, "{:?}", typed[0]);
+    assert!(
+        !stderr.contains("WARN"),
+        "a typed warning stays off stderr: {stderr}"
+    );
+}
+
 /// REQ-8794, REQ-9959: the server exits with code 1 when its input closes
 /// without `exit`, as it does when the editor crashes.
 #[test]

@@ -470,9 +470,9 @@ fn install_lsp_log() {
     let stderr = tracing_subscriber::fmt::layer()
         .with_writer(std::io::stderr)
         .with_ansi(false)
-        .with_filter(tracing_subscriber::filter::filter_fn(|metadata| {
-            !vlie_lsp::logging::sent_typed(metadata)
-        }));
+        .with_filter(tracing_subscriber::filter::dynamic_filter_fn(
+            |metadata, _| !vlie_lsp::logging::sent_typed(metadata),
+        ));
     let subscriber = tracing_subscriber::registry()
         .with(filter)
         .with(stderr)

@@ -5240,12 +5240,12 @@ async fn the_log_reaches_the_clients_trace() {
     // running beside this one, which nextest's process per test rules out.
     tracing::subscriber::with_default(
         tracing_subscriber::registry().with(vlie_lsp::logging::ClientLog),
-        || tracing::warn!(probe = 7, "a probe warning"),
+        || tracing::info!(probe = 7, "a probe note"),
     );
     let deadline = deadline();
     let logged = loop {
         let logged = verbose.notification_by("$/logTrace", deadline).await;
-        if logged["params"]["message"] == "WARN a probe warning" {
+        if logged["params"]["message"] == "INFO a probe note" {
             break logged;
         }
     };
@@ -5261,6 +5261,38 @@ async fn the_log_reaches_the_clients_trace() {
         !silent.skipped.iter().any(|m| m["method"] == "$/logTrace"),
         "nothing is traced at off"
     );
+}
+
+/// REQ-0932, REQ-9956: a routine warning reaches a client as one typed
+/// `window/logMessage` at warning severity, whatever its trace level, and
+/// is not repeated as `$/logTrace`.
+#[tokio::test]
+async fn a_routine_warning_is_sent_once_typed() {
+    use tracing_subscriber::layer::SubscriberExt;
+    let (mut verbose, _a) = initialized_with(json!({"trace": "verbose"})).await;
+    let (mut silent, _b) = silent_session().await;
+    tracing::subscriber::with_default(
+        tracing_subscriber::registry().with(vlie_lsp::logging::ClientLog),
+        || tracing::warn!(probe = 3, "a routine warning"),
+    );
+    let deadline = deadline();
+    for client in [&mut verbose, &mut silent] {
+        let logged = loop {
+            let logged = client.notification_by("window/logMessage", deadline).await;
+            if logged["params"]["message"] == "a routine warning probe=3" {
+                break logged;
+            }
+        };
+        assert_eq!(logged["params"]["type"], 2, "{logged}");
+        client.request(2, "shutdown", Value::Null).await;
+        let repeated = |m: &Value| {
+            m["method"] == "$/logTrace"
+                && m["params"]["message"]
+                    .as_str()
+                    .is_some_and(|t| t.contains("routine warning"))
+        };
+        assert!(!client.skipped.iter().any(repeated), "{:?}", client.skipped);
+    }
 }
 
 /// REQ-8808: indexing reports "Indexing: N/M files" with the percentage of

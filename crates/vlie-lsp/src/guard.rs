@@ -556,6 +556,8 @@ pub(crate) mod tests {
                 "window/logMessage",
                 "window/logMessage",
                 "window/logMessage",
+                // The notice is logged too, since the client doesn't log a popup.
+                "window/logMessage",
                 "window/showMessage",
                 "window/logMessage",
             ]

@@ -78,18 +78,32 @@ describe("library and debug documents (ADR-0480)", () => {
 });
 
 describe("what the server prints and what it doesn't hold (ADR-0482)", () => {
-  it("shows the server's stderr in the Vlie output channel with tracing off (REQ-0932)", async () => {
+  it("shows a failure before initialize, and one warning once at its severity, with tracing off (REQ-0932)", async () => {
     const find = (dir: string): string[] =>
       readdirSync(dir).flatMap((name) => {
         const path = join(dir, name);
         return statSync(path).isDirectory() ? find(path) : name === "Vlie.log" ? [path] : [];
       });
-    await until("the stderr line in the Vlie output channel", () =>
-      find(join(process.env.VLIE_USER_DIR!, "logs")).some((file) =>
-        readFileSync(file, "utf8").includes("stub-vlie: started before initialize"),
-      ),
-    );
+    const output = () =>
+      find(join(process.env.VLIE_USER_DIR!, "logs"))
+        .map((file) => readFileSync(file, "utf8"))
+        .join("\n")
+        .split("\n");
+    await until("the failure and the warning in the Vlie output channel", () => {
+      const lines = output();
+      return (
+        lines.some((line) => line.includes("stub-vlie: failure before initialize")) &&
+        lines.some((line) => line.includes("stub-vlie: routine warning"))
+      );
+    });
     assert.equal(vscode.workspace.getConfiguration("vlie").get("trace.server"), "off");
+    const lines = output();
+    const failure = lines.filter((line) => line.includes("stub-vlie: failure before initialize"));
+    assert.equal(failure.length, 1);
+    assert.match(failure[0]!, /\[error\]/);
+    const warning = lines.filter((line) => line.includes("stub-vlie: routine warning"));
+    assert.equal(warning.length, 1);
+    assert.match(warning[0]!, /\[warning\]/);
   });
 
   it("opens no view when the server doesn't hold the document (REQ-0933)", async () => {

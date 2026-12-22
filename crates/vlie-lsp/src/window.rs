@@ -34,8 +34,8 @@ use crate::bridge::Client;
 use crate::router::Router;
 use crate::server::ServerState;
 
-/// The target of an event the server also sends the client as a typed
-/// `window/logMessage` or `window/showMessage`, which carries its severity.
+/// The target of an event the server sends the client itself, typed with
+/// its severity, through `window/logMessage` (and `window/showMessage`).
 /// While a session is attached, the stderr log and `$/logTrace` leave such
 /// an event out, so the client sees it once (REQ-0932, REQ-9822).
 pub const CLIENT_LOG_TARGET: &str = "vlie_lsp::window::client";
@@ -153,24 +153,29 @@ impl Window {
     }
 }
 
+/// Send `message` to the client's log through `window/logMessage`, and to
+/// stderr when the client can't take it, so the event is never lost.
+pub(crate) fn send_log(client: &Client, kind: MessageType, message: String) {
+    if let Err(e) = client.notify::<LogMessageNotification>(LogMessageParams {
+        kind,
+        message: message.clone(),
+    }) {
+        crate::logging::write_stderr(&format!("{kind:?} {message} (not sent to the client: {e})"));
+    }
+}
+
 /// Log a failure the server recovered from (REQ-9822).
 pub fn log_error(client: &Client, message: impl Into<String>) {
     let message = message.into();
     tracing::error!(target: CLIENT_LOG_TARGET, "{message}");
-    let _ = client.notify::<LogMessageNotification>(LogMessageParams {
-        kind: MessageType::Error,
-        message,
-    });
+    send_log(client, MessageType::Error, message);
 }
 
 /// Log a condition the user should know of, which stopped nothing.
 pub fn log_warning(client: &Client, message: impl Into<String>) {
     let message = message.into();
     tracing::warn!(target: CLIENT_LOG_TARGET, "{message}");
-    let _ = client.notify::<LogMessageNotification>(LogMessageParams {
-        kind: MessageType::Warning,
-        message,
-    });
+    send_log(client, MessageType::Warning, message);
 }
 
 /// Log detail through `window/logMessage` with the `Debug` type, new in
@@ -206,6 +211,9 @@ pub fn show_once(state: &mut ServerState, key: &str, message: impl Into<String>)
 pub(crate) fn show_warning(client: &Client, message: impl Into<String>) {
     let message = message.into();
     tracing::warn!(target: CLIENT_LOG_TARGET, "{message}");
+    // `window/showMessage` is a popup the client doesn't log, so the log
+    // keeps the notice too.
+    send_log(client, MessageType::Warning, message.clone());
     let _ = client.notify::<ShowMessageNotification>(ShowMessageParams {
         kind: MessageType::Warning,
         message,
