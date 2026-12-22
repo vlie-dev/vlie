@@ -151,12 +151,12 @@ Each `Context` gathers candidates from the database:
 
 Each `Name` candidate belongs to one locality group, which the ranking places before every candidate of a farther group (`REQ-8775`):
 
-| Group    | Members                                                                                                                                                                                                                                                                       | Band    |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `Scope`  | Locals and parameters in scope, and keywords the typed prefix starts                                                                                                                                                                                                          | `+3000` |
-| `Member` | Members of enclosing classes, the extension receiver's members, the member types that enclosing classes declare or inherit, and every keyword while no prefix is typed | `+2000` |
+| Group    | Members                                                                                                                                                                                                                                                        | Band    |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `Scope`  | Locals and parameters in scope, and keywords the typed prefix starts                                                                                                                                                                                           | `+3000` |
+| `Member` | Members of enclosing classes, the extension receiver's members, the member types that enclosing classes declare or inherit, and every keyword while no prefix is typed                                                                                         | `+2000` |
 | `Near`   | Types the file names without an import: its own, its package's (workspace and classpath), the imported ones, and the implicit ones (`java.lang` in Java; `kotlin`, `kotlin.collections`, `kotlin.text` and the other Kotlin default-import packages in Kotlin) | `+1000` |
-| `Remote` | Types that carry an import, or that carry the qualified name because a named import holds the same simple name (an implicit or same-package type that import shadows included), and keywords that match only by scattered letters of a typed prefix | `0` |
+| `Remote` | Types that carry an import, or that carry the qualified name because a named import holds the same simple name (an implicit or same-package type that import shadows included), and keywords that match only by scattered letters of a typed prefix            | `0`     |
 
 The band is added to the candidate's score, so the group decides the order whatever the expected-type, usage, depth, deprecation and name-match points the candidate gains inside it, and the order survives where a caller sorts the list by score again. The other contexts add no band.
 
