@@ -4,5 +4,6 @@
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: { include: ["test/*.test.ts"] },
+  // The packaging tests share the extension's `server/` directory.
+  test: { include: ["test/*.test.ts"], fileParallelism: false },
 });

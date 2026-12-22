@@ -1,0 +1,19 @@
+## Source
+//! tests: J07006 qualifier-implemented-by-the-superclass
+//! verdict: javac 25.0.5 reject h=9c853051f7b45034 compiler.err.illegal.default.super.call(compiler.misc.redundant.supertype,-)@11:12
+interface Top {
+    default void run() {}
+}
+
+abstract class Base implements Top {}
+
+class Both extends Base implements Top {
+    public void run() {
+        Top.super.run();
+//      ^ J07006 qualifier-implemented-by-the-superclass
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J07006    RedundantSuperInterfaceQualifier     'Top.super' is not allowed because the direct supertype 'Base' already extends 'Top'. Remove 'Top' from the supertypes, or reach the member through 'Base'.  11:9..11:18   "Top.super"

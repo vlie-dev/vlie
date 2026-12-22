@@ -2,7 +2,7 @@
 
 Each fixture here tests the diagnostics Vlie reports on one source, and its
 gold records only that source and those diagnostics, so a reviewer reads a
-diagnostics change without a token or tree diff around it (#998). The
+diagnostics change without a token or tree diff around it (#82). The
 discovery runner in
 [`crates/vlie-testsuite/tests/diagnostics.rs`](../../crates/vlie-testsuite/tests/diagnostics.rs)
 runs every fixture as its own test.
@@ -29,7 +29,7 @@ that layer's golds.
 
 State each diagnostic you expect in a comment beside the line it marks.
 Regeneration never writes these, so a regression can't bless itself in one
-command, and an edit elsewhere in the file never moves them (#999):
+command, and an edit elsewhere in the file never moves them (#83):
 
 ```java
 //! release: 17

@@ -8,7 +8,10 @@ connects the editor to it.
 It lives in `editors/vscode/` of the `vlie` repository, and its design is in
 the repository's record: [SPC-0882](../../project/specs/SPC-0882-extension.md)
 and [SPC-0884](../../project/specs/SPC-0884-packaging-and-release.md). The
-extension starts the server and shows its state, and isn't published yet.
+extension starts the server and shows its state. Platform packages are attached
+to [GitHub Releases](https://github.com/vlie-dev/vlie/releases); the extension
+isn't in the Visual Studio Marketplace or Open VSX yet. The Alpine packages
+haven't been verified in Dev Containers yet.
 
 ## Building
 

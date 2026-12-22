@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Known issues
+
+- The v0.0.1 Alpine x64 and ARM64 VSIX packages have not been installed and
+  verified in Dev Containers.
+
 ## [0.0.1] - 2026-12-21
 
 First public pre-alpha of Vlie, a native language server and command-line

@@ -42,7 +42,6 @@ states:
 - **Emitting crates:**
 - `vlie-parser` (`DocCommentSyntax` in `crates/vlie-parser/src/analysis/java/doc_comment.rs`, backed by `crates/vlie-parser/src/doc_comment/scan.rs` for `J28001`–`J28011` and `J28016`–`J28018`, and `crates/vlie-parser/src/doc_comment/reference.rs` for `J28012`–`J28015`).
 - `vlie-analysis` (`MissingDocumentationCheck` in `crates/vlie-analysis/src/semantic/java/doc_comment.rs` for `J28019`–`J28022`).
-- **Open issues:** #717 (javac 25 error parity), #995 (javac 25 warning parity), and #999 (condition-based gold coverage).
 
 ## Scope
 
@@ -184,7 +183,7 @@ A documented method, constructor, class, interface, or record with a type parame
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`, #999). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                            | What the fixture shows                                                                                                         |
 | -------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |

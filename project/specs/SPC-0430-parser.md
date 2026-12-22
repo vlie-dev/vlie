@@ -86,7 +86,6 @@ states:
 | Implementation | Java 25 and Kotlin 2.4 grammars, diet mode, and body-level incremental reparse are implemented; `Language::KotlinScript` routes to `parse_kotlin` under `KT_SOURCE_FILE`, and `queries::parse_with` routes `Language::Java` files to `parse_java`            |
 | Owning crate   | `vlie-parser` (`crates/vlie-parser/src/parser/`)                                                                                                                                                                                                             |
 | Related specs  | `SPC-0400` (parsing pipeline), `SPC-0410` (lexer), `SPC-0440` (error recovery), `SPC-0450` (TreeSink and CST), `SPC-0460` (CST validator), `SPC-0470` (parse queries), `SPC-0170` (subtree reparse), `SPC-0180` (language versions), `SPC-0830` (benchmarks) |
-| Open issues    | #746 (Kotlin scripts), #1010 (open-body recovery at access modifiers), #1012 (Kotlin 2.4 parsing and newline continuation), #1042 (body-level CST subtree reparse), #643 (filename dispatch for `module-info.java`)                                          |
 
 ## Scope
 

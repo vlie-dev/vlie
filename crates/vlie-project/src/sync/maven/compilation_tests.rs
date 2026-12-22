@@ -101,6 +101,13 @@ fn a_maven_compile_captures_a_processors_warning_and_generated_class() {
         "src/main/java/app/App.java",
         "package app;\n\nclass App {}\n",
     );
+    // The build downloads its plugins, and Maven waits 30 minutes for a
+    // silent repository, past the test's own limit. Fail the request first,
+    // so a stalled download names its artifact.
+    write(
+        ".mvn/maven.config",
+        "-Daether.transport.http.requestTimeout=60000\n",
+    );
 
     let mut options =
         SyncOptions::new(root.clone()).with_trust_policy(crate::TrustPolicy::ClientTrusted);

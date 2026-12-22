@@ -12,6 +12,7 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [editors/vscode/test/package.test.ts]
 
 Each distributed VS Code package MUST name a supported platform target and contain the server binary for that target.
 
@@ -23,6 +24,7 @@ A platform-specific package provides a working server on installation and allows
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [editors/vscode/test/release-assets.test.ts]
 
 The `vlie` binary bundled in each platform package MUST be the official server release asset for that platform at the extension's version, verified against the SHA-256 checksum published with that release.
 
@@ -56,6 +58,7 @@ Each platform-specific extension package bundles the matching server binary for 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [editors/vscode/test/package.test.ts, editors/vscode/test/release-workflow.test.ts]
 
 A release tag `v<version>` MUST build every VS Code extension package of that version. Pre-alpha packages MUST be distributed through GitHub Releases. After the registry channel opens, each package MUST also be published to each configured extension registry.
 
