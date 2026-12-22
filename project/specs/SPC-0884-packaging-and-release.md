@@ -22,6 +22,7 @@ states:
     REQ-0961,
     REQ-0962,
     REQ-0963,
+    REQ-9961,
   ]
 ---
 
@@ -56,7 +57,7 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 ### Server release inputs
 
 - **Version convention:** The extension shares the server's plain `major.minor.patch` version (both root `Cargo.toml` and `editors/vscode/package.json`; `REQ-6000, REQ-6018`). During GitHub-only pre-alpha, `0.0.N` denotes a pre-release. Afterwards odd minor numbers designate pre-releases and even minor numbers designate releases.
-- **Archive matrix:** The release workflow produces eight native server archives and `SHA256SUMS`. VSIX targets `linux-x64` and `linux-arm64` consume the matching `linux-*-glibc` archives. `alpine-x64` and `alpine-arm64` consume the matching `linux-*-musl` archives. The other targets use the server archive's target name. Windows archives are `.zip` and the others `.tar.gz`. Each binary is verified with `vlie version` and `vlie --version` after platform signing.
+- **Archive matrix:** The release workflow produces eight native server archives and `SHA256SUMS`. VSIX targets `linux-x64` and `linux-arm64` consume the matching `linux-*-glibc` archives. `alpine-x64` and `alpine-arm64` consume the matching `linux-*-musl` archives. The other targets use the server archive's target name. Windows archives are `.zip` and the others `.tar.gz`. Each binary is verified with `vlie version` and `vlie --version` after platform signing, and both macOS archives are verified again after download on an Intel and an Apple Silicon Mac before publication (`REQ-9961`).
 
 ### Multi-platform packaging (`npm run package`)
 

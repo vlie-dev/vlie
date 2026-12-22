@@ -26,7 +26,10 @@ See [the project record](project/README.md) for precise behavior and coverage.
 ## Try it
 
 Download a matching binary from [GitHub Releases](https://github.com/vlie-dev/vlie/releases)
-when available, or build from source:
+when available, or build from source. On macOS, check a download with
+`tools/verify-macos-release.sh <dir> <version> <platform>`; it confirms the
+checksum, the Developer ID signature, and Apple's notarization, and each
+release's notes record the result for Intel and Apple Silicon:
 
 ```sh
 cargo build --locked --profile dist -p vlie
