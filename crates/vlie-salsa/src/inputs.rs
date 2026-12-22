@@ -272,7 +272,9 @@ impl DiagnosticsConfig {
             category_overrides: self.category_overrides(db),
             lint_enabled: self.lint_enabled(db),
             lint_default_severity: self.lint_default_severity(db),
-            lint_generated: self.lint_generated(db),
+            // Read only where it decides, so a written file's queries don't
+            // depend on the setting.
+            lint_generated: origin == SourceOrigin::Generated && self.lint_generated(db),
         }
         .resolve_in(kind, base, origin)
     }
@@ -335,6 +337,11 @@ pub struct ModuleAssignments {
     #[default]
     #[returns(ref)]
     pub generated_roots: BTreeSet<SmolStr>,
+    /// Canonical logical paths of the workspace roots, below which the
+    /// conventional generated-source directories are matched.
+    #[default]
+    #[returns(ref)]
+    pub workspace_roots: BTreeSet<SmolStr>,
 }
 
 impl ModuleAssignments {
@@ -345,6 +352,17 @@ impl ModuleAssignments {
         self.generated_roots(db)
             .iter()
             .any(|root| path.starts_with(root.as_str()))
+    }
+
+    /// `path` relative to the outermost workspace root that holds it, or
+    /// `path` itself where none does.
+    pub fn below_workspace_root<'a>(self, db: &dyn crate::Db, path: &'a str) -> &'a str {
+        self.workspace_roots(db)
+            .iter()
+            .filter_map(|root| std::path::Path::new(path).strip_prefix(root.as_str()).ok())
+            .filter_map(std::path::Path::to_str)
+            .max_by_key(|below| below.len())
+            .unwrap_or(path)
     }
 
     /// Returns the module id assigned to `file`, or `None` if unknown.
@@ -1148,6 +1166,50 @@ mod tests {
         }
         config.set_lint_generated(&mut db).to(false);
         assert!(!runs(&db, lint, conventional));
+
+        // A change to the declared roots changes the memoized answer.
+        let assignments = db.module_assignments().unwrap();
+        assignments
+            .set_generated_roots(&mut db)
+            .to(BTreeSet::from([SmolStr::new("src/main/java")]));
+        assert!(!runs(&db, lint, written));
+        assert!(runs(&db, lint, declared));
+    }
+
+    /// The conventional generated-source directories are matched below the
+    /// workspace root, so a checkout under one of them is hand-written.
+    #[test]
+    fn generated_directories_are_matched_below_the_workspace_root() {
+        use salsa::Setter as _;
+        let mut db = crate::VlieDatabase::new();
+        let mut add = |id: u32, path: &str| {
+            let id = FileId::new(id);
+            let file = SourceFile::new(
+                &db,
+                id,
+                Arc::from("class A {}"),
+                ContentHash::of("class A {}"),
+                Language::Java,
+                path.into(),
+            );
+            db.insert_file(id, file);
+            file
+        };
+        let written = add(0, "/x/build/generated/proj/src/A.java");
+        let generated = add(1, "/x/build/generated/proj/build/generated/A.java");
+        db.set_module_assignments(ModuleAssignments::new(
+            &db,
+            BTreeMap::new(),
+            BTreeMap::new(),
+        ));
+        assert!(crate::is_generated(&db, written), "no root is known yet");
+
+        let assignments = db.module_assignments().unwrap();
+        assignments
+            .set_workspace_roots(&mut db)
+            .to(BTreeSet::from([SmolStr::new("/x/build/generated/proj")]));
+        assert!(!crate::is_generated(&db, written));
+        assert!(crate::is_generated(&db, generated));
     }
 
     #[test]

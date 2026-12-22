@@ -220,7 +220,9 @@ pub fn source_origin(db: &dyn Db, file: FileId) -> SourceOrigin {
 
 /// Whether the build generates `source`: it lies under a source root the
 /// project model declares generated, or under a conventional generated-source
-/// directory (`target/generated-sources/`, `build/generated/`, ...).
+/// directory (`target/generated-sources/`, `build/generated/`, ...) below the
+/// workspace root. A workspace checked out under such a directory is not
+/// generated for that.
 ///
 /// Generated source is indexed and its compilation errors are reported; its
 /// configurable diagnostics run only where `[lint].generated` is on.
@@ -230,10 +232,12 @@ pub fn is_generated(db: &dyn Db, source: SourceFile) -> bool {
 
 #[salsa::tracked(returns(copy))]
 fn generated_source(db: &dyn Db, source: SourceFile) -> bool {
-    vlie_common::is_generated_source_path(source.path(db))
-        || db
-            .module_assignments()
-            .is_some_and(|ma| ma.is_declared_generated(db, source))
+    let path = source.path(db);
+    let Some(ma) = db.module_assignments() else {
+        return vlie_common::is_generated_source_path(path);
+    };
+    ma.is_declared_generated(db, source)
+        || vlie_common::is_generated_source_path(ma.below_workspace_root(db, path))
 }
 
 /// The level `kind` has in `file` before any configuration: the level its
@@ -302,8 +306,7 @@ fn check_enabled_at(
     }
     match db.diagnostics_config() {
         Some(config) => config.runs(db, kind, base, origin, lint_on),
-        None if origin().mutes(kind, base, false) => false,
-        None => lint_on(),
+        None => origin().unconfigured_level(kind, base).is_some() && lint_on(),
     }
 }
 

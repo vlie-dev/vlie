@@ -224,6 +224,8 @@ pub(crate) struct FileView {
 /// no database and no VFS, so the language server scans on a background
 /// job and applies the scan on its main loop (ADR-0457).
 pub struct WorkspaceScan {
+    /// The canonical workspace root the scan read.
+    workspace_root: PathBuf,
     modules: Vec<ModuleRoots>,
     source_roots: Vec<PathBuf>,
     /// Each admitted source file in discovery order, with what reading it
@@ -719,6 +721,9 @@ pub fn discover_workspace(
         .collect();
     DiscoveredWorkspace {
         scan: WorkspaceScan {
+            workspace_root: workspace_root
+                .canonicalize()
+                .unwrap_or_else(|_| workspace_root.to_path_buf()),
             synced: resolved.synced_root_count > 0,
             modules: resolved.modules,
             source_roots,
@@ -838,6 +843,7 @@ pub fn apply_workspace_scan<D: Db>(
     scan: WorkspaceScan,
 ) -> BootstrapReport {
     let WorkspaceScan {
+        workspace_root,
         modules,
         source_roots,
         discovered,
@@ -1014,7 +1020,15 @@ pub fn apply_workspace_scan<D: Db>(
             .unwrap_or_else(|_| root.path.clone());
         generated.insert(vlie_common::logical_path(&path));
     }
+    let mut workspace_roots = db
+        .module_assignments()
+        .map(|ma| ma.workspace_roots(db).clone())
+        .unwrap_or_default();
+    workspace_roots.insert(vlie_common::logical_path(&workspace_root));
     let module_assignments = vlie_salsa::ModuleAssignments::new(db, assignments, dependencies);
+    module_assignments
+        .set_workspace_roots(db)
+        .to(workspace_roots);
     if !generated.is_empty() {
         module_assignments.set_generated_roots(db).to(generated);
     }
@@ -5613,6 +5627,23 @@ mod tests {
         );
     }
 
+    /// A workspace checked out under a generated-source directory is
+    /// hand-written, and only the generated directories inside it aren't.
+    #[test]
+    fn a_workspace_under_a_generated_directory_is_hand_written() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("build/generated/proj");
+        write_java(&root, "src/Written.java", "class Written {}");
+        write_java(&root, "build/generated/Emitted.java", "class Emitted {}");
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, &root);
+
+        assert_eq!(report.files_indexed.len(), 2);
+        assert_eq!(generated_stems(&db, &vfs, &report), ["Emitted"]);
+    }
+
     /// A generated file a module republishes byte for byte is one indexed
     /// file, owned by the first module in order, which the republishing
     /// module, depending on it, still sees. A republishing module that
@@ -5624,9 +5655,14 @@ mod tests {
         write_java(tmp.path(), "core/gen/p/Parser.java", text);
         write_java(tmp.path(), "web/gen/p/Parser.java", text);
         write_java(tmp.path(), "solo/gen/p/Parser.java", text);
+        write_java(
+            tmp.path(),
+            "web/src/p/Use.java",
+            "package p; class Use { Parser parser; Absent absent; }",
+        );
         let mut config = project(vec![
             module_with_roots("core", &[("core/gen", true)], &[]),
-            module_with_roots("web", &[("web/gen", true)], &[":core"]),
+            module_with_roots("web", &[("web/src", false), ("web/gen", true)], &[":core"]),
             module_with_roots("solo", &[("solo/gen", true)], &[]),
         ]);
         config.module_edges_complete = Some(true);
@@ -5657,13 +5693,22 @@ mod tests {
             ["Parser", "Parser"],
             "each kept copy is generated"
         );
-        let assignments = db.module_assignments().unwrap();
-        assert!(
-            assignments
-                .dependencies(&db)
-                .get(":web")
-                .is_some_and(|deps| deps.iter().any(|d| d == ":core")),
-            "web keeps seeing the type through its edge to core"
-        );
+        // `web` resolves the type through `core`'s copy: only the name no
+        // file declares is unresolved.
+        db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        let user = report
+            .files_indexed
+            .iter()
+            .copied()
+            .find(|&id| vfs.file_path(id).ends_with("web/src/p/Use.java"))
+            .unwrap();
+        let unresolved: Vec<String> =
+            vlie_analysis::all_diagnostics(&db, db.lookup_file(user).unwrap())
+                .iter()
+                .filter(|d| d.kind.default_severity() == vlie_common::Severity::Error)
+                .map(|d| d.message().into_owned())
+                .collect();
+        assert_eq!(unresolved.len(), 1, "{unresolved:?}");
+        assert!(unresolved[0].contains("Absent"), "{unresolved:?}");
     }
 }

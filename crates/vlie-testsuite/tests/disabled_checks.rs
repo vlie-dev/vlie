@@ -17,6 +17,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use vlie_analysis::external::CAPTURED_KINDS;
 use vlie_common::counters::check_executions;
 use vlie_common::{DiagnosticKind, JavaVersion, Language, Severity, TargetVersions};
 use vlie_salsa::{DiagnosticsConfig, LanguageVersions, TestDb};
@@ -701,8 +702,8 @@ fn java_release(kind: DiagnosticKind) -> Option<JavaVersion> {
     }
 }
 
-/// Whether `kind`'s check runs once for a compilation's options, whether or not
-/// the compilation holds a file where it reports.
+/// Whether `kind`'s check runs once for a compilation's options or class
+/// files, whether or not the compilation holds a file where it reports.
 fn compilation_wide_check(kind: DiagnosticKind) -> bool {
     matches!(
         kind,
@@ -720,6 +721,13 @@ fn compilation_wide_check(kind: DiagnosticKind) -> bool {
             | DiagnosticKind::ProcessorMalformedSupportedString
             | DiagnosticKind::ProcessorUnmatchedOptions
             | DiagnosticKind::ProcPackageDoesNotExist
+            | DiagnosticKind::ClassFileBigMajorVersion
+            | DiagnosticKind::ClassFileFutureAttribute
+            | DiagnosticKind::ClassFileInvalidUtf8
+            | DiagnosticKind::PreviewClassFileDisabled
+            | DiagnosticKind::PreviewClassFileUse
+            | DiagnosticKind::UnknownEnumConstantReason
+            | DiagnosticKind::UnknownEnumConstant
     )
 }
 
@@ -840,6 +848,59 @@ fn run_placed(kind: DiagnosticKind, setting: Setting, placement: Placement) -> (
     (check_executions(kind) - before, reported, compilation)
 }
 
+/// A hard error is reported in generated source however `[lint].generated` is
+/// set, as it is in hand-written source. Called by the file's one test, as its
+/// analysis raises the process-wide counters.
+fn assert_hard_errors_in_every_placement() {
+    let sources = [
+        (
+            "test/A.java",
+            Language::Java,
+            "package test;\n\nclass A {\n    boolean flag = 1;\n}\n",
+        ),
+        (
+            "test/B.kt",
+            Language::Kotlin,
+            "package test\n\nfun f() {\n    break\n}\n",
+        ),
+    ];
+    for (path, language, text) in sources {
+        let errors = |placed: &str, lint_generated: Option<bool>| {
+            let mut db = TestDb::new();
+            let (file, _) = db.add_file_at(&format!("{placed}{path}"), text, language);
+            db.seal_workspace();
+            if let Some(on) = lint_generated {
+                let inner = db.db_mut();
+                let config = DiagnosticsConfig::builder(
+                    BTreeSet::new(),
+                    BTreeSet::new(),
+                    BTreeMap::new(),
+                    BTreeMap::new(),
+                    true,
+                    None,
+                    None,
+                )
+                .lint_generated(on)
+                .new(inner);
+                inner.set_diagnostics_config(config);
+            }
+            vlie_analysis::all_diagnostics(db.db(), file)
+                .iter()
+                .filter(|d| d.kind.default_severity() == Severity::Error)
+                .count()
+        };
+        let written = errors("", None);
+        assert!(written > 0, "{path} has no hard error");
+        for setting in [None, Some(false), Some(true)] {
+            assert_eq!(
+                errors("target/generated-sources/", setting),
+                written,
+                "{path} under {setting:?}"
+            );
+        }
+    }
+}
+
 const FLOW_WARNINGS: [DiagnosticKind; 7] = [
     DiagnosticKind::UnusedLocalVariable,
     DiagnosticKind::DeadStore,
@@ -872,6 +933,7 @@ fn assert_flow_override(kind: DiagnosticKind, enabled_executions: u64) {
 
 #[test]
 fn a_configurable_check_that_is_off_runs_zero_times() {
+    assert_hard_errors_in_every_placement();
     let (_, reported) = run(DiagnosticKind::UnreachableStatement, Setting::RuleOff);
     assert_eq!(reported, 1, "J20001 is a fixed Java error");
 
@@ -923,13 +985,30 @@ fn a_configurable_check_that_is_off_runs_zero_times() {
         // Generated source: the check doesn't run and reports nothing unless
         // `[lint].generated` is on, and then it runs as in hand-written source,
         // even where the setting is explicit.
-        // A diagnostic of the whole compilation has no source file to be
-        // generated, so its check is the same wherever the fixture lies.
+        // A diagnostic of the whole compilation, or of a class file, has no
+        // source file to be generated, so its check is the same wherever the
+        // fixture lies.
         let compilation_wide =
             run_placed(kind, on, Placement::Written).2 > 0 || compilation_wide_check(kind);
         for placement in [Placement::Generated, Placement::GeneratedOff] {
             for setting in [on, Setting::Default, Setting::RuleOn] {
                 if compilation_wide {
+                    let (written, file, compilation) =
+                        run_placed(kind, setting, Placement::Written);
+                    // A code a capture can carry is also checked once in each
+                    // file, for the entries positioned in it, which a
+                    // generated file turns off.
+                    let in_files = if CAPTURED_KINDS.contains(&kind) {
+                        fixture(kind).len() as u64
+                    } else {
+                        0
+                    };
+                    assert_eq!(
+                        run_placed(kind, setting, placement),
+                        (written.saturating_sub(in_files), file, compilation),
+                        "{}: {placement:?} under {setting:?} changes a diagnostic with no file",
+                        kind.code()
+                    );
                     continue;
                 }
                 let (executions, reported, _) = run_placed(kind, setting, placement);

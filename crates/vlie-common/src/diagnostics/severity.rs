@@ -31,13 +31,12 @@ pub enum SourceOrigin {
 }
 
 impl SourceOrigin {
-    /// Whether `[lint].generated` being `lint_generated` leaves a file of this
-    /// origin without `kind`, a diagnostic whose level before any override is
-    /// `base`: a configurable diagnostic in a generated file is off unless the
-    /// setting is on, and a diagnostic that isn't configurable is never off.
-    /// With no configuration at all, the setting is off.
-    pub fn mutes(self, kind: DiagnosticKind, base: Severity, lint_generated: bool) -> bool {
-        self == Self::Generated && !lint_generated && kind.configurable_at(base)
+    /// The level a file of this origin reports `kind` at with no configuration,
+    /// where `base` is its level before any override, or `None` where it is
+    /// off: `[lint].generated` is unset, so a generated file has no
+    /// configurable diagnostic.
+    pub fn unconfigured_level(self, kind: DiagnosticKind, base: Severity) -> Option<Severity> {
+        (self == Self::Written || !kind.configurable_at(base)).then_some(base)
     }
 }
 
@@ -111,7 +110,7 @@ impl SeverityOverrides<'_> {
         if !kind.configurable_at(base) {
             return Some(base);
         }
-        if origin.mutes(kind, base, self.lint_generated) {
+        if origin == SourceOrigin::Generated && !self.lint_generated {
             return None;
         }
 

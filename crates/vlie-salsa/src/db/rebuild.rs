@@ -98,6 +98,7 @@ impl VlieDatabase {
                 )
                 .declared_modules(old.declared_modules(self).clone())
                 .generated_roots(old.generated_roots(self).clone())
+                .workspace_roots(old.workspace_roots(self).clone())
                 .new(db)
             }),
             self.file_compilations().map(|old| {
@@ -335,6 +336,7 @@ mod tests {
             ModuleAssignments::builder(BTreeMap::from([(file, module.clone())]), BTreeMap::new())
                 .declared_modules(BTreeMap::from([(module.clone(), module.clone())]))
                 .generated_roots(BTreeSet::from([SmolStr::new("out/generated")]))
+                .workspace_roots(BTreeSet::from([SmolStr::new("/w")]))
                 .new(&db),
         );
         let test = crate::CompilationId {
@@ -409,6 +411,7 @@ mod tests {
         assert_eq!(assignments.by_file(n).get(&file), Some(&module));
         assert_eq!(assignments.declared_modules(n).get(&module), Some(&module));
         assert!(assignments.generated_roots(n).contains("out/generated"));
+        assert!(assignments.workspace_roots(n).contains("/w"));
         assert!(n.file_compilations().unwrap().tests(n).contains(&test));
         assert!(n.completion_stats().is_some());
         assert!(

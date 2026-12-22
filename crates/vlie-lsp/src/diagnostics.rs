@@ -236,10 +236,7 @@ fn merged_views_from(
                 base,
                 vlie_salsa::source_origin(db, view.file_id(db)),
             ),
-            None => {
-                let origin = vlie_salsa::source_origin(db, view.file_id(db));
-                (!origin.mutes(kind, base, false)).then_some(base)
-            }
+            None => vlie_salsa::source_origin(db, view.file_id(db)).unconfigured_level(kind, base),
         }
     };
     use vlie_analysis::views as report_views;

@@ -476,7 +476,7 @@ fn collect_compilation_class_file_diagnostics<'db>(
         DiagnosticKind::UnknownEnumConstantReason,
         DiagnosticKind::UnknownEnumConstant,
     ] {
-        if vlie_salsa::check_enabled(db, from, kind) {
+        if compilation_check_enabled(db, from, kind, &versions) {
             vlie_common::counters::record_check(kind);
         }
     }
@@ -503,6 +503,19 @@ fn collect_compilation_class_file_diagnostics<'db>(
     }
 }
 
+/// Whether the check that reports `kind` runs for the class files of the
+/// compilation of `from`. A class file has no source file, so where `from`
+/// lies, in a generated source directory or not, decides nothing.
+fn compilation_check_enabled(
+    db: &dyn Db,
+    from: vlie_salsa::FileId,
+    kind: DiagnosticKind,
+    versions: &vlie_common::TargetVersions,
+) -> bool {
+    let javac = vlie_salsa::javac_options_of(db, from);
+    vlie_salsa::check_enabled_in_compilation(db, kind, &javac, versions)
+}
+
 /// The diagnostics javac gives while it reads the class file of `tid` in a
 /// compilation at `versions`: the copy the compilation of its file `from`
 /// reads (ADR-0571).
@@ -523,7 +536,7 @@ fn read_notes_diagnostics(
     let name = SmolStr::new(binary_name(db, tid));
     let mut out = Vec::new();
     let mut push = |kind: DiagnosticKind, args: Vec<SmolStr>| {
-        if vlie_salsa::check_enabled(db, from, kind) {
+        if compilation_check_enabled(db, from, kind, versions) {
             out.push(Diagnostic::of_compilation(kind, args));
         }
     };
@@ -622,7 +635,7 @@ fn enum_constant_diagnostics(
             .as_ref()
             .filter(|a| type_of_binary_name(db, from, a).is_some())
             .map_or_else(|| file_name(&own), |a| file_name(a));
-        if vlie_salsa::check_enabled(db, from, kind) {
+        if compilation_check_enabled(db, from, kind, versions) {
             out.push(Diagnostic::of_compilation(
                 kind,
                 vec![
@@ -714,6 +727,55 @@ mod tests {
         };
         assert_eq!(names(use_file), ["p.Ann", "p.C"]);
         assert!(names(c_file).is_empty());
+    }
+
+    /// A class file has no source file, so a compilation whose first file is
+    /// generated gets its class-file warnings all the same.
+    #[test]
+    fn a_generated_first_file_keeps_the_compilations_class_file_warnings() {
+        let mut db = TestDb::new();
+        let (_, e) = db.add_java("package p; public enum E { X }");
+        let (_, ann) = db.add_java(
+            "package p; import java.lang.annotation.*; \
+             @Retention(RetentionPolicy.RUNTIME) public @interface Ann { E e(); }",
+        );
+        let (_, c) = db.add_java("package p; public class C { @Ann(e = E.X) public void m() {} }");
+        let (_, generated) = db.add_file_at(
+            "target/generated-sources/G.java",
+            "class G { p.C c; }",
+            Language::Java,
+        );
+        let (_, written) = db.add_java("class U { p.C c; }");
+        db.seal_workspace();
+        let base = SmolStr::new(":base");
+        let lib = SmolStr::new(":lib");
+        let app = SmolStr::new(":app");
+        // `app` depends on `lib` alone, so it can't find the enum `lib` names.
+        let assignments = vlie_salsa::ModuleAssignments::new(
+            db.db(),
+            std::collections::BTreeMap::from([
+                (e, base.clone()),
+                (ann, lib.clone()),
+                (c, lib.clone()),
+                (generated, app.clone()),
+                (written, app.clone()),
+            ]),
+            std::collections::BTreeMap::from([
+                (base.clone(), Vec::new()),
+                (lib.clone(), vec![base]),
+                (app, vec![lib]),
+            ]),
+        );
+        db.db_mut().set_module_assignments(assignments);
+
+        let kinds: Vec<DiagnosticKind> = class_file_diagnostics(db.db())
+            .iter()
+            .map(|d| d.diagnostic.kind)
+            .collect();
+        assert!(
+            kinds.contains(&DiagnosticKind::UnknownEnumConstantReason),
+            "{kinds:?}"
+        );
     }
 
     /// REQ-6902: an accumulator kept across batches replaces a file's

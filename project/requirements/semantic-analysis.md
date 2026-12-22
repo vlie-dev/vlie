@@ -467,7 +467,7 @@ Generated source files under a build output directory, such as `target/generated
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/disabled_checks.rs, src/lib.rs]
+- tests: [crates/vlie-testsuite/tests/disabled_checks.rs, src/lib.rs, tests/it/smoke.rs, tests/diagnostics/java/50-unused-code/GeneratedSourceKeepsErrorsDropsLints.java, tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/GeneratedSourceKeepsErrorsDropsLints.kt]
 
 The analyzer MUST report compilation errors in generated source files regardless of configuration.
 
@@ -477,7 +477,7 @@ The analyzer MUST report compilation errors in generated source files regardless
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/disabled_checks.rs, crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-project/src/config.rs, src/lib.rs]
+- tests: [crates/vlie-testsuite/tests/disabled_checks.rs, crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-project/src/config.rs, src/lib.rs, crates/vlie-lsp/tests/it/session.rs]
 
 Configurable diagnostics (lints and warnings) on generated source files MUST be controlled by a setting that is off by default.
 

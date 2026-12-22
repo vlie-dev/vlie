@@ -2537,13 +2537,16 @@ public class MyBundle {
 
         for toml in [
             "[lint]\ngenerated = false\n",
-            "[lint.rules]\n\"J32001\" = \"warning\"\n",
+            &format!("[lint.rules]\n\"{unused_import}\" = \"warning\"\n"),
         ] {
+            let found = reported(toml);
             assert!(
-                !reported(toml)
-                    .iter()
-                    .any(|(name, _)| name.starts_with("Emitted:")),
+                !found.iter().any(|(name, _)| name.starts_with("Emitted:")),
                 "{toml}"
+            );
+            assert!(
+                found.iter().any(|(name, _)| name.starts_with("Broken:")),
+                "{toml}: {found:?}"
             );
         }
         let opted_in = reported("[lint]\ngenerated = true\n");
