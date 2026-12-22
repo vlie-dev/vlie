@@ -103,3 +103,11 @@ lockfiles, and changelog in the release PR. After the PR merges and a full
 manual CI run is green on that exact commit, sign and push `v0.0.N`. The release
 workflow packages the matching server and VSIX files. A manual release workflow
 run produces development artifacts for inspection.
+
+Each release asset has a CycloneDX SBOM and signed attestations. After
+downloading a release into one directory with `SHA256SUMS`, run
+`tools/verify-release.sh v0.0.N <directory>` (needs `gh` 2.68 or later and `jq`; the directory must hold every asset) to check the
+checksums, build provenance, and SBOMs. The release workflow runs the same
+script on the draft before it publishes. A manual release workflow run attests
+its assets and verifies them against its own ref, so the path can be checked
+without a tag.

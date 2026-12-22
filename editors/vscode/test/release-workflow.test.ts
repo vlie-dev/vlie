@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { PLATFORMS, archiveName, archivePlatform } from "../scripts/release-assets.ts";
 
 const workflow = readFileSync(
   join(import.meta.dirname, "../../../.github/workflows/release.yml"),
@@ -35,7 +36,7 @@ describe("the path from a release tag to the packages (REQ-0954)", () => {
   });
 
   it("attaches the assembled packages to the GitHub release", () => {
-    expect(job("release")).toContain("needs: [meta, bundle, verify-macos, verify-windows]");
+    expect(job("release")).toContain("needs: [meta, bundle, verify, verify-macos, verify-windows]");
     expect(job("release")).toContain("name: ${{ needs.bundle.outputs.artifact }}");
     expect(job("release")).toContain('gh release create "$TAG" dist/*');
   });
@@ -83,7 +84,7 @@ describe("Windows Authenticode signing and verification (REQ-9961, REQ-9964)", (
     const verify = job("verify-windows");
     expect(verify).toContain("needs: [meta, bundle]");
     expect(verify).toContain("./tools/verify-windows-release.ps1 -Archive $archive -Subject");
-    expect(job("release")).toContain("needs: [meta, bundle, verify-macos, verify-windows]");
+    expect(job("release")).toContain("needs: [meta, bundle, verify, verify-macos, verify-windows]");
   });
 
   it("links the run and the verification result from the release notes", () => {
@@ -104,7 +105,13 @@ function pwsh(command: string) {
 describe.skipIf(!hasPwsh)("tools/verify-windows-release.ps1", () => {
   const dir = mkdtempSync(join(tmpdir(), "vlie-verify-"));
   const archive = join(dir, "vlie-0.0.0-win32-x64.zip");
-  const run = () => pwsh(`& '${script}' -Archive '${archive}' -Subject 'Vlie'`);
+  const run = (setup = "") => pwsh(`${setup}& '${script}' -Archive '${archive}' -Subject 'Vlie'`);
+  // Only Windows has Get-AuthenticodeSignature. Elsewhere PowerShell searches
+  // every installed module before it gives up, which can outlast the test.
+  const unsigned =
+    process.platform === "win32"
+      ? ""
+      : "function Get-AuthenticodeSignature { [pscustomobject]@{ Status = 'NotSigned' } }; ";
 
   it("parses", () => {
     const result = pwsh(
@@ -129,14 +136,74 @@ describe.skipIf(!hasPwsh)("tools/verify-windows-release.ps1", () => {
 
   it("rejects an archive whose binary is unsigned", () => {
     const stage = join(dir, "stage");
-    const zip = pwsh(
-      `New-Item -ItemType Directory -Force '${stage}' | Out-Null; Set-Content '${stage}/vlie.exe' 'x'; Compress-Archive -Force -Path '${stage}/vlie.exe' -DestinationPath '${archive}'`,
-    );
-    expect(zip.status).toBe(0);
+    mkdirSync(stage);
+    writeFileSync(join(stage, "vlie.exe"), "x");
+    // Python writes the zip, so the test starts PowerShell only for the script.
+    execFileSync("python3", ["-m", "zipfile", "-c", archive, "vlie.exe"], { cwd: stage });
     const hash = createHash("sha256").update(readFileSync(archive)).digest("hex");
     writeFileSync(`${archive}.sha256`, `${hash}  vlie-0.0.0-win32-x64.zip\n`);
-    const result = run();
+    const result = run(unsigned);
     expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("signature status");
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("SBOMs and attestations for the release assets (REQ-0964)", () => {
+  it("inventories every server archive and every VSIX", () => {
+    expect(job("build")).toContain("tools/release-sbom.py server");
+    expect(job("vscode")).toContain("release-sbom.py vsix");
+    expect(job("vscode")).toContain("node scripts/archive-platforms.ts");
+    expect(job("vscode")).toContain("*.cdx.json");
+    expect(job("bundle")).toContain('"${#inventories[@]}" -ne 16');
+  });
+
+  it("attests and verifies on every run, and never publishes from a manual one", () => {
+    for (const name of ["provenance", "sbom"]) {
+      expect(job(name)).not.toContain("if: needs.meta.outputs.publish");
+      expect(job(name)).toContain("id-token: write");
+      expect(job(name)).toContain("attestations: write");
+    }
+    expect(job("provenance")).toContain("subject-checksums: dist/SHA256SUMS");
+    expect(job("sbom")).toContain("actions/attest@");
+    expect(job("verify")).toContain("needs: [meta, bundle, provenance, sbom]");
+    expect(job("verify")).toContain('tools/verify-release.sh "$GITHUB_REF" dist');
+    expect(job("release")).toContain("if: needs.meta.outputs.publish == 'true'");
+  });
+
+  it("attests each target's VSIX and the archive it bundles", () => {
+    const matrix = [
+      ...job("sbom").matchAll(/target: ([^,\s]+), archive: ([^,\s]+), ext: ([^,\s]+) \}/g),
+    ].map((m) => [m[1], m[2], m[3]]);
+    expect(matrix).toHaveLength(PLATFORMS.length);
+    for (const platform of PLATFORMS) {
+      const archive = archiveName("1.2.3", platform);
+      const entry = matrix.find((m) => m[0] === platform);
+      expect(entry, platform).toBeDefined();
+      expect(`vlie-1.2.3-${entry?.[1]}.${entry?.[2]}`).toBe(archive);
+    }
+  });
+
+  it("pairs every VSIX target with the archive the packager bundles", () => {
+    const pairs = execFileSync("node", ["scripts/archive-platforms.ts"], {
+      cwd: join(import.meta.dirname, ".."),
+      encoding: "utf8",
+    })
+      .trim()
+      .split("\n");
+    expect(pairs).toEqual(PLATFORMS.map((p) => `${p} ${archivePlatform(p)}`));
+    expect(pairs).toContain("alpine-x64 linux-x64-musl");
+    expect(pairs).toContain("linux-arm64 linux-arm64-glibc");
+  });
+
+  it("verifies the draft before it is made public and the download after", () => {
+    const release = job("release");
+    expect(release).toContain("needs: [meta, bundle, verify, verify-macos, verify-windows]");
+    const gate = release.indexOf('tools/verify-release.sh "refs/tags/$TAG" "$RUNNER_TEMP/draft"');
+    const publish = release.indexOf("--draft=false");
+    expect(gate).toBeGreaterThan(-1);
+    expect(gate).toBeLessThan(publish);
+    expect(release.indexOf('"$RUNNER_TEMP/published"')).toBeGreaterThan(publish);
+    expect(release).toContain("tools/release-notes.py verification");
   });
 });
