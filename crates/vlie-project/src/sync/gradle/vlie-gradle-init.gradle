@@ -468,13 +468,51 @@ allprojects {
                 try {
                     tasks << project.tasks.named(taskName).get()
                 } catch (Throwable failure) {
-                    logger.warn("Source generator ${project.path}:${taskName} cannot be created: $failure")
+                    System.err.println("vlie-generator-warning: source generator ${project.path == ':' ? '' : project.path}:${taskName} cannot be created: $failure".toString().readLines().first())
                 }
             }
             if (!project.plugins.hasPlugin('java')) {
                 return tasks
             }
-            tasks.addAll(project.sourceSets.collect { it.allSource.sourceDirectories })
+            // Resolve each source directory set's producers on its own, since
+            // one that cannot be created or resolved would otherwise fail
+            // dependency resolution of the whole `vlieGenerate`. When a set
+            // fails, resolve its entries one at a time so its other generators
+            // still run. Gradle has no public list of those entries, so read
+            // its own; without it the whole set is reported and dropped.
+            def sourceEntries = { set ->
+                for (def type = set.getClass(); type != null; type = type.superclass) {
+                    def field = type.declaredFields.find { it.name == 'source' }
+                    if (field != null) {
+                        field.accessible = true
+                        return field.get(set) as List
+                    }
+                }
+                null
+            }
+            project.sourceSets.each { ss ->
+                def unresolved = { failure ->
+                    System.err.println("vlie-generator-warning: source generator of the ${ss.name} source set in ${project.path} cannot be resolved: $failure".toString().readLines().first())
+                }
+                def resolve
+                resolve = { entry ->
+                    def set = entry instanceof SourceDirectorySet
+                    try {
+                        def files = set ? entry.sourceDirectories : project.files(entry)
+                        tasks.addAll(files.buildDependencies.getDependencies(null))
+                    } catch (Throwable failure) {
+                        def entries = set ? sourceEntries(entry) : null
+                        if (entries == null) {
+                            unresolved(failure)
+                        } else {
+                            entries.each { resolve(it) }
+                        }
+                    }
+                }
+                ([ss.allSource, ss.java, ss.resources] + ['groovy', 'kotlin', 'scala'].collect { ss.extensions.findByName(it) })
+                    .findAll { it != null }
+                    .each { resolve(it) }
+            }
             project.sourceSets.each { ss ->
                 def processors = project.configurations.findByName(
                     ss.annotationProcessorConfigurationName

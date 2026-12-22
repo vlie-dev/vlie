@@ -611,6 +611,7 @@ fn run_generation(
         .collect();
     match invoke_gradle(gradle, &args, root, java_home, options) {
         Ok(output) => {
+            report_generator_warnings(&output, options);
             if !output.status.success() {
                 // A protoc plugin the build locates by an executable that
                 // still doesn't exist, as one it compiles from C++ on a host
@@ -633,6 +634,7 @@ fn run_generation(
                     fallback.push(PathBuf::from("-PvlieSkipNativeCodegen=true"));
                     match invoke_gradle(gradle, &fallback, root, java_home, options) {
                         Ok(retry) if retry.status.success() => {
+                            report_generator_warnings(&retry, options);
                             model_args.push(PathBuf::from("-PvlieSkipNativeCodegen=true"));
                             return Ok(Some(retry));
                         }
@@ -653,6 +655,25 @@ fn run_generation(
                 "Warning: the build's source generators did not run: {e}"
             ));
             Ok(None)
+        }
+    }
+}
+
+/// Reports the generators the init script could not create or resolve,
+/// from the `vlie-generator-warning:` lines on the generation run's
+/// standard error, each once. Gradle's `--quiet` hides its own logging, and a
+/// caught failure leaves the run successful, so these lines are the only
+/// record of a generator whose output is missing.
+fn report_generator_warnings(output: &std::process::Output, options: &SyncOptions) {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let mut seen: Vec<&str> = Vec::new();
+    for warning in stderr
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("vlie-generator-warning: "))
+    {
+        if !seen.contains(&warning) {
+            seen.push(warning);
+            options.report_warn(&format!("Warning: {warning}"));
         }
     }
 }
@@ -2252,15 +2273,34 @@ mod tests {
         assert_eq!(model.modules.len(), 2);
     }
 
+    /// Syncs a Gradle build and returns its model with the warnings reported.
+    fn sync_with_warnings(root: &Path) -> (ProjectConfig, Vec<String>) {
+        let warnings = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let sink = std::sync::Arc::clone(&warnings);
+        let mut options = SyncOptions::new(root.to_path_buf()).with_progress(move |line| {
+            sink.lock().push(line.to_owned());
+        });
+        options.offline = true;
+        let config = sync_gradle(root, &options).unwrap();
+        let reported = warnings.lock().clone();
+        (config, reported)
+    }
+
+    fn has_generated_root(config: &ProjectConfig, path: &str) -> bool {
+        config
+            .modules
+            .iter()
+            .any(|m| m.source_roots.iter().any(|r| r.path == path && r.generated))
+    }
+
     /// Looking up generator tasks must realize only those tasks: an
     /// unrelated lazily registered task that throws on creation must not
-    /// fail `vlieGenerate`.
+    /// fail `vlieGenerate`, and the generated root is in the model.
     #[test]
     fn a_broken_unrelated_task_does_not_fail_source_generation() {
-        let Ok(gradle) = which::which("gradle") else {
-            lacks("gradle on PATH", false);
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
             return;
-        };
+        }
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap();
         std::fs::write(root.join("settings.gradle"), "rootProject.name = 'broken'").unwrap();
@@ -2276,19 +2316,59 @@ mod tests {
             sourceSets.main.java.srcDir(gen)"#,
         )
         .unwrap();
-        let script = bundled_gradle_init_script().unwrap();
-        let output = Command::new(gradle)
-            .current_dir(&root)
-            .args(script.model_args(None))
-            .args(["vlieGenerate", "--offline"])
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        let (config, warnings) = sync_with_warnings(&root);
         assert!(root.join("build/generated/gen/Gen.java").is_file());
+        assert!(has_generated_root(&config, "build/generated/gen"));
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    /// A generator task that throws on creation, found by name, and a
+    /// source directory producer that cannot be created, sharing its set
+    /// with a working one, each drop only themselves: the other generators run, the model is written, and the
+    /// failures are reported by project path and name.
+    #[test]
+    fn a_generator_that_cannot_be_created_is_reported_and_the_others_run() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        std::fs::write(root.join("settings.gradle"), "rootProject.name = 'broken'").unwrap();
+        std::fs::write(
+            root.join("build.gradle"),
+            r#"plugins { id 'java' }
+            tasks.register('kspKotlin') { throw new GradleException('ksp is broken') }
+            tasks.register('kaptKotlin') {
+                def out = file('build/generated/kapt')
+                outputs.dir(out)
+                doLast { out.mkdirs(); new File(out, 'Kapt.java').text = 'class Kapt {}' }
+            }
+            def good = tasks.register('goodGen') {
+                def out = file('build/generated/good')
+                outputs.dir(out)
+                doLast { out.mkdirs(); new File(out, 'Good.java').text = 'class Good {}' }
+            }
+            def bad = tasks.register('badGen') { throw new GradleException('gen is broken') }
+            sourceSets.main.java.srcDir(good)
+            sourceSets.main.java.srcDir(files('build/generated/bad').builtBy(bad))"#,
+        )
+        .unwrap();
+        let (config, warnings) = sync_with_warnings(&root);
+        assert!(root.join("build/generated/kapt/Kapt.java").is_file());
+        assert!(root.join("build/generated/good/Good.java").is_file());
+        assert!(has_generated_root(&config, "build/generated/good"));
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains(":kspKotlin") && w.contains("cannot be created")),
+            "{warnings:?}"
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("main source set") && w.contains(":badGen")),
+            "{warnings:?}"
+        );
     }
 
     /// Recovery must preserve a complete model for promotion and must
