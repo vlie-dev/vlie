@@ -2592,7 +2592,46 @@ pub(super) fn diagnose_kt_arity<'db>(
 /// list cannot be read (a classpath/bytecode owner).
 struct KtNamedParams {
     names: Vec<SmolStr>,
+    /// Whether a call can leave each parameter without an argument, as it can
+    /// a defaulted or `vararg` one.
+    optional: Vec<bool>,
     is_vararg: bool,
+}
+
+impl KtNamedParams {
+    /// Whether a call of `arg_len` arguments maps onto the parameters: each
+    /// named argument has its parameter, each positional one a slot, and each
+    /// parameter without an argument is optional.
+    fn takes(&self, arg_names: &[Option<SmolStr>], arg_len: usize) -> bool {
+        let mut bound = self.optional.clone();
+        for i in 0..arg_len {
+            let slot = match arg_names.get(i).and_then(Option::as_ref) {
+                Some(name) => self.names.iter().position(|param| param == name),
+                None if self.is_vararg => Some(i.min(self.names.len() - 1)),
+                None => Some(i),
+            };
+            match slot.and_then(|slot| bound.get_mut(slot)) {
+                Some(slot) => *slot = true,
+                None => return false,
+            }
+        }
+        bound.into_iter().all(|bound| bound)
+    }
+}
+
+/// Whether some function of `candidates` can take a Kotlin call's arguments,
+/// by their count and names alone. One whose parameters can't be read counts,
+/// because nothing rules it out.
+pub(super) fn kt_function_takes<'db>(
+    ctx: &InferenceContext<'db>,
+    candidates: &[ResolvedName<'db>],
+    arg_names: &[Option<SmolStr>],
+    arg_len: usize,
+) -> bool {
+    candidates.iter().any(|candidate| {
+        kt_candidate_named_params(ctx, candidate)
+            .is_none_or(|params| params.takes(arg_names, arg_len))
+    })
 }
 
 fn kt_source_language<'db>(
@@ -2617,6 +2656,10 @@ fn kt_candidate_named_params<'db>(
             names: param_items
                 .iter()
                 .map(|p| SmolStr::new(p.name.as_str()))
+                .collect(),
+            optional: param_items
+                .iter()
+                .map(|p| p.has_default() || p.modifiers.contains(vlie_def::Modifiers::VARARG))
                 .collect(),
             is_vararg,
         }

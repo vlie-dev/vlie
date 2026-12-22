@@ -19,6 +19,9 @@ enum-variant-size-threshold = 128
 # through the raw constructor would carry flags that lie (ADR-0872).
 disallowed-methods = [
   { path = "vlie_types::kind::Type::new_raw", reason = "intern a type with `Type::new`, which computes its flags (ADR-0872)" },
+  # A view of a shared Kotlin multiplatform file interned through the raw
+  # constructor would mint a second identity for a declaration of its file.
+  { path = "vlie_salsa::interned::TypeId::new_raw", reason = "intern a type id with `TypeId::new`, which names the declaring file" },
   # Production code indexes with bounds checks, so an index bug is a panic a
   # query's unwind contains rather than undefined behavior.
   { path = "slice::get_unchecked", reason = "index with `get` or `[]`, which check bounds" },

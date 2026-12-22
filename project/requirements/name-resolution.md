@@ -457,6 +457,18 @@ When a path segment resolves to a local, member or extension value, path resolut
 
 A Kotlin `internal` declaration MUST be visible in its compilation, in source sets that refine it, and from a compilation that names it as a friend. A refining source set inherits the direct friends of its ancestors. Access includes the source sets each friend refines. It MUST NOT extend to a friend's other friends. Library access follows the compilation’s `-Xfriend-paths`. The default test compilation reads main internals. Main gains no access to test internals. An ordinary dependency alone grants no internal access. Files without compilation assignments use the module boundary.
 
+## REQ-2547
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [tests/it/multiplatform.rs, crates/vlie-salsa/src/declaring.rs, crates/vlie-salsa/src/refinement.rs, crates/vlie-def/src/actuals.rs, tests/diagnostics/kotlin/03-imports-and-packages/ImportOfActualClassIsClean.kt]
+
+A declaration in a Kotlin multiplatform source set MUST have one identity in every compilation that refines the source set. A compilation that sees an `expect` class and its `actual` MUST read one class, the `actual`. A compilation of another module MUST see the source set its dependency names and the ones that set refines, and no class of a sibling target.
+
+kotlinc compiles a common source set once, and a platform compilation refines it with `actual` declarations without declaring it again. A second identity makes an import of a common class ambiguous with itself.
+
 ## REQ-5868
 
 - class: functional

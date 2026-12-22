@@ -1,0 +1,13 @@
+## Source
+package p
+
+interface Shape
+
+fun Shape(side: Int): Shape = object : Shape {}
+
+fun wrong(): Shape = Shape(1, 2)
+//~^ K11002
+
+## Diagnostics
+  (count: 1)
+K11002    KInvalidArgumentCount                'Shape' expects 1 argument(s), but 2 were supplied. Correct the number of arguments.  7:22..7:33    "Shape(1, 2)"

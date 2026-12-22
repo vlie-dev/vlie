@@ -956,7 +956,9 @@ pub(super) fn check_top_level_visible<'db>(
         Some(vlie_def::Item::Property(p)) => (p.visibility, SmolStr::new(p.name.as_str())),
         _ => return,
     };
-    if visibility != vlie_def::Visibility::Private || file == ctx.func.file(ctx.db) {
+    if visibility != vlie_def::Visibility::Private
+        || vlie_salsa::same_declaring_file(ctx.db, file, ctx.func.file(ctx.db))
+    {
         return;
     }
     let (kind, owner) = if super::flow::is_java(ctx) {

@@ -1133,7 +1133,7 @@ fn types(
         } else {
             format!("{}.{}", symbol.container, symbol.name).into()
         };
-        let (score, import, insert) = if symbol.file == here {
+        let (score, import, insert) = if vlie_salsa::same_declaring_file(db, symbol.file, here) {
             (40, None, None)
         } else if top_level && symbol_package == package {
             (20, None, None)

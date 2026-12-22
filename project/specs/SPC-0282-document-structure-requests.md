@@ -2,7 +2,7 @@
 id: SPC-0282
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-22
 states: [REQ-9842, REQ-9843, REQ-9846, REQ-9851]
 ---
 
@@ -81,7 +81,7 @@ The handler returns `LinkedEditingRanges` only when the declaration and at least
 
 `document_links` scans comments, string literals, template parts and Java text blocks for HTTP and HTTPS URLs (`REQ-9842`). The URL must extend past the matched scheme. Whitespace, quotes and markup delimiters terminate it, and trailing punctuation is stripped. Web links carry their URI immediately.
 
-In workspace documentation, Javadoc `{@link}`, `{@linkplain}` and `@see` references and KDoc bracket references produce a range with versioned `ResolveData` containing the source URI and content hash (`REQ-9843`). Resolve checks the hash and verifies that the range still denotes a documentation reference. It resolves the reference in the scope of the declaration the comment documents: a type through the file's imports and enclosing classes; a member, or a constructor named by its class, of the named type, of each enclosing type from the innermost out, and of their supertypes; a Kotlin top-level function or property of the file's package, its imports, or a named package; and, for a bare KDoc name, a parameter of the documented declaration first. It then converts the navigation destination to a URI with a one-based line and column fragment. Unresolved, stale and malformed links retain their original target.
+In workspace documentation, Javadoc `{@link}`, `{@linkplain}` and `@see` references and KDoc bracket references produce a range with versioned `ResolveData` containing the source URI and content hash (`REQ-9843`). Resolve checks the hash and verifies that the range still denotes a documentation reference. It resolves the reference in the scope of the declaration the comment documents: a type through the file's imports and enclosing classes; a member, or a constructor named by its class, of the named type, of each enclosing type from the innermost out, and of their supertypes; a Kotlin top-level function or property of the file's package, its imports, or a named package, only those the file's compilation sees where it sees any; and, for a bare KDoc name, a parameter of the documented declaration first. It then converts the navigation destination to a URI with a one-based line and column fragment. Unresolved, stale and malformed links retain their original target.
 
 ## Failure paths
 

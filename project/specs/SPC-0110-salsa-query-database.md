@@ -2,7 +2,7 @@
 id: SPC-0110
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states:
   [
     REQ-0400,
@@ -49,7 +49,7 @@ states:
 | Dimension            | Current state                                                                                                                                   |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — production database, `Db` trait, inputs, interned IDs, VFS bridge, `AvailabilityLevel`, and `TestDb` are live on `salsa` 0.28 |
-| Owning crate         | `crates/vlie-salsa` (`src/{lib,db,inputs,interned,core_types,javac_options,vfs_bridge,test_db}.rs`)                                             |
+| Owning crate         | `crates/vlie-salsa` (`src/{lib,db,inputs,interned,declaring,refinement,core_types,javac_options,vfs_bridge,test_db}.rs`)                        |
 
 ## Scope
 
@@ -79,12 +79,12 @@ Every tracked query in the workspace takes `&dyn Db`, the single database trait 
 - **Singleton inputs tracked via `Handles`**: `Workspace` (`files: Arc<[FileId]>` in deterministic discovery order, and `copy_keepers: BTreeSet<FileId>`, the members a byte-identical copy was left out for, which no query reads and the change pipeline consults to decide when to rediscover membership; accessed via `Db::workspace` and `Db::set_workspace`), `ClasspathInput`, `LanguageVersions`, `ModuleAssignments`, `FileCompilations`, `CompilerOptions`, `DiagnosticsConfig`, `ClasspathCompleteness`, `DefaultBuild`, `ModulePlacements`, `SourcePaths`, `ExternalDiagnostics`, `CompletionStats`, `ExtensionSet`, `ExtensionConfigFiles`, and `ProjectConfig` (defined in `inputs.rs` without a production populator). `SourceRoot` is also defined in `inputs.rs` without a production populator.
 - **Per-compilation compiler options (`CompilerOptions`)**: `CompilerOptions` stores per-compilation parsed `JavacOptions` in `by_compilation: BTreeMap<CompilationId, Arc<JavacOptions>>` beside `by_module` and `default` (with `CompilerOptions::of_file` and `javac_options_of` checking `by_compilation`, then `by_module`, then `default`), rather than placing compiler options on `vlie_salsa::Compilation`, so queries reading a compilation's classpath archives do not depend on its `javac` options and an argument change does not invalidate classpath reads.
 - `CompilerOptions` records which Maven and Gradle compilations and standalone build modules lack a compiler home. `FileCompilations::jar_releases` maps compilation IDs to dependency archive releases. `VlieDatabase::rebuild_into` copies both inputs, including these fields, so `gc_sweep` preserves option checks and archive selection across analysis waves.
-- **Interned handles (`crates/vlie-salsa/src/interned.rs`)**: `Name`, `InternedPath`, `JarId`, `TypeId`, and `ScopeId` (plus value struct `MemberId`).
+- **Interned handles (`crates/vlie-salsa/src/interned.rs`)**: `Name`, `InternedPath`, `JarId`, `TypeId`, and `ScopeId` (plus value struct `MemberId`). `TypeId::new` names the declaring file of a shared Kotlin multiplatform source in the origin it interns (`SPC-0700`), and `clippy.toml` bans the generated `TypeId::new_raw`.
 - **Thread-safe handles**: Input handles (`SourceFile`, `ClasspathInput`, `Workspace`, `DiagnosticsConfig`) and `FileId` are interned IDs that are `Send + Sync`, verified by compile-time assertions in `crates/vlie-salsa/src/db.rs` (`REQ-1044`).
 
 ## Behaviour
 
-`FileCompilations` stores the effective `KotlincOptions`, a shared map of module archive coordinates, target platform, direct friends and refinement edges of each compilation. A compiler invocation keeps the ordered raw arguments alongside the language and API versions, JVM target and default mode, module name, opt-ins, explicit API mode, progressive mode, whether `-Wextra` turns on kotlinc's extra warnings (which `-nowarn` silences), context parameters, ordered JSR-305 settings, friend paths, language features and plugin options. Java plugin entries retain the plugin name and arguments. These records are data only. Build diagnostics distinguish `BuildKotlinc` from `BuildJavac`. A tracked lookup returns each file’s effective options so a change to an unrelated classpath can leave its target versions unchanged.
+`FileCompilations` stores the effective `KotlincOptions`, a shared map of module archive coordinates, target platform, direct friends and refinement edges of each compilation. The tracked `FileCompilations::refinement` derives the refinement graph from those edges once per table: each source set's ancestors and the targets it's compiled for. A compiler invocation keeps the ordered raw arguments alongside the language and API versions, JVM target and default mode, module name, opt-ins, explicit API mode, progressive mode, whether `-Wextra` turns on kotlinc's extra warnings (which `-nowarn` silences), context parameters, ordered JSR-305 settings, friend paths, language features and plugin options. Java plugin entries retain the plugin name and arguments. These records are data only. Build diagnostics distinguish `BuildKotlinc` from `BuildJavac`. A tracked lookup returns each file’s effective options so a change to an unrelated classpath can leave its target versions unchanged.
 
 ### Writing and durability
 

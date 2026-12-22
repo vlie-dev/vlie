@@ -2,7 +2,7 @@
 id: SPC-0700
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states:
   [
     REQ-3005,
@@ -36,6 +36,7 @@ Detailed contracts for individual components live in sibling specifications: per
 Semantic phases read declarations through `vlie-def`'s query boundary rather than inspecting raw source trees or `.class` files directly (`REQ-3006`).
 
 - **Origins (`DeclOrigin`):** `vlie-salsa::DeclOrigin` distinguishes `Source(FileId)`, `Bytecode` (keyed by binary name alone across compilations), `Anonymous`, `Local`, `MethodTypeParams`, `BytecodeMethodTypeParams`, `InnerMethodTypeParams`, and `Error`.
+- **Declaring file (`declaring_file`):** A file of a Kotlin multiplatform source set has one view (`FileId`) in the source set that owns it and one in each compilation that refines that set. `vlie_salsa::declaring_file(db, file)` maps a refining view to the view of the least refined compilation it refines along `kmp_depends_on`, and any other file to itself. `TypeId::new` names the declaring file in every origin that carries a `FileId`, so a view mints no identity of its own (`REQ-2547`). The generated constructor `TypeId::new_raw` is banned in `clippy.toml`. Views of a root that unrelated compilations compile, such as a multi-release variant, stay separate, because each compilation builds its own classes from it. The map reads file paths and refinement edges and no file text, so an edit leaves it valid. A check whether a declaration is in the file being read compares with `same_declaring_file`, as the reader's `FileId` can be a view.
 - **Providers (`TypeDecl`):** `vlie-def` wraps one provider in `TypeDeclKind` alongside a shared, lazily initialized `OnceLock<MemberIndex>` (`all`, `by_index`, `by_name`); `TypeDecl::eq` compares the type index and the provider's contents, never the member cache (`SPC-0720`). Implemented providers are `SourceTypeDecl`, `BytecodeTypeDecl`, `SourceFacadeDecl`, `KotlinBuiltinDecl`, `MethodTypeParamsDecl`, `BytecodeMethodTypeParamsDecl`, and `ErrorDecl`.
 - **View-scoped reads (`ClassViewKey`):** Every declaration read that depends on classpath shadowing or source language passes a `ClassViewKey`, combining:
 - an optional compilation key (`ClassView` selecting the compilation's archive copy of a bytecode class, or `ClassViewKey::POOL` for the pool's first copy), and

@@ -7,10 +7,12 @@
 
 mod core_types;
 mod db;
+mod declaring;
 mod inputs;
 mod interned;
 mod javac_options;
 mod kotlinc_options;
+mod refinement;
 pub use kotlinc_options::{
     KotlinPluginConfig, KotlincOptions, can_read_internal, can_read_internal_from,
     kotlinc_options_of, target_platform_of,
@@ -24,6 +26,7 @@ pub use core_types::{
     Annotated, BodyOwner, DeclOrigin, FqName, InnerClass, InnerMember, InnerStep,
 };
 pub use db::VlieDatabase;
+pub use declaring::{declaring_file, same_declaring_file};
 pub use inputs::SourceRootId;
 pub use inputs::{
     ClasspathCompleteness, ClasspathInput, Compilation, CompilationId, CompilerOptions,
@@ -40,6 +43,7 @@ pub use javac_options::{
     AddExports, DiagsForm, HiddenOptions, JavacOptions, JavacPlugin, LintOptions, Profile,
     is_java_name,
 };
+pub use refinement::Refinement;
 pub use salsa::Cancelled;
 pub use test_db::TestDb;
 pub use vfs_bridge::{VfsChange, apply_vfs_changes};

@@ -2267,6 +2267,21 @@ fn infer_call<'db>(
         return ctx.error_ty();
     }
 
+    // A Kotlin class beside functions of its name, as a factory function has,
+    // offers its constructors to the same call. Where no function takes the
+    // arguments, the call is a construction.
+    let arg_names = call_arg_names(ctx, expr_id);
+    let constructible = if receiver.is_none() && kotlin_caller {
+        constructible_class_named(ctx, method_name, ctx.expr_position(expr_id))
+    } else {
+        None
+    };
+    if let Some(tid) = constructible
+        && !super::overload::kt_function_takes(ctx, &candidates, &arg_names, args.len())
+    {
+        return infer_constructor_call(ctx, expr_id, tid);
+    }
+
     // 3-phase overload resolution + most-specific (JLS §15.12.2). With no
     // most specific applicable method this call site, typing an expression,
     // recovers through the candidate `CallSelection::typed_candidate` takes,
@@ -2326,18 +2341,19 @@ fn infer_call<'db>(
     // diagnostics. Mutually exclusive and priority-ordered so a single malformed
     // call gets exactly one diagnostic — arity first (a wrong count makes every
     // later check meaningless), then named-argument shape, then spread shape,
-    // then argument-type applicability. Kotlin-only.
-    let arg_names = call_arg_names(ctx, expr_id);
-    let kt_argument_diagnostic_fired =
-        super::overload::diagnose_kt_arity(ctx, expr_id, method_name, &candidates, args.len())
-            || super::overload::diagnose_kt_named_arguments(
-                ctx,
-                method_name,
-                &candidates,
-                args,
-                &arg_names,
-            )
-            || super::overload::diagnose_kt_spread_errors(ctx, &candidates, args, is_implicit_self);
+    // then argument-type applicability. Kotlin-only. A constructor that
+    // competes with the functions can take what none of them does, and its
+    // parameters aren't matched here, so such a call stays silent.
+    let kt_argument_diagnostic_fired = constructible.is_some()
+        || super::overload::diagnose_kt_arity(ctx, expr_id, method_name, &candidates, args.len())
+        || super::overload::diagnose_kt_named_arguments(
+            ctx,
+            method_name,
+            &candidates,
+            args,
+            &arg_names,
+        )
+        || super::overload::diagnose_kt_spread_errors(ctx, &candidates, args, is_implicit_self);
     if !kt_argument_diagnostic_fired {
         super::overload::diagnose_kt_inapplicable_candidate(
             ctx,
@@ -2796,6 +2812,27 @@ fn infer_call_result<'db>(
     }
 
     return_ty
+}
+
+/// The class that `name(..)` constructs at `at`, when a type of that name is
+/// in scope and has constructors a call can invoke.
+fn constructible_class_named<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &str,
+    at: Option<rowan::TextSize>,
+) -> Option<TypeId<'db>> {
+    let tid = super::resolve::resolve_name_as_type_id(ctx, name, at)?;
+    let decl = ctx.type_decl(tid);
+    let modifiers = decl.modifiers(ctx.db);
+    let constructible = matches!(
+        decl.kind(ctx.db),
+        vlie_def::DeclKind::Class
+            | vlie_def::DeclKind::ValueClass
+            | vlie_def::DeclKind::Record
+            | vlie_def::DeclKind::AnnotationDecl
+    ) && !modifiers.is_sealed()
+        && !modifiers.contains(vlie_def::Modifiers::ABSTRACT);
+    constructible.then_some(tid)
 }
 
 /// K14031/K14032/K14035: type a use-site-resolved Kotlin constructor call
@@ -6144,7 +6181,7 @@ fn resolved_is_enclosing_fn<'db>(
     }
     match resolved {
         ResolvedName::TopLevelFn { file, item_index } => {
-            *file == ctx.func.file(ctx.db)
+            vlie_salsa::same_declaring_file(ctx.db, *file, ctx.func.file(ctx.db))
                 && ctx
                     .func
                     .item_loc(ctx.db)

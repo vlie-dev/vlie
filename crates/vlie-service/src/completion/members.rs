@@ -128,15 +128,17 @@ impl<'db> Site<'db> {
     fn declaration(&self, declarer: TypeId<'db>) -> Option<SyntaxNode> {
         let here = self.file.file_id(self.db);
         let range: TextRange = match declarer.origin(self.db) {
-            DeclOrigin::Source(file) if file == here => {
+            DeclOrigin::Source(file) if vlie_salsa::same_declaring_file(self.db, file, here) => {
                 let location = crate::navigation::def_location(self.db, &DefKind::Type(declarer))?;
-                return (location.file == here)
+                return vlie_salsa::same_declaring_file(self.db, location.file, here)
                     .then(|| {
                         crate::navigation::declaration_node(self.db, location.file, location.ast_id)
                     })
                     .flatten();
             }
-            DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } if file == here => {
+            DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. }
+                if vlie_salsa::same_declaring_file(self.db, file, here) =>
+            {
                 let (func, index) = vlie_hir::declaring_body(self.db, declarer)?;
                 let body = vlie_hir::function_body(self.db, func);
                 let site = match declarer.origin(self.db) {
