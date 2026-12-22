@@ -43,7 +43,7 @@ enum BenchCommand {
     Edit(edit::EditArgs),
     /// Measure parser throughput on the test corpus.
     Parse(parse::ParseArgs),
-    /// Time each flow pass on every function body of the probe set against
+    /// Time each flow pass on every function body flow analysis checks, in the probe set, against
     /// its per-body budget, in process (REQ-2727 to REQ-2730).
     Flow(flow::FlowArgs),
     /// Time formatting a 1,000-line Java and Kotlin file against the 100 ms

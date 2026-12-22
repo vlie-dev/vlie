@@ -37,7 +37,7 @@ mod exhaustiveness;
 mod field_init;
 #[path = "flow_diagnostics.rs"]
 mod flow;
-mod flow_body;
+pub(crate) mod flow_body;
 mod liveness;
 mod reachability;
 mod ssa;

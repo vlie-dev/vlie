@@ -6,7 +6,9 @@
 //!
 //! `vlie check` times the whole flow phase, which hides a slow pass behind a
 //! fast one and a slow body behind a fast one. This loads each probe project
-//! in process, prepares every function body's flow inputs untimed, and times
+//! in process, prepares the flow inputs of every function body flow analysis checks untimed
+//! (a declaration with no body is not one, and neither is a function of a
+//! nested Kotlin class, which the analysis lists with its owner), and times
 //! four passes over each body: building the control-flow graph, definite
 //! assignment, liveness and reachability. What a typical body is isn't
 //! settled, so each pass reports the median, the 95th and 99th percentile and
@@ -15,10 +17,13 @@
 
 use std::time::Instant;
 
+use std::fmt::Write as _;
+
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use vlie_cfg::FlowBody;
 
+use super::lsp::percentile;
 use super::probe::{self, Selected};
 use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 
@@ -94,7 +99,7 @@ pub(crate) fn run(args: FlowArgs) -> Result<()> {
         );
         projects.push(ProjectRecord {
             name: project.name.clone(),
-            figures: measure(project, &args)?,
+            figures: measure_on_analysis_stack(project, &args)?,
         });
     }
     let record = Record {
@@ -108,6 +113,21 @@ pub(crate) fn run(args: FlowArgs) -> Result<()> {
     println!();
     println!("saved {}", path.display());
     Ok(())
+}
+
+/// [`measure`] on a thread with the stack analysis threads get: lowering,
+/// inference and graph construction recurse to the depth budget, which
+/// assumes that stack and not the main thread's.
+fn measure_on_analysis_stack(project: &Selected, args: &FlowArgs) -> Result<Vec<Figure>> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("bench-flow".to_string())
+            .stack_size(vlie_common::depth::stack_size())
+            .spawn_scoped(scope, || measure(project, args))
+            .context("starting the measuring thread")?
+            .join()
+            .map_err(|_| anyhow::anyhow!("the measuring thread panicked"))?
+    })
 }
 
 /// One run's per-body latency of each pass, in seconds, indexed like
@@ -183,19 +203,6 @@ fn time_bodies(bodies: &[FlowBody<'_>]) -> RunSamples {
     samples
 }
 
-/// The value at `quantile` (0 to 1) of `samples` by the nearest-rank method:
-/// the smallest sample at least that fraction of the samples are at or below.
-/// Zero for no samples.
-fn percentile(samples: &[f64], quantile: f64) -> f64 {
-    if samples.is_empty() {
-        return 0.0;
-    }
-    let mut sorted = samples.to_vec();
-    sorted.sort_by(f64::total_cmp);
-    let rank = (quantile * sorted.len() as f64).ceil() as usize;
-    sorted[rank.clamp(1, sorted.len()) - 1]
-}
-
 fn report(record: &Record) {
     println!("{}", record.conditions.describe());
     for project in &record.projects {
@@ -218,17 +225,20 @@ fn report(record: &Record) {
                     .and_then(Figure::stats);
                 match stats {
                     Some(stats) => {
-                        line.push_str(&format!(" {:>6.1} µs", stats.min * 1e6));
+                        let _ = write!(line, " {:>6.1} µs", stats.min * 1e6);
                         worst_spread = worst_spread.max(stats.spread());
                     }
-                    None => line.push_str(&format!(" {:>9}", "-")),
+                    None => {
+                        let _ = write!(line, " {:>9}", "-");
+                    }
                 }
             }
-            line.push_str(&format!(
+            let _ = write!(
+                line,
                 "  < {:>4.0} µs  (spread {:.0}%)",
                 pass.budget * 1e6,
                 worst_spread * 100.0
-            ));
+            );
             println!("{line}");
         }
     }
@@ -255,7 +265,7 @@ mod tests {
         assert_eq!(percentile(&samples, 0.99), 99.0);
         assert_eq!(percentile(&samples, 1.0), 100.0);
         assert_eq!(percentile(&[7.0], 0.5), 7.0);
-        assert_eq!(percentile(&[], 0.5), 0.0);
+        assert!(percentile(&[], 0.5).is_nan());
     }
 
     #[test]
@@ -293,7 +303,7 @@ mod tests {
         };
         let figures = measure(&project, &args).unwrap();
         let bodies = figures.iter().find(|f| f.name == "bodies").unwrap();
-        assert!(bodies.samples[0] >= 2.0, "{bodies:?}");
+        assert_eq!(bodies.samples[0], 3.0, "{bodies:?}");
         for pass in &PASSES {
             for (label, _) in PERCENTILES {
                 let figure = figures
@@ -303,5 +313,59 @@ mod tests {
                 assert_eq!(figure.samples.len(), 2);
             }
         }
+    }
+
+    fn project_of(files: &[(&str, &str)]) -> (tempfile::TempDir, Selected) {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, text) in files {
+            std::fs::write(dir.path().join(name), text).unwrap();
+        }
+        let project = Selected {
+            name: "tiny".to_string(),
+            dir: dir.path().to_path_buf(),
+            question: "",
+            expect_movement: true,
+        };
+        (dir, project)
+    }
+
+    fn args() -> FlowArgs {
+        FlowArgs {
+            project: None,
+            runs: 1,
+            jobs: Some(1),
+            label: None,
+        }
+    }
+
+    fn body_count(figures: &[Figure]) -> f64 {
+        figures.iter().find(|f| f.name == "bodies").unwrap().samples[0]
+    }
+
+    /// An abstract method and a field without an initializer have no body, so
+    /// they are not timed as one.
+    #[test]
+    fn a_declaration_with_no_body_is_not_counted() {
+        let (_dir, project) = project_of(&[(
+            "A.java",
+            "abstract class A { int field; abstract int f(); interface I { void g(); } int h() { return 1; } }\n",
+        )]);
+        let figures = measure_on_analysis_stack(&project, &args()).unwrap();
+        // `h` and the default constructor have bodies.
+        assert_eq!(body_count(&figures), 2.0);
+    }
+
+    /// A body nested to the depth budget lowers on the measuring thread's
+    /// stack, which the main thread's would overflow.
+    #[test]
+    fn a_deeply_nested_body_is_measured() {
+        let depth = 1_500;
+        let mut text = String::from("class A { void f(int n) {\n");
+        text.push_str(&"if (n > 0) {\n".repeat(depth));
+        text.push_str(&"}\n".repeat(depth));
+        text.push_str("} }\n");
+        let (_dir, project) = project_of(&[("A.java", &text)]);
+        let figures = measure_on_analysis_stack(&project, &args()).unwrap();
+        assert_eq!(body_count(&figures), 2.0);
     }
 }

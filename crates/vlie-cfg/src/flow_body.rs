@@ -7,26 +7,96 @@
 //! `flow_diagnostics` builds a body's graph from inputs other queries compute:
 //! the lowered body, its inference result and, for Java, the scope tree in
 //! force, the constants and the switches that complete only through their
-//! arms. [`FlowBody::prepare`] gathers those inputs once, and the methods run
-//! the passes the diagnostics query runs, each over a graph built from them,
-//! so a benchmark measures a pass and not the queries beneath it.
+//! arms. [`FlowBody::prepare`] gathers those inputs once through the functions
+//! the diagnostics query uses, and the methods run the passes over a graph
+//! built from them, so a benchmark measures a pass and not the queries beneath
+//! it. The diagnostics query doesn't run every pass the way these methods do:
+//! Java's unreachable statements (`J20001`) come from
+//! `vlie_resolve::completion::body_reachability`, not `unreachable_code`, and
+//! liveness there only collects the locals its codes report and is skipped
+//! when they are off. The methods run each pass over every local and graph.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use vlie_hir::{
     BodyScopes, BodyWithSourceMap, ExprId, FunctionLoc, InferenceResult, function_body,
 };
+use vlie_resolve::FileImportMap;
 use vlie_resolve::constant::BodyConstants;
-use vlie_salsa::Db;
+use vlie_salsa::{Db, SourceFile};
 
 use crate::{Cfg, DefiniteAssignmentResult, LivenessResult, UnreachableResult};
 
 /// The inputs of a Java graph beyond the body.
-struct JavaInputs<'db> {
-    scopes: BodyScopes<'db>,
-    constants: Arc<BodyConstants<'db>>,
-    expected_exhaustive: FxHashSet<ExprId<'db>>,
+pub(crate) struct JavaInputs<'a, 'db> {
+    pub(crate) fim: Arc<FileImportMap<'db>>,
+    pub(crate) scopes: Cow<'a, BodyScopes<'db>>,
+    pub(crate) constants: Arc<BodyConstants<'db>>,
+    pub(crate) expected_exhaustive: FxHashSet<ExprId<'db>>,
+}
+
+impl<'a, 'db> JavaInputs<'a, 'db> {
+    /// The inputs of the graph of `func`'s body `bwsm`, which `sf` holds.
+    pub(crate) fn gather(
+        db: &'db dyn Db,
+        func: FunctionLoc<'db>,
+        sf: SourceFile,
+        bwsm: &'a BodyWithSourceMap<'db>,
+        infer: &InferenceResult<'db>,
+    ) -> Self {
+        let fim = vlie_resolve::file_import_map(db, sf);
+        let constants = vlie_resolve::constant::body_constants(db, func);
+        let expected_exhaustive = crate::exhaustiveness::expected_exhaustive_switches(
+            db,
+            vlie_def::ClassViewKey::of_file(db, func.file(db)),
+            &bwsm.body,
+            infer,
+        );
+        let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, func, bwsm);
+        Self {
+            fim,
+            scopes,
+            constants,
+            expected_exhaustive,
+        }
+    }
+
+    /// The graph of `body` from these inputs.
+    pub(crate) fn graph(&self, body: &vlie_hir::Body<'db>) -> Cfg<'db> {
+        crate::cfg(
+            body,
+            &self.scopes,
+            &self.constants,
+            &self.expected_exhaustive,
+        )
+    }
+
+    fn into_owned(self) -> JavaInputs<'db, 'db> {
+        JavaInputs {
+            fim: self.fim,
+            scopes: Cow::Owned(self.scopes.into_owned()),
+            constants: self.constants,
+            expected_exhaustive: self.expected_exhaustive,
+        }
+    }
+}
+
+/// The Kotlin graph of a lowered body. A compound assignment writes its local
+/// unless inference selects an assignment operator; when inference leaves the
+/// choice open, only a `var` can take the value operator, which reassigns it.
+pub(crate) fn kotlin_body_cfg<'db>(
+    bwsm: &BodyWithSourceMap<'db>,
+    infer: &InferenceResult<'db>,
+) -> Cfg<'db> {
+    crate::builder::kotlin_cfg(&bwsm.body, &bwsm.scopes, &|assignment, b| match infer
+        .compound_assign_operator(assignment)
+    {
+        Some(vlie_hir::CompoundAssignOperator::Assign) => false,
+        Some(vlie_hir::CompoundAssignOperator::Value) => true,
+        None => bwsm.body.bindings[b].is_mutable,
+    })
 }
 
 /// One function body with the inputs its flow passes read.
@@ -34,31 +104,21 @@ pub struct FlowBody<'db> {
     bwsm: Arc<BodyWithSourceMap<'db>>,
     infer: Arc<InferenceResult<'db>>,
     /// `None` for a Kotlin body.
-    java: Option<JavaInputs<'db>>,
+    java: Option<JavaInputs<'db, 'db>>,
 }
 
 impl<'db> FlowBody<'db> {
-    /// The body of `func` with its flow inputs, or `None` for a function in a
-    /// file that is neither Java nor Kotlin.
+    /// The body of `func` with its flow inputs, or `None` for a declaration
+    /// with no body (an abstract method, a field without an initializer) and
+    /// for a function in a file that is neither Java nor Kotlin.
     pub fn prepare(db: &'db dyn Db, func: FunctionLoc<'db>) -> Option<Self> {
         let sf = db.lookup_file(func.file(db))?;
         let bwsm = function_body(db, func);
+        bwsm.body.body_expr?;
         let infer = vlie_infer::inference(db, func);
         let java = match sf.language(db) {
             vlie_common::Language::Java => {
-                let fim = vlie_resolve::file_import_map(db, sf);
-                let expected_exhaustive = crate::expected_exhaustive_switches(
-                    db,
-                    vlie_def::ClassViewKey::of_file(db, func.file(db)),
-                    &bwsm.body,
-                    &infer,
-                );
-                Some(JavaInputs {
-                    scopes: vlie_resolve::completion::scopes_in_force(db, &fim, func, &bwsm)
-                        .into_owned(),
-                    constants: vlie_resolve::constant::body_constants(db, func),
-                    expected_exhaustive,
-                })
+                Some(JavaInputs::gather(db, func, sf, &bwsm, &infer).into_owned())
             }
             vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript => None,
             _ => return None,
@@ -66,21 +126,15 @@ impl<'db> FlowBody<'db> {
         Some(Self { bwsm, infer, java })
     }
 
-    /// Whether the body is Kotlin.
-    pub fn is_kotlin(&self) -> bool {
+    fn is_kotlin(&self) -> bool {
         self.java.is_none()
     }
 
     /// The body's control-flow graph.
     pub fn graph(&self) -> Cfg<'db> {
         match &self.java {
-            Some(java) => crate::cfg(
-                &self.bwsm.body,
-                &java.scopes,
-                &java.constants,
-                &java.expected_exhaustive,
-            ),
-            None => crate::builder::kotlin_body_cfg(&self.bwsm, &self.infer),
+            Some(java) => java.graph(&self.bwsm.body),
+            None => kotlin_body_cfg(&self.bwsm, &self.infer),
         }
     }
 

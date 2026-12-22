@@ -136,19 +136,14 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
         if is_java_file(db, func)
             && let Some(sf) = db.lookup_file(func.file(db))
         {
-            let fim = vlie_resolve::file_import_map(db, sf);
-            let constants = vlie_resolve::constant::body_constants(db, func);
-            let expected_exhaustive = crate::exhaustiveness::expected_exhaustive_switches(
-                db,
-                vlie_def::ClassViewKey::of_file(db, func.file(db)),
-                &bwsm.body,
-                &infer,
-            );
             // The pattern variables a statement doesn't introduce after it
             // are out of the tree the graph resolves locals against, as they
             // are out of name resolution's (JLS 6.3.2).
-            let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, func, &bwsm);
-            let cfg = crate::cfg(&bwsm.body, &scopes, &constants, &expected_exhaustive);
+            let inputs = crate::flow_body::JavaInputs::gather(db, func, sf, &bwsm, &infer);
+            let fim = &inputs.fim;
+            let scopes = &inputs.scopes;
+            let expected_exhaustive = &inputs.expected_exhaustive;
+            let cfg = inputs.graph(&bwsm.body);
 
             // J21001: a local read where the variable is not definitely assigned
             // on every incoming path, a lambda body's reads included.
@@ -339,7 +334,7 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             // its local unless it selects an assignment operator; when
             // inference leaves the choice open, only a `var` can take the
             // value operator, which reassigns it.
-            let cfg = crate::builder::kotlin_body_cfg(&bwsm, &infer);
+            let cfg = crate::flow_body::kotlin_body_cfg(&bwsm, &infer);
 
             // K21001: a local read where the variable is not definitely assigned
             // on every incoming path. The definite-assignment dataflow is
