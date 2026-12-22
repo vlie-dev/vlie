@@ -181,9 +181,9 @@ Stub and archive index misses enqueue writes on the same background thread (SPC-
 
 The on-disk cache uses `vlie-store` (LMDB via `heed`) located at `default_cache_dir(None)`: `$XDG_CACHE_HOME/vlie/stubs` when `XDG_CACHE_HOME` is set, else `~/.cache/vlie/stubs` (under `<cache_dir>/format-<STORE_FORMAT_VERSION>`):
 
-| Table              | Key                                                                | Value encoding               | Current version                                                                                                                           |
-| ------------------ | ------------------------------------------------------------------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                    | rkyv-encoded `ClassStub`     | `CACHE_FORMAT_VERSION = 59` (`disk_cache.rs`)                                                                                             |
+| Table              | Key                                                                                              | Value encoding               | Current version                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------------------ | ---------------------------- | ---------------------------------------------------------------------------------------------- |
+| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                  | rkyv-encoded `ClassStub`     | `CACHE_FORMAT_VERSION = 59` (`disk_cache.rs`)                                                  |
 | `Table::DeclIndex` | 16-byte archive hash, optional 2-byte release, `INDEX_SCHEMA_VERSION` and `CACHE_FORMAT_VERSION` | rkyv-encoded `JarClassIndex` | `DECL_INDEX_FORMAT_VERSION = 57` (`disk_cache.rs`); `INDEX_SCHEMA_VERSION = 26` (`queries.rs`) |
 
 - **Atomic writes and concurrency (`REQ-3112`, `REQ-3516`, `REQ-7380`).** Each stub or index write commits in a single LMDB write transaction, serializing concurrent threads and `vlie` processes without corrupt partial entries and satisfying temp-file uniqueness (`REQ-3516`) structurally through LMDB transactions.
