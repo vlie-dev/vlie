@@ -748,13 +748,15 @@ A project that compiles has run its generators, so analyzing it without their ou
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/nested.rs]
+- tests: [crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/nested.rs, crates/vlie-project/src/sync/nested/merge_tests.rs]
 
 When a directory of one build holds a complete build of another kind, or a Gradle build includes another with `includeBuild`, `vlie sync` MUST resolve that build with its own tool and merge its modules into the project model.
 
 An included Gradle build that fails standalone dependency verification MUST retain verification during a retry through its enclosing build. Malformed output left by an interrupted sync MUST NOT prevent the retry. If the build still produces no model, sync MUST preserve the outer model and report the failure.
+
+A build included through a nested build by a `..` path MUST merge once, with the same path and module id as when included directly, and no `..` component in the model.
 
 An included build can depend on plugins whose checksums appear only in the enclosing build's verification metadata. Resolving the build on its own can leave its sources without their compile classpath.
 

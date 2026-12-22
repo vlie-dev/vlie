@@ -516,3 +516,46 @@ fn absolute_outer_maven_roots_deduplicate_nested_gradle_filetree_paths() {
         "test depending on emptied lintOnly must redirect to outer compilation"
     );
 }
+
+/// REQ-9762: a nested build included through `..` merges once, with the path
+/// and module id it has when reached directly.
+#[test]
+fn a_sibling_build_included_through_a_nested_build_merges_without_dotdot() {
+    let mut outer = config("gradle");
+    let mut a_nested = config("gradle");
+    a_nested.modules = vec![
+        module(":", "", "src/main/kotlin"),
+        module(":..:b:plugin", "../b/plugin", "../b/plugin/src/main/kotlin"),
+        module(":..:..:escaped", "../../escaped", "../../escaped/src"),
+    ];
+    a_nested.modules[1].module_deps.push(ModuleDepConfig {
+        id: ":..:b:lib".into(),
+        scope: "compile".into(),
+        exported: false,
+        compilation: None,
+    });
+    a_nested.modules[1].compilations = vec![compilation("main", &["../b/plugin/src/main/kotlin"])];
+
+    merge_build(Path::new("/r"), &mut outer, a_nested, "a");
+
+    let ids: Vec<&str> = outer.modules.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, [":a", ":b:plugin"]);
+    let plugin = &outer.modules[1];
+    assert_eq!(plugin.path.as_deref(), Some("b/plugin"));
+    assert_eq!(plugin.source_roots[0].path, "b/plugin/src/main/kotlin");
+    assert_eq!(
+        plugin.compilations[0].source_roots,
+        ["b/plugin/src/main/kotlin"]
+    );
+    assert_eq!(plugin.module_deps[0].id, ":b:lib");
+    assert_eq!(crate::sync::refinement::validate(&outer), Ok(()));
+
+    // The same build reached by a second route merges once.
+    let mut via_a = config("gradle");
+    via_a.modules = vec![module(":..:b:plugin", "../b/plugin", "../b/plugin/src")];
+    merge_build(Path::new("/r"), &mut outer, via_a, "a");
+    assert_eq!(
+        outer.modules.iter().filter(|m| m.id == ":b:plugin").count(),
+        1
+    );
+}
