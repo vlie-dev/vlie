@@ -23,12 +23,12 @@ states:
 
 | Field                   | Value                                                                                                          |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------- |
-| State                   | Partially implemented                                                                                          |
+| State                   | Implemented                                                                                                    |
 | Owning crate and module | `vlie-infer`: `crates/vlie-infer/src/type_printer.rs` (re-exported as `vlie_infer::{TypePrinter, TypePart}`)   |
 | Parent specification    | `SPC-0500` (type representation)                                                                               |
 | Related specifications  | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0310` (hover and signature help), `SPC-0860` (inlay hints) |
 
-`TypePrinter` and structured `TypePart` rendering cover all 13 `TypeKind` variants, Kotlin and Java styles, nullability suffixes, parenthesization, short and qualified `FqName` formatting, and depth truncation. Each `TypeId` renders its stored `FqName` verbatim.
+`TypePrinter` and structured `TypePart` rendering cover all 13 `TypeKind` variants, Kotlin and Java styles, nullability suffixes, parenthesization, short and qualified `FqName` formatting, mapped-type spelling in the requesting file's language, and depth truncation.
 
 ## Scope
 
@@ -124,7 +124,16 @@ All 13 `TypeKind` variants render as follows (REQ-2101):
 
 ### Short vs. qualified names
 
-When `use_short_names` is `true`, `display_type_id` prints only the last segment of `FqName::class_path` (`String`, or `<empty>` if the path is empty) (REQ-2106). When `false`, it prints `package.Outer.Inner` (omitting the leading dot when `package` is empty). For `Applied { outer: Some(outer), .. }`, `outer` is rendered recursively and the inner class always appends `.SimpleName`. `display_type_id` formats each `TypeId`'s stored `FqName` verbatim without translating between Kotlin core types and JVM mapped types, and `display_primitive` always emits short names (such as `Int` or `int`) regardless of `use_short_names`.
+When `use_short_names` is `true`, a class name is the last segment of `FqName::class_path` (`String`, or `<empty>` if the path is empty) (REQ-2106). When `false`, it is `package.Outer.Inner` (omitting the leading dot when `package` is empty). For `Applied { outer: Some(outer), .. }`, `outer` is rendered recursively and the inner class always appends `.SimpleName`. `display_primitive` always emits short names (such as `Int` or `int`) regardless of `use_short_names`. An `Alias` renders its alias name through the same short or qualified rule and never translates it.
+
+### Mapped-type spelling
+
+The class name of an `Applied` base is spelled in the language of the requesting file (REQ-2152):
+
+- **Kotlin style** renders a mapped JVM class by its Kotlin name, using `vlie_def::kotlin_mapped_name`: `java.util.List<java.lang.String>` reads `List<String>` (short) or `kotlin.collections.List<kotlin.String>` (qualified).
+- **Java style** renders a mapped Kotlin class by its JVM name, using `vlie_def::jvm_mapped_name` for the JVM platform: `kotlin.collections.List<kotlin.String>` reads `List<String>` (short) or `java.util.List<java.lang.String>` (qualified).
+- A class that is not mapped renders its stored `FqName` in both styles.
+- `TypePart::names` stays the underlying `TypeId`, so a link targets the declaration the type holds, whichever spelling the text shows.
 
 ### Depth truncation
 
@@ -135,7 +144,7 @@ Whenever `write_type` enters with `depth >= max_depth`, it emits `...` instead o
 - `Function` receiver, parameter types, and return type,
 - `Intersection` components,
 - `Captured` upper or lower bound,
-- `Flexible.lower` (calls `write_kind` directly with `depth + 1`, so truncation triggers only when `lower` itself recurses through `write_type`).
+- `Flexible.lower`: the flexible type emits `...` when `depth + 1 >= max_depth` and otherwise renders `lower`'s kind at `depth + 1`, so a leaf `lower` never renders past `max_depth`.
 
 ## Failure paths
 

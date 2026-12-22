@@ -24,6 +24,9 @@ struct Parts<'db> {
 
 impl<'db> Parts<'db> {
     fn text(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
         match self.parts.last_mut() {
             Some(last) if last.names.is_none() => last.text.push_str(text),
             _ => self.parts.push(TypePart {
@@ -168,7 +171,7 @@ impl<'db> TypePrinter<'db> {
                 self.write_type_args(out, args, depth);
             }
             TypeKind::Applied { base, args, .. } => {
-                out.named(self.display_type_id(*base), *base);
+                out.named(self.display_class_id(*base), *base);
                 self.write_type_args(out, args, depth);
             }
             TypeKind::Array(elem) => {
@@ -199,7 +202,13 @@ impl<'db> TypePrinter<'db> {
                 }
             }
             TypeKind::Flexible { lower, upper: _ } => {
-                self.write_kind(out, lower.kind(self.db), depth + 1);
+                // `lower` is one level down; stop here when that level is past
+                // the cap rather than let a leaf kind render beyond it.
+                if depth + 1 >= self.max_depth {
+                    out.text("...");
+                } else {
+                    self.write_kind(out, lower.kind(self.db), depth + 1);
+                }
             }
             TypeKind::Alias {
                 alias_id,
@@ -249,6 +258,42 @@ impl<'db> TypePrinter<'db> {
         .into()
     }
 
+    /// A class's name in the requesting file's language: a Kotlin file reads
+    /// a mapped JVM class by its Kotlin name (`java.util.List` as `List`), a
+    /// Java file reads a mapped Kotlin class by its JVM name (`kotlin.String`
+    /// as `String`).
+    fn display_class_id(&self, type_id: vlie_salsa::TypeId<'db>) -> String {
+        let fqn = type_id.fqn(self.db);
+        let mut dotted = String::new();
+        if !fqn.package.is_empty() {
+            dotted.push_str(fqn.package.as_str());
+            dotted.push('.');
+        }
+        for (i, seg) in fqn.class_path.iter().enumerate() {
+            if i > 0 {
+                dotted.push('.');
+            }
+            dotted.push_str(seg.as_str());
+        }
+        let mapped = if self.use_kotlin_style {
+            vlie_def::kotlin_mapped_name(&dotted)
+        } else {
+            Some(vlie_def::jvm_mapped_name(
+                &dotted,
+                vlie_salsa::TargetPlatform::Jvm,
+            ))
+            .filter(|name| *name != dotted)
+        };
+        match mapped {
+            Some(name) if self.use_short_names => {
+                name.rsplit('.').next().unwrap_or(name).to_owned()
+            }
+            Some(name) => name.to_owned(),
+            None => self.display_type_id(type_id),
+        }
+    }
+
+    /// A declaration's name exactly as its `FqName` stores it.
     fn display_type_id(&self, type_id: vlie_salsa::TypeId<'db>) -> String {
         let fqn = type_id.fqn(self.db);
         if self.use_short_names {
@@ -773,5 +818,157 @@ mod tests {
             let ty = Type::new_primitive(db.db(), prim);
             assert_eq!(p.display_type(ty), expected, "Java display for {expected}");
         }
+    }
+
+    fn class_id<'db>(db: &'db dyn Db, package: &str, path: &[&str]) -> TypeId<'db> {
+        TypeId::new(db, DeclOrigin::Error, FqName::from_segments(package, path))
+    }
+
+    fn applied<'db>(db: &'db dyn Db, base: TypeId<'db>, args: Vec<TypeArg<'db>>) -> Type<'db> {
+        Type::new(
+            db,
+            TypeKind::Applied {
+                base,
+                args: args.into(),
+                outer: None,
+            },
+            Nullability::NotNull,
+        )
+    }
+
+    #[test]
+    fn defaults_follow_spec() {
+        let db = new_db();
+        let p = TypePrinter::new(db.db());
+        assert_eq!(p.max_depth, 3);
+        assert!(p.use_kotlin_style);
+        assert!(p.use_short_names);
+    }
+
+    #[test]
+    fn default_depth_truncates_past_three_levels() {
+        let db = new_db();
+        let p = printer(db.db());
+        let mut ty = int_ty(db.db());
+        for _ in 0..4 {
+            ty = Type::new(db.db(), TypeKind::Array(ty), Nullability::NotNull);
+        }
+        assert_eq!(p.display_type(ty), "Array<Array<Array<...>>>");
+    }
+
+    #[test]
+    fn flexible_truncates_at_max_depth() {
+        let db = new_db();
+        let int = int_ty(db.db());
+        let flex = Type::new(
+            db.db(),
+            TypeKind::Flexible {
+                lower: int,
+                upper: int,
+            },
+            Nullability::Unknown,
+        );
+        let arr = Type::new(db.db(), TypeKind::Array(flex), Nullability::NotNull);
+        // The flexible type sits at depth 1; its `lower` would be depth 2.
+        let p = printer(db.db()).with_max_depth(2);
+        assert_eq!(p.display_type(arr), "Array<...!>");
+        let p = printer(db.db()).with_max_depth(3);
+        assert_eq!(p.display_type(arr), "Array<Int!>");
+    }
+
+    #[test]
+    fn qualified_names_top_level_and_nested() {
+        let db = new_db();
+        let list = class_id(db.db(), "app", &["Box"]);
+        let item = class_id(db.db(), "app.model", &["Outer", "Item"]);
+        let item_ty = applied(db.db(), item, vec![]);
+        let ty = applied(db.db(), list, vec![TypeArg::Invariant(item_ty)]);
+        let short = printer(db.db());
+        assert_eq!(short.display_type(ty), "Box<Item>");
+        let qualified = printer(db.db()).with_short_names(false);
+        assert_eq!(qualified.display_type(ty), "app.Box<app.model.Outer.Item>");
+        assert_eq!(qualified.display_type(item_ty), "app.model.Outer.Item");
+        let root = class_id(db.db(), "", &["Top"]);
+        assert_eq!(
+            qualified.display_type(applied(db.db(), root, vec![])),
+            "Top"
+        );
+    }
+
+    #[test]
+    fn alias_displays_name_not_expansion() {
+        let db = new_db();
+        let alias_id = class_id(db.db(), "app", &["Names"]);
+        let string = applied(db.db(), class_id(db.db(), "kotlin", &["String"]), vec![]);
+        let list = applied(
+            db.db(),
+            class_id(db.db(), "kotlin.collections", &["List"]),
+            vec![TypeArg::Invariant(string)],
+        );
+        let alias = Type::new(
+            db.db(),
+            TypeKind::Alias {
+                alias_id,
+                expansion: list,
+            },
+            Nullability::NotNull,
+        );
+        let p = printer(db.db());
+        assert_eq!(p.display_type(alias), "Names");
+        assert_eq!(
+            printer(db.db()).with_short_names(false).display_type(alias),
+            "app.Names"
+        );
+        let parts = p.display_parts(alias);
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0].names, Some(alias_id));
+    }
+
+    #[test]
+    fn kotlin_file_spells_jvm_mapped_types_in_kotlin() {
+        let db = new_db();
+        let string = class_id(db.db(), "java.lang", &["String"]);
+        let list = class_id(db.db(), "java.util", &["List"]);
+        let ty = applied(
+            db.db(),
+            list,
+            vec![TypeArg::Invariant(applied(db.db(), string, vec![]))],
+        );
+        assert_eq!(printer(db.db()).display_type(ty), "List<String>");
+        assert_eq!(
+            printer(db.db()).with_short_names(false).display_type(ty),
+            "kotlin.collections.List<kotlin.String>"
+        );
+        let parts = printer(db.db()).display_parts(ty);
+        assert_eq!(parts[0].names, Some(list));
+    }
+
+    #[test]
+    fn java_file_spells_kotlin_mapped_types_in_java() {
+        let db = new_db();
+        let string = class_id(db.db(), "kotlin", &["String"]);
+        let list = class_id(db.db(), "kotlin.collections", &["List"]);
+        let ty = applied(
+            db.db(),
+            list,
+            vec![TypeArg::Invariant(applied(db.db(), string, vec![]))],
+        );
+        let p = printer(db.db()).with_kotlin_style(false);
+        assert_eq!(p.display_type(ty), "List<String>");
+        let q = p.with_short_names(false);
+        assert_eq!(q.display_type(ty), "java.util.List<java.lang.String>");
+        let parts = q.display_parts(ty);
+        assert_eq!(parts[0].names, Some(list));
+    }
+
+    #[test]
+    fn unmapped_class_is_spelled_alike_in_both_styles() {
+        let db = new_db();
+        let ty = applied(db.db(), class_id(db.db(), "app", &["Helper"]), vec![]);
+        assert_eq!(printer(db.db()).display_type(ty), "Helper");
+        let java = printer(db.db())
+            .with_kotlin_style(false)
+            .with_short_names(false);
+        assert_eq!(java.display_type(ty), "app.Helper");
     }
 }
