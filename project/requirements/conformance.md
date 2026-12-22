@@ -319,7 +319,7 @@ A javac 25 warning key is in scope when its condition can be decided from the so
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/bootstrap.rs, tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable.kt]
 

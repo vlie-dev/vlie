@@ -3460,7 +3460,7 @@ mod tests {
     /// them off.
     #[test]
     fn a_modules_wextra_turns_on_the_k29_liveness_checks() {
-        let check = |args: &[&str]| {
+        let check = |args: &[&str], off: &[&str], levels: &[(&str, vlie_common::Severity)]| {
             let tmp = tempfile::TempDir::new().unwrap();
             std::fs::write(tmp.path().join("build.gradle"), "").unwrap();
             let src = tmp.path().join("src/main/kotlin");
@@ -3522,6 +3522,17 @@ mod tests {
                 .copied()
                 .find(|&id| vfs.file_path(id).file_name().unwrap() == "Main.kt")
                 .unwrap();
+            let config = vlie_salsa::DiagnosticsConfig::new(
+                &db,
+                off.iter().map(|c| c.to_string()).collect(),
+                Default::default(),
+                levels.iter().map(|(c, s)| (c.to_string(), *s)).collect(),
+                Default::default(),
+                true,
+                None,
+                None,
+            );
+            vlie_salsa::Db::set_diagnostics_config(&mut db, config);
             vlie_common::DiagnosticKind::ALL
                 .iter()
                 .copied()
@@ -3529,9 +3540,27 @@ mod tests {
                 .map(|kind| vlie_salsa::check_enabled(&db, main, kind))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(check(&["-Wextra"]), [true; 4]);
-        assert_eq!(check(&["-progressive"]), [false; 4]);
-        assert_eq!(check(&[]), [false; 4]);
+        use vlie_common::Severity;
+        assert_eq!(check(&["-Wextra"], &[], &[]), [true; 4]);
+        assert_eq!(check(&["-progressive"], &[], &[]), [false; 4]);
+        assert_eq!(check(&[], &[], &[]), [false; 4]);
+        // kotlinc prints no warning under `-nowarn`, `-Wextra` included.
+        assert_eq!(check(&["-Wextra", "-nowarn"], &[], &[]), [false; 4]);
+        // A `[lint.rules]` entry decides per code: `"off"` silences one
+        // code and leaves the others on, and a level turns a code on in a
+        // module without `-Wextra`.
+        assert_eq!(
+            check(&["-Wextra"], &["K29001"], &[]),
+            [false, true, true, true]
+        );
+        assert_eq!(
+            check(&["-Wextra"], &[], &[("K29002", Severity::Error)]),
+            [true; 4]
+        );
+        assert_eq!(
+            check(&[], &[], &[("K29002", Severity::Error)]),
+            [false, true, false, false]
+        );
     }
 
     /// REQ-8268, REQ-8269, REQ-8271: a Java file decodes with its module's

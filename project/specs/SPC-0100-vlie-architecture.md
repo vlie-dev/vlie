@@ -209,11 +209,11 @@ Each Java diagnostic descriptor in `crates/vlie-common/src/diagnostics/kind.rs` 
 
 Every diagnostic is defined once in the `diagnostics!` table in `crates/vlie-common/src/diagnostics/kind.rs` with a letterless code `<Lang><MM><NNN>` (for example `J03001` or `K12002`), where severity is a descriptor field (`LevelRule::Fixed` or `LevelRule::Gated`), never part of the code (`SPC-0230`).
 
-| Property     | Non-configurable compiler errors                      | Configurable diagnostics (warnings, lints, hints)                     |
-| ------------ | ----------------------------------------------------- | --------------------------------------------------------------------- |
-| Suppressible | No — always reported at their default `Error` level   | Yes — `.vlie.toml` and compiler `-Xlint` / `-nowarn` control them     |
-| Config input | None — `check_enabled` returns `true` without reading | `DiagnosticsConfig` and compilation `JavacOptions`                    |
-| Resolution   | `resolve_severity` ignores overrides                  | `resolve_severity` applies per-code, per-category, and `[lint]` rules |
+| Property     | Non-configurable compiler errors                      | Configurable diagnostics (warnings, lints, hints)                             |
+| ------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Suppressible | No — always reported at their default `Error` level   | Yes — `.vlie.toml` and compiler `-Xlint` / `-nowarn` / `-Wextra` control them |
+| Config input | None — `check_enabled` returns `true` without reading | `DiagnosticsConfig` and compilation `JavacOptions` / `KotlincOptions`         |
+| Resolution   | `resolve_severity` ignores overrides                  | `resolve_severity` applies per-code, per-category, and `[lint]` rules         |
 
 Hard compiler errors (including lexer, parser, and syntax-analysis errors) never depend on `DiagnosticsConfig` and cannot be disabled or downgraded (`REQ-1004`). Syntax and hard compiler errors remain non-configurable so users cannot silence broken syntax that would corrupt downstream analysis and so `.vlie.toml` edits never invalidate parse, lexer, or `ItemTree` caches; the accepted trade-off is that a false parser or lexer error on new syntax cannot be suppressed in configuration and must be fixed in the parser. For configurable diagnostics, stages call `vlie_salsa::check_enabled` before running a check so disabled checks cost zero work (`REQ-3915`, `REQ-7420`). This reads `DiagnosticsConfig` inside configurable check queries (`syntax_check_diagnostics`, `syntax_diagnostics`, `semantic_diagnostics`, `hir_diagnostics`, and gated checks inside `vlie-infer`), while leaving `diet_cst`, `full_cst`, `lexer_diagnostics`, and `item_tree` independent of configuration (`SPC-0250`).
 

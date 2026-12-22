@@ -638,6 +638,7 @@ impl GoldWriter {
                         path: jar.path.clone(),
                     })
                     .collect(),
+                kotlinc,
                 ..Default::default()
             };
             let compilations = BTreeMap::from([(id, compilation)]);

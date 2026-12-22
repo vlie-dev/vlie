@@ -39,8 +39,12 @@ pub struct KotlincOptions {
     pub explicit_api: Option<SmolStr>,
     /// Whether progressive behavior is enabled.
     pub progressive: bool,
-    /// Whether `-Wextra` turns on the warnings kotlinc reports only under it.
+    /// Whether `-Wextra` turns on the warnings kotlinc reports only under it
+    /// and `-nowarn` does not silence every warning: the warnings kotlinc
+    /// reports only under `-Wextra` run.
     pub extra_warnings: bool,
+    /// Whether `-nowarn` silences kotlinc's warnings.
+    pub nowarn: bool,
     /// Whether named context parameters are opted in.
     pub context_parameters: bool,
     /// Java nullability migration policy.
@@ -62,7 +66,9 @@ impl KotlincOptions {
         let mut result = Self {
             raw_args: args.to_vec(),
             language_features,
-            extra_warnings: vlie_common::kotlinc_extra_warnings(args),
+            extra_warnings: vlie_common::kotlinc_extra_warnings(args)
+                && !args.iter().any(|arg| arg == "-nowarn"),
+            nowarn: args.iter().any(|arg| arg == "-nowarn"),
             context_parameters: language_features.explicitly_enabled("ContextParameters"),
             ..Self::default()
         };
@@ -260,6 +266,9 @@ mod tests {
     fn wextra_turns_on_extra_warnings() {
         assert!(KotlincOptions::parse(&["-Wextra".into()]).extra_warnings);
         assert!(!KotlincOptions::parse(&["-progressive".into()]).extra_warnings);
+        // kotlinc prints no warning under `-nowarn`, `-Wextra` included.
+        let silenced = KotlincOptions::parse(&["-Wextra".into(), "-nowarn".into()]);
+        assert!(silenced.nowarn && !silenced.extra_warnings);
     }
 
     #[test]
