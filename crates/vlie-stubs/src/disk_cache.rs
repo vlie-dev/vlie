@@ -427,6 +427,41 @@ mod tests {
     }
 
     #[test]
+    fn identical_archives_share_a_persisted_release_index() {
+        use std::io::Write;
+
+        let db = vlie_salsa::VlieDatabase::new();
+        let tmp = TempDir::new().unwrap();
+        let original = tmp.path().join("original.jar");
+        // The class name is new on every run, so is the content hash, and no
+        // entry an earlier run left in the shared cache can answer the read.
+        let name = tmp.path().file_name().unwrap().to_string_lossy();
+        let name = name.trim_start_matches('.');
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&original).unwrap());
+        zip.start_file(
+            format!("p/{name}.class"),
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(b"class").unwrap();
+        zip.finish().unwrap();
+        let copy = tmp.path().join("copy.jar");
+        std::fs::copy(&original, &copy).unwrap();
+        let hash = *vlie_common::ContentHash::of_file(&original)
+            .unwrap()
+            .as_bytes();
+        let read = |path| {
+            let entry = vlie_salsa::JarEntry::at_release(path, hash, 17);
+            crate::jar_class_index(&db, entry.jar_id(&db))
+        };
+        let index = read(original);
+        assert!(!index.is_empty());
+        assert!(std::sync::Arc::ptr_eq(&index, &read(copy)));
+        crate::flush_stub_cache();
+        assert!(read_archive_index(&hash, Some(17)).unwrap() == *index);
+    }
+
+    #[test]
     fn replacing_an_archive_preserves_other_paths_and_evicts_all_releases() {
         let tmp = TempDir::new().unwrap();
         let dir = tmp.path();
