@@ -714,7 +714,7 @@ Vlie MUST report every violation of the sealed-hierarchy rules of JLS 8.1.1.2, 8
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle/java_tests.rs, crates/vlie-project/src/sync/maven/pom_tests.rs, crates/vlie-project/src/sync/maven/lifecycle_tests.rs, crates/vlie-project/src/sync/gradle/fixtures.rs, crates/vlie-project/src/sync/maven/recovery.rs, crates/vlie-project/src/sync/maven/version.rs, crates/vlie-project/src/sync/maven/recovery_tests.rs, crates/vlie-project/src/sync/maven/unpacked.rs, crates/vlie-project/src/sync/nested/ownership_tests.rs, crates/vlie-project/src/sync/nested/wire.rs]
+- tests: [crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/maven/pom_tests.rs, crates/vlie-project/src/sync/maven/lifecycle_tests.rs, crates/vlie-project/src/sync/maven/recovery.rs, crates/vlie-project/src/sync/maven/version.rs, crates/vlie-project/src/sync/maven/recovery_tests.rs, crates/vlie-project/src/sync/maven/unpacked.rs, crates/vlie-project/src/sync/nested/ownership_tests.rs, crates/vlie-project/src/sync/nested/wire.rs]
 
 `vlie sync` MUST give each module the project's default build compiles the same source roots and compile classpath that build uses for it, including dependencies selected by a classifier or a test-jar type.
 
@@ -738,7 +738,7 @@ The build never compiles such a file, so its errors say nothing about the projec
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-project/src/sync/gradle/fixtures.rs, crates/vlie-project/src/sync/maven/recovery_tests.rs]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/maven/recovery_tests.rs]
 
 `vlie sync` MUST run the source generation the default build runs before it compiles a module, including annotation processors, for Maven and Gradle alike, and add the generated-source roots to that module.
 
@@ -1202,7 +1202,7 @@ error-prone compiles `check_api` with JDK 21's javac, in which `Types.SignatureG
 - status: approved
 - revised: 2026-12-01
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/config.rs, crates/vlie-project/src/sync/gradle/java_tests.rs, crates/vlie-project/src/sync/maven/compilation_tests.rs]
+- tests: [crates/vlie-project/src/sync/config.rs, crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/maven/compilation_tests.rs]
 
 The model `vlie sync` writes MUST give each compilation the class directories compilers other than javac write for it, each with its compiler: for Gradle each of a source set's class directories but its Java compile task's, named by its language directory as `kotlinc`, `ajc`, `groovyc` or `scalac`, and for a Maven module the Kotlin plugin builds, its output directory as `kotlinc`'s.
 
@@ -1226,7 +1226,7 @@ When a compilation's model names a class directory of a compiler whose sources V
 - status: approved
 - revised: 2026-12-01
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/config.rs, crates/vlie-project/src/sync/gradle/java_tests.rs, crates/vlie-project/src/sync/maven/lifecycle_tests.rs, crates/vlie-project/src/sync/maven/recovery_tests.rs, crates/vlie-project/src/sync/gradle/fixtures.rs, crates/vlie-project/src/sync/nested/wire.rs]
+- tests: [crates/vlie-project/src/sync/config.rs, crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/maven/lifecycle_tests.rs, crates/vlie-project/src/sync/maven/recovery_tests.rs, crates/vlie-project/src/sync/nested/wire.rs]
 
 The model `vlie sync` writes MUST give each compilation its classpath in the order the build passes it to javac, each entry an archive of the model's pool or a compilation of a module: for Gradle the compile task's `classpath`, and for Maven the module's own main classes first for its tests, then `dependency:build-classpath`'s list with each reactor module in its place.
 

@@ -460,11 +460,59 @@ allprojects {
                 } catch (Exception ignored) {
                 }
             }
-            tasks.addAll(project.tasks.matching { task -> wanted.contains(task.name) })
+            // Look generators up by name: `matching` would realize every lazily
+            // registered task, and one that throws on creation would fail the
+            // whole `vlieGenerate`. Each generator is realized on its own so a
+            // failing one is reported by name and the others still run.
+            project.tasks.names.findAll { wanted.contains(it) }.each { taskName ->
+                try {
+                    tasks << project.tasks.named(taskName).get()
+                } catch (Throwable failure) {
+                    System.err.println("vlie-generator-warning: source generator ${project.path == ':' ? '' : project.path}:${taskName} cannot be created: $failure".toString().readLines().first())
+                }
+            }
             if (!project.plugins.hasPlugin('java')) {
                 return tasks
             }
-            tasks.addAll(project.sourceSets.collect { it.allSource.sourceDirectories })
+            // Resolve each source directory set's producers on its own, since
+            // one that cannot be created or resolved would otherwise fail
+            // dependency resolution of the whole `vlieGenerate`. When a set
+            // fails, resolve its entries one at a time so its other generators
+            // still run. Gradle has no public list of those entries, so read
+            // its own; without it the whole set is reported and dropped.
+            def sourceEntries = { set ->
+                for (def type = set.getClass(); type != null; type = type.superclass) {
+                    def field = type.declaredFields.find { it.name == 'source' }
+                    if (field != null) {
+                        field.accessible = true
+                        return field.get(set) as List
+                    }
+                }
+                null
+            }
+            project.sourceSets.each { ss ->
+                def unresolved = { failure ->
+                    System.err.println("vlie-generator-warning: source generator of the ${ss.name} source set in ${project.path} cannot be resolved: $failure".toString().readLines().first())
+                }
+                def resolve
+                resolve = { entry ->
+                    def set = entry instanceof SourceDirectorySet
+                    try {
+                        def files = set ? entry.sourceDirectories : project.files(entry)
+                        tasks.addAll(files.buildDependencies.getDependencies(null))
+                    } catch (Throwable failure) {
+                        def entries = set ? sourceEntries(entry) : null
+                        if (entries == null) {
+                            unresolved(failure)
+                        } else {
+                            entries.each { resolve(it) }
+                        }
+                    }
+                }
+                ([ss.allSource, ss.java, ss.resources] + ['groovy', 'kotlin', 'scala'].collect { ss.extensions.findByName(it) })
+                    .findAll { it != null }
+                    .each { resolve(it) }
+            }
             project.sourceSets.each { ss ->
                 def processors = project.configurations.findByName(
                     ss.annotationProcessorConfigurationName
@@ -509,19 +557,35 @@ allprojects {
                     }
                     task.taskDependencies.getDependencies(task).every { compilesNothing(it, seen) }
                 }
-                try {
-                    project.tasks.getByName(ss.compileJavaTaskName)
-                        .taskDependencies.getDependencies(null).each { task ->
-                            if (task.project != project) {
-                                if (task instanceof AbstractArchiveTask) {
-                                    tasks << task
-                                }
-                            } else if (writesIntoSourceSet(task) ||
-                                compilesNothing(task, [] as Set)) {
-                                tasks << task
-                            }
+                def prerequisite = { task ->
+                    if (task.project != project) {
+                        if (task instanceof AbstractArchiveTask) {
+                            tasks << task
                         }
-                } catch (Exception ignored) {
+                    } else if (writesIntoSourceSet(task) ||
+                        compilesNothing(task, [] as Set)) {
+                        tasks << task
+                    }
+                }
+                def unresolved = { failure ->
+                    System.err.println("vlie-generator-warning: prerequisites of the ${ss.name} source set's Java compile task in ${project.path} cannot be resolved: $failure".toString().readLines().first())
+                }
+                def compile = null
+                try {
+                    compile = project.tasks.getByName(ss.compileJavaTaskName)
+                    compile.taskDependencies.getDependencies(null).each(prerequisite)
+                } catch (Throwable failure) {
+                    // One broken prerequisite fails them all, so resolve
+                    // what the build declares with `dependsOn` one at a time.
+                    unresolved(failure)
+                    compile?.dependsOn?.each { entry ->
+                        try {
+                            project.objects.fileCollection().builtBy(entry)
+                                .buildDependencies.getDependencies(null).each(prerequisite)
+                        } catch (Throwable entryFailure) {
+                            unresolved(entryFailure)
+                        }
+                    }
                 }
             }
             tasks
