@@ -20,7 +20,7 @@ use vlie_salsa::{ClasspathInput, Db, InternedPath, JarId};
 
 use crate::automatic_module::JarModule;
 use crate::class_stub::ClassStub;
-use crate::disk_cache::{self, CacheError, default_cache_dir};
+use crate::disk_cache::{self, default_cache_dir};
 use crate::jar::{JarClassIndex, JarReadError, JarReader};
 use crate::jdk::{JdkSource, list_jdk_entries, read_jdk_class};
 
@@ -613,28 +613,15 @@ fn build_archive_index(archive: &Path, hash: [u8; 16], release: Option<u16>) -> 
         };
     }
 
-    // Miss: build from the archive, then persist for other processes.
-    let index = if let (true, Some(release)) = (crate::jar::is_ct_sym_path(archive), release) {
-        build_ct_sym_index(archive, release).unwrap_or_else(|e| {
-            tracing::warn!("failed to build ct.sym index: {}", e);
+    // Miss: build from the archive, then persist for other processes. The
+    // entry is opened first, which costs no `stat`; only a path that fails
+    // to open is asked whether it is a class directory, whatever its name.
+    let index = match build_file_index(archive, release) {
+        Ok(index) => index,
+        Err(_) if archive.is_dir() => build_directory_index(archive),
+        Err(e) => {
+            tracing::warn!("failed to index {}: {e}", archive.display());
             JarClassIndex::default()
-        })
-    } else if is_jimage_path(archive) {
-        build_jimage_index(archive).unwrap_or_else(|e| {
-            tracing::warn!("failed to build jimage index: {}", e);
-            JarClassIndex::default()
-        })
-    } else {
-        // An archive is opened as one, which costs no `stat`; only a path
-        // that fails to open as an archive is asked whether it is a class
-        // directory.
-        match build_jar_index(archive, release) {
-            Ok(index) => index,
-            Err(_) if archive.is_dir() => build_directory_index(archive),
-            Err(e) => {
-                tracing::warn!("failed to build jar index: {}", e);
-                JarClassIndex::default()
-            }
         }
     };
     let index = Arc::new(index);
@@ -648,6 +635,18 @@ fn build_archive_index(archive: &Path, hash: [u8; 16], release: Option<u16>) -> 
         crate::cache_writer::queue_index(hash, release, index.clone());
     }
     BuiltIndex { index, current }
+}
+
+/// The index of the file at `archive`, read as its name says: a `ct.sym` at
+/// a release, a runtime image, or an archive.
+fn build_file_index(archive: &Path, release: Option<u16>) -> Result<JarClassIndex, ReadError> {
+    match release {
+        Some(release) if crate::jar::is_ct_sym_path(archive) => {
+            build_ct_sym_index(archive, release).map_err(ReadError::Jar)
+        }
+        _ if is_jimage_path(archive) => build_jimage_index(archive),
+        _ => build_jar_index(archive, release).map_err(ReadError::Jar),
+    }
 }
 
 /// Build (or load) one archive's index without a database, for the prefetch.
@@ -703,7 +702,7 @@ pub(crate) fn warm_archive_index(
 // v25: a multi-release index ignores `META-INF/versions/N` below 9 and
 // reads `Multi-Release` from the manifest's main section alone.
 // 26: archive indexes store Kotlin module package parts and klib metadata.
-const INDEX_SCHEMA_VERSION: u32 = 26;
+pub(crate) const INDEX_SCHEMA_VERSION: u32 = 26;
 
 /// A stable key for an archive from its path plus size and mtime, so the cache
 /// invalidates when the archive is replaced (e.g. a JDK upgrade at the same path),
@@ -1117,19 +1116,25 @@ const MERGED_INDEX_MEMO: usize = 32;
 /// - For JARs: `java/lang/String.class`
 /// - For jimage: `/java.base/java/lang/String.class`
 fn read_class_bytes(jar_path: &Path, class_path: &str) -> Result<Vec<u8>, ReadError> {
+    // A class *directory* on the classpath: the entry name is the path under
+    // the root, exactly as it would be inside a JAR. Only a path that does
+    // not open as what its name says is asked.
+    let read_directory = |error: ReadError| {
+        if jar_path.is_dir() {
+            Ok(std::fs::read(jar_path.join(class_path))?)
+        } else {
+            Err(error)
+        }
+    };
     if is_jimage_path(jar_path) {
         let source = JdkSource::JImage {
             path: jar_path.to_path_buf(),
         };
-        read_jdk_class(&source, class_path).map_err(ReadError::Jdk)
+        read_jdk_class(&source, class_path).or_else(|e| read_directory(ReadError::Jdk(e)))
     } else {
         match JarReader::from_path(jar_path) {
             Ok(mut jar) => jar.read_class_bytes(class_path).map_err(ReadError::Jar),
-            // A class *directory* on the classpath: the entry name is the
-            // path under the root, exactly as it would be inside a JAR. Only
-            // a path that does not open as an archive is asked.
-            Err(_) if jar_path.is_dir() => Ok(std::fs::read(jar_path.join(class_path))?),
-            Err(e) => Err(ReadError::Jar(e)),
+            Err(e) => read_directory(ReadError::Jar(e)),
         }
     }
 }
@@ -1240,12 +1245,11 @@ fn walk_class_files(root: &Path) -> Vec<(String, std::fs::Metadata)> {
     out
 }
 
-fn build_jimage_index(image_path: &Path) -> Result<JarClassIndex, CacheError> {
+fn build_jimage_index(image_path: &Path) -> Result<JarClassIndex, ReadError> {
     let source = JdkSource::JImage {
         path: image_path.to_path_buf(),
     };
-    let entries = list_jdk_entries(&source)
-        .map_err(|e| CacheError::Io(std::io::Error::other(e.to_string())))?;
+    let entries = list_jdk_entries(&source).map_err(ReadError::Jdk)?;
 
     let mut index = JarClassIndex::default();
     for (fqn, internal_path) in entries {
@@ -1905,6 +1909,26 @@ mod class_directory {
         );
         assert_eq!(read_class_bytes(root, "A.class").unwrap(), b"\xca\xfe");
         assert!(read_class_bytes(&root.join("none.jar"), "A.class").is_err());
+    }
+
+    /// REQ-3107: a directory is a class directory although its name is the
+    /// one a runtime image or a `ct.sym` has, as the output of a source set
+    /// named `modules` is.
+    #[test]
+    fn a_class_directory_named_as_a_jdk_archive_is_read_as_a_directory() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for (name, release) in [("modules", None), ("ct.sym", Some(17))] {
+            let root = tmp.path().join(name);
+            std::fs::create_dir_all(root.join("p")).unwrap();
+            std::fs::write(root.join("p/A.class"), b"\xca\xfe").unwrap();
+            let built = build_archive_index(&root, [0; 16], release);
+            assert!(built.index.contains("p.A"), "{name}");
+            assert_eq!(
+                read_class_bytes(&root, "p/A.class").unwrap(),
+                b"\xca\xfe",
+                "{name}"
+            );
+        }
     }
 
     /// An archive index embeds the Kotlin built-ins' `ClassStub`s, so an index

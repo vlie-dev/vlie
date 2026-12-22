@@ -12,6 +12,7 @@
 //! by every process using the same cache directory, and its write transactions
 //! commit atomically, so a reader never sees a half-written entry.
 
+use crate::queries::INDEX_SCHEMA_VERSION;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -101,8 +102,8 @@ use crate::jdk_modules::ModuleDescriptor;
 pub(crate) const CACHE_FORMAT_VERSION: u32 = 59;
 
 /// The value format of the archive class indexes in `decl_index`. The
-/// index's own schema version is part of each key's fingerprint, so this
-/// changes only with the table's layout.
+/// index's schema and stub format versions are part of each index key, so
+/// this changes only with the table's layout.
 // 56: multi-release indexes ignore versioned entries below Java 9 and
 // consult only the main manifest section for the multi-release flag.
 const DECL_INDEX_FORMAT_VERSION: u32 = 57;
@@ -298,10 +299,25 @@ fn stub_key(jar_hash: &[u8; 16], fqn: &str) -> Vec<u8> {
 }
 
 fn archive_index_key(hash: &[u8; 16], release: Option<u16>) -> Vec<u8> {
+    archive_index_key_of(hash, release, INDEX_SCHEMA_VERSION, CACHE_FORMAT_VERSION)
+}
+
+/// [`archive_index_key`] for the index schema `index_schema` and the stub
+/// format `stub_format`. The content hash leads, so retiring an archive
+/// deletes its indexes by prefix; both versions follow, so an index of
+/// another build's layout is never read back (REQ-3526).
+fn archive_index_key_of(
+    hash: &[u8; 16],
+    release: Option<u16>,
+    index_schema: u32,
+    stub_format: u32,
+) -> Vec<u8> {
     let mut key = hash.to_vec();
     if let Some(release) = release {
         key.extend_from_slice(&release.to_be_bytes());
     }
+    key.extend_from_slice(&index_schema.to_be_bytes());
+    key.extend_from_slice(&stub_format.to_be_bytes());
     key
 }
 
@@ -394,6 +410,20 @@ mod tests {
             (CACHE_FORMAT_VERSION, xxhash_rust::xxh3::xxh3_64(&bytes)),
             (59, 15_123_702_487_943_703_076)
         );
+    }
+
+    /// REQ-3526: an index stored by a build with another index schema or
+    /// stub format is under another key, so it is never read back.
+    #[test]
+    fn an_archive_index_key_follows_both_layout_versions() {
+        let key = archive_index_key(&[1; 16], Some(8));
+        for (schema, format) in [
+            (INDEX_SCHEMA_VERSION - 1, CACHE_FORMAT_VERSION),
+            (INDEX_SCHEMA_VERSION, CACHE_FORMAT_VERSION - 1),
+        ] {
+            assert_ne!(key, archive_index_key_of(&[1; 16], Some(8), schema, format));
+        }
+        assert!(key.starts_with(&[1; 16]));
     }
 
     #[test]
