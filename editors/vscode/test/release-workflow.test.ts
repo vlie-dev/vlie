@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -32,7 +35,7 @@ describe("the path from a release tag to the packages (REQ-0954)", () => {
   });
 
   it("attaches the assembled packages to the GitHub release", () => {
-    expect(job("release")).toContain("needs: [meta, bundle, verify-macos]");
+    expect(job("release")).toContain("needs: [meta, bundle, verify-macos, verify-windows]");
     expect(job("release")).toContain("name: ${{ needs.bundle.outputs.artifact }}");
     expect(job("release")).toContain('gh release create "$TAG" dist/*');
   });
@@ -46,5 +49,94 @@ describe("the path from a release tag to the packages (REQ-0954)", () => {
     expect(verify).toContain("tools/verify-macos-release.sh");
     expect(job("release")).toContain("pattern: verification-*");
     expect(job("release")).toContain("macOS verification after download");
+  });
+});
+
+describe("Windows Authenticode signing and verification (REQ-9961, REQ-9964)", () => {
+  it("signs in a job that compiles nothing, through a federated identity", () => {
+    expect(job("build")).not.toContain("id-token");
+    const sign = job("sign-windows");
+    expect(sign).toContain("id-token: write");
+    expect(sign).toContain("environment: release-signing");
+    expect(sign).toContain("uses: azure/login@");
+    expect(sign).toContain("uses: Azure/artifact-signing-action@");
+    expect(sign).toContain("timestamp-rfc3161:");
+    expect(sign).not.toContain("cargo");
+    expect(workflow).not.toContain("WINDOWS_CERTIFICATE");
+  });
+
+  it("checks each Windows binary on its own architecture after signing", () => {
+    const pack = job("package-windows");
+    expect(pack).toContain("runner: windows-11-arm");
+    expect(pack).toContain("needs: [meta, sign-windows]");
+    expect(job("checksums")).toContain("package-windows");
+  });
+
+  it("builds unsigned with a warning when no signing setting exists", () => {
+    expect(job("sign-windows")).toContain("has no Windows signing configuration");
+    expect(job("sign-windows")).toContain(
+      "only $present of the $($names.Count) Windows signing settings",
+    );
+  });
+
+  it("verifies the signed archives before the release is published", () => {
+    const verify = job("verify-windows");
+    expect(verify).toContain("needs: [meta, bundle]");
+    expect(verify).toContain("./tools/verify-windows-release.ps1 -Archive $archive -Subject");
+    expect(job("release")).toContain("needs: [meta, bundle, verify-macos, verify-windows]");
+  });
+
+  it("links the run and the verification result from the release notes", () => {
+    expect(job("release")).toContain("actions/runs/$GITHUB_RUN_ID");
+    expect(job("release")).toContain("needs.verify-windows.result");
+  });
+});
+
+const script = join(import.meta.dirname, "../../../tools/verify-windows-release.ps1");
+const hasPwsh = spawnSync("pwsh", ["-NoProfile", "-Command", "1"]).status === 0;
+
+function pwsh(command: string) {
+  return spawnSync("pwsh", ["-NoProfile", "-NonInteractive", "-Command", command], {
+    encoding: "utf8",
+  });
+}
+
+describe.skipIf(!hasPwsh)("tools/verify-windows-release.ps1", () => {
+  const dir = mkdtempSync(join(tmpdir(), "vlie-verify-"));
+  const archive = join(dir, "vlie-0.0.0-win32-x64.zip");
+  const run = () => pwsh(`& '${script}' -Archive '${archive}' -Subject 'Vlie'`);
+
+  it("parses", () => {
+    const result = pwsh(
+      `$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile('${script}', [ref]$null, [ref]$e); exit $e.Count`,
+    );
+    expect(result.status).toBe(0);
+  });
+
+  it("rejects a missing checksum file", () => {
+    writeFileSync(archive, "not a zip");
+    const result = run();
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("checksum file");
+  });
+
+  it("rejects a mismatched checksum", () => {
+    writeFileSync(`${archive}.sha256`, `${"0".repeat(64)}  ${archive}\n`);
+    const result = run();
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("does not match");
+  });
+
+  it("rejects an archive whose binary is unsigned", () => {
+    const stage = join(dir, "stage");
+    const zip = pwsh(
+      `New-Item -ItemType Directory -Force '${stage}' | Out-Null; Set-Content '${stage}/vlie.exe' 'x'; Compress-Archive -Force -Path '${stage}/vlie.exe' -DestinationPath '${archive}'`,
+    );
+    expect(zip.status).toBe(0);
+    const hash = createHash("sha256").update(readFileSync(archive)).digest("hex");
+    writeFileSync(`${archive}.sha256`, `${hash}  vlie-0.0.0-win32-x64.zip\n`);
+    const result = run();
+    expect(result.status).not.toBe(0);
+    rmSync(dir, { recursive: true, force: true });
   });
 });

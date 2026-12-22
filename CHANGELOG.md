@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Windows release binaries are signed with Authenticode through Azure Artifact
+  Signing and a trusted timestamp, and the release workflow verifies the
+  signed archives before publishing. `tools/verify-windows-release.ps1`
+  verifies a downloaded archive.
+
 ### Known issues
 
 - The v0.0.1 Alpine x64 and ARM64 VSIX packages have not been installed and

@@ -290,64 +290,21 @@ jobs:
           keychain="$RUNNER_TEMP/vlie-signing.keychain-db"
           if [ -f "$keychain" ]; then security delete-keychain "$keychain"; fi
 
-      - name: Sign (Windows)
+      # Windows binaries are signed in the `sign-windows` job, which compiles
+      # nothing, and packaged in `package-windows`.
+      - name: Keep the unsigned binary (Windows)
         if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $hasPfx = -not [string]::IsNullOrEmpty($env:WINDOWS_CERTIFICATE_PFX)
-          $hasPassword = -not [string]::IsNullOrEmpty($env:WINDOWS_CERTIFICATE_PASSWORD)
-          if (-not $hasPfx -and -not $hasPassword) {
-            Write-Output "::warning title=Unsigned binary::$env:PLATFORM is not signed: the repository has no Windows signing secrets"
-            exit 0
-          }
-          if (-not ($hasPfx -and $hasPassword)) {
-            Write-Output "::error::${env:PLATFORM}: only one of the 2 Windows signing secrets is set"
-            exit 1
-          }
-          $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'arm64' } else { 'x64' }
-          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\$arch\signtool.exe" |
-            Sort-Object { [version]$_.Directory.Parent.Name } -Descending |
-            Select-Object -First 1
-          if (-not $signtool) {
-            Write-Output "::error::no $arch signtool.exe in the Windows SDK"
-            exit 1
-          }
-          # The certificate goes into the user's store and signtool picks it by
-          # thumbprint, so the password never sits on a command line, where
-          # other processes on the runner could read it.
-          $pfx = Join-Path $env:RUNNER_TEMP 'vlie-signing.pfx'
-          $imported = @()
-          try {
-            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_PFX))
-            $password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
-            $imported = @(Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password)
-            Remove-Item -Force $pfx
-            $signer = $imported | Where-Object { $_.HasPrivateKey } | Select-Object -First 1
-            if (-not $signer) {
-              Write-Output "::error::the Windows certificate holds no private key"
-              exit 1
-            }
-            & $signtool.FullName sign /fd SHA256 /s My /sha1 $signer.Thumbprint `
-              /tr http://timestamp.digicert.com /td SHA256 $env:BIN
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } finally {
-            Remove-Item -Force -ErrorAction SilentlyContinue $pfx
-            foreach ($certificate in $imported) {
-              Remove-Item -Force -DeleteKey -ErrorAction SilentlyContinue "Cert:\CurrentUser\My\$($certificate.Thumbprint)"
-            }
-          }
-          & $signtool.FullName verify /pa $env:BIN
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Add-Content -Path $env:GITHUB_ENV -Value 'SIGNING_STATUS=signed'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ matrix.platform }}
+          path: ${{ env.BIN }}
+          if-no-files-found: error
 
       # A plugin parses this line, and a binary that can't start on its own
       # platform must never reach a release (REQ-9962). It runs after signing,
       # because codesign and signtool rewrite the binary.
       - name: Check the version line
+        if: runner.os != 'Windows'
         run: |
           expected="vlie $VERSION"
           for args in version --version; do
@@ -359,21 +316,166 @@ jobs:
           done
 
       - name: Package
+        if: runner.os != 'Windows'
         run: |
           set -euo pipefail
           stage="$RUNNER_TEMP/stage"
           mkdir -p "$stage" dist
           cp "$BIN" LICENSE "$stage/"
           name="vlie-$VERSION-$PLATFORM"
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            pwsh -NoProfile -Command \
-              "Compress-Archive -Path '$stage/*' -DestinationPath 'dist/$name.zip'"
-          else
-            tar -czf "dist/$name.tar.gz" -C "$stage" "$EXE" LICENSE
-          fi
+          tar -czf "dist/$name.tar.gz" -C "$stage" "$EXE" LICENSE
           printf '%s\n' "$SIGNING_STATUS" > "dist/$PLATFORM.signing"
           ls -l dist
 
+      - if: runner.os != 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vlie-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  # The key stays in Azure Artifact Signing, and this job authenticates with a
+  # GitHub OIDC token. It compiles nothing, so no build script can request the
+  # token. The `release-signing` environment gives the federated credential a
+  # stable subject (`repo:<owner>/<repo>:environment:release-signing`).
+  sign-windows:
+    name: Sign Windows
+    needs: [meta, build]
+    runs-on: windows-2025
+    timeout-minutes: 20
+    environment: release-signing
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: unsigned-win32-*
+          path: windows
+      - name: Select Windows signing
+        id: windows-signing
+        shell: pwsh
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          WINDOWS_SIGNER_SUBJECT: ${{ vars.WINDOWS_SIGNER_SUBJECT }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $names = 'AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID',
+            'ARTIFACT_SIGNING_ENDPOINT', 'ARTIFACT_SIGNING_ACCOUNT', 'ARTIFACT_SIGNING_PROFILE',
+            'WINDOWS_SIGNER_SUBJECT'
+          $present = @($names | Where-Object { -not [string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($_)) }).Count
+          if ($present -eq 0) {
+            Write-Output "::warning title=Unsigned binary::win32-x64 and win32-arm64 are not signed: the repository has no Windows signing configuration"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value 'sign=false'
+          } elseif ($present -ne $names.Count) {
+            Write-Output "::error::only $present of the $($names.Count) Windows signing settings are set"
+            exit 1
+          } else {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value 'sign=true'
+          }
+      - name: Log in to Azure
+        if: steps.windows-signing.outputs.sign == 'true'
+        uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2.3.2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      # The action runs on x64 Windows only; it signs the ARM64 binary too, since
+      # Authenticode signing does not execute the file.
+      - name: Sign
+        if: steps.windows-signing.outputs.sign == 'true'
+        uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\windows
+          files-folder-filter: exe
+          files-folder-recurse: true
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Verify the signatures
+        shell: pwsh
+        env:
+          SIGN: ${{ steps.windows-signing.outputs.sign }}
+          SIGNER_SUBJECT: ${{ vars.WINDOWS_SIGNER_SUBJECT }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $status = 'unsigned'
+          if ($env:SIGN -eq 'true') {
+            $binaries = @(Get-ChildItem -Recurse -Filter vlie.exe windows)
+            if ($binaries.Count -ne 2) { throw "expected 2 binaries, found $($binaries.Count)" }
+            foreach ($binary in $binaries) {
+              $signature = Get-AuthenticodeSignature -LiteralPath $binary.FullName
+              if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate -or
+                  $signature.SignerCertificate.Subject -notlike "*$env:SIGNER_SUBJECT*") {
+                throw "$($binary.FullName) is not validly signed and timestamped by the expected signer (status $($signature.Status))"
+              }
+            }
+            $status = 'signed'
+          }
+          Set-Content -NoNewline -Path windows/signing-status -Value $status
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-binaries
+          path: windows
+          if-no-files-found: error
+
+  package-windows:
+    name: Package ${{ matrix.platform }}
+    needs: [meta, sign-windows]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: win32-x64
+            runner: windows-2025
+          - platform: win32-arm64
+            runner: windows-11-arm
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-binaries
+          path: windows
+      # The signed binary has to start on its own architecture (REQ-9962).
+      - name: Check the version line
+        run: |
+          expected="vlie $VERSION"
+          for args in version --version; do
+            actual=$("windows/unsigned-$PLATFORM/vlie.exe" "$args" | tr -d '\r')
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::vlie $args printed '$actual', expected '$expected'"
+              exit 1
+            fi
+          done
+      - name: Package
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/stage"
+          mkdir -p "$stage" dist
+          cp "windows/unsigned-$PLATFORM/vlie.exe" LICENSE "$stage/"
+          pwsh -NoProfile -Command \
+            "Compress-Archive -Path '$stage/*' -DestinationPath 'dist/vlie-$VERSION-$PLATFORM.zip'"
+          cp windows/signing-status "dist/$PLATFORM.signing"
+          ls -l dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vlie-${{ matrix.platform }}
@@ -382,7 +484,7 @@ jobs:
 
   checksums:
     name: Checksums
-    needs: [meta, build]
+    needs: [meta, build, package-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -550,9 +652,41 @@ jobs:
           path: ${{ runner.temp }}/verification/*.txt
           if-no-files-found: error
 
+  # Recipients run the same script on the published archives. A win32 archive
+  # recorded as signed must verify here before anything is published.
+  verify-windows:
+    name: Verify Windows signatures
+    needs: [meta, bundle]
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.bundle.outputs.artifact }}
+          path: dist
+      - name: Verify the signed archives
+        shell: pwsh
+        env:
+          SIGNER_SUBJECT: ${{ vars.WINDOWS_SIGNER_SUBJECT }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $info = Get-Content -Raw dist/build-info.json | ConvertFrom-Json
+          foreach ($platform in 'win32-x64', 'win32-arm64') {
+            $status = $info.signing.$platform
+            $archive = "dist/vlie-$($info.version)-$platform.zip"
+            if ($status -eq 'signed') {
+              & ./tools/verify-windows-release.ps1 -Archive $archive -Subject $env:SIGNER_SUBJECT
+            } else {
+              Write-Output "::warning title=Unsigned binary::$platform is recorded as '$status', so its signature is not verified"
+            }
+          }
+
   release:
     name: Publish
-    needs: [meta, bundle, verify-macos]
+    needs: [meta, bundle, verify-macos, verify-windows]
     if: needs.meta.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -577,6 +711,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.meta.outputs.version }}
+          VERIFY_RESULT: ${{ needs.verify-windows.result }}
+          SIGNER_SUBJECT: ${{ vars.WINDOWS_SIGNER_SUBJECT }}
         run: |
           set -euo pipefail
           prerelease=false
@@ -586,6 +722,13 @@ jobs:
           python3 tools/release-notes.py notes "$VERSION" > "$notes"
           jq -r '"\nBuild: `\(.build_id)`\n\n### Native binary signing\n", (.signing | to_entries[] | "- \(.key): \(.value)")' dist/build-info.json >> "$notes"
           { printf '\n### macOS verification after download\n\n'; sed 's/^/- /' "$RUNNER_TEMP"/verification/*.txt; } >> "$notes"
+          {
+            echo
+            echo "Evidence: [workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). The \`verify-windows\` job finished with \`$VERIFY_RESULT\`; it verifies each \`signed\` win32 archive with \`tools/verify-windows-release.ps1\`."
+            if jq -e '[.signing["win32-x64"], .signing["win32-arm64"]] | any(. == "signed")' dist/build-info.json > /dev/null; then
+              echo "Windows signer: \`$SIGNER_SUBJECT\`"
+            fi
+          } >> "$notes"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft > "$RUNNER_TEMP/release-draft"; then
             if ! grep -Fxq true "$RUNNER_TEMP/release-draft"; then
               echo "::error::$TAG is already published"
