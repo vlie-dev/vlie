@@ -1297,9 +1297,14 @@ class A {
     /// disk cache keys on the hash, so a fixed one would serve the stubs of
     /// the jar before `mise run fixtures-jar` last rebuilt it.
     fn fixture_jar_entry() -> vlie_salsa::JarEntry {
+        content_hashed_jar_entry(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../vlie-stubs/tests/fixtures/java-fixtures.jar"),
+        )
+    }
+
+    fn content_hashed_jar_entry(jar: std::path::PathBuf) -> vlie_salsa::JarEntry {
         use std::hash::{Hash, Hasher};
-        let jar = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../vlie-stubs/tests/fixtures/java-fixtures.jar");
         let bytes = std::fs::read(&jar).unwrap();
         let mut hash = [0u8; 16];
         for (seed, half) in hash.chunks_mut(8).enumerate() {
@@ -6697,6 +6702,43 @@ class A {
                 t.kind(db.db())
             );
         }
+    }
+
+    /// Kotlin source over the real `kotlin-stdlib`, whose `Result.getOrNull`
+    /// is `@InlineOnly` and so reaches the index from `@Metadata` alone, with
+    /// no JVM method and no return type. `None` when the jar is absent.
+    fn kotlin_over_stdlib(source: &str) -> Option<(TestDb, vlie_salsa::SourceFile)> {
+        let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+            vlie_common::testing::lacks("the Kotlin standard library jar", false);
+            return None;
+        };
+        let (mut db, sf) = TestDb::single_kotlin(source);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from([content_hashed_jar_entry(stdlib)]);
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        Some((db, sf))
+    }
+
+    /// A metadata-only member has an unknown type, never `Unit`: passing
+    /// `result.getOrNull()` to a `String?` parameter is no inapplicable
+    /// candidate.
+    #[test]
+    fn a_metadata_only_member_result_is_no_inapplicable_candidate() {
+        let Some((db, sf)) = kotlin_over_stdlib(
+            "fun g(r: Result<String>) { take(r.getOrNull()) }\nfun take(s: String?) {}",
+        ) else {
+            return;
+        };
+        let result = inference(db.db(), func_loc(db.db(), sf));
+        assert!(
+            !result
+                .diagnostics
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KInapplicableCandidate)),
+            "r.getOrNull() must not be a Unit argument, got {:?}",
+            result.diagnostics
+        );
     }
 
     /// Finds the newest jar under `<local repo>/<group_path>/<artifact>/*/`.

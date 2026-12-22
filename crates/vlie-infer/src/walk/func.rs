@@ -2491,8 +2491,7 @@ fn member_signature_direct<'db>(
         .collect();
     let ret = decl
         .member_type_ref(ctx.db, m.member_index)
-        .map(|r| resolve_ref(&r))
-        .unwrap_or_else(|| Type::new_unit(ctx.db));
+        .map_or_else(|| Type::new_error(ctx.db), |r| resolve_ref(&r));
     let is_static = m.modifiers.contains(vlie_def::Modifiers::STATIC);
     Some((params, ret, is_static, Some(m.member_index)))
 }

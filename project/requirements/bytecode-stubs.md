@@ -227,6 +227,7 @@ Classpath prefetch MUST run on its own pool, separate from the analysis pool, ca
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-infer/src/lib.rs]
 
 When a bytecode member carries no return type, the analyzer MUST treat its return type as unknown (`Error`), never as `Unit`.
 

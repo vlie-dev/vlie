@@ -3271,21 +3271,26 @@ fn lookup_field_in_type<'db>(
                                 | vlie_def::MemberDeclKind::Constructor { .. }
                         )
                 })
-                .and_then(|m| {
+                .map(|m| {
                     // A class file's field typed by one of its class's type
                     // variables (AssertJ's `protected final ACTUAL actual`)
                     // names that variable, which the receiver's arguments
                     // then substitute, as a source field's does.
-                    let type_ref = decl.member_type_ref(ctx.db, m.member_index)?;
-                    Some((
-                        crate::context::resolve_type_ref_with_owner(
-                            ctx.db,
-                            ctx.fim(),
-                            &type_ref,
-                            Some(tid),
-                        ),
-                        m.member_index,
-                    ))
+                    // A member with no type reference (a `@Metadata`-only
+                    // property with no linked JVM field or getter) has an
+                    // unknown type, `Error`, not no member.
+                    let ty = decl.member_type_ref(ctx.db, m.member_index).map_or_else(
+                        || Type::new_error(ctx.db),
+                        |type_ref| {
+                            crate::context::resolve_type_ref_with_owner(
+                                ctx.db,
+                                ctx.fim(),
+                                &type_ref,
+                                Some(tid),
+                            )
+                        },
+                    );
+                    (ty, m.member_index)
                 });
         }
     };
