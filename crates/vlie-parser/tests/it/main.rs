@@ -8,4 +8,5 @@
 mod java_lexer_error_recovery_basic;
 mod java_lexer_error_recovery_diagnostics;
 mod kotlin_lexer_errors;
+mod operator_precedence;
 mod parser_properties;

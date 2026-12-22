@@ -74,6 +74,7 @@ states:
     REQ-8158,
     REQ-8159,
     REQ-9002,
+    REQ-9011,
   ]
 ---
 
@@ -295,6 +296,10 @@ Reparse boundaries by mode:
 
 - **Per-form CST fixture contract**: every Java and Kotlin grammar form carries a requirement in `SPC-0410` or `SPC-0430` and at least one pinned layer gold fixture under `tests/layers/cst/<lang>/` (or `tests/layers/lexer/<lang>/` / a lexer unit test). Lossless tree verification cannot detect a misshaped CST, and the conformance corpus requires a download (excluded from pull-request CI per `REQ-9401`) and cannot isolate which grammar form regressed.
 - **Contextual and soft keyword contract**: contextual and soft keyword lists in both parsers are part of the compatibility contract so existing code can keep using those words as identifiers outside their contextual positions.
+
+### Operator grouping (`REQ-9011`)
+
+Binary, unary, ternary, assignment, `instanceof`, range, infix, elvis, `is`, `in`, and `as` expressions nest by the precedence and associativity of the Java and Kotlin language specifications. Left-associative binary chains nest to the left; Java ternary and assignment expressions nest to the right. A compiler emits no diagnostic for a wrong grouping, so `crates/vlie-parser/tests/it/operator_precedence.rs` renders each operator expression as one parenthesized group and asserts the grouping for every precedence level of both languages.
 
 ## Failure paths
 

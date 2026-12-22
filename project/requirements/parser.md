@@ -1420,3 +1420,17 @@ Because `rowan::SyntaxKind` is a public tuple struct, safe code can supply any `
 When a method or constructor body is left open by a missing `}`, the parser MUST end the body at the next token that can start only a class member, report the missing closing brace at that point, and parse each subsequent member as a member of the enclosing class.
 
 Without this recovery, an unclosed brace while editing absorbs every following member into the method body, breaking outline, completion, and navigation for the rest of the class.
+
+## REQ-9011
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- elaborates: SPC-0430
+- imposed: the issue that retired offline syntax-tree comparison, which left operator grouping to focused parser tests
+- tests: [crates/vlie-parser/tests/it/operator_precedence.rs]
+
+The Java and Kotlin expression parsers MUST group operators by the precedence and associativity the language specification defines, so that the tree shape of an operator expression matches the order the compiler evaluates it.
+
+A compiler reports no diagnostic when an operator binds the wrong way, so compiler-oracle comparison cannot detect a grouping error; focused parser tests pin the grouping instead.
