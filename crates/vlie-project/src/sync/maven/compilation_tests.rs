@@ -4,21 +4,65 @@
 use super::toolchain::JarArtifact;
 use super::*;
 
-/// a Maven sync compiles with the capture plugin, so
-/// a processor's `Messager` warning reaches `.vlie/captured.json` with
-/// its file, position and processor, and the class file the processor
-/// generated is recorded as one javac reads in its next round.
-#[test]
-fn a_maven_compile_captures_a_processors_warning_and_generated_class() {
-    if vlie_common::testing::lacks("mvn on PATH", which::which("mvn").is_ok()) {
-        return;
+/// How long one Maven run of [`captured_build`] may take. A run takes a few
+/// seconds, or about 15 when it downloads its plugins.
+const RUN_LIMIT: std::time::Duration = std::time::Duration::from_secs(40);
+
+/// How often [`captured_build`] tries to fill a cold local repository. Every
+/// try stays within the time limit of one test.
+const DOWNLOAD_TRIES: usize = 3;
+
+/// A project that a Maven sync compiled with the capture plugin.
+struct CapturedBuild {
+    config: ProjectConfig,
+    captured: crate::sync::capture::CapturedModel,
+}
+
+/// Syncs the project of [`write_processor_project`] offline, so no
+/// repository's answer reaches the result.
+///
+/// A local repository that lacks the build's plugins is filled first, by a
+/// sync of the same project that may download. Maven's own timeouts apply to
+/// each request and it goes on to the next plugin after a failed one, so a
+/// stalled repository can hold a build for minutes. The sync's limit on each
+/// Maven run ends it, and the next try asks again for what is still missing.
+fn captured_build(java_home: &Path) -> CapturedBuild {
+    let mut failures = Vec::new();
+    for _ in 0..DOWNLOAD_TRIES {
+        match sync_processor_project(java_home, true) {
+            Ok(build) => return build,
+            Err(error) => failures.push(format!("offline: {error}")),
+        }
+        if let Err(error) = sync_processor_project(java_home, false) {
+            failures.push(format!("downloading: {error}"));
+        }
     }
-    let Some(java_home) = std::env::var_os("JAVA_HOME").map(PathBuf::from) else {
-        vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
-        return;
-    };
+    sync_processor_project(java_home, true)
+        .unwrap_or_else(|error| panic!("{error}, after {failures:#?}"))
+}
+
+/// Syncs a new copy of the project of [`write_processor_project`], and
+/// fails when the sync does or when its compile captured nothing.
+fn sync_processor_project(java_home: &Path, offline: bool) -> Result<CapturedBuild, String> {
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path().canonicalize().unwrap();
+    write_processor_project(&root, java_home);
+    let mut options = SyncOptions::new(root.clone())
+        .with_trust_policy(crate::TrustPolicy::ClientTrusted)
+        .timeout(RUN_LIMIT);
+    options.offline = offline;
+    options.capture = crate::sync::capture::CaptureKit::prepare(java_home);
+    assert!(options.capture.is_some(), "the capture plugin didn't build");
+    let config = crate::sync::sync(&root, &options).map_err(|error| error.to_string())?;
+    let captured = crate::sync::capture::load_captured(&root)
+        .filter(|captured| !captured.compilations.is_empty() || !captured.off.is_empty())
+        .ok_or_else(|| format!("no compile was captured: {:?}", config.failed_builds))?;
+    Ok(CapturedBuild { config, captured })
+}
+
+/// Writes a Maven project whose annotation processor warns on `App` and
+/// generates a class file that javac can't read.
+fn write_processor_project(root: &Path, java_home: &Path) {
     let write = |p: &str, text: &str| {
         let path = root.join(p);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -101,21 +145,23 @@ fn a_maven_compile_captures_a_processors_warning_and_generated_class() {
         "src/main/java/app/App.java",
         "package app;\n\nclass App {}\n",
     );
-    // The build downloads its plugins, and Maven waits 30 minutes for a
-    // silent repository, past the test's own limit. Fail the request first,
-    // so a stalled download names its artifact.
-    write(
-        ".mvn/maven.config",
-        "-Daether.transport.http.requestTimeout=60000\n",
-    );
+}
 
-    let mut options =
-        SyncOptions::new(root.clone()).with_trust_policy(crate::TrustPolicy::ClientTrusted);
-    options.capture = crate::sync::capture::CaptureKit::prepare(&java_home);
-    assert!(options.capture.is_some(), "the capture plugin didn't build");
-    let config = crate::sync::sync(&root, &options).unwrap();
+/// a Maven sync compiles with the capture plugin, so
+/// a processor's `Messager` warning reaches `.vlie/captured.json` with
+/// its file, position and processor, and the class file the processor
+/// generated is recorded as one javac reads in its next round.
+#[test]
+fn a_maven_compile_captures_a_processors_warning_and_generated_class() {
+    if vlie_common::testing::lacks("mvn on PATH", which::which("mvn").is_ok()) {
+        return;
+    }
+    let Some(java_home) = std::env::var_os("JAVA_HOME").map(PathBuf::from) else {
+        vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+        return;
+    };
+    let CapturedBuild { config, captured } = captured_build(&java_home);
 
-    let captured = crate::sync::capture::load_captured(&root).expect("no captured.json");
     assert!(captured.off.is_empty(), "{:?}", captured.off);
     let module = &config.modules[0];
     let compilation = captured
