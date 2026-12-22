@@ -23,12 +23,12 @@ use super::check_common::{
 
 mod hir;
 pub(crate) mod report;
-pub(crate) use self::stored::StoredReport;
+pub(crate) use self::stored::{StoredProject, StoredReport};
 mod stored;
 mod structural;
 mod unit;
 
-const REPORT_SCHEMA_VERSION: u32 = 3;
+pub(crate) const REPORT_SCHEMA_VERSION: u32 = 3;
 const ALLOWLIST_PATH: &str = "tests/corpus-allowlist.json";
 
 pub(crate) fn check(path: Option<&Path>, json_out: &Path) -> Result<()> {

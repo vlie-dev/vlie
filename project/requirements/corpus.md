@@ -249,7 +249,7 @@ The project comparison of `cargo xtask oracle --project` MUST count a javac diag
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/corpus/compare.rs, crates/vlie-corpus/tests/cli.rs]
 
-`corpus compare` MUST read two `corpus-report.json` files, print the net mismatch delta, and fail when any unit fails in the candidate report that did not fail in the baseline or when the mismatch count shows no net reduction.
+`corpus compare` MUST read two `corpus-report.json` files, print the net mismatch delta, and fail when any unit fails in the candidate report that did not fail in the baseline when a unit that failed in the baseline is missing from the candidate, or when the mismatch count shows no net reduction (two reports without any mismatch pass). A file that is not a corpus report MUST be rejected.
 
 ## REQ-7020
 

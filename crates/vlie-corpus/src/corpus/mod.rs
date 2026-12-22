@@ -49,7 +49,9 @@ pub enum CorpusAction {
     /// Compare two `corpus-report.json` files.
     ///
     /// Fails when any unit fails in the candidate that did not fail in the
-    /// baseline, or when mismatches do not show a net reduction.
+    /// baseline, when a unit that failed in the baseline is missing from the
+    /// candidate, or when the mismatch count is not lower than the baseline's.
+    /// Two reports without any mismatch pass.
     Compare {
         /// Report written before the change.
         baseline: PathBuf,
