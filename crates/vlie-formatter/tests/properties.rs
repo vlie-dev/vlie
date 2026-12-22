@@ -3,10 +3,12 @@
 
 //! Property tests proving formatter idempotency (`REQ-1420`) and lossless
 //! comment preservation (`REQ-1421`, `REQ-8203`) across generated Java and
-//! Kotlin programs.
+//! Kotlin programs, and byte-identical `ERROR` region preservation on broken
+//! sources (`REQ-1422`).
 
 use proptest::prelude::*;
 use vlie_common::{Language, SyntaxKind};
+use vlie_formatter::comments::Comments;
 use vlie_formatter::{FormatOptions, IndentStyle, format_source};
 use vlie_parser::{ParseMode, SyntaxNode};
 
@@ -163,5 +165,159 @@ proptest! {
             "comment loss/reorder for:\n{}",
             src
         );
+    }
+}
+
+fn parse_root(source: &str, language: Language) -> SyntaxNode {
+    let green = match language {
+        Language::Java => vlie_parser::parse_java(source, ParseMode::Full)
+            .green()
+            .clone(),
+        _ => vlie_parser::parse_kotlin(source, ParseMode::Full)
+            .green()
+            .clone(),
+    };
+    SyntaxNode::new_root(green)
+}
+
+/// Source text of every outermost `ERROR` region, trimmed of trivia. Adjacent
+/// `ERROR` siblings form one region, as the formatter emits them as one span.
+fn error_regions(source: &str, language: Language) -> Vec<String> {
+    let root = parse_root(source, language);
+    let comments = Comments::from_root(&root);
+    let is_error = |node: &SyntaxNode| node.kind() == SyntaxKind::ERROR;
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    for node in root.descendants().filter(is_error) {
+        if node.ancestors().skip(1).any(|a| is_error(&a)) {
+            continue;
+        }
+        let Some(range) = comments.trimmed_range(&node) else {
+            continue;
+        };
+        let end = usize::from(range.end());
+        match spans.last_mut() {
+            Some(last) if node.prev_sibling().is_some_and(|prev| is_error(&prev)) => last.1 = end,
+            _ => spans.push((usize::from(range.start()), end)),
+        }
+    }
+    spans
+        .into_iter()
+        .map(|(start, end)| source[start..end].to_owned())
+        .collect()
+}
+
+/// A broken top-level declaration and the multi-token `ERROR` region it holds.
+#[derive(Clone, Debug)]
+struct Broken {
+    source: String,
+    region: String,
+}
+
+fn gap_strategy() -> impl Strategy<Value = &'static str> {
+    prop::sample::select(vec!["  ", "   ", "     ", " \t ", "\t\t"])
+}
+
+fn java_broken_strategy() -> impl Strategy<Value = Broken> {
+    (0..3u8, gap_strategy()).prop_map(|(shape, gap)| {
+        let (source, region) = match shape {
+            0 => (
+                format!("class B extends   $  C{gap}implements D{{}}"),
+                format!("C{gap}implements D"),
+            ),
+            1 => (
+                format!("class B implements C   D{gap}E{{}}"),
+                format!("D{gap}E"),
+            ),
+            _ => (
+                format!("class B {{\n    int x = 1   2{gap}3;\n}}"),
+                format!("2{gap}3;"),
+            ),
+        };
+        Broken { source, region }
+    })
+}
+
+fn kotlin_broken_strategy() -> impl Strategy<Value = Broken> {
+    (0..3u8, gap_strategy()).prop_map(|(shape, gap)| {
+        let (source, region) = match shape {
+            0 => (format!("class B<T,  ${gap}U>"), format!("${gap}U")),
+            1 => (format!("val v: List<A   ${gap}B> = x"), format!("${gap}B")),
+            // Top-level recovery, one `ERROR` node per token.
+            _ => (format!("val x = 1   2{gap}3"), format!("2{gap}3")),
+        };
+        Broken { source, region }
+    })
+}
+
+/// Asserts that `src` holds exactly the expected regions and that formatting
+/// reproduces each of them, in order.
+fn assert_regions_preserved(
+    src: &str,
+    language: Language,
+    broken: &[Broken],
+    opts: &FormatOptions,
+) -> Result<(), TestCaseError> {
+    let expected: Vec<&str> = broken.iter().map(|b| b.region.as_str()).collect();
+    prop_assert_eq!(
+        error_regions(src, language),
+        expected.clone(),
+        "source:\n{}",
+        src
+    );
+    let out = format_source(src, language, opts)
+        .map_err(|error| TestCaseError::fail(error.to_string()))?
+        .code;
+    let mut rest = out.as_str();
+    for region in expected {
+        let at = rest.find(region);
+        prop_assert!(
+            at.is_some(),
+            "ERROR {:?} altered:\n{}\n->\n{}",
+            region,
+            src,
+            out
+        );
+        rest = &rest[at.unwrap_or_default() + region.len()..];
+    }
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        rng_seed: proptest::test_runner::RngSeed::Fixed(598),
+        ..ProptestConfig::with_cases(64)
+    })]
+
+    /// REQ-1422: every Java `ERROR` region survives formatting byte-identical.
+    #[test]
+    fn java_error_regions_are_preserved_verbatim(
+        stmt in java_stmt_strategy(),
+        first in java_broken_strategy(),
+        second in java_broken_strategy(),
+        opts in options_strategy(),
+    ) {
+        let src = format!(
+            "{}\nclass A {{\n    void f() {{\n        {stmt}\n    }}\n}}\n{}\n",
+            first.source, second.source,
+        );
+        assert_regions_preserved(&src, Language::Java, &[first, second], &opts)?;
+    }
+
+    /// REQ-1422: every Kotlin and Kotlin script `ERROR` region survives
+    /// formatting byte-identical.
+    #[test]
+    fn kotlin_error_regions_are_preserved_verbatim(
+        stmt in kotlin_stmt_strategy(),
+        first in kotlin_broken_strategy(),
+        second in kotlin_broken_strategy(),
+        script in any::<bool>(),
+        opts in options_strategy(),
+    ) {
+        let language = if script { Language::KotlinScript } else { Language::Kotlin };
+        let src = format!(
+            "{}\nfun f() {{\n    {stmt}\n}}\n{}\n",
+            first.source, second.source,
+        );
+        assert_regions_preserved(&src, language, &[first, second], &opts)?;
     }
 }

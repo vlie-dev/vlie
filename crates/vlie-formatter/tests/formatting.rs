@@ -338,51 +338,44 @@ fn kotlin_enum_entries_wrap_at_the_line_width() {
 /// verbatim without corrupting internal spacing.
 #[test]
 fn preserves_error_nodes_and_multiline_literals_verbatim() {
-    let broken_java =
-        "class A {\n    void ok(){int x=1+2;}\n    void bad(){int y = 1 +   $   2;}\n}\n";
-    let root = parse(broken_java, Language::Java);
-    let error_texts: Vec<String> = root
-        .descendants()
-        .filter(|n| n.kind() == SyntaxKind::ERROR)
-        .filter_map(|n| {
-            let comments = Comments::from_root(&root);
-            let r = comments.trimmed_range(&n)?;
-            Some(broken_java[usize::from(r.start())..usize::from(r.end())].to_owned())
-        })
-        .collect();
-    let formatted = fmt(broken_java, Language::Java);
-    assert!(formatted.contains("int x = 1 + 2;"), "{formatted}");
-    for err_text in &error_texts {
-        assert!(
-            formatted.contains(err_text),
-            "ERROR subtree {err_text:?} must be reproduced verbatim in:\n{formatted}"
+    let cases = [
+        (
+            Language::Java,
+            "class A extends   $  B   implements C{}\nclass D{void ok(){int x=1+2;}}\n",
+            "B   implements C",
+            "int x = 1 + 2;",
+        ),
+        (
+            Language::Kotlin,
+            "class A<T,  $  U>\nfun ok(){val x=1+2}\n",
+            "$  U",
+            "val x = 1 + 2",
+        ),
+        (
+            Language::KotlinScript,
+            "val a = 1   2 \t 3\nfun ok(){val x=1+2}\n",
+            "2 \t 3",
+            "val x = 1 + 2",
+        ),
+    ];
+    for (language, source, region, valid) in cases {
+        let root = parse(source, language);
+        let comments = Comments::from_root(&root);
+        // Top-level script recovery emits one `ERROR` node per token.
+        let errors: Vec<_> = root
+            .descendants()
+            .filter(|n| n.kind() == SyntaxKind::ERROR)
+            .filter_map(|n| comments.trimmed_range(&n))
+            .collect();
+        let span = errors.iter().copied().reduce(|a, b| a.cover(b)).unwrap();
+        assert_eq!(
+            &source[usize::from(span.start())..usize::from(span.end())],
+            region,
+            "fixture must keep its multi-token ERROR region"
         );
-    }
-
-    // Explicitly verify a multi-token ERROR region in Java & Kotlin keeps its
-    // internal whitespace verbatim.
-    let broken_kt = "fun ok(){val x=1+2}\nfun bad() { val y = ???   bad   tokens }\n";
-    let kt_root = parse(broken_kt, Language::Kotlin);
-    let kt_comments = Comments::from_root(&kt_root);
-    let kt_errors: Vec<String> = kt_root
-        .descendants()
-        .filter(|n| n.kind() == SyntaxKind::ERROR)
-        .filter_map(|n| {
-            let r = kt_comments.trimmed_range(&n)?;
-            Some(broken_kt[usize::from(r.start())..usize::from(r.end())].to_owned())
-        })
-        .collect();
-    assert!(
-        !kt_errors.is_empty(),
-        "fixture must produce at least one ERROR node"
-    );
-    let kt_formatted = fmt(broken_kt, Language::Kotlin);
-    assert!(kt_formatted.contains("val x = 1 + 2"), "{kt_formatted}");
-    for err_text in &kt_errors {
-        assert!(
-            kt_formatted.contains(err_text),
-            "Kotlin ERROR subtree {err_text:?} must be reproduced verbatim in:\n{kt_formatted}"
-        );
+        let formatted = fmt(source, language);
+        assert!(formatted.contains(region), "{formatted}");
+        assert!(formatted.contains(valid), "{formatted}");
     }
 
     let text_block = concat!(
@@ -407,6 +400,16 @@ fn preserves_error_nodes_and_multiline_literals_verbatim() {
     assert!(
         kt_out.contains("        raw   text  $x\n    \"\"\""),
         "{kt_out}"
+    );
+}
+
+/// REQ-1422: a broken header region that recovery places inside the class body
+/// stays before the opening brace.
+#[test]
+fn broken_class_header_stays_before_the_opening_brace() {
+    assert_eq!(
+        fmt("class A implements B   C   D{void f(){}}", Language::Java),
+        "class A implements B C   D {\n    void f() {}\n}\n"
     );
 }
 
@@ -778,5 +781,33 @@ fn formats_every_method_of_thousand_line_java_and_kotlin_files() {
         );
         let again = format_source(&printed.code, language, &options).unwrap();
         assert_eq!(again.code, printed.code, "{language:?} must be idempotent");
+    }
+}
+
+/// `SPC-0340`: the formatter is a plain function over a CST. It has no Salsa
+/// dependency and defines no tracked query, so `rowan` nodes never cross a
+/// query boundary.
+#[test]
+fn formatter_defines_no_salsa_query() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).expect("manifest");
+    assert!(
+        !manifest.contains("salsa"),
+        "vlie-formatter must not depend on Salsa"
+    );
+
+    let mut pending = vec![root.join("src")];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).expect("read dir") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                let text = std::fs::read_to_string(&path).expect("source");
+                for needle in ["salsa::tracked", "salsa::input", "salsa::interned"] {
+                    assert!(!text.contains(needle), "{} uses {needle}", path.display());
+                }
+            }
+        }
     }
 }
