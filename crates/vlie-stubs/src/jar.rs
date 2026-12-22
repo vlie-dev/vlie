@@ -8,6 +8,7 @@ use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use smol_str::SmolStr;
 use zip::ZipArchive;
 
 use crate::class_parser::parse_class_from_bytes;
@@ -462,6 +463,17 @@ impl From<std::io::Error> for JarReadError {
 /// [`JarClassIndex::builtin_stub`].
 pub const BUILTINS_SENTINEL_PREFIX: &str = "<kotlin-builtins>:";
 
+/// The metadata stubs a klib component serves: its classes and package
+/// facades, with the function classes kotlinc synthesizes when the
+/// component is the standard library's (`unique_name=kotlin`).
+fn klib_stubs(contents: crate::klib::KlibContents) -> Vec<ClassStub> {
+    let mut stubs = contents.classes;
+    if contents.unique_name.as_deref() == Some("kotlin") {
+        stubs.extend(crate::kotlin_builtins::synthetic_function_classes());
+    }
+    stubs
+}
+
 #[derive(
     Default,
     PartialEq,
@@ -484,6 +496,31 @@ pub struct JarClassIndex {
     /// classes.
     #[serde(default)]
     kotlin_module: Option<crate::kotlin_module::KotlinModuleMapping>,
+    /// The source sets of a Kotlin Multiplatform composite metadata archive,
+    /// most specific first, each with the metadata stubs its klib component
+    /// declares. Empty for any other archive. A composite archive's classes
+    /// are read one source set at a time, through [`Self::source_set`], so
+    /// `index` holds none of them.
+    #[serde(default)]
+    source_sets: Vec<SourceSetStubs>,
+}
+
+/// One source set of a composite metadata archive and the metadata stubs
+/// of its klib component.
+#[derive(
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    rkyv::Archive,
+    rkyv::Serialize,
+    rkyv::Deserialize,
+)]
+struct SourceSetStubs {
+    name: SmolStr,
+    stubs: Vec<ClassStub>,
 }
 
 #[derive(
@@ -521,11 +558,26 @@ impl JarClassIndex {
 
     /// [`Self::build_from_jar`] for the jar at `path`, opened as
     /// [`open_archive`] reads it.
+    ///
+    /// A Kotlin Multiplatform composite metadata archive, a jar with
+    /// `META-INF/kotlin-project-structure-metadata.json`, is indexed by
+    /// source set: each `<sourceSet>/` klib component is kept apart, for
+    /// [`Self::source_set`] to serve.
     pub fn build_from_path(path: &Path, release: Option<u16>) -> Result<Self, JarReadError> {
+        let mut archive = open_archive(path)?;
         if crate::klib::is_klib_path(path) {
-            return Self::build_from_klib(open_archive(path)?);
+            return Self::build_from_klib(archive);
         }
-        Self::build_from_reader(JarReader::from_path(path)?, release)
+        if let Some(composite) = crate::klib::read_composite(&mut archive)? {
+            return Ok(Self::from_composite(composite));
+        }
+        Self::build_from_reader(
+            JarReader {
+                archive,
+                metadata: MetadataBudget::default(),
+            },
+            release,
+        )
     }
 
     /// Index a Kotlin library's metadata: each class and package facade its
@@ -534,15 +586,48 @@ impl JarClassIndex {
     fn build_from_klib<R: Read + Seek>(mut archive: ZipArchive<R>) -> Result<Self, JarReadError> {
         let contents = crate::klib::read_klib(&mut archive)?;
         let mut index = JarClassIndex::default();
-        for stub in contents.classes {
+        for stub in klib_stubs(contents) {
             index.insert_metadata_stub(stub);
         }
-        if contents.unique_name.as_deref() == Some("kotlin") {
-            for stub in crate::kotlin_builtins::synthetic_function_classes() {
-                index.insert_metadata_stub(stub);
+        Ok(index)
+    }
+
+    /// Index a composite metadata archive's source sets, each apart.
+    fn from_composite(composite: crate::klib::CompositeContents) -> Self {
+        JarClassIndex {
+            source_sets: composite
+                .source_sets
+                .into_iter()
+                .map(|(name, contents)| SourceSetStubs {
+                    name,
+                    stubs: klib_stubs(contents),
+                })
+                .collect(),
+            ..JarClassIndex::default()
+        }
+    }
+
+    /// The index of source set `name` of this composite metadata archive:
+    /// the classes and package facades its klib component declares, served
+    /// as [`Self::build_from_klib`] serves a `.klib`'s. Empty when the
+    /// archive holds no such source set, as for any archive that is not a
+    /// composite one.
+    pub fn source_set(&self, name: &str) -> JarClassIndex {
+        let mut index = JarClassIndex::default();
+        if let Some(set) = self.source_sets.iter().find(|set| set.name == name) {
+            for stub in &set.stubs {
+                // The view owns its stubs, as every index does; the
+                // archive's index keeps its own for the other views.
+                index.insert_metadata_stub(stub.clone());
             }
         }
-        Ok(index)
+        index
+    }
+
+    /// The source sets of a composite metadata archive this index holds,
+    /// most specific first; empty for any other archive.
+    pub fn source_set_names(&self) -> impl Iterator<Item = &str> {
+        self.source_sets.iter().map(|set| set.name.as_str())
     }
 
     /// Index `stub`, a class with no class file, under the sentinel path
@@ -574,6 +659,7 @@ impl JarClassIndex {
             index,
             builtins: FxHashMap::default(),
             kotlin_module: jar.kotlin_module()?,
+            source_sets: Vec::new(),
         };
         for stub in jar.builtins_classes()? {
             out.insert_metadata_stub(stub);
@@ -617,8 +703,10 @@ impl JarClassIndex {
         self.index.len()
     }
 
+    /// Whether the index holds no class, either directly or in a source set
+    /// of a composite metadata archive.
     pub fn is_empty(&self) -> bool {
-        self.index.is_empty()
+        self.index.is_empty() && self.source_sets.iter().all(|set| set.stubs.is_empty())
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&String, &ClassEntry)> {

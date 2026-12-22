@@ -448,6 +448,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
             let java_compiler_args =
                 (!extra_args.is_empty() && extra_args != main_compiler_args).then_some(extra_args);
             compilations.push(super::config::CompilationConfig {
+                kmp_variants: None,
                 name: extra.name.clone(),
                 source_roots: extra.source_roots.clone(),
                 scopes: if extra.is_test {

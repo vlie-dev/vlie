@@ -412,6 +412,11 @@ pub struct Compilation {
     /// convention-detected module, so the compilation sees every archive in
     /// the pool.
     pub archives: Option<Arc<[std::path::PathBuf]>>,
+    /// The source sets it reads of each Kotlin Multiplatform composite
+    /// metadata archive in `archives`, most specific first, as the
+    /// [`JarEntry::source_set`] entries of the archive's path. It reads no
+    /// other source set of such an archive.
+    pub kmp_source_sets: Arc<BTreeMap<std::path::PathBuf, Arc<[SmolStr]>>>,
     /// The compilations whose declarations it sees: the same module's, as
     /// `test` sees `main`, then, for a module whose edges the project model
     /// states, every other module's compilation on its classpath, so `main`
@@ -910,6 +915,12 @@ pub struct JarEntry {
     /// once, when the entry is made, so a query reads it from the input and
     /// never from the file system.
     pub jdk_platform: bool,
+    /// The source set of a Kotlin Multiplatform composite metadata archive
+    /// the entry reads: such an archive holds one klib per source set, and
+    /// the pool holds one entry per source set, of which each compilation
+    /// reads those [`Compilation::kmp_source_sets`] names. `None` reads the
+    /// archive whole.
+    pub source_set: Option<SmolStr>,
 }
 
 impl JarEntry {
@@ -922,6 +933,7 @@ impl JarEntry {
             release: None,
             sources: None,
             jdk_platform,
+            source_set: None,
         }
     }
 
@@ -944,6 +956,14 @@ impl JarEntry {
         }
     }
 
+    /// Source set `source_set` of the composite metadata archive at `path`.
+    pub fn source_set_of(path: std::path::PathBuf, hash: [u8; 16], source_set: SmolStr) -> Self {
+        Self {
+            source_set: Some(source_set),
+            ..Self::new(path, hash)
+        }
+    }
+
     /// This archive, with its sources in the archive at `sources`.
     pub fn with_sources(self, sources: Option<std::path::PathBuf>) -> Self {
         Self { sources, ..self }
@@ -956,6 +976,7 @@ impl JarEntry {
             smol_str::SmolStr::new(self.path.to_string_lossy()),
             self.hash,
             self.release,
+            self.source_set.clone(),
         )
     }
 }

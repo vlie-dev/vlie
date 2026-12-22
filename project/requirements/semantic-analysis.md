@@ -1329,13 +1329,13 @@ A stack overflow kills the process, so no error handler can contain it, and toda
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap/layout.rs, crates/vlie-workspace/src/changes.rs, crates/vlie-lsp/tests/it/lifecycle/watched_files.rs, crates/vlie-workspace/tests/kotlin_compilations.rs, tests/it/multiplatform.rs]
+- tests: [crates/vlie-workspace/src/bootstrap/layout.rs, crates/vlie-workspace/src/changes.rs, crates/vlie-lsp/tests/it/lifecycle/watched_files.rs, crates/vlie-workspace/tests/kotlin_compilations.rs, tests/it/multiplatform.rs, crates/vlie-workspace/src/kmp_metadata.rs, crates/vlie-stubs/src/kotlin_project_structure.rs, crates/vlie-stubs/tests/it/jar_integration.rs, tests/it/kmp_metadata.rs]
 
 A source file that belongs to more than one compilation, such as a Kotlin multiplatform common source set compiled for several targets, MUST be analyzed against the dependencies of each compilation it belongs to.
 
-One file compiled twice can be correct for one target and wrong for another. A diagnostic or a definition taken from one compilation alone is then wrong for the other.
+One file compiled twice can be correct for one target and wrong for another. A diagnostic or a definition taken from one compilation alone is then wrong for the other. A common compilation's dependencies on a Kotlin Multiplatform library are the source sets of the library that every platform compilation compiling it sees, as the build resolves them.
 
 ## REQ-9954
 

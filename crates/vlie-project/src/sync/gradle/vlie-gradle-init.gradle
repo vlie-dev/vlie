@@ -2037,6 +2037,25 @@ allprojects {
                                 logger.warn("Cannot resolve all Kotlin libraries for $name: ${failure.message}")
                             }
                         }
+                        // The variant each Kotlin Multiplatform library resolves to for
+                        // a platform compilation, which picks the source sets of the
+                        // library's composite metadata a shared source set reads.
+                        def compileConf = c.target_platform == 'common' ? null :
+                            proj.configurations.findByName(read(sets[name]?.compilation,'compileDependencyConfigurationName') ?: '')
+                        if (compileConf?.canBeResolved && !useStandardSourceSets) {
+                            kotlinModel("Kotlin variants for $name") {
+                                def variants = [:]
+                                compileConf.incoming.resolutionResult.allComponents.each { component ->
+                                    def id = component.id
+                                    if (!(id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier)) return
+                                    def names = component.variants.findAll { v ->
+                                        v.attributes.keySet().any { it.name == 'org.jetbrains.kotlin.platform.type' }
+                                    }.collect { it.displayName.toString() }.unique().sort()
+                                    if (names) variants["${id.group}:${id.module}".toString()] = names
+                                }
+                                c.kmp_variants = variants
+                            }
+                        }
                         def target = name.replaceFirst(/(Main|Test)$/, '')
                         def set = name.endsWith('Test') ? 'test' : 'main'
                         def taskSuffix = variant == 'main' ? '' : variant.capitalize()

@@ -1446,7 +1446,16 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
     // whose class entries depend on the referencing compilation's release.
     let mut listed: FxHashSet<PathBuf> = jars.iter().map(|jar| jar.path.clone()).collect();
     let mut add_archive = |path: PathBuf, hash, sources: Option<PathBuf>| {
-        if vlie_stubs::is_multi_release_jar(&path) {
+        // A composite metadata archive is read one source set at a time,
+        // each its own entry, as the compilations that read it choose.
+        if let Some(composite) = vlie_stubs::CompositeArchive::open(&path) {
+            for source_set in composite.source_sets {
+                jars.push(
+                    JarEntry::source_set_of(path.clone(), hash, source_set)
+                        .with_sources(sources.clone()),
+                );
+            }
+        } else if vlie_stubs::is_multi_release_jar(&path) {
             let views = releases
                 .remove(&path)
                 .unwrap_or_else(|| BTreeSet::from([u16::from(host.0)]));
@@ -2044,6 +2053,7 @@ fn synced_modules(
             })
             .clone()
     };
+    let mut composites = crate::kmp_metadata::CompositeArchives::default();
     let modules: Vec<ModuleRoots> = config
         .modules
         .iter()
@@ -2195,6 +2205,14 @@ fn synced_modules(
                             archives,
                         );
                     }
+                    let kmp_source_sets = Arc::new(crate::kmp_metadata::kmp_source_sets(
+                        config,
+                        m,
+                        &derived,
+                        c,
+                        &archives,
+                        &mut composites,
+                    ));
                     let archives: Arc<[PathBuf]> = archives.into();
                     let local = |name: &String| vlie_salsa::CompilationId {
                         module: smol_str::SmolStr::new(&m.id),
@@ -2237,6 +2255,7 @@ fn synced_modules(
                         smol_str::SmolStr::new(&c.name),
                         vlie_salsa::Compilation {
                             archives: Some(archives),
+                            kmp_source_sets,
                             target_platform: c.target_platform,
                             friend_compilations: c.friend_compilations.iter().map(local).collect(),
                             kmp_depends_on: c.kmp_depends_on.iter().map(local).collect(),
@@ -3006,6 +3025,7 @@ mod tests {
                     depends_on: Vec::new(),
                     target_platform: Default::default(),
                     kmp_depends_on: Vec::new(),
+                    kmp_variants: None,
                     friend_compilations: Vec::new(),
                     kotlin_compiler_args: None,
                     java_release: None,
@@ -4013,6 +4033,7 @@ mod tests {
                 depends_on: Vec::new(),
                 target_platform: Default::default(),
                 kmp_depends_on: Vec::new(),
+                kmp_variants: None,
                 friend_compilations: Vec::new(),
                 kotlin_compiler_args: None,
                 java_release: None,
@@ -4136,6 +4157,7 @@ mod tests {
                 depends_on: Vec::new(),
                 target_platform: Default::default(),
                 kmp_depends_on: Vec::new(),
+                kmp_variants: None,
                 friend_compilations: Vec::new(),
                 kotlin_compiler_args: None,
                 java_release: None,
@@ -4867,6 +4889,7 @@ mod tests {
             depends_on: Vec::new(),
             target_platform: Default::default(),
             kmp_depends_on: Vec::new(),
+            kmp_variants: None,
             friend_compilations: Vec::new(),
             kotlin_compiler_args: None,
             java_release: None,
@@ -5288,6 +5311,7 @@ mod tests {
                 depends_on: depends_on.iter().map(|s| (*s).to_string()).collect(),
                 target_platform: Default::default(),
                 kmp_depends_on: Vec::new(),
+                kmp_variants: None,
                 friend_compilations: Vec::new(),
                 kotlin_compiler_args: None,
                 java_release: None,

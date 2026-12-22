@@ -1325,6 +1325,105 @@ fn common_archive_supplies_collection_declarations() {
     );
 }
 
+/// `kmplib-metadata-1.0.jar` is the composite metadata archive the Kotlin
+/// Gradle plugin 2.4.20 published for a library of Vlie's own, with targets
+/// jvm, js and wasmJs: `commonMain` declares `CommonApi`, `commonFun` and
+/// `expect class Platform`; `nonJvmMain` (js, wasmJs) declares `NonJvmApi`
+/// and `nonJvmFun`; `webMain`, which depends on both, declares `WebApi` and
+/// `actual class Platform`. Gradle names the archive's resolved file
+/// `kmplib-metadata-1.0.jar`.
+fn kmplib_metadata() -> JarClassIndex {
+    JarClassIndex::build_from_path(&fixtures_dir().join("kmplib-metadata-1.0.jar"), None)
+        .expect("index kmplib-metadata-1.0.jar")
+}
+
+#[test]
+fn a_composite_metadata_archive_holds_each_source_set_apart() {
+    let index = kmplib_metadata();
+    assert_eq!(
+        index.source_set_names().collect::<Vec<_>>(),
+        ["webMain", "nonJvmMain", "commonMain"],
+        "most specific first"
+    );
+    assert!(!index.is_empty());
+    // The archive read whole serves no class: a compilation reads it one
+    // source set at a time.
+    assert!(!index.contains("fixture.lib.CommonApi"));
+    let declared = |source_set: &str| {
+        let view = index.source_set(source_set);
+        let mut names: Vec<String> = view
+            .iter()
+            .map(|(fqn, _)| fqn.clone())
+            .filter(|fqn| !fqn.contains(".__"))
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(
+        declared("commonMain"),
+        ["fixture.lib.CommonApi", "fixture.lib.Platform"]
+    );
+    assert_eq!(declared("nonJvmMain"), ["fixture.lib.NonJvmApi"]);
+    assert_eq!(
+        declared("webMain"),
+        ["fixture.lib.Platform", "fixture.lib.WebApi"]
+    );
+    assert!(index.source_set("jvmMain").is_empty());
+}
+
+#[test]
+fn a_composite_source_set_keeps_its_expect_and_actual_declarations() {
+    let index = kmplib_metadata();
+    let platform = |source_set: &str| {
+        let view = index.source_set(source_set);
+        let stub = view
+            .builtin_stub("fixture.lib.Platform")
+            .unwrap_or_else(|| panic!("{source_set} declares Platform"))
+            .clone();
+        stub.kotlin_info.expect("a klib class is Kotlin")
+    };
+    assert!(platform("commonMain").is_expect);
+    assert!(!platform("webMain").is_expect);
+    assert_eq!(
+        platform("webMain").module_name.as_deref(),
+        Some("kmplib_webMain")
+    );
+}
+
+#[test]
+fn a_composite_source_set_serves_its_top_level_functions() {
+    let index = kmplib_metadata();
+    let functions = |source_set: &str| {
+        let view = index.source_set(source_set);
+        let mut names: Vec<String> = view
+            .iter()
+            .filter_map(|(fqn, _)| view.builtin_stub(fqn))
+            .filter(|stub| stub.kotlin_info.as_ref().is_some_and(|k| k.is_file_facade))
+            .flat_map(|stub| stub.members.iter().map(|m| m.name.to_string()))
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(functions("commonMain"), ["commonFun"]);
+    assert_eq!(functions("nonJvmMain"), ["nonJvmFun"]);
+}
+
+#[test]
+fn a_composite_archive_declares_its_structure() {
+    let archive =
+        vlie_stubs::CompositeArchive::open(&fixtures_dir().join("kmplib-metadata-1.0.jar"))
+            .expect("a composite metadata archive");
+    assert_eq!(archive.source_sets, ["webMain", "nonJvmMain", "commonMain"]);
+    assert_eq!(
+        archive
+            .structure
+            .visible_source_sets(&[Some(&["jsApiElements-published"][..])]),
+        ["webMain", "nonJvmMain", "commonMain"]
+    );
+    assert!(vlie_stubs::CompositeArchive::open(&kotlin_fixture_jar()).is_none());
+    assert!(vlie_stubs::CompositeArchive::open(&fixtures_dir().join("common.klib")).is_none());
+}
+
 #[test]
 fn builtin_members_keep_kotlin_types() {
     let index =

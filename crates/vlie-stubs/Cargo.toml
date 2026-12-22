@@ -19,6 +19,7 @@ vlie-store = { path = "../vlie-store" }
 cafebabe = "0.9"
 smol_str = { workspace = true }
 serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
 thiserror = "2"
 zip = { workspace = true }
 salsa = "0.28"

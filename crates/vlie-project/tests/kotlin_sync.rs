@@ -58,3 +58,36 @@ fn rejects_invalid_refinements() {
         assert!(load_project_config(root.path()).is_err(), "{parent}");
     }
 }
+
+/// A recorded variant names its library as `group:module` and itself by a
+/// non-empty name; a record that breaks either is rejected.
+#[test]
+fn kotlin_variant_records_name_their_library_and_variant() {
+    let with = |variants: &str| {
+        model(&format!(
+            r#"{{"version":3,"modules":[{{"id":"app","source_roots":[],
+            "compilations":[{{"name":"jvmMain","source_roots":[],"scopes":[],
+              "kmp_variants":{variants}}}]}}]}}"#
+        ))
+    };
+    let root = with(r#"{"fixture:kmplib":["jvmApiElements-published"]}"#);
+    let config = load_project_config(root.path()).unwrap().unwrap();
+    let recorded = config.modules[0].compilations[0].kmp_variants.as_ref();
+    assert_eq!(
+        recorded
+            .and_then(|v| v.get("fixture:kmplib"))
+            .map(Vec::as_slice),
+        Some(&["jvmApiElements-published".to_owned()][..])
+    );
+    for variants in [
+        r#"{"kmplib":["jvmApiElements"]}"#,
+        r#"{":kmplib":["jvmApiElements"]}"#,
+        r#"{"fixture:":["jvmApiElements"]}"#,
+        r#"{"fixture:kmplib":[""]}"#,
+    ] {
+        assert!(
+            load_project_config(with(variants).path()).is_err(),
+            "{variants}"
+        );
+    }
+}

@@ -422,6 +422,14 @@ pub struct CompilationConfig {
     /// Direct source sets refined by this compilation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kmp_depends_on: Vec<String>,
+    /// The variants the build resolved each Kotlin Multiplatform library to
+    /// for this platform compilation, keyed by the library's
+    /// `group:module`, as Gradle names them, such as
+    /// `jvmApiElements-published`. A metadata compilation this one compiles
+    /// reads, of the library's composite metadata archive, the source sets
+    /// those variants include. `None` when the sync records none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kmp_variants: Option<BTreeMap<String, Vec<String>>>,
     /// Complete task arguments, including plugin options. Absent inherits the module's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kotlin_compiler_args: Option<Vec<String>>,
@@ -556,6 +564,7 @@ impl ModuleConfig {
             target_platform: Default::default(),
             friend_compilations: Vec::new(),
             kmp_depends_on: Vec::new(),
+            kmp_variants: None,
             kotlin_compiler_args: None,
             java_release: None,
             java_source: None,
@@ -568,6 +577,7 @@ impl ModuleConfig {
         };
         let has_main = !main.source_roots.is_empty();
         let test = CompilationConfig {
+            kmp_variants: None,
             name: "test".into(),
             source_roots: roots(true),
             scopes,
@@ -1662,6 +1672,7 @@ mod tests {
             target_platform: Default::default(),
             friend_compilations: Vec::new(),
             kmp_depends_on: Vec::new(),
+            kmp_variants: None,
             kotlin_compiler_args: None,
             java_release: None,
             java_source: None,
@@ -1691,6 +1702,7 @@ mod tests {
             target_platform: Default::default(),
             friend_compilations: Vec::new(),
             kmp_depends_on: Vec::new(),
+            kmp_variants: None,
             kotlin_compiler_args: None,
             java_release: None,
             java_source: None,

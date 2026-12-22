@@ -32,6 +32,11 @@ pub struct JarId {
     /// says; part of the identity, so each release gets its own index.
     #[returns(clone)]
     pub release: Option<u16>,
+    /// The source set of a Kotlin Multiplatform composite metadata archive
+    /// the entry reads, as [`crate::JarEntry::source_set`] says; part of the
+    /// identity, so each source set gets its own index.
+    #[returns(ref)]
+    pub source_set: Option<SmolStr>,
 }
 
 #[salsa::interned(debug, constructor = new_raw)]

@@ -253,10 +253,18 @@ fn read_stub(jar_path: &str, path_str: &str) -> Option<Arc<ClassStub>> {
 ///
 /// Builds a [`JarClassIndex`] containing all class FQNs in the archive.
 /// For JDK jimage, paths include the module prefix (e.g. `/java.base/java/lang/Object.class`).
+///
+/// An entry naming a source set of a Kotlin Multiplatform composite
+/// metadata archive serves that source set's klib alone; the archive itself
+/// is indexed once, whichever source sets the classpath reads.
 #[salsa::tracked(returns(clone))]
 pub fn jar_class_index<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<JarClassIndex> {
     let jar_path = jar.path(db);
-    cached_jar_class_index(Path::new(jar_path.as_str()), jar.hash(db), jar.release(db))
+    let index = cached_jar_class_index(Path::new(jar_path.as_str()), jar.hash(db), jar.release(db));
+    match jar.source_set(db) {
+        Some(source_set) => Arc::new(index.source_set(source_set)),
+        None => index,
+    }
 }
 
 /// Salsa tracked query that returns the module a classpath JAR is: an
@@ -702,7 +710,8 @@ pub(crate) fn warm_archive_index(
 // v25: a multi-release index ignores `META-INF/versions/N` below 9 and
 // reads `Multi-Release` from the manifest's main section alone.
 // 26: archive indexes store Kotlin module package parts and klib metadata.
-pub(crate) const INDEX_SCHEMA_VERSION: u32 = 26;
+// 27: a composite metadata archive's index holds each source set's klib.
+pub(crate) const INDEX_SCHEMA_VERSION: u32 = 27;
 
 /// A stable key for an archive from its path plus size and mtime, so the cache
 /// invalidates when the archive is replaced (e.g. a JDK upgrade at the same path),
@@ -1044,11 +1053,19 @@ pub fn classpath_class_index(db: &dyn Db, classpath: ClasspathInput) -> Arc<Merg
         .map(|jar| {
             let mut h = xxhash_rust::xxh3::Xxh3::new();
             if jar.hash(db) == [0; 16] {
-                return archive_fingerprint(Path::new(jar.path(db).as_str()), jar.release(db));
+                h.update(
+                    &archive_fingerprint(Path::new(jar.path(db).as_str()), jar.release(db))
+                        .to_be_bytes(),
+                );
+            } else {
+                h.update(&jar.hash(db));
+                if let Some(release) = jar.release(db) {
+                    h.update(&release.to_be_bytes());
+                }
             }
-            h.update(&jar.hash(db));
-            if let Some(release) = jar.release(db) {
-                h.update(&release.to_be_bytes());
+            // Each source set of a composite metadata archive is its own view.
+            if let Some(source_set) = jar.source_set(db) {
+                h.update(source_set.as_bytes());
             }
             h.digest()
         })

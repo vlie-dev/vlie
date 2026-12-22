@@ -2046,6 +2046,125 @@ mod tests {
         );
     }
 
+    /// A platform compilation records the variant its compile classpath
+    /// resolved each Kotlin library to, as Gradle's module metadata names
+    /// it, and leaves out a library whose variant has no Kotlin platform.
+    #[test]
+    fn a_platform_compilation_records_the_kotlin_variant_of_each_library() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        for path in ["src/commonMain/kotlin", "src/jvmMain/kotlin"] {
+            std::fs::create_dir_all(root.join(path)).unwrap();
+        }
+        // A Maven repository holding a multiplatform library, whose root
+        // module's jvm variant is available at its jvm module, and a plain
+        // library, as Gradle publishes them.
+        let publish = |group: &str, name: &str, variants: Option<serde_json::Value>| {
+            let dir = root.join("repo").join(group).join(name).join("1.0");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join(format!("{name}-1.0.pom")),
+                format!(
+                    "<project><modelVersion>4.0.0</modelVersion><groupId>{group}</groupId>\
+                     <artifactId>{name}</artifactId><version>1.0</version></project>"
+                ),
+            )
+            .unwrap();
+            std::fs::write(dir.join(format!("{name}-1.0.jar")), b"").unwrap();
+            // Gradle reads module metadata whose first key is `formatVersion`.
+            if let Some(variants) = variants {
+                let module = format!(
+                    r#"{{"formatVersion":"1.1","component":{{"group":"{group}","module":"{name}","version":"1.0"}},"variants":{variants}}}"#
+                );
+                std::fs::write(dir.join(format!("{name}-1.0.module")), module).unwrap();
+            }
+        };
+        let attributes = serde_json::json!({
+            "org.gradle.usage": "java-api",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+        });
+        publish(
+            "fixture",
+            "kmplib",
+            Some(serde_json::json!([{
+                "name": "jvmApiElements-published",
+                "attributes": attributes,
+                "available-at": {"url": "../../kmplib-jvm/1.0/kmplib-jvm-1.0.module",
+                    "group": "fixture", "module": "kmplib-jvm", "version": "1.0"}
+            }])),
+        );
+        publish(
+            "fixture",
+            "kmplib-jvm",
+            Some(serde_json::json!([{
+                "name": "jvmApiElements-published",
+                "attributes": attributes,
+                "files": [{"name": "kmplib-jvm-1.0.jar", "url": "kmplib-jvm-1.0.jar"}]
+            }])),
+        );
+        publish("plain", "lib", None);
+        std::fs::write(
+            root.join("settings.gradle"),
+            "rootProject.name = 'variants'",
+        )
+        .unwrap();
+        std::fs::write(root.join("build.gradle"), r#"
+            repositories {
+                maven {
+                    url = uri('repo')
+                    metadataSources { gradleMetadata(); mavenPom() }
+                }
+            }
+            def platformType = Attribute.of('org.jetbrains.kotlin.platform.type', String)
+            configurations {
+                jvmCompileClasspath {
+                    canBeResolved = true
+                    canBeConsumed = false
+                    attributes {
+                        attribute(platformType, 'jvm')
+                        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, 'java-api'))
+                    }
+                }
+            }
+            dependencies {
+                jvmCompileClasspath 'fixture:kmplib:1.0'
+                jvmCompileClasspath 'plain:lib:1.0'
+            }
+            def source = { n, parents ->
+                new Expando(name:n, dependsOn:parents, kotlin:new Expando(srcDirs:[file("src/$n/kotlin")]))
+            }
+            def common = source('commonMain',[])
+            def jvm = source('jvmMain',[common])
+            def compilation = new Expando(defaultSourceSet:jvm, compileDependencyConfigurationName:'jvmCompileClasspath')
+            def platform = new Expando(platformType:'jvm', compilations:[compilation])
+            extensions.add('kotlin',new Expando(kotlinPluginVersion:'2.4.20', targets:[platform],
+                sourceSets:[common,jvm]))
+        "#).unwrap();
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let model = sync_gradle(&root, &options).unwrap();
+        let set = |name: &str| {
+            model.modules[0]
+                .compilations
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap()
+                .clone()
+        };
+        let variant = vec!["jvmApiElements-published".to_owned()];
+        assert_eq!(
+            set("jvmMain").kmp_variants,
+            Some(std::collections::BTreeMap::from([
+                ("fixture:kmplib".to_owned(), variant.clone()),
+                ("fixture:kmplib-jvm".to_owned(), variant),
+            ]))
+        );
+        assert_eq!(set("commonMain").kmp_variants, None);
+    }
+
     #[test]
     fn android_main_uses_the_debug_kotlin_task_and_its_generated_outputs() {
         if lacks("gradle on PATH", which::which("gradle").is_ok()) {

@@ -14,6 +14,7 @@ mod bootstrap;
 mod changes;
 mod config;
 mod extensions;
+mod kmp_metadata;
 mod layout;
 mod placement;
 
