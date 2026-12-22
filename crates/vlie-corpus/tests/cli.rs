@@ -127,7 +127,7 @@ fn write_report(dir: &std::path::Path, name: &str, failing: &[&str]) -> std::pat
             units.join(",")
         ),
     )
-    .unwrap();
+    .expect("failed to write the report fixture");
     path
 }
 
