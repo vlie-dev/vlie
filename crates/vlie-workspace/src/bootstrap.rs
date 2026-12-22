@@ -2409,8 +2409,15 @@ fn synced_modules(
             // edge of its own, so `main` never sees what only `test` reads.
             let mut compilations = compilations;
             for (name, deps) in &compilation_deps {
+                let own: Vec<_> = compilations.keys().cloned().collect();
                 if let Some(compilation) = compilations.get_mut(name) {
-                    for dep in deps.iter().filter(|dep| dep.module != m.id.as_str()) {
+                    // A dependency on the module's own project is its `main`
+                    // (or the named compilation) unless that is this one.
+                    let reads = |dep: &&vlie_salsa::CompilationId| {
+                        dep.module != m.id.as_str()
+                            || (dep.name != *name && own.contains(&dep.name))
+                    };
+                    for dep in deps.iter().filter(reads) {
                         if !compilation.depends_on.contains(dep) {
                             compilation.depends_on.push(dep.clone());
                         }
@@ -3855,6 +3862,110 @@ mod tests {
             )
         );
         assert_eq!(table[&test].depends_on, [main]);
+    }
+
+    /// A compilation whose module depends on its own project, as a Gradle
+    /// test suite's `implementation(project(project.path))` does, reads that
+    /// module's `main`, though its model records no `depends_on`.
+    #[test]
+    fn a_module_dependency_on_itself_is_its_main_compilation() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for (dir, class) in [
+            ("src/main/java", "Main"),
+            ("src/demo/java", "Demo"),
+            ("src/fixtures/java", "Fixture"),
+        ] {
+            let src = tmp.path().join(dir);
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::write(
+                src.join(format!("{class}.java")),
+                format!("class {class} {{}}"),
+            )
+            .unwrap();
+        }
+        let compilation =
+            |name: &str, root: &str, scope: &str| vlie_project::sync::CompilationConfig {
+                name: name.to_string(),
+                source_roots: vec![root.to_string()],
+                scopes: vec![scope.to_string()],
+                depends_on: Vec::new(),
+                target_platform: Default::default(),
+                kmp_depends_on: Vec::new(),
+                friend_compilations: Vec::new(),
+                kotlin_compiler_args: None,
+                java_release: None,
+                java_source: None,
+                java_compiler_args: None,
+                java_compiler_command_line: false,
+                java_home: None,
+                java_output: None,
+                other_outputs: Vec::new(),
+                classpath: Vec::new(),
+            };
+        let root = |path: &str| vlie_project::sync::SourceRootConfig {
+            path: path.to_string(),
+            kind: "source".to_string(),
+            language: Some("java".to_string()),
+            generated: false,
+            package_prefix: None,
+            excludes: Vec::new(),
+        };
+        let module = vlie_project::ModuleConfig {
+            dependency_refs: Vec::new(),
+            id: ":".to_string(),
+            display_name: None,
+            path: None,
+            source_roots: vec![
+                root("src/main/java"),
+                root("src/demo/java"),
+                root("src/fixtures/java"),
+            ],
+            dependencies: Vec::new(),
+            module_deps: [
+                // `main` reading its own project is no edge to itself.
+                ("compile", None),
+                ("demoTests", None),
+                ("demoTests", Some("fixtures")),
+                // A compilation the module doesn't have is no edge.
+                ("demoTests", Some("absent")),
+            ]
+            .into_iter()
+            .map(|(scope, compilation)| vlie_project::sync::ModuleDepConfig {
+                id: ":".to_string(),
+                scope: scope.to_string(),
+                exported: false,
+                compilation: compilation.map(str::to_string),
+            })
+            .collect(),
+            compiler: None,
+            compilations: vec![
+                compilation("main", "src/main/java", "compile"),
+                compilation("demoTests", "src/demo/java", "demoTests"),
+                compilation("fixtures", "src/fixtures/java", "fixtures"),
+            ],
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+        };
+        vlie_project::write_project_config(tmp.path(), &project(vec![module])).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let compilations = db.file_compilations().expect("compilations are recorded");
+        let id = |name: &str| vlie_salsa::CompilationId {
+            module: ":".into(),
+            name: name.into(),
+        };
+        let table = compilations.compilations(&db);
+        assert_eq!(
+            table[&id("demoTests")].depends_on,
+            [id("main"), id("fixtures")]
+        );
+        assert!(table[&id("main")].depends_on.is_empty());
+        assert!(table[&id("fixtures")].depends_on.is_empty());
     }
 
     /// REQ-7930: a compilation whose build passes its dependencies to javac on the
