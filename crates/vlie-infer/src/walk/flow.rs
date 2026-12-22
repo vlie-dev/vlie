@@ -2989,39 +2989,56 @@ fn box_for_java_reference_lub<'db>(
 /// wrapper class (JLS 15.25 Tables A and B: `Boolean`/`Boolean`,
 /// `Integer`/`Integer`, ... have that wrapper type, with no unboxing).
 ///
-/// The operands are compared by wrapper class, not by `InferTy` identity: a
-/// field-typed `Boolean.FALSE` and a parameter-typed `Boolean` are the same
-/// class but need not be the same interned type value.
+/// The operands are compared by wrapper class, not by `InferTy` identity: types
+/// are interned on kind and nullability, so a `Boolean` narrowed non-null by
+/// `b == null` and an unannotated `Boolean.FALSE` are the same class but
+/// distinct values. The result keeps the wrapper class and joins the operands'
+/// nullability the way reference `lub` does (`Nullable` if either is).
 fn same_wrapper_class<'db>(
     ctx: &InferenceContext<'db>,
     a: &InferTy<'db>,
     b: &InferTy<'db>,
 ) -> Option<InferTy<'db>> {
-    let wrapped = |ty: &InferTy<'db>| match ty {
+    let wrapper = |ty: &InferTy<'db>| match ty {
         InferTy::Resolved(t) => match t.kind(ctx.db) {
-            TypeKind::Applied { base, .. } => crate::castability::boxed_primitive_of(ctx.db, *base),
+            TypeKind::Applied { base, .. } => {
+                crate::castability::boxed_primitive_of(ctx.db, *base).map(|p| (p, *t))
+            }
             _ => None,
         },
         _ => None,
     };
-    let prim = wrapped(a)?;
-    (wrapped(b)? == prim).then(|| {
-        InferTy::Resolved(crate::subtype_checker::primitives::boxed_type(
-            prim, ctx.db, ctx.view,
-        ))
-    })
+    let (pa, ta) = wrapper(a)?;
+    let (pb, tb) = wrapper(b)?;
+    if pa != pb {
+        return None;
+    }
+    let nullability = if [ta, tb]
+        .iter()
+        .any(|t| t.nullability(ctx.db) == Nullability::Nullable)
+    {
+        Nullability::Nullable
+    } else {
+        Nullability::NotNull
+    };
+    Some(InferTy::Resolved(Type::new(
+        ctx.db,
+        ta.kind(ctx.db).clone(),
+        nullability,
+    )))
 }
 
 /// JLS 15.25 conditional expression typing (`cond ? then_expr : else_expr`):
 ///
 /// - Boolean conditional (15.25.1, Table 15.25-A): both operands are `boolean`
-///   or `Boolean` -> `boolean` (or `Boolean` when both are identically `Boolean`).
+///   or `Boolean` -> `boolean` (or `Boolean` when both are of class `Boolean`).
 /// - Numeric conditional (15.25.2, Table 15.25-B): both operands are numeric
 ///   primitives, boxed numeric wrappers, or numeric literals. Equal primitive
 ///   types stay that type; `byte` + `short` yields `short`; a narrow type
 ///   (`byte`/`short`/`char`, primitive or boxed) paired with a constant `int`
 ///   expression whose value fits that narrow type yields the narrow type;
 ///   otherwise binary numeric promotion (`double`/`float`/`long`/`int`) applies.
+///   Two operands of one wrapper class keep that wrapper type.
 /// - Reference conditional (15.25.3): any primitive or numeric literal operand
 ///   boxes to its wrapper class before computing JLS 4.10.4 `lub`.
 fn java_conditional_type<'db>(
