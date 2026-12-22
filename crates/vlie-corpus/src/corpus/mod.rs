@@ -17,6 +17,7 @@ use download::download;
 
 pub(crate) mod check;
 pub(crate) mod check_common;
+pub(crate) mod compare;
 pub(crate) mod download;
 pub(crate) mod toolchains;
 
@@ -44,6 +45,16 @@ pub enum CorpusAction {
         /// Detailed JSON report path.
         #[arg(long, default_value = "tests/.cache/corpus-report.json")]
         json_out: PathBuf,
+    },
+    /// Compare two `corpus-report.json` files.
+    ///
+    /// Fails when any unit fails in the candidate that did not fail in the
+    /// baseline, or when mismatches do not show a net reduction.
+    Compare {
+        /// Report written before the change.
+        baseline: PathBuf,
+        /// Report written after the change.
+        candidate: PathBuf,
     },
     /// Install corpus JDKs and Gradle 8 through mise, then merge JDKs into
     /// `~/.m2/toolchains.xml`.
@@ -141,6 +152,10 @@ pub fn run(args: CorpusArgs) -> Result<()> {
             }
         }
         CorpusAction::Check { path, json_out } => check::check(path.as_deref(), &json_out),
+        CorpusAction::Compare {
+            baseline,
+            candidate,
+        } => compare::run(&baseline, &candidate),
         CorpusAction::Toolchains => toolchains::run(),
     }
 }

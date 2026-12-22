@@ -2,7 +2,7 @@
 id: SPC-0800
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states:
   [
     REQ-3700,
@@ -16,6 +16,7 @@ states:
     REQ-3718,
     REQ-7091,
     REQ-7852,
+    REQ-7918,
     REQ-8078,
     REQ-8079,
     REQ-8080,
@@ -70,11 +71,13 @@ One `cargo xtask corpus` entry point drives every conformance subcommand (`REQ-8
 ```text
 cargo xtask corpus download [java|kotlin|all]
 cargo xtask corpus check [path] [--json-out <path>]
+cargo xtask corpus compare <baseline.json> <candidate.json>
 cargo xtask corpus toolchains
 ```
 
 - `path` accepts an absolute path, a path prefixed with `tests/.cache/`, or a path relative to the cache with the `java/` or `kotlin/` root prefix. Explicit absolute paths work even when `tests/.cache/` does not exist. Both forms resolve to the same allowlist paths and stale-entry scope for a given corpus file or directory. External sources keep their absolute paths in the report and have no cache-relative allowlist.
 - `--json-out` defaults to `tests/.cache/corpus-report.json`.
+- `corpus compare` (`crates/vlie-corpus/src/corpus/compare.rs`) loads two reports through `StoredReport` (`check/stored.rs`, which reads only the fields it needs and treats absent fields as zero or empty) and prints `mismatches: <baseline> -> <candidate> (net <delta>)` plus each newly failing unit (`REQ-7918`). A mismatch is any of `totals.failed_units`, `totals.panics`, `totals.read_errors`, `totals.hir_unexpected_missing`, and `totals.hir_arena_violations`. A newly failing unit is a `(project path, unit name)` pair that fails in the candidate (round-trip or structural failure, unit or HIR panic, a project-wide HIR violation as `<hir>`, or a read error) but not in the baseline, including a unit absent from the baseline. The command exits non-zero on any newly failing unit and when the candidate's mismatch count is not strictly lower than the baseline's; two reports with zero mismatches pass. A malformed or unreadable report is an error.
 - `corpus toolchains` installs JDK majors `8, 11, 17, 21, 24, 25, 26, 27` through `mise` (Temurin, falling back to Zulu). It next installs `gradle@8.14.2`, trying `gradle@8` if that installation fails. If neither installs or `mise where` cannot locate the successful installation, the command fails before touching Maven toolchains. Otherwise it merges missing JDKs into `~/.m2/toolchains.xml` and backs up an existing file before writing (`crates/vlie-corpus/src/corpus/toolchains.rs`).
 
 | `mise` task                                      | Underlying command                                                 | Purpose                                                     |

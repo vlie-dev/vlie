@@ -23,6 +23,8 @@ use super::check_common::{
 
 mod hir;
 pub(crate) mod report;
+pub(crate) use self::stored::StoredReport;
+mod stored;
 mod structural;
 mod unit;
 

@@ -97,3 +97,44 @@ fn corpus_check_exits_nonzero_when_allowlist_entry_has_empty_reason() {
         "expected allowlist reason error on stderr, got:\n{stderr}"
     );
 }
+
+/// REQ-7918: `vlie-corpus corpus compare` exits zero for a net reduction and
+/// non-zero when a unit newly fails.
+#[test]
+fn corpus_compare_gates_on_new_failures_and_net_reduction() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let write = |name: &str, units: &str, failed: u32| {
+        let path = tmp.path().join(name);
+        std::fs::write(
+            &path,
+            format!(
+                r#"{{"totals":{{"failed_units":{failed}}},"projects":[{{"path":"java/P.java","units":[{units}]}}]}}"#
+            ),
+        )
+        .unwrap();
+        path
+    };
+    let failing = |name: &str| {
+        format!(r#"{{"name":"{name}","roundtrip_failure":"x","structural_failures":[]}}"#)
+    };
+    let baseline = write(
+        "base.json",
+        &format!("{},{}", failing("a"), failing("b")),
+        2,
+    );
+    let better = write("better.json", &failing("a"), 1);
+    let swapped = write("swapped.json", &failing("c"), 1);
+    let run = |candidate: &std::path::Path| {
+        Command::new(vlie_corpus_bin())
+            .args(["corpus", "compare"])
+            .arg(&baseline)
+            .arg(candidate)
+            .output()
+            .expect("failed to run vlie-corpus binary")
+    };
+
+    assert!(run(&better).status.success());
+    let output = run(&swapped);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("java/P.java :: c"));
+}

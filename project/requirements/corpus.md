@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: corpus
-revised: 2026-12-20
+revised: 2026-12-22
 ---
 
 # Corpus requirements
@@ -240,6 +240,16 @@ The javac run of `cargo xtask oracle --project` at javac's default lints MUST pa
 - tests: [tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape.java, tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_field_initializer.java, tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_first_in_source.java]
 
 The project comparison of `cargo xtask oracle --project` MUST count a javac diagnostic as paired with a Vlie diagnostic when one of the Vlie diagnostic's related locations spans javac's line, its code claims javac's key, and javac reports another key the code claims on the Vlie diagnostic's own line, judged by line as the comparison pairs every other diagnostic, because javac counts a tab as up to eight columns, and because javac reports each call a `possible.this.escape` warning follows as a `possible.this.escape.location` diagnostic of its own, where Vlie gives one `J24011` with a related location per call, so those lines read as javac's alone.
+
+## REQ-7918
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [crates/vlie-corpus/src/corpus/compare.rs, crates/vlie-corpus/tests/cli.rs]
+
+`corpus compare` MUST read two `corpus-report.json` files, print the net mismatch delta, and fail when any unit fails in the candidate report that did not fail in the baseline or when the mismatch count shows no net reduction.
 
 ## REQ-7020
 

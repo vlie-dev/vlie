@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: parser
-revised: 2026-12-20
+revised: 2026-12-22
 ---
 
 # Parser requirements
@@ -1258,9 +1258,9 @@ The Kotlin parser SHOULD accept the name-based `[x, y]` destructuring syntax in 
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/corpus/check/mod.rs, crates/vlie-corpus/src/corpus/check/normalize/convergence_tests.rs, crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/diagnostics.rs, tests/pipeline/kotlin/03-declarations/decl_full_form_destructuring_declarations.kt, tests/layers/cst/kotlin/NameBasedDestructuring.kt]
+- tests: [crates/vlie-corpus/src/corpus/check/mod.rs, crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/diagnostics.rs, tests/pipeline/kotlin/03-declarations/decl_full_form_destructuring_declarations.kt, tests/layers/cst/kotlin/NameBasedDestructuring.kt]
 
 The Kotlin parser SHOULD accept the parenthesized `(val first, val second) = expr` destructuring form.
 
