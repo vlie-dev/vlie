@@ -45,8 +45,9 @@ pub fn build_jars(files: &[FixtureFile]) -> Result<Vec<vlie_salsa::JarEntry>, St
 }
 
 /// The class directory a fixture's `classfiles/<path>.class` files form,
-/// written once per content into the system temporary directory as
-/// [`build_jars`] writes JARs, or `None` when the fixture has none.
+/// kept in one directory per content under the system temporary directory, or
+/// `None` when the fixture has none. Each call checks every class file and
+/// writes the missing or differing ones.
 pub fn class_directory(files: &[FixtureFile]) -> Result<Option<vlie_salsa::JarEntry>, String> {
     let classes: Vec<(&str, Vec<u8>)> = files.iter().filter_map(|f| f.class_path_class()).collect();
     if classes.is_empty() {
