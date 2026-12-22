@@ -519,9 +519,8 @@ fn signature<'db>(
                 _ => false,
             }
     });
-    signature.documentation = crate::hover::source_declaration(db, &symbol)
-        .and_then(|(node, _)| crate::hover::doc_comment(&node))
-        .map(|raw| crate::hover::doc_to_markdown(&raw));
+    signature.documentation =
+        crate::hover::source_documentation(db, &symbol).map(|doc| doc.to_string());
     signature
 }
 
@@ -817,5 +816,37 @@ mod tests {
         db.seal_workspace();
         let help = signature_help(db.db(), file, at(text, "new P(")).unwrap();
         assert_eq!(help.signatures[help.active_signature].label, "P(String s)");
+    }
+
+    #[test]
+    fn documented_overloads_carry_their_commonmark_documentation() {
+        for (language, text, needle, expected) in [
+            (
+                Language::Java,
+                "class A {\n  /** Adds {@code a}. */\n  int add(int a) { return a; }\n  /// Adds **both**.\n  int add(int a, int b) { return a; }\n  int f() { return add(1, 2); }\n}\n",
+                "add(1, ",
+                ["Adds `a`.", "Adds **both**."],
+            ),
+            (
+                Language::Kotlin,
+                "/** Adds [a]. */\nfun add(a: Int): Int = a\n/**\n * Adds both.\n */\nfun add(a: Int, b: Int): Int = a\nfun f() = add(1, 2)\n",
+                "add(1, ",
+                ["Adds [a].", "Adds both."],
+            ),
+        ] {
+            let mut db = TestDb::new();
+            let file = db.add_file_lang(text, language).0;
+            db.seal_workspace();
+            let help = signature_help(db.db(), file, at(text, needle)).unwrap();
+            let docs: Vec<_> = help
+                .signatures
+                .iter()
+                .map(|signature| signature.documentation.as_deref())
+                .collect();
+            assert_eq!(docs.len(), 2, "{language:?}: {docs:?}");
+            for expected in expected {
+                assert!(docs.contains(&Some(expected)), "{language:?}: {docs:?}");
+            }
+        }
     }
 }

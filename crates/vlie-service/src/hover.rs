@@ -9,10 +9,13 @@
 //! types; and a local's inferred type. Below it come the qualified name of
 //! what holds it and the doc comment, rendered as CommonMark (REQ-8768).
 
+use std::sync::Arc;
+
 use rowan::{TextRange, TextSize};
 use vlie_common::{Language, SyntaxKind};
-use vlie_def::{MemberDeclKind, MemberItem, PrimitiveType, TypeRef, WildcardBound};
+use vlie_def::{FileAstId, MemberDeclKind, MemberItem, PrimitiveType, TypeRef, WildcardBound};
 use vlie_hir::{DefKind, MemberId};
+use vlie_parser::doc_comment::AttachedComment;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{AvailabilityLevel, Db, DeclOrigin, SourceFile};
 
@@ -44,7 +47,7 @@ pub fn hover(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<HoverRes
             &header_text(&node),
             file.language(db),
             None,
-            doc_comment(&node).map(|raw| doc_to_markdown(&raw)),
+            node_documentation(&node),
             token.text_range(),
         ));
     }
@@ -214,7 +217,7 @@ pub(crate) fn declaration_hover<'db>(
         Some((node, language)) => (
             header_text(&node),
             language,
-            doc_comment(&node).map(|raw| doc_to_markdown(&raw)),
+            source_documentation(db, symbol).map(|doc| doc.to_string()),
         ),
         None => (
             library_signature(db, view, symbol, hovered != Language::Java)?,
@@ -308,6 +311,14 @@ pub(crate) fn source_declaration(
         nodes.get(location.ast_id.0 as usize)?.clone(),
         source.language(db),
     ))
+}
+
+/// The documentation of the source declaration of `symbol`, from the
+/// shared [`doc_comment`] query.
+pub(crate) fn source_documentation(db: &dyn Db, symbol: &DefKind<'_>) -> Option<Arc<str>> {
+    let location = def_location(db, symbol)?;
+    let source = db.lookup_file(location.file)?;
+    doc_comment(db, source, location.ast_id)
 }
 
 /// The qualified name of what holds the declaration: the type for a
@@ -427,10 +438,33 @@ fn hugs(before: &str, next: &str) -> bool {
             && next != ":"
 }
 
-/// The doc comment that precedes `node`, inside it as leading trivia or
-/// just before it.
-pub(crate) fn doc_comment(node: &SyntaxNode) -> Option<String> {
-    doc_token(node).map(|t| t.text().to_owned())
+/// The doc comment `node` takes, as CommonMark: the `/** */` or `///`
+/// comment javac attaches to it, or a doc comment just before it.
+pub(crate) fn node_documentation(node: &SyntaxNode) -> Option<String> {
+    match vlie_parser::doc_comment::attached_comment(node) {
+        Some(AttachedComment::Block(token)) => Some(doc_to_markdown(token.text())),
+        Some(AttachedComment::Markdown(lines)) => Some(markdown_doc_to_markdown(&lines)),
+        None => doc_token(node).map(|token| doc_to_markdown(token.text())),
+    }
+}
+
+/// The documentation of the source declaration `ast_id` of `file`, as
+/// CommonMark, which hover, completion resolve and signature help share.
+/// It reads the file's diet tree, whose leading trivia keeps the comment,
+/// and not `ItemTree`, so a comment edit never invalidates a declaration
+/// query.
+#[salsa::tracked(lru = 128, returns(clone))]
+pub(crate) fn doc_comment(db: &dyn Db, file: SourceFile, ast_id: FileAstId) -> Option<Arc<str>> {
+    let parse = vlie_parser::queries::expanded_cst(db, file);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    let nodes = vlie_def::declaration_nodes(&root, file.language(db));
+    let markdown = node_documentation(nodes.get(ast_id.0 as usize)?)?;
+    Some(Arc::from(markdown))
+}
+
+/// Keep at most `cap` declarations' documentation.
+pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
+    doc_comment::set_lru_capacity(db, cap);
 }
 
 pub(crate) fn doc_token(node: &SyntaxNode) -> Option<SyntaxToken> {
@@ -470,6 +504,35 @@ pub fn doc_to_markdown(raw: &str) -> String {
                 .unwrap_or(line)
         })
         .collect();
+    render_doc(&lines, true)
+}
+
+/// A JEP 467 Markdown comment, its `///` lines, as CommonMark: the text is
+/// already Markdown, so only its inline and block tags are rewritten and
+/// its HTML stays as written.
+fn markdown_doc_to_markdown(lines: &[SyntaxToken]) -> String {
+    let stripped: Vec<&str> = lines
+        .iter()
+        .map(|line| line.text().trim_start_matches("///").trim_end())
+        .collect();
+    let indent = stripped
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    let lines: Vec<&str> = stripped
+        .iter()
+        .map(|line| line.get(indent..).unwrap_or(""))
+        .collect();
+    render_doc(&lines, false)
+}
+
+/// The Markdown of a comment's `lines`, their decoration already removed:
+/// the description, then the block tags as labelled sections. `html` says
+/// whether the description holds Javadoc's HTML, as a `/** */` comment's
+/// does, to convert.
+fn render_doc(lines: &[&str], html: bool) -> String {
     let mut text = Vec::new();
     let mut params = Vec::new();
     let mut returns = None;
@@ -498,7 +561,7 @@ pub fn doc_to_markdown(raw: &str) -> String {
             _ => {}
         }
     };
-    for line in lines {
+    for &line in lines {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix('@') {
             flush(
@@ -526,7 +589,12 @@ pub fn doc_to_markdown(raw: &str) -> String {
         &mut see,
         &mut receiver,
     );
-    let mut out = html_to_markdown(&inline(text.join("\n").trim()));
+    let described = inline(text.join("\n").trim());
+    let mut out = if html {
+        html_to_markdown(&described)
+    } else {
+        described
+    };
     let mut section = |title: &str, body: String| {
         if !out.is_empty() {
             out.push_str("\n\n");
@@ -1122,6 +1190,49 @@ mod tests {
         db.seal_workspace();
         let shown = hover(db.db(), file, at(text, "count", 0)).unwrap();
         assert!(shown.markdown.ends_with("Counts."), "{}", shown.markdown);
+    }
+
+    #[test]
+    fn a_markdown_doc_comment_is_shown_as_commonmark() {
+        let text = "class A {\n  /// Counts the `items`.\n  ///\n  /// - one\n  ///   - two\n  /// @param n how many\n  /// @return the count\n  int count(int n) { return n; }\n}\n";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let shown = hover(db.db(), file, at(text, "count(int", 0)).unwrap();
+        assert!(
+            shown.markdown.ends_with(
+                "Counts the `items`.\n\n- one\n  - two\n\n**Parameters**\n- `n` how many\n\n**Returns** the count"
+            ),
+            "{}",
+            shown.markdown
+        );
+    }
+
+    #[test]
+    fn a_documented_declaration_runs_the_doc_comment_query_once_per_edit() {
+        let text = "class A {\n  /** Counts. */\n  int count() { return 0; }\n}\n";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let symbol = crate::symbol_at(db.db(), file, at(text, "count", 0)).unwrap();
+        let first = source_documentation(db.db(), &symbol).unwrap();
+        let again = source_documentation(db.db(), &symbol).unwrap();
+        assert_eq!(&*first, "Counts.");
+        // The memoized query hands out the same allocation.
+        assert!(Arc::ptr_eq(&first, &again));
+        let shown = hover(db.db(), file, at(text, "count", 0)).unwrap();
+        assert!(shown.markdown.ends_with("Counts."));
+        assert_eq!(
+            symbol_documentation(
+                db.db(),
+                crate::navigation::symbol_view(db.db(), file),
+                &symbol,
+                Language::Java
+            )
+            .as_deref()
+            .map(|doc| doc.ends_with("Counts.")),
+            Some(true)
+        );
     }
 
     #[test]

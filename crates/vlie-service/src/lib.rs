@@ -77,6 +77,7 @@ pub fn workspace_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 7] {
 pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_common::MemoBudget) {
     if let Some(cap) = budget.capacity(128, 8) {
         cursor_scope::set_memo_capacity(db, cap);
+        hover::set_memo_capacity(db, cap);
         inlay_hints::set_memo_capacity(db, cap);
         references::set_memo_capacity(db, cap);
     }

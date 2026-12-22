@@ -57,6 +57,12 @@ fn run_every_class(db: &TestDb, file: SourceFile, at: TextSize) -> [(&'static st
     ]
 }
 
+/// The name of the query a logged event executes.
+fn query_name(event: &str) -> &str {
+    let after = event.split("database_key:").nth(1).unwrap_or(event).trim();
+    after.split(['(', ' ']).next().unwrap_or(after)
+}
+
 /// The keys that name `file` or one of its bodies, as a logged query's key
 /// spells them.
 fn keys_of(db: &TestDb, file: SourceFile) -> Vec<String> {
@@ -198,5 +204,72 @@ fn a_query_that_reads_the_edited_document_is_caught() {
         *logs.lock() = Some(Vec::new());
         reads_every_file(db.db(), other_file);
         assert!(!reexecuted(&logs, &keys).is_empty(), "{language:?}");
+    }
+}
+
+/// An edit to a doc comment, one that changes the file's length before the
+/// annotations and declarations after it, re-executes no query that reads
+/// the file's declarations.
+#[test]
+fn a_doc_comment_edit_recomputes_no_semantic_query() {
+    let java = |header: &str, doc: &str| {
+        format!(
+            "{header}import java.util.List;\n\
+             class Edited {{\n\
+             \x20   /** Counts.{doc} */\n\
+             \x20   @Deprecated int f(@SuppressWarnings(\"x\") int p) {{ return p; }}\n\
+             \x20   List<String> names;\n\
+             \x20   int g() {{ return f(1); }}\n\
+             }}\n"
+        )
+    };
+    let kotlin = |header: &str, doc: &str| {
+        format!(
+            "{header}import kotlin.math.max\n\
+             class Edited {{\n\
+             \x20   /** Counts.{doc} */\n\
+             \x20   @Deprecated(\"old\") fun f(x: Int = 2): Int = max(x, 1)\n\
+             \x20   fun g(): Int = f(1)\n\
+             }}\n"
+        )
+    };
+    type Render<'a> = &'a dyn Fn(&str, &str) -> String;
+    let cases: [(Language, Render, &str); 2] = [
+        (Language::Java, &java, "f(1"),
+        (Language::Kotlin, &kotlin, "f(1"),
+    ];
+    for (language, render, needle) in cases {
+        let logs: Logs = Arc::new(Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        db.db_mut()
+            .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        let before = render("", "");
+        let file = db.add_file_lang(&before, language).0;
+        db.seal_workspace();
+        let at = TextSize::from(before.find(needle).unwrap() as u32);
+        let keys = keys_of(&db, file);
+        for (request, found) in run_every_class(&db, file, at) {
+            assert!(found, "{language:?}: {request} found nothing");
+        }
+        // A longer doc comment shifts every declaration after it.
+        db.set_file_text(file, &render("", " More words, which are longer."));
+        *logs.lock() = Some(Vec::new());
+        run_every_class(&db, file, at);
+        let ran = reexecuted(&logs, &keys);
+        // The queries that read the declarations `ItemTree` holds, and
+        // not the positions a body's tree carries, stay memoized.
+        let semantic: Vec<_> = ran
+            .iter()
+            .filter(|event| {
+                matches!(
+                    query_name(event),
+                    "inference"
+                        | "file_import_map"
+                        | "resolution_diagnostics"
+                        | "lookup_class_decl"
+                )
+            })
+            .collect();
+        assert!(semantic.is_empty(), "{language:?}: {semantic:#?}");
     }
 }

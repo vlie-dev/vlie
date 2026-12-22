@@ -636,6 +636,58 @@ mod tests {
         }
     }
 
+    /// A documented file whose members' comments are `first` and `second`
+    /// and whose `g` carries `tag`.
+    fn documented(first: &str, second: &str, tag: &str) -> String {
+        format!(
+            "package p;\n\
+             import java.util.List;\n\
+             {first}\n\
+             public class Foo {{\n\
+             \x20 {second}\n\
+             \x20 @Deprecated(since = \"9\") int f(@SuppressWarnings(\"x\") int p) {{ return p; }}\n\
+             \x20 /** Gets.{tag} */\n\
+             \x20 List<String> g() {{ return null; }}\n\
+             }}\n"
+        )
+    }
+
+    #[test]
+    fn item_tree_doc_comment_edit_no_change() {
+        let mut db = setup_db();
+        let (tree1, spans1) = add(&mut db, 17, Language::Java, &documented("", "", ""));
+        let file = db.lookup_file(vlie_common::FileId::new(17)).unwrap();
+        let header = file_header(&db, file);
+        // Doc comments above the class and above its members change the
+        // length of the file before every declaration, and the
+        // declarations' positions with it.
+        let (tree2, spans2) = edit(
+            &mut db,
+            17,
+            &documented(
+                "/** The class, with a much longer description. */",
+                "/// A markdown line.\n  /// And another.",
+                " Longer text.",
+            ),
+        );
+        assert_eq!(
+            tree1, tree2,
+            "a comment-only edit leaves the item tree equal"
+        );
+        assert_eq!(spans1, spans2, "the imports sit above every comment");
+        assert!(Arc::ptr_eq(&header, &file_header(&db, file)));
+    }
+
+    #[test]
+    fn item_tree_deprecated_doc_tag_edit_changes() {
+        let mut db = setup_db();
+        let (tree1, _) = add(&mut db, 18, Language::Java, &documented("", "", ""));
+        let (tree2, _) = edit(&mut db, 18, &documented("", "", "\n * @deprecated Use f."));
+        assert_ne!(tree1, tree2, "`@deprecated` toggles `DEPRECATED_BY_DOC`");
+        let (tree3, _) = edit(&mut db, 18, &documented("", "", ""));
+        assert_eq!(tree1, tree3);
+    }
+
     #[test]
     fn import_spans_pair_with_the_item_tree_imports() {
         let mut db = setup_db();
