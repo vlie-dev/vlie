@@ -45,10 +45,10 @@ states:
 
 ## Status
 
-| Aspect            | State                                                                                                                                                                                                                                                                                                                   |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates     | `crates/vlie-service/src/completion.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/usages.rs`, `crates/vlie-lsp/src/completion.rs`, `crates/vlie-lsp/src/executor/superseding.rs`, `crates/vlie-lsp/src/usages.rs`, `crates/vlie-lsp/src/registration.rs` |
-| Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                       |
+| Aspect            | State                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owning crates     | `crates/vlie-service/src/completion.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/usages.rs`, `crates/vlie-lsp/src/completion.rs`, `crates/vlie-lsp/src/recency.rs`, `crates/vlie-lsp/src/executor/superseding.rs`, `crates/vlie-lsp/src/usages.rs`, `crates/vlie-lsp/src/registration.rs` |
+| Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                                                         |
 
 ## Scope
 
@@ -74,9 +74,10 @@ flowchart TD
 
 - `completion(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions`
 - `inline_completion(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<InlineSuggestion>`
+- `inline_suggestion(found: Completions) -> Option<InlineSuggestion>`
 - `item_file(item: &CompletionItem) -> Option<FileId>`
 
-Its public data types are `Completions`, `CompletionItem`, `CompletionKind`, and `InlineSuggestion`. Context filtering, candidate gathering, and ranking live in protocol-agnostic `vlie-service` rather than `vlie-lsp` (`REQ-8751`), so CLI and agent callers receive identical completions. Salsa memoization happens at the underlying inputs and indexes (`full_cst`, `item_tree`, `owner_ranges`, `function_body`, `visible_names_in_scope`, `workspace_types`, `classpath_types`, `classpath_member_types`, and `CompletionStats`). Revisit the context-filtering and gathering pipeline if p95 completion latency exceeds `REQ-1345`'s 50 ms budget on the five-project probe set.
+Its public data types are `Completions`, `CompletionItem`, `CompletionKind`, and `InlineSuggestion`. Context filtering, candidate gathering, and ranking live in protocol-agnostic `vlie-service` rather than `vlie-lsp` (`REQ-8751`), so CLI and agent callers receive the same service ranking; the language server adds session recency on top (see Session recency). Salsa memoization happens at the underlying inputs and indexes (`full_cst`, `item_tree`, `owner_ranges`, `function_body`, `visible_names_in_scope`, `workspace_types`, `classpath_types`, `classpath_member_types`, and `CompletionStats`). Revisit the context-filtering and gathering pipeline if p95 completion latency exceeds `REQ-1345`'s 50 ms budget on the five-project probe set.
 
 ## Behaviour
 
@@ -215,9 +216,15 @@ Completion boosts symbols frequently used in the workspace without collecting ex
 - `completionItem/resolve` renders documentation lazily from `ResolveData`: by `SymbolId` for types and members (valid across document edits), or by declaration offset for locals only when the document's content hash still matches.
 - **Capability downgrading**: both `textDocument/completion` and `completionItem/resolve` pass through `CapabilityFilter::apply`.
 
+### Session recency
+
+`ServerState` holds a session-scoped list of the symbols the user accepted (`crates/vlie-lsp/src/recency.rs`), most recent first, keyed by the owned `SymbolId` and bounded to 200 entries; accepting a symbol already listed moves it to the front, and the oldest entry beyond 200 is evicted. It is not a Salsa input: accepting writes nothing to `VlieDatabase`, so no revision passes and no memoized query is invalidated (`REQ-1348`). The list is not persisted across server restarts.
+
+Each `textDocument/completion` request copies the list's boosts before it runs. After `vlie_service::completion` has scored and capped its list, the handler adds `ceil(25 * (200 - rank) / 200)` (rank 0 the most recent, so every listed symbol gains at least 1) to the score of each item whose `symbol` is listed, and sorts the items again by score, then label, before it assigns `sortText`. An item with a `symbol` carries the command `vlie.completion.accepted` with that `SymbolId` as its one argument; the client runs it through `workspace/executeCommand` when the user accepts the item, and the server records the symbol. A missing or malformed argument is refused with `InvalidParams`. Items without a `symbol`, such as locals and keywords, carry no command and get no boost.
+
 ### Inline completion
 
-`textDocument/inlineCompletion` registers at `AvailabilityLevel::FullSemantic` and delegates to `vlie_service::inline_completion` (`REQ-9836`). Inline completion reuses completion's top-ranked candidate rather than a statistical multi-token model because guessed suggestions would violate Vlie's zero-false-positive guarantee. It returns the first-ranked candidate from `completion` as inline text over `replace`, and returns `None` when:
+`textDocument/inlineCompletion` registers at `AvailabilityLevel::FullSemantic`. The handler re-ranks `vlie_service::completion` with the session recency boosts and picks its suggestion through `vlie_service::inline_suggestion`, which `vlie_service::inline_completion` also uses on the unboosted list, so after an accept it suggests the candidate `textDocument/completion` ranks first (`REQ-9836`). Inline completion reuses completion's top-ranked candidate rather than a statistical multi-token model because guessed suggestions would violate Vlie's zero-false-positive guarantee. It returns the first-ranked candidate from `completion` as inline text over `replace`, and returns `None` when:
 
 - no prefix has been typed (`replace` is empty),
 - the top two candidates tie in score, or

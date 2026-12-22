@@ -40,6 +40,7 @@ pub mod navigation;
 pub mod notebooks;
 pub mod position;
 pub mod priority;
+pub mod recency;
 pub mod refresh;
 pub mod registration;
 pub mod rename;

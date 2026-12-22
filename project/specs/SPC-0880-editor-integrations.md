@@ -124,16 +124,17 @@ Changes to `.vlie.toml` (inside workspace folders or an active ancestor director
 
 ### Advertised commands (`workspace/executeCommand`)
 
-`executeCommandProvider` advertises six commands (`crates/vlie-lsp/src/commands.rs`):
+`executeCommandProvider` advertises seven commands (`crates/vlie-lsp/src/commands.rs`):
 
-| Command                  | Arguments                         | Server behavior                                                                                                                   | Client handling                                                                             |
-| ------------------------ | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `vlie.sync`              | optional document URI             | Refuses untrusted folders without running a build (`REQ-0756`); syncs trusted folders and re-indexes on completion.               | Forward `initializationOptions.trusted`; optional client-side trust gate before forwarding. |
-| `vlie.restart`           | none                              | Re-indexes the workspace from disk, preserving open overlays (does not restart the OS process).                                   | None (plugins provide a separate process-restart command).                                  |
-| `vlie.showReferences`    | document URI, position, locations | Returns `arguments[2]` (locations array) unchanged if invoked on the server.                                                      | **Required**: open the editor's references UI locally without calling the server.           |
-| `vlie.openBuildFile`     | optional document URI             | Sends `window/showDocument` for the folder's build file (`build.gradle.kts`, `build.gradle`, `pom.xml`, `settings.gradle(.kts)`). | None.                                                                                       |
-| `vlie.explainActionKind` | code action kind string           | Sends an info `window/showMessage` describing the code action kind.                                                               | None.                                                                                       |
-| `vlie.applyCodeAction`   | resolve data payload              | Resolves the action's edit on the current text and sends `workspace/applyEdit`.                                                   | None.                                                                                       |
+| Command                    | Arguments                         | Server behavior                                                                                                                   | Client handling                                                                             |
+| -------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `vlie.sync`                | optional document URI             | Refuses untrusted folders without running a build (`REQ-0756`); syncs trusted folders and re-indexes on completion.               | Forward `initializationOptions.trusted`; optional client-side trust gate before forwarding. |
+| `vlie.restart`             | none                              | Re-indexes the workspace from disk, preserving open overlays (does not restart the OS process).                                   | None (plugins provide a separate process-restart command).                                  |
+| `vlie.showReferences`      | document URI, position, locations | Returns `arguments[2]` (locations array) unchanged if invoked on the server.                                                      | **Required**: open the editor's references UI locally without calling the server.           |
+| `vlie.openBuildFile`       | optional document URI             | Sends `window/showDocument` for the folder's build file (`build.gradle.kts`, `build.gradle`, `pom.xml`, `settings.gradle(.kts)`). | None.                                                                                       |
+| `vlie.explainActionKind`   | code action kind string           | Sends an info `window/showMessage` describing the code action kind.                                                               | None.                                                                                       |
+| `vlie.applyCodeAction`     | resolve data payload              | Resolves the action's edit on the current text and sends `workspace/applyEdit`.                                                   | None.                                                                                       |
+| `vlie.completion.accepted` | symbol id                         | Records the accepted completion's symbol in the session recency list (`SPC-0300`); writes no database input.                      | Run through `workspace/executeCommand` as a completion item's `command`.                    |
 
 ### Library documents, indexing progress, and custom debug requests
 

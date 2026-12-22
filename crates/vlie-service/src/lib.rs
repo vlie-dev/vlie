@@ -113,6 +113,7 @@ pub use workspace_symbols::{
 
 pub use completion::{
     CompletionItem, CompletionKind, Completions, InlineSuggestion, completion, inline_completion,
+    inline_suggestion,
 };
 pub use formatting::{
     FormatOptions, IndentStyle, TextEdit as FormatTextEdit, format, format_range,
