@@ -7,9 +7,10 @@
 //! The context comes from the tree around the cursor: a member access, a
 //! method reference, an annotation, an import, a type position or a plain
 //! name. Each context gathers its own candidates, which the scoring table
-//! of SPC-0300 ranks: the expected type first, then locality, then how the
-//! name matches the typed prefix, less a deprecation or `Object` penalty. A
-//! type that isn't imported carries the import edit.
+//! of SPC-0300 ranks. A plain name ranks by locality group first; within a
+//! group, and in every other context, the expected type comes first, then
+//! locality and how the name matches the typed prefix, less a deprecation or
+//! `Object` penalty. A type that isn't imported carries the import edit.
 
 use std::sync::Arc;
 
@@ -1175,6 +1176,12 @@ fn types(
     let package = file_package(db, file);
     let imports = Imports::of(db, file);
     let here = file.file_id(db);
+    // The packages every file of its language imports.
+    let implicit: &[&str] = if kotlin {
+        vlie_salsa::target_platform_of(db, file.file_id(db)).kotlin_imports()
+    } else {
+        &["java.lang"]
+    };
     let mut out = Vec::new();
     for symbol in crate::workspace_symbols::workspace_types(db) {
         if !keep(symbol.kind) {
@@ -1193,7 +1200,11 @@ fn types(
         let (score, import, insert) = if symbol.file == here {
             (40, None, None)
         } else if top_level && symbol_package == package {
-            (20, None, None)
+            if imports.clashes(&symbol.name, &fqn) {
+                imports.offer(&symbol.name, &fqn)
+            } else {
+                (20, None, None)
+            }
         } else if imports.names(&fqn) {
             (30, None, None)
         } else if top_level
@@ -1229,9 +1240,12 @@ fn types(
     // asks only of the candidates it keeps (REQ-9320).
     for ty in classpath_types(db).iter() {
         let (simple, fqn) = (&ty.simple, &ty.fqn);
-        let implicit =
-            ty.is_top_level() && (ty.package == "java.lang" || (kotlin && ty.package == "kotlin"));
-        let (score, import, insert) = if implicit || imports.names(fqn) {
+        let (score, import, insert) = if imports.clashes(simple, fqn) {
+            imports.offer(simple, fqn)
+        } else if ty.is_top_level() && ty.package == package {
+            (20, None, None)
+        } else if imports.names(fqn) || ty.is_top_level() && implicit.contains(&ty.package.as_str())
+        {
             (30, None, None)
         } else {
             imports.offer(simple, fqn)
@@ -1453,13 +1467,15 @@ fn names(site: &Site<'_>, root: &SyntaxNode, at: TextSize, prefix: &str) -> Vec<
     } else {
         JAVA_KEYWORDS
     };
-    // A keyword is as near as a local only where the typed prefix starts it,
-    // since one that matches by its scattered letters is no better a guess
-    // than a type that does.
+    // A keyword the typed prefix starts is as near as a local. With no
+    // prefix typed it is a guess like a member, and ranks with the members.
+    // One that matches by its scattered letters is no better a guess than a
+    // type that does.
     let lowered = prefix.to_lowercase();
     out.extend(keywords.iter().map(|k| {
-        let starts = name_score(k, prefix, &lowered).is_some_and(|score| score >= 20);
-        let group = if starts {
+        let group = if prefix.is_empty() {
+            Locality::Member
+        } else if name_score(k, prefix, &lowered).is_some_and(|score| score >= 20) {
             Locality::Scope
         } else {
             Locality::Remote
@@ -1691,15 +1707,19 @@ impl Imports {
                 .is_some_and(|(package, _)| self.stars.iter().any(|s| s == package))
     }
 
+    /// Whether another import already holds the simple name of `fqn`, which
+    /// the file then can't use for `fqn`.
+    fn clashes(&self, simple: &str, fqn: &str) -> bool {
+        self.named
+            .iter()
+            .any(|n| n.rsplit('.').next() == Some(simple) && n != fqn)
+    }
+
     /// The score, import and inserted text for a type that needs an import:
     /// the import, or the qualified name when another import already holds
     /// the simple name (REQ-1349).
     fn offer(&self, simple: &str, fqn: &str) -> (i32, Option<SmolStr>, Option<String>) {
-        let clash = self
-            .named
-            .iter()
-            .any(|n| n.rsplit('.').next() == Some(simple) && n != fqn);
-        if clash {
+        if self.clashes(simple, fqn) {
             (5, None, Some(fqn.to_owned()))
         } else {
             (5, Some(fqn.into()), None)
@@ -2473,8 +2493,8 @@ mod tests {
         assert_eq!(remote.import.as_deref(), Some("x.This"));
     }
 
-    /// REQ-8775: a remote type used often, or one that matches the expected
-    /// type, stays behind the near names.
+    /// REQ-8775: a remote type that the project uses often stays behind the
+    /// near names.
     #[test]
     fn a_strong_remote_type_stays_behind_the_near_names() {
         let text = "package q;\nclass A { void f() { x.This t = th } }";
@@ -2535,22 +2555,199 @@ mod tests {
     }
 
     /// REQ-1347: the 1,000 gathered candidates are the best ranked, not the
-    /// first enumerated, so a near match survives a flood of remote ones and
-    /// the list keeps its 100 and says it is incomplete.
+    /// first enumerated. Items gathered in rising order of score lose their
+    /// lowest, and the statement keywords the cut would drop stay.
     #[test]
-    fn the_gather_cap_keeps_the_nearest_matches() {
-        let text = "package q;\nclass Tz {}\nclass A { void f() { Tz } }";
-        let names: Vec<String> = (0..1_500).map(|n| format!("z/Tz{n:04}")).collect();
+    fn ranking_keeps_the_best_gathered_candidates_in_any_order() {
+        let items = |count: i32| -> Vec<CompletionItem> {
+            (0..count)
+                .map(|n| CompletionItem {
+                    score: n,
+                    ..simple_item(format!("n{n:04}"), CompletionKind::Class)
+                })
+                .collect()
+        };
+        let (required, ranked) = rank_candidates(items(1_200), false, false);
+        assert!(required.is_empty());
+        assert_eq!(ranked.len(), GATHERED);
+        assert_eq!(ranked[0].score, 1_199);
+        assert_eq!(ranked[GATHERED - 1].score, 200);
+
+        let mut gathered = items(1_200);
+        gathered.push(simple_item("return".to_owned(), CompletionKind::Keyword));
+        let (required, ranked) = rank_candidates(gathered, true, false);
+        assert_eq!(required.len(), 1);
+        assert_eq!(ranked.len(), GATHERED - 1);
+        assert_eq!(ranked[0].score, 1_199);
+    }
+
+    /// REQ-1347: a keyword, enumerated after more than 1,000 matching
+    /// classpath types, still leads the list.
+    #[test]
+    fn a_keyword_gathered_last_survives_a_flood_of_classpath_types() {
+        let text = "package q;\nclass A { int f() { return th } }";
+        let names: Vec<String> = (0..1_500).map(|n| format!("z/Th{n:04}")).collect();
         let entries: Vec<&str> = names.iter().map(String::as_str).collect();
         let mut db = TestDb::new();
         let file = db.add_java(text).0;
         let _jar = classpath_of(&mut db, &entries);
         db.seal_workspace();
-        let found = completion(db.db(), file, end_of(text, "{ Tz"));
+        let found = completion(db.db(), file, end_of(text, "return th"));
         assert_eq!(found.items.len(), LIMIT);
         assert!(found.incomplete);
-        assert_eq!(found.items[0].label, "Tz");
-        assert_eq!(found.items[0].import, None);
+        assert_eq!(found.items[0].label, "this");
+    }
+
+    /// REQ-8775: with no prefix typed, the keywords rank with the members, so
+    /// a long classpath doesn't push them out of the list.
+    #[test]
+    fn keywords_lead_an_empty_prefix_ahead_of_classpath_types() {
+        let text = "package q;\nclass A { Object f() { return  } }";
+        let names: Vec<String> = (0..1_500).map(|n| format!("z/Ty{n:04}")).collect();
+        let entries: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        let _jar = classpath_of(&mut db, &entries);
+        db.seal_workspace();
+        let found = completion(db.db(), file, end_of(text, "return "));
+        let names = labels(&found);
+        for keyword in ["this", "new", "null"] {
+            let at = names.iter().position(|n| *n == keyword);
+            assert!(at.is_some_and(|at| at < 30), "{keyword} in {names:?}");
+        }
+    }
+
+    /// REQ-8775: a keyword that matches only by scattered letters ranks with
+    /// the types that need an import, after a member the prefix starts.
+    #[test]
+    fn a_keyword_matching_by_scattered_letters_ranks_last() {
+        let text = "class A { int count; void f() { int c = cou } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let found = completion(db.db(), file, end_of(text, "= cou"));
+        let names = labels(&found);
+        let rank = |name: &str| names.iter().position(|n| *n == name).unwrap();
+        assert!(rank("count") < rank("continue"), "{names:?}");
+    }
+
+    /// REQ-8775: a classpath type of the file's own package needs no import
+    /// and ranks with the file's other near types, in Java and Kotlin.
+    #[test]
+    fn a_classpath_type_of_the_files_package_is_near() {
+        let java = "package q;\nclass A { void f() { Thi } }";
+        let kotlin = "package q\nfun f() {\n    Thi\n}\n";
+        for (language, path, text, at) in [
+            (Language::Java, "src/q/A.java", java, "{ Thi"),
+            (Language::Kotlin, "src/q/A.kt", kotlin, "    Thi"),
+        ] {
+            let mut db = TestDb::new();
+            let (file, _) = db.add_file_at(path, text, language);
+            let _jar = classpath_of(&mut db, &["q/Thick", "x/Thin"]);
+            db.seal_workspace();
+            let found = completion(db.db(), file, end_of(text, at));
+            let names = labels(&found);
+            let item = |name: &str| found.items.iter().find(|i| i.label == name).unwrap();
+            assert_eq!(item("Thick").import, None, "{language:?}");
+            assert_eq!(item("Thin").import.as_deref(), Some("x.Thin"));
+            let rank = |name: &str| names.iter().position(|n| *n == name).unwrap();
+            assert!(rank("Thick") < rank("Thin"), "{language:?}: {names:?}");
+        }
+    }
+
+    /// REQ-8775: Kotlin's default imports other than `kotlin` need no import
+    /// and rank before the types that do.
+    #[test]
+    fn kotlin_default_imports_are_near() {
+        let text = "package q\nfun f() {\n    Thi\n}\n";
+        let mut db = TestDb::new();
+        let (file, _) = db.add_file_at("src/q/A.kt", text, Language::Kotlin);
+        let _jar = classpath_of(
+            &mut db,
+            &[
+                "kotlin/collections/ThickList",
+                "kotlin/text/ThickRegex",
+                "x/Thin",
+            ],
+        );
+        db.seal_workspace();
+        let found = completion(db.db(), file, end_of(text, "    Thi"));
+        let names = labels(&found);
+        let rank = |name: &str| names.iter().position(|n| *n == name).unwrap();
+        for implicit in ["ThickList", "ThickRegex"] {
+            let item = found.items.iter().find(|i| i.label == implicit).unwrap();
+            assert_eq!(item.import, None, "{implicit}");
+            assert!(rank(implicit) < rank("Thin"), "{names:?}");
+        }
+    }
+
+    /// REQ-8775: a type whose simple name an import holds for another type
+    /// needs its qualified name, so it ranks after the imported one: an
+    /// implicit type, a type of the file's package, and a classpath type of
+    /// that package.
+    #[test]
+    fn a_type_shadowed_by_an_import_ranks_after_the_imported_one() {
+        let text = "package q;\nimport x.Thread;\nimport y.Thing;\nimport z.Thick;\n\
+                    class A { void f() { Th } }";
+        let mut db = TestDb::new();
+        db.add_java("package q;\npublic class Thing {}");
+        let file = db.add_java(text).0;
+        let _jar = classpath_of(
+            &mut db,
+            &[
+                "x/Thread",
+                "java/lang/Thread",
+                "y/Thing",
+                "z/Thick",
+                "q/Thick",
+            ],
+        );
+        db.seal_workspace();
+        let found = completion(db.db(), file, end_of(text, "{ Th"));
+        for (label, own) in [
+            ("Thread", "java.lang.Thread"),
+            ("Thing", "q.Thing"),
+            ("Thick", "q.Thick"),
+        ] {
+            let same: Vec<_> = found.items.iter().filter(|i| i.label == label).collect();
+            assert_eq!(same.len(), 2, "{label}: {:?}", labels(&found));
+            assert_eq!(same[1].detail.as_deref(), Some(own), "{label}");
+            assert_eq!(same[1].insert.as_deref(), Some(own), "{label}");
+            assert!(same[0].insert.is_none() && same[0].score > same[1].score);
+        }
+    }
+
+    /// REQ-8775: the expected type's bonus orders a group and doesn't lift a
+    /// candidate out of its group: a local of another type ranks before a
+    /// member that matches, and that member before one that doesn't.
+    #[test]
+    fn the_expected_type_orders_within_a_locality_group() {
+        let cases = [
+            (
+                "src/q/A.java",
+                Language::Java,
+                "package q;\nclass Box {}\nclass A { String sfoo; Box stored; \
+                 void f(String sother) { Box b = s } }",
+                "Box b = s",
+            ),
+            (
+                "src/q/A.kt",
+                Language::Kotlin,
+                "package q\nclass Box\nclass A {\n    val sfoo: String = \"\"\n    val stored: Box = Box()\n    \
+                 fun f(sother: String) {\n        val b: Box = s\n    }\n}\n",
+                "val b: Box = s",
+            ),
+        ];
+        for (path, language, text, at) in cases {
+            let mut db = TestDb::new();
+            let (file, _) = db.add_file_at(path, text, language);
+            db.seal_workspace();
+            let found = completion(db.db(), file, end_of(text, at));
+            let names = labels(&found);
+            let rank = |name: &str| names.iter().position(|n| *n == name).unwrap();
+            assert!(rank("sother") < rank("stored"), "{language:?}: {names:?}");
+            assert!(rank("stored") < rank("sfoo"), "{language:?}: {names:?}");
+        }
     }
 
     #[test]

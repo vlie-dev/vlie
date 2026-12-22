@@ -2537,6 +2537,10 @@ async fn completion_ranks_nearby_names_before_types_that_need_an_import() {
     assert!(rank("this") < rank("ThisHelper"), "{labels:?}");
     assert!(rank("thickLocal") < rank("ThisHelper"), "{labels:?}");
     assert!(rank("thinField") < rank("ThisHelper"), "{labels:?}");
+    assert!(rank("thickLocal") < rank("thinField"), "{labels:?}");
+    assert!(rank("this") < rank("thinField"), "{labels:?}");
+    assert!(rank("thinField") < rank("Third"), "{labels:?}");
+    assert!(rank("Third") < rank("ThisHelper"), "{labels:?}");
     let sort: Vec<&str> = items
         .iter()
         .filter_map(|i| i["sortText"].as_str())
