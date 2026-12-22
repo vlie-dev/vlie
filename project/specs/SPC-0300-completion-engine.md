@@ -149,6 +149,17 @@ Each `Context` gathers candidates from the database:
 3. All `Type` candidates (including `enclosing_member_types` in both languages).
 4. `JAVA_KEYWORDS` or `KOTLIN_KEYWORDS` (base score `0`).
 
+Each `Name` candidate belongs to one locality group, which the ranking places before every candidate of a farther group (`REQ-8775`):
+
+| Group    | Members                                                                                                                                                                                                                                                                       | Band    |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `Scope`  | Locals and parameters in scope, and keywords the typed prefix starts                                                                                                                                                                                                          | `+3000` |
+| `Member` | Members of enclosing classes, the extension receiver's members, and the member types that enclosing classes declare or inherit                                                                                                                                                | `+2000` |
+| `Near`   | Types the file names without an import: its own, its package's, the imported ones, and the implicit `java.lang` and Kotlin `kotlin` ones                                                                                                                                      | `+1000` |
+| `Remote` | Types that carry an import, or that carry the qualified name because an import of the same simple name clashes, and keywords that match only by scattered letters                                                                                                              | `0`     |
+
+The band is added to the candidate's score, so the group decides the order whatever the expected-type, usage, depth, deprecation and name-match points the candidate gains inside it, and the order survives where a caller sorts the list by score again. The other contexts, which gather one kind of candidate, add no band.
+
 At a statement start (`statement_start`), because keywords carry base score `0`, matching `JAVA_STATEMENT_KEYWORDS` or `KOTLIN_STATEMENT_KEYWORDS` are partitioned ahead of the `LIMIT = 100` cap without boosting their score and then re-sorted among the remaining `LIMIT - required.len` items so classpath types cannot push them out (`REQ-9318`).
 
 ### Expected type and scoring
@@ -186,7 +197,7 @@ Every gathered candidate is filtered by `name_score` and scored as the sum of:
 | `java.lang.Object` member                              | `-30`                           |
 | `@Deprecated` / `@kotlin.Deprecated`                   | `-50`                           |
 
-Results sort by score descending with alphabetical tie-breaking on `label`, and truncate to `LIMIT = 100` (`REQ-1347`). `is_incomplete` is `true` whenever truncation occurs or an annotation scan exhausts its drop budget.
+Results sort by score descending with alphabetical tie-breaking on `label`. The list keeps the best `GATHERED = 1,000` distinct candidates by that order, whatever order they were gathered in, and truncates to `LIMIT = 100` (`REQ-1347`). Matching statement keywords stay in both cuts. `is_incomplete` is `true` whenever truncation occurs or an annotation scan exhausts its drop budget.
 
 ### Project usage statistics
 
@@ -227,7 +238,7 @@ Each `textDocument/completion` request copies the list's boosts before it runs. 
 `textDocument/inlineCompletion` registers at `AvailabilityLevel::FullSemantic`. The handler re-ranks `vlie_service::completion` with the session recency boosts and picks its suggestion through `vlie_service::inline_suggestion`, which `vlie_service::inline_completion` also uses on the unboosted list, so after an accept it suggests the candidate `textDocument/completion` ranks first (`REQ-9836`). Inline completion reuses completion's top-ranked candidate rather than a statistical multi-token model because guessed suggestions would violate Vlie's zero-false-positive guarantee. It returns the first-ranked candidate from `completion` as inline text over `replace`, and returns `None` when:
 
 - no prefix has been typed (`replace` is empty),
-- the top two candidates tie in score, or
+- the top two candidates tie in score, where a candidate's locality band is part of its score, or
 - the top candidate requires an import (`item.import.is_some`).
 
 ## Failure paths

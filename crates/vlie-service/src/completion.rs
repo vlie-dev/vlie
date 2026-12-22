@@ -118,6 +118,56 @@ pub struct Completions {
 /// The most items a list holds (REQ-1347).
 const LIMIT: usize = 100;
 
+/// The most candidates a list is chosen from (REQ-1347).
+const GATHERED: usize = 1_000;
+
+/// How near a name is to the cursor where a plain name is completed
+/// (REQ-8775). A nearer group ranks above every candidate of a farther one,
+/// whatever the numeric bonuses of its members.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Locality {
+    /// A keyword, or a local or parameter in scope.
+    Scope,
+    /// A member of an enclosing class, or a member type the cursor sees
+    /// without an import.
+    Member,
+    /// A type the file names without an import: its own, its package's, an
+    /// imported one or an implicit one.
+    Near,
+    /// A type that needs an import or a qualified name.
+    Remote,
+}
+
+impl Locality {
+    /// The score a candidate of this group gains. The bands are wider than
+    /// the spread of every other bonus and penalty, and the score is what
+    /// orders the list, so the group holds wherever the list is sorted again.
+    const fn band(self) -> i32 {
+        match self {
+            Locality::Scope => 3_000,
+            Locality::Member => 2_000,
+            Locality::Near => 1_000,
+            Locality::Remote => 0,
+        }
+    }
+
+    /// The group of the type `item` that `types` offers: one that carries an
+    /// import, or the qualified name its import would clash on, is remote.
+    fn of_type(item: &CompletionItem) -> Locality {
+        if item.import.is_some() || item.insert.is_some() {
+            Locality::Remote
+        } else {
+            Locality::Near
+        }
+    }
+
+    /// Move `item` into this group.
+    fn place(self, mut item: CompletionItem) -> CompletionItem {
+        item.score += self.band();
+        item
+    }
+}
+
 /// Where the cursor is.
 enum Context<'db> {
     /// After `receiver.` or `receiver?.`, or after `Type.` for statics and
@@ -308,10 +358,12 @@ pub fn completion(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completion
         Context::Import { qualifier } => imports(db, qualifier),
         Context::Type => {
             let mut found = types(db, file, kotlin, |_| true);
-            enclosing_member_types(&site.access, &mut found);
+            let in_scope = enclosing_member_types(&site.access);
+            drop_named(&mut found, &in_scope);
+            found.extend(in_scope);
             found
         }
-        Context::Name => names(&site, &root, replace.start()),
+        Context::Name => names(&site, &root, replace.start(), &prefix),
     };
     let lowered = prefix.to_lowercase();
     gathered
@@ -391,8 +443,10 @@ pub fn completion(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completion
     }
 }
 
-/// Rank distinct candidates and reserve matching statement keywords before
-/// the result cap or classpath checks drop lower-ranked items (REQ-9318).
+/// Rank distinct candidates, keep the best `GATHERED` of them whatever order
+/// they were gathered in (REQ-1347), and reserve matching statement keywords
+/// before the result cap or classpath checks drop lower-ranked items
+/// (REQ-9318).
 fn rank_candidates(
     mut gathered: Vec<CompletionItem>,
     statement_start: bool,
@@ -402,6 +456,7 @@ fn rank_candidates(
     gathered.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.label.cmp(&b.label)));
     gathered.retain(|i| seen.insert((i.label.clone(), i.kind, i.detail.clone())));
     if !statement_start {
+        gathered.truncate(GATHERED);
         return (Vec::new(), gathered);
     }
     let keywords = if kotlin {
@@ -409,9 +464,11 @@ fn rank_candidates(
     } else {
         JAVA_STATEMENT_KEYWORDS
     };
-    gathered
+    let (required, mut rest): (Vec<_>, Vec<_>) = gathered
         .into_iter()
-        .partition(|i| i.kind == CompletionKind::Keyword && keywords.contains(&i.label.as_str()))
+        .partition(|i| i.kind == CompletionKind::Keyword && keywords.contains(&i.label.as_str()));
+    rest.truncate(GATHERED - required.len());
+    (required, rest)
 }
 
 /// Restore the reserved keywords in rank order within the result limit.
@@ -1195,8 +1252,9 @@ fn types(
     out
 }
 
-/// Enclosing and inherited member types need no import.
-fn enclosing_member_types(access: &Access<'_>, types: &mut Vec<CompletionItem>) {
+/// Enclosing and inherited member types need no import: the member types of
+/// each class around the cursor, the innermost first.
+fn enclosing_member_types(access: &Access<'_>) -> Vec<CompletionItem> {
     let mut in_scope = Vec::new();
     for (depth, &tid) in access.classes.iter().enumerate() {
         for mut item in member_types(access, tid) {
@@ -1204,6 +1262,12 @@ fn enclosing_member_types(access: &Access<'_>, types: &mut Vec<CompletionItem>) 
             in_scope.push(item);
         }
     }
+    in_scope
+}
+
+/// Drop from `types` the types that the member types `in_scope` name, which
+/// stand for them.
+fn drop_named(types: &mut Vec<CompletionItem>, in_scope: &[CompletionItem]) {
     let named: FxHashSet<&str> = in_scope
         .iter()
         .filter_map(|item| item.detail.as_deref())
@@ -1213,7 +1277,6 @@ fn enclosing_member_types(access: &Access<'_>, types: &mut Vec<CompletionItem>) 
             .as_deref()
             .is_none_or(|detail| !named.contains(detail))
     });
-    types.extend(in_scope);
 }
 
 /// The `SymbolId` key of the type `fqn` names in `package`: its binary
@@ -1335,8 +1398,9 @@ fn simple_item(label: String, kind: CompletionKind) -> CompletionItem {
 
 /// The names a plain identifier can be: the locals and parameters in
 /// scope, the members of the classes around the cursor, the types, and the
-/// language's keywords.
-fn names(site: &Site<'_>, root: &SyntaxNode, at: TextSize) -> Vec<CompletionItem> {
+/// language's keywords, each in its [`Locality`] group for the typed
+/// `prefix`.
+fn names(site: &Site<'_>, root: &SyntaxNode, at: TextSize, prefix: &str) -> Vec<CompletionItem> {
     let db = site.access.db;
     let file = site.access.file;
     let kotlin = file.language(db) != Language::Java;
@@ -1352,29 +1416,56 @@ fn names(site: &Site<'_>, root: &SyntaxNode, at: TextSize) -> Vec<CompletionItem
             None,
         )
     });
-    let mut out = cursor.as_ref().map_or_else(Vec::new, |cursor| {
-        locals(site, root, at, last.as_ref(), cursor, &visible)
-    });
-    out.extend(extension_receiver_members(db, file, &visible, at));
+    let mut out: Vec<CompletionItem> = cursor
+        .as_ref()
+        .map_or_else(Vec::new, |cursor| {
+            locals(site, root, at, last.as_ref(), cursor, &visible)
+        })
+        .into_iter()
+        .map(|item| Locality::Scope.place(item))
+        .collect();
+    out.extend(
+        extension_receiver_members(db, file, &visible, at)
+            .into_iter()
+            .map(|item| Locality::Member.place(item)),
+    );
     for (depth, &tid) in site.access.classes.iter().enumerate() {
         for mut item in members(site, tid, None) {
             item.score -= 5 * i32::try_from(depth).unwrap_or(0);
-            out.push(item);
+            out.push(Locality::Member.place(item));
         }
     }
     let mut found = types(db, file, kotlin, |_| true);
-    enclosing_member_types(&site.access, &mut found);
-    out.extend(found);
+    let in_scope = enclosing_member_types(&site.access);
+    drop_named(&mut found, &in_scope);
+    out.extend(
+        found
+            .into_iter()
+            .map(|item| Locality::of_type(&item).place(item)),
+    );
+    out.extend(
+        in_scope
+            .into_iter()
+            .map(|item| Locality::Member.place(item)),
+    );
     let keywords: &[&str] = if kotlin {
         KOTLIN_KEYWORDS
     } else {
         JAVA_KEYWORDS
     };
-    out.extend(
-        keywords
-            .iter()
-            .map(|k| simple_item((*k).to_owned(), CompletionKind::Keyword)),
-    );
+    // A keyword is as near as a local only where the typed prefix starts it,
+    // since one that matches by its scattered letters is no better a guess
+    // than a type that does.
+    let lowered = prefix.to_lowercase();
+    out.extend(keywords.iter().map(|k| {
+        let starts = name_score(k, prefix, &lowered).is_some_and(|score| score >= 20);
+        let group = if starts {
+            Locality::Scope
+        } else {
+            Locality::Remote
+        };
+        group.place(simple_item((*k).to_owned(), CompletionKind::Keyword))
+    }));
     out
 }
 
@@ -2307,6 +2398,159 @@ mod tests {
             rank("stored") < rank("label"),
             "a `Box` before a `String`: {names:?}"
         );
+    }
+
+    /// A classpath of empty class entries named `entries`, for the ranking
+    /// of names that need no decoded stub, and the directory holding its jar.
+    fn classpath_of(db: &mut TestDb, entries: &[&str]) -> tempfile::TempDir {
+        use std::io::Write;
+
+        let dir = tempfile::tempdir().unwrap();
+        let jar = dir.path().join("lib.jar");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        for entry in entries {
+            zip.start_file(format!("{entry}.class"), options).unwrap();
+            zip.write_all(b"").unwrap();
+        }
+        zip.finish().unwrap();
+        let entry = vlie_salsa::JarEntry::new(jar, [0x5a; 16]);
+        let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry].into());
+        db.db_mut().set_classpath(classpath);
+        // The jar is read when a query first asks for it, so the caller keeps
+        // its directory for the test.
+        dir
+    }
+
+    const REMOTE_TYPES: [&str; 5] = [
+        "x/This",
+        "x/ThisFieldRefForm",
+        "x/ThreadIdPatternConverter",
+        "java/lang/Thread",
+        "x/imported/Thing",
+    ];
+
+    /// REQ-8775: in a plain name, a keyword, a local, a member, an imported
+    /// or same-package type and an implicit type all rank before a classpath
+    /// type that needs an import, whatever the numeric bonuses.
+    #[test]
+    fn a_plain_name_ranks_locality_before_classpath_types() {
+        let text = "package q;\nimport x.imported.Thing;\nclass Third {}\n\
+                    class A { int theField; void f(int theLocal) { th } }";
+        let mut db = TestDb::new();
+        db.add_java("package q;\npublic class Thrown {}");
+        let file = db.add_java(text).0;
+        let _jar = classpath_of(&mut db, &REMOTE_TYPES);
+        db.seal_workspace();
+        let found = completion(db.db(), file, end_of(text, "{ th"));
+        let names = labels(&found);
+        let rank = |name: &str| {
+            names
+                .iter()
+                .position(|n| *n == name)
+                .unwrap_or_else(|| panic!("{name} missing from {names:?}"))
+        };
+        let nearest_remote = ["This", "ThisFieldRefForm", "ThreadIdPatternConverter"]
+            .map(rank)
+            .into_iter()
+            .min()
+            .unwrap();
+        for near in [
+            "this", "theLocal", "theField", "Thing", "Third", "Thrown", "Thread",
+        ] {
+            assert!(rank(near) < nearest_remote, "{near} in {names:?}");
+        }
+        assert!(rank("theLocal") < rank("theField"), "{names:?}");
+        assert!(rank("theField") < rank("Thing"), "{names:?}");
+        assert!(rank("this") < rank("theField"), "{names:?}");
+        let score = |name: &str| found.items[rank(name)].score;
+        assert!(
+            score("this") > score("This"),
+            "the score follows the order: {:?}",
+            found.items
+        );
+        let remote = &found.items[rank("This")];
+        assert_eq!(remote.import.as_deref(), Some("x.This"));
+    }
+
+    /// REQ-8775: a remote type used often, or one that matches the expected
+    /// type, stays behind the near names.
+    #[test]
+    fn a_strong_remote_type_stays_behind_the_near_names() {
+        let text = "package q;\nclass A { void f() { x.This t = th } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        let _jar = classpath_of(&mut db, &REMOTE_TYPES);
+        db.seal_workspace();
+        let this = SymbolId::of_classpath_name(db.db(), "x.This").unwrap();
+        let mut counts = vlie_salsa::UsageCounts::default();
+        counts.overall.insert(this.index_key(), 100_000);
+        let stats = vlie_salsa::CompletionStats::new(db.db(), Arc::new(counts));
+        db.db_mut().set_completion_stats(stats);
+        let found = completion(db.db(), file, end_of(text, "t = th"));
+        let names = labels(&found);
+        let this_type = names.iter().position(|n| *n == "This").unwrap();
+        let keyword = names.iter().position(|n| *n == "this").unwrap();
+        assert!(keyword < this_type, "{names:?}");
+    }
+
+    /// REQ-8775: a Kotlin file ranks the same way, with `kotlin` types
+    /// implicit.
+    #[test]
+    fn a_kotlin_plain_name_ranks_locality_before_classpath_types() {
+        let text = "package q\nimport x.imported.Thing\nclass A {\n    val theField = 1\n    \
+                    fun f(theLocal: Int) {\n        th\n    }\n}\n";
+        let mut db = TestDb::new();
+        let (file, _) = db.add_file_at("src/q/A.kt", text, Language::Kotlin);
+        let _jar = classpath_of(
+            &mut db,
+            &["x/This", "x/ThisFieldRefForm", "x/imported/Thing"],
+        );
+        db.seal_workspace();
+        let found = completion(db.db(), file, end_of(text, "        th"));
+        let names = labels(&found);
+        let rank = |name: &str| names.iter().position(|n| *n == name).unwrap();
+        assert!(rank("this") < rank("This"), "{names:?}");
+        assert!(rank("theLocal") < rank("theField"), "{names:?}");
+        assert!(rank("theField") < rank("Thing"), "{names:?}");
+        assert!(rank("Thing") < rank("This"), "{names:?}");
+    }
+
+    /// REQ-8775: a type that would clash with an import is remote even though
+    /// it carries a qualified insertion and no import, and the imported one
+    /// of the same simple name ranks first.
+    #[test]
+    fn a_clashing_simple_name_ranks_after_the_imported_one() {
+        let text = "package q;\nimport x.imported.This;\nclass A { void f() { Thi } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        let _jar = classpath_of(&mut db, &["x/imported/This", "y/This"]);
+        db.seal_workspace();
+        let found = completion(db.db(), file, end_of(text, "{ Thi"));
+        let this: Vec<_> = found.items.iter().filter(|i| i.label == "This").collect();
+        assert_eq!(this.len(), 2, "{:?}", labels(&found));
+        assert_eq!(this[0].detail.as_deref(), Some("x.imported.This"));
+        assert_eq!(this[1].insert.as_deref(), Some("y.This"));
+        assert!(this[0].score > this[1].score);
+    }
+
+    /// REQ-1347: the 1,000 gathered candidates are the best ranked, not the
+    /// first enumerated, so a near match survives a flood of remote ones and
+    /// the list keeps its 100 and says it is incomplete.
+    #[test]
+    fn the_gather_cap_keeps_the_nearest_matches() {
+        let text = "package q;\nclass Tz {}\nclass A { void f() { Tz } }";
+        let names: Vec<String> = (0..1_500).map(|n| format!("z/Tz{n:04}")).collect();
+        let entries: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        let _jar = classpath_of(&mut db, &entries);
+        db.seal_workspace();
+        let found = completion(db.db(), file, end_of(text, "{ Tz"));
+        assert_eq!(found.items.len(), LIMIT);
+        assert!(found.incomplete);
+        assert_eq!(found.items[0].label, "Tz");
+        assert_eq!(found.items[0].import, None);
     }
 
     #[test]

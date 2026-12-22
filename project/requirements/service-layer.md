@@ -265,11 +265,11 @@ Completion MUST offer workspace, JDK, and dependency type names in type position
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/src/usages.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/src/completion.rs, crates/vlie-service/src/usages.rs]
 
-Completion SHOULD rank candidates by locality (locals before members before imports), compatibility with the expected type, and usage frequency.
+Completion SHOULD rank candidates by locality, compatibility with the expected type, and usage frequency. For a plain name the locality order is: matching keywords and the locals and parameters in scope, then members, then the types the file names without an import (its own, its package's, imported and implicit ones), then the types that need an import or a qualified name. A nearer group ranks before every candidate of a farther one, and the other criteria order the candidates within a group.
 
 ## REQ-8776
 
