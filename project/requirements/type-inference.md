@@ -1245,6 +1245,16 @@ When a Java method reference's receiver is an expression of a parameterized type
 
 When a Java method reference's qualifier is a raw type and the function type's first parameter is a parameterization of that type or of a subtype of it, Vlie MUST search the referenced method in that parameterization, so `G::add` written inside `G<T>`, as in pmd's `OverloadSet` line 100, reports nothing (JLS 15.13.1).
 
+## REQ-5887
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [tests/diagnostics/java/11-call-application/TypeMismatch_reference_search_reads_a_type_variable_input_negative.java, tests/diagnostics/java/08-type-compatibility/InvalidMethodReference_second_search_needs_a_bound_reaching_the_qualifier.java, tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unread_local_class_bound_negative.java, tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unresolved_bound.java]
+
+When the compile-time declaration search of a type-qualified Java method reference reads a function type whose first parameter is a type variable of the enclosing body, a capture or an intersection, Vlie MUST run the second, unbound-receiver search only when that parameter's bounds reach the qualifier's class, so palatable-lambda's `maybeS.zip(((PrismResult<?>) other).maybeS.fmap(fn2(Objects::equals))).orElse(true)` returned as a `boolean` reports no J08001, because javac 25 runs the second search only for a first parameter that is a subtype of the qualifier's type (JLS 15.13.1), and a type variable or capture is one only through its bounds (JLS 4.10.2). `Objects::equals` there finds the static `equals(Object, Object)` alone, not also the `equals(Object)` that `Objects` inherits. A declared bound Vlie can't resolve MUST NOT rule the search out, because the bound may reach the qualifier's class, and javac reports a bound naming no type only where the name is written.
+
 ## REQ-5840
 
 - class: functional
