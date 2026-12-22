@@ -359,8 +359,27 @@ impl<'db> LoweringCtx<'db> {
         self.alloc_expr(expr, Some(ptr))
     }
 
-    pub(crate) fn missing_expr(&mut self) -> ExprId<'db> {
-        self.alloc_expr(Expr::Missing, None)
+    /// An `Expr::Missing` standing in for a child `node` has none: it is
+    /// recorded at `node` in `expr_map_back` only. The forward `expr_map`
+    /// entry of `node` stays with whatever expression owns that node, or with
+    /// none, so position lookups (completion scope, hover) never land on a
+    /// stand-in.
+    pub(crate) fn absent_expr(&mut self, node: &SyntaxNode) -> ExprId<'db> {
+        let id = self.exprs.alloc(Expr::Missing);
+        self.source_map
+            .expr_map_back
+            .insert(id, Some(CstPtr::new(node.text_range(), node.kind())));
+        self.record_expr_scope(id);
+        id
+    }
+
+    /// The pattern counterpart of [`Self::absent_expr`].
+    pub(crate) fn absent_pat(&mut self, node: &SyntaxNode) -> PatId<'db> {
+        let id = self.pats.alloc(Pat::Missing);
+        self.source_map
+            .pat_map_back
+            .insert(id, Some(CstPtr::new(node.text_range(), node.kind())));
+        id
     }
 
     /// Stand in for an expression nested past the thread's recursion budget
@@ -398,10 +417,6 @@ impl<'db> LoweringCtx<'db> {
     pub(crate) fn alloc_pat_with_ptr(&mut self, pat: Pat<'db>, node: &SyntaxNode) -> PatId<'db> {
         let ptr = CstPtr::new(node.text_range(), node.kind());
         self.alloc_pat(pat, Some(ptr))
-    }
-
-    pub(crate) fn missing_pat(&mut self) -> PatId<'db> {
-        self.alloc_pat(Pat::Missing, None)
     }
 
     pub(crate) fn alloc_stmt(&mut self, stmt: Stmt<'db>, ptr: Option<CstPtr>) -> StmtId<'db> {

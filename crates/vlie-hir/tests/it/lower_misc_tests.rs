@@ -108,6 +108,117 @@ fn error_recovery_syntax_error_kotlin() {
     );
 }
 
+/// Every `Missing` expression and pattern of a lowered body carries a CST
+/// pointer in the source map.
+fn assert_missing_nodes_have_ptrs(tc: &LoweringTestCase, source: &str) -> (usize, usize) {
+    let (mut exprs, mut pats) = (0, 0);
+    let result = vlie_hir::function_body(&*tc.db, tc.func());
+    for (id, expr) in result.body.exprs.iter() {
+        if matches!(expr, vlie_hir::Expr::Missing) {
+            exprs += 1;
+            assert!(
+                matches!(result.source_map.expr_map_back.get(id), Some(Some(_))),
+                "Expr::Missing {id:?} has no CstPtr for `{source}`"
+            );
+        }
+    }
+    for (id, pat) in result.body.pats.iter() {
+        if matches!(pat, vlie_hir::Pat::Missing) {
+            pats += 1;
+            assert!(
+                matches!(result.source_map.pat_map_back.get(id), Some(Some(_))),
+                "Pat::Missing {id:?} has no CstPtr for `{source}`"
+            );
+        }
+    }
+    (exprs, pats)
+}
+
+#[test]
+fn missing_nodes_carry_cst_ptr_java() {
+    for body in [
+        "int x = 1 +;",
+        "int x = 1 + ;",
+        "int x = ;",
+        "int x = a.b +;",
+        "int x = -;",
+        "int x = a++ + ;",
+        "if () { }",
+        "int y = (;",
+        "int z = x ? : 1;",
+    ] {
+        let source = format!("class Foo {{ int bar(int a) {{ {body} }} }}");
+        let tc = LoweringTestCase::java(&source, "bar");
+        let (exprs, _) = assert_missing_nodes_have_ptrs(&tc, &source);
+        assert!(exprs > 0, "no Expr::Missing for `{source}`");
+    }
+}
+
+#[test]
+fn missing_nodes_carry_cst_ptr_kotlin() {
+    for body in [
+        "val x = 1 +",
+        "val x = 1 + ",
+        "val x = ",
+        "val x = a.b +",
+        "val x = -",
+        "val x = 1 in ",
+        "val x = 1 !in ",
+        "val x = a++ + ",
+        "for (i in ) { }",
+        "foo(, )",
+        "val l = { -> + }",
+        "val y = (",
+    ] {
+        let source = format!("fun bar(a: Int) {{ {body} }}");
+        let tc = LoweringTestCase::kotlin(&source, "bar");
+        let (exprs, _) = assert_missing_nodes_have_ptrs(&tc, &source);
+        assert!(exprs > 0, "no Expr::Missing for `{source}`");
+    }
+}
+
+/// A lambda parameter the parser could not read lowers to a `Pat::Missing`
+/// that carries the parameter's node.
+#[test]
+fn unreadable_lambda_parameter_lowers_to_a_pointered_missing_pattern() {
+    let source = "class Foo { void bar() { Runnable r = (int) -> {}; } }";
+    let tc = LoweringTestCase::java(source, "bar");
+    let (_, pats) = assert_missing_nodes_have_ptrs(&tc, source);
+    assert!(pats > 0, "no Pat::Missing for `{source}`");
+}
+
+/// `1 +` keeps the written operator and lowers the absent right operand to a
+/// `Missing` mapped to the parser's ERROR recovery node.
+fn assert_incomplete_add_operand_is_missing(tc: &LoweringTestCase) {
+    let result = vlie_hir::function_body(&*tc.db, tc.func());
+    let rhs = result
+        .body
+        .exprs
+        .iter()
+        .find_map(|(_, e)| match e {
+            vlie_hir::Expr::BinaryOp { rhs, .. } => Some(*rhs),
+            _ => None,
+        })
+        .expect("the written `+` stays a binary operation");
+    assert!(matches!(result.body.exprs[rhs], vlie_hir::Expr::Missing));
+    let ptr = result.source_map.expr_map_back[rhs]
+        .as_ref()
+        .expect("Missing carries a CstPtr");
+    assert_eq!(ptr.kind, vlie_common::SyntaxKind::ERROR);
+}
+
+#[test]
+fn incomplete_binary_operand_lowers_to_missing_java() {
+    let tc = LoweringTestCase::java("class Foo { int bar(int a) { return 1 +; } }", "bar");
+    assert_incomplete_add_operand_is_missing(&tc);
+}
+
+#[test]
+fn incomplete_binary_operand_lowers_to_missing_kotlin() {
+    let tc = LoweringTestCase::kotlin("fun bar(a: Int): Int { return 1 + }", "bar");
+    assert_incomplete_add_operand_is_missing(&tc);
+}
+
 #[test]
 fn no_panics_on_malformed_input() {
     let test_cases = vec![

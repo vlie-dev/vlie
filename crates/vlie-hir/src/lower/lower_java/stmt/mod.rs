@@ -28,7 +28,7 @@ pub(super) fn lower_if_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) 
     let condition = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
     // JLS 6.3.2.2: the then branch sees what the condition introduces when
     // true, and the else branch what it introduces when false.
     let when_true = introduced_when(ctx, condition, true);
@@ -37,7 +37,7 @@ pub(super) fn lower_if_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) 
     let then_branch = children
         .next()
         .map(|c| lower_stmt_or_block(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.pop_pattern_scope(pushed);
     let else_branch = children.next().map(|c| {
         let pushed = ctx.push_pattern_scope(&when_false);
@@ -383,7 +383,7 @@ pub(super) fn lower_for_each_stmt<'db>(
     ctx.loop_depth += 1;
     let body_expr = body_node
         .map(|b| lower_stmt_or_block(ctx, &b))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.loop_depth -= 1;
     ctx.pop_scope();
 
@@ -403,7 +403,7 @@ pub(super) fn lower_for_each_stmt<'db>(
             None,
         )
     } else {
-        ctx.missing_expr()
+        ctx.alloc_expr_with_ptr(Expr::Missing, node)
     };
 
     let iter_binding = ctx.alloc_synthetic_binding(Binding {
@@ -560,7 +560,7 @@ pub(super) fn lower_while_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNod
     let cond = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
 
     // JLS 6.3.2.3: the body sees what the condition introduces when true.
     let when_true = introduced_when(ctx, cond, true);
@@ -569,7 +569,7 @@ pub(super) fn lower_while_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNod
     let body_inner = children
         .next()
         .map(|c| lower_stmt_or_block(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.loop_depth -= 1;
     ctx.pop_pattern_scope(pushed);
 
@@ -631,12 +631,12 @@ pub(super) fn lower_do_while_stmt<'db>(
     let body_inner = children
         .next()
         .map(|c| lower_stmt_or_block(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.loop_depth -= 1;
     let cond = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
 
     // do { body } while (cond) → loop { body; if !cond { break } }
     let body_stmt = ctx.alloc_stmt(Stmt::Expr(body_inner), None);

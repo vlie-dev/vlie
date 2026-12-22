@@ -2904,6 +2904,42 @@ mod tests {
         }
     }
 
+    /// A rule whose body has yet to be typed stays in the pattern's scope:
+    /// the stand-in for the absent body must not take over the rule's node.
+    #[test]
+    fn switch_completion_offers_the_pattern_in_a_bodiless_rule() {
+        for (stmt, site) in [
+            ("switch (x) { case String s ->  }", "s -> "),
+            (
+                "switch (x) { case String s ->  default -> use(); }",
+                "s -> ",
+            ),
+            (
+                "switch (x) { case String s when s.isEmpty() ->  default -> use(); }",
+                "() -> ",
+            ),
+            (
+                "switch (x) { case String s ->\n default -> use(); }",
+                "s ->\n",
+            ),
+            (
+                "int n = switch (x) { case String s ->  default -> 0; };",
+                "s -> ",
+            ),
+        ] {
+            let text = format!("class A {{ void f(Object x) {{ {stmt} }} }}");
+            let mut db = TestDb::new();
+            let file = db.add_java(&text).0;
+            db.seal_workspace();
+            let found = completion(db.db(), file, end_of(&text, site));
+            assert!(
+                labels(&found).contains(&"s"),
+                "{stmt}: {:?}",
+                labels(&found)
+            );
+        }
+    }
+
     /// The subject is visible in each Kotlin when entry, while the
     /// preceding entry's block locals end with that entry.
     #[test]

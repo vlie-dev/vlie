@@ -12,6 +12,9 @@ mod ctx;
 mod entry;
 mod util;
 
+#[cfg(test)]
+pub(crate) mod test_support;
+
 pub(crate) mod lower_java;
 pub(crate) mod lower_kotlin;
 

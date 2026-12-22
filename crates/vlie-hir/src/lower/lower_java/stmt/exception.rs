@@ -48,7 +48,7 @@ pub(crate) fn lower_throw_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNod
         .children()
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.alloc_expr_with_ptr(Expr::Throw(expr), node)
 }
 
@@ -64,7 +64,7 @@ pub(crate) fn lower_try_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode)
         .as_ref()
         .and_then(|t| t.body())
         .map(|b| lower_block(ctx, b.syntax()))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
 
     let mut catches: Vec<CatchClause<'db>> = Vec::new();
     if let Some(t) = try_stmt.as_ref() {
@@ -259,7 +259,7 @@ fn lower_try_with_resources<'db>(
     // ── 2. Lower the original try body ────────────────────────────────────
     let original_body = child_node(node, SyntaxKind::BLOCK)
         .map(|b| lower_block(ctx, &b))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
     resource_stmts.push(ctx.alloc_stmt(Stmt::Expr(original_body), None));
     let combined_body = ctx.alloc_expr(
         Expr::Block {
@@ -430,7 +430,7 @@ pub(crate) fn lower_catch_clause<'db>(
     }
     let body = child_node(node, SyntaxKind::BLOCK)
         .map(|b| lower_block(ctx, &b))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.pop_scope();
 
     CatchClause {
@@ -467,7 +467,7 @@ pub(crate) fn lower_assert_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNo
     let cond = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let msg = children.next().map(|c| lower_expr(ctx, &c));
 
     let not_cond = ctx.alloc_expr(
@@ -514,11 +514,11 @@ pub(crate) fn lower_synchronized_stmt<'db>(
     let lock = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let body = children
         .next()
         .map(|c| lower_stmt_or_block(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let id = ctx.alloc_expr_with_ptr(Expr::Synchronized { lock, body }, node);
     if let Some(keyword) = node
         .children_with_tokens()
@@ -569,7 +569,7 @@ pub(crate) fn lower_labeled_stmt<'db>(
     };
     let inner = inner_node
         .map(|c| lower_stmt_or_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.pending_loop_label = prev_pending;
 
     ctx.named_labels.pop();

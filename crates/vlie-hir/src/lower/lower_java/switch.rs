@@ -44,7 +44,7 @@ enum SwitchKind {
 pub(super) fn lower_switch_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
     let scrutinee = selector_node(node)
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
 
     ctx.switch_depth += 1;
     let arms = lower_switch_body(ctx, node, SwitchKind::Statement);
@@ -529,7 +529,7 @@ fn lower_switch_rule<'db>(
             }
             body
         })
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.pop_pattern_scope(pushed);
     ctx.pop_pattern_scope(label_pushed);
 
@@ -544,7 +544,7 @@ fn lower_switch_rule<'db>(
 pub(super) fn lower_switch_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
     let scrutinee = selector_node(node)
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
 
     ctx.switch_depth += 1;
     let arms = lower_switch_body(ctx, node, SwitchKind::Expression);

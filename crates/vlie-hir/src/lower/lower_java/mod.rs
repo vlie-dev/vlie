@@ -3,6 +3,8 @@
 
 //! Java CST → HIR lowering.
 
+#[cfg(test)]
+mod absent_operator_tests;
 mod expr;
 mod field_init;
 mod introduction;
@@ -585,7 +587,7 @@ fn lower_stmt_or_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Exp
                 ctx.statement_exprs.push(expr);
                 expr
             } else {
-                ctx.missing_expr()
+                ctx.alloc_expr_with_ptr(Expr::Missing, node)
             }
         }
         SyntaxKind::SWITCH_STMT => lower_switch_stmt(ctx, node),
@@ -861,6 +863,6 @@ fn lower_yield_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprI
         .children()
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.alloc_expr_with_ptr(Expr::Yield { value }, node)
 }
