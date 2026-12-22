@@ -1,0 +1,16 @@
+## Source
+class Holder {
+    companion object
+}
+
+fun f() {
+    val s: String = String
+                 // ^^^^^^ K08001
+    val h: Holder = Holder
+                 // ^^^^^^ K08001
+}
+
+## Diagnostics
+  (count: 2)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Companion'. Convert the value, or change the declared type.  6:21..6:27    "String"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Holder', actual 'Companion'. Convert the value, or change the declared type.  8:21..8:27    "Holder"

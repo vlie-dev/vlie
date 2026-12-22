@@ -100,6 +100,38 @@ impl TestClient {
         unreachable!("the attempts end at the last")
     }
 
+    /// The response to a request that takes its results through `$/progress`
+    /// (REQ-9827), and the value of each partial result received before it.
+    /// A client stops listening to a token once it has the answer, so a
+    /// later one is lost. Each attempt has its own token, because the results
+    /// of an attempt a server change interrupted go with it.
+    pub(crate) async fn streamed(
+        &mut self,
+        id: i64,
+        method: &str,
+        mut params: Value,
+    ) -> (Value, Vec<Value>) {
+        let deadline = deadline();
+        let awaited = format!("the response to {method} {id}");
+        for attempt in 1.. {
+            let token = json!(format!("partial-{id}-{attempt}"));
+            params["partialResultToken"] = token.clone();
+            self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+            let response = self.response_by(id, deadline, &awaited).await;
+            if !interrupted(&response) || attempt == RETRIES {
+                let partial = self
+                    .skipped
+                    .extract_if(.., |m| {
+                        m["method"] == "$/progress" && m["params"]["token"] == token
+                    })
+                    .map(|mut progress| progress["params"]["value"].take())
+                    .collect();
+                return (response, partial);
+            }
+        }
+        unreachable!("the attempts end at the last")
+    }
+
     /// The response to request `id`, which the test sent itself, skipping
     /// every other message.
     async fn response(&mut self, id: i64) -> Value {
@@ -4420,19 +4452,13 @@ async fn references_cross_files() {
     // REQ-9827: a request with a partial result token gets its results
     // through `$/progress`, one batch per file searched, and an empty
     // final result.
-    let mut partial = ask(true);
-    partial["partialResultToken"] = json!("refs");
-    let streamed = client.request(4, "textDocument/references", partial).await;
+    let (streamed, batches) = client
+        .streamed(4, "textDocument/references", ask(true))
+        .await;
     assert_eq!(streamed["result"], json!([]), "{streamed}");
-    let mut batches = Vec::new();
-    while batches.iter().map(Vec::len).sum::<usize>() < 3 {
-        let progress = client.notification("$/progress").await;
-        assert_eq!(progress["params"]["token"], json!("refs"));
-        let batch = progress["params"]["value"].as_array().cloned();
-        batches.push(batch.unwrap_or_else(|| panic!("{progress}")));
-    }
     let mut files: Vec<Vec<&Value>> = batches
         .iter()
+        .filter_map(|batch| batch.as_array())
         .map(|batch| batch.iter().map(|l| &l["uri"]).collect())
         .collect();
     files.sort_by_key(Vec::len);
@@ -4477,6 +4503,25 @@ async fn hierarchy_items_round_trip() {
         incoming["result"][0]["fromRanges"][0]["start"],
         json!({"line": 1, "character": 32})
     );
+    // REQ-9827: with a partial result token the calls stream instead.
+    let (answer, partial) = client
+        .streamed(6, "callHierarchy/incomingCalls", json!({"item": item}))
+        .await;
+    assert_eq!(answer["result"], json!([]), "{answer}");
+    assert_eq!(partial, [incoming["result"].clone()]);
+}
+
+/// REQ-9827: workspace symbols stream before the empty final result.
+#[tokio::test]
+async fn workspace_symbols_stream_before_the_response() {
+    let files = [("A.java", "class Widget {}\n")];
+    let (mut client, _workspace, _uris) = session_on(&files, json!({})).await;
+    let query = json!({"query": "Widget"});
+    let whole = client.request(2, "workspace/symbol", query.clone()).await;
+    assert_eq!(whole["result"][0]["name"], json!("Widget"), "{whole}");
+    let (answer, partial) = client.streamed(3, "workspace/symbol", query).await;
+    assert_eq!(answer["result"], json!([]), "{answer}");
+    assert_eq!(partial, [whole["result"].clone()]);
 }
 
 /// REQ-9878: past the last parameter, `activeParameter` is `null` for a

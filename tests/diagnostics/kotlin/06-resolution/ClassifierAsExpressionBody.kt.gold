@@ -2,8 +2,8 @@
 class Foo
 
 fun get(): Any = Foo
-              // ^^^ K06005
+              // ^^^ K06009
 
 ## Diagnostics
   (count: 1)
-K06005    KResolutionToClassifier              Resolution to the classifier 'Foo' is not appropriate here. Use a value, a constructor call 'Foo(...)', or the companion object.  3:18..3:21    "Foo"
+K06009    KNoCompanionObject                   Classifier 'Foo' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance.  3:18..3:21    "Foo"

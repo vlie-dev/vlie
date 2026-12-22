@@ -82,7 +82,7 @@ states:
 | Owning crate       | `crates/vlie-lsp`, served by `vlie lsp` (`src/main.rs`)                                  |
 | Related boundaries | `crates/vlie-service` (IDE services), `crates/vlie-analysis` (diagnostics), `vlie-store` |
 
-`crates/vlie-lsp` implements the LSP 3.18.0 stdio server, its seven-layer Tower middleware stack, typed router, capability filter, position codec, document synchronization, request executor, background job runner, refresh dispatcher, debug requests, and handlers for every incoming LSP 3.18.0 message (`crates/vlie-lsp/tests/it/conformance.rs` has `PENDING = &[]`).
+`crates/vlie-lsp` implements the LSP 3.18.0 stdio server, its eight-layer Tower middleware stack, typed router, capability filter, position codec, document synchronization, request executor, background job runner, refresh dispatcher, debug requests, and handlers for every incoming LSP 3.18.0 message (`crates/vlie-lsp/tests/it/conformance.rs` has `PENDING = &[]`).
 
 ## Scope
 
@@ -100,7 +100,7 @@ Feature-specific protocol rules live in their own specifications: diagnostic del
 
 ### Middleware pipeline
 
-Requests pass seven Tower middleware layers before reaching `Router<ServerState>` (`crates/vlie-lsp/src/lib.rs`):
+Requests pass eight Tower middleware layers before reaching `Router<ServerState>` (`crates/vlie-lsp/src/lib.rs`):
 
 ```mermaid
 flowchart LR
@@ -109,7 +109,8 @@ flowchart LR
  LC --> MON["ClientProcessMonitorLayer (async-lsp)"]
  MON --> CU["CatchUnwindLayer (async-lsp)"]
  CU --> CON["ConcurrencyLayer (vlie-lsp)"]
- CON --> SC["SalsaCancellationLayer (vlie-lsp)"]
+ CON --> PA["PartialResultsLayer (vlie-lsp)"]
+ PA --> SC["SalsaCancellationLayer (vlie-lsp)"]
  SC --> PR["PriorityLayer (vlie-lsp)"]
  PR --> RT["Router (vlie-lsp)"]
 ```
@@ -123,8 +124,9 @@ flowchart LR
    - Interactive requests (`completion`, `hover`, `definition`, and every other method outside the background list) have no count limit. Each one clones a snapshot and queues its work on the analysis runtime's blocking pool (Tokio's default of 512 threads, past which tasks wait in an unbounded queue), so a burst of them can run as many analysis threads as it has requests.
    - Same-document superseding keeps at most one `textDocument/completion` in flight per document.
    - `SnapshotGuard` limits no count. It only drops unclaimed snapshots when a main-loop write finds more than 16 live ones, so the write never waits on queued work.
-6. **Salsa cancellation (`SalsaCancellationLayer`, `cancellation.rs`)**: translates uncaught Salsa cancellations into `-32802 ServerCancelled` or `-32801 ContentModified` and logs handler panics before letting `CatchUnwindLayer` convert them.
-7. **Priority (`PriorityLayer`, `priority.rs`, `REQ-1300`)**. A semaphore with `max(1, jobs - 1)` permits limits diagnostic pulls, workspace symbol requests, references, hierarchy traversals, code lenses, `willRenameFiles`, and `executeCommand`. Snapshot jobs such as diagnostic pushes, warm-up, usage collection, and library refresh share that budget through `ServerState::background`. Completion, hover, and definition bypass it. Disk jobs such as indexing scans and build syncs hold neither a snapshot nor a permit. The executor acquires a permit before cloning a snapshot or dispatching work to `vlie-analysis`. For background methods that skip the executor, the layer acquires the permit before polling the response future.
+6. **Partial results (`PartialResultsLayer`, `partial.rs`, `REQ-9827`)**: holds the response to a request with a `partialResultToken` until the main loop has sent every `$/progress` notification the request queued. `async-lsp`'s main loop sends a finished response before the notifications in its queue, and a client stops listening to the token once it has the response. The layer queues a loopback event behind the results and answers when the main loop reaches it, for a result and an error alike. A request the client cancels answers at once.
+7. **Salsa cancellation (`SalsaCancellationLayer`, `cancellation.rs`)**: translates uncaught Salsa cancellations into `-32802 ServerCancelled` or `-32801 ContentModified` and logs handler panics before letting `CatchUnwindLayer` convert them.
+8. **Priority (`PriorityLayer`, `priority.rs`, `REQ-1300`)**. A semaphore with `max(1, jobs - 1)` permits limits diagnostic pulls, workspace symbol requests, references, hierarchy traversals, code lenses, `willRenameFiles`, and `executeCommand`. Snapshot jobs such as diagnostic pushes, warm-up, usage collection, and library refresh share that budget through `ServerState::background`. Completion, hover, and definition bypass it. Disk jobs such as indexing scans and build syncs hold neither a snapshot nor a permit. The executor acquires a permit before cloning a snapshot or dispatching work to `vlie-analysis`. For background methods that skip the executor, the layer acquires the permit before polling the response future.
 
 ### Server state and protocol caches
 
@@ -224,7 +226,7 @@ Notification and main-loop event handlers alone mutate `ServerState::db` on the 
 
 - **Shared analysis driver**. Push, document pulls, save warm-ups and workspace pulls use `vlie_analysis::driver` (`SPC-0130`). Document pulls and warm-ups analyze one file's views serially. Workspace pulls stream in priority order, starting with the active document and then other open documents. Source reports merge compilation views before computing the hexadecimal xxHash3 `resultId` over the serialized LSP items. Build descriptors receive separate compilation reports (`SPC-0262`).
 - **Push order**. Pull clients never receive `publishDiagnostics`. Push debounces edits for 200 ms (`REQ-8803`, `REQ-8262`). The main loop checks open versions and skips unchanged reports (`REQ-1302`, `REQ-8805`). After publishing open files, cross-file checks process closed files with prior diagnostics in batches of up to 16 per tick (`REQ-8804`). Each tick requires the current generation. The queue drains without an idle timer. The same driver selects the current startup level for editor requests.
-- **Partial result streaming (`REQ-9827`)**: `workspace/diagnostic` streams chunks of 64 reports (`PARTIAL_CHUNK`) via `$/progress` when `partialResultToken` is present. `textDocument/references`, `workspace/symbol`, and `callHierarchy/incomingCalls` deliver their results via `delivery::stream_partial` and return an empty final list when a `partialResultToken` is supplied.
+- **Partial result streaming (`REQ-9827`)**: `workspace/diagnostic` streams chunks of 64 reports (`PARTIAL_CHUNK`) via `$/progress` when `partialResultToken` is present. `textDocument/references`, `workspace/symbol`, and `callHierarchy/incomingCalls` deliver their results via `delivery::stream_partial` and return an empty final list when a `partialResultToken` is supplied. `PartialResultsLayer` sends every partial result before the response. When an internal change interrupts a request that has streamed, the error response ends its token, and the client discards those results and asks again.
 
 ### Shared mechanisms
 
