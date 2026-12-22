@@ -133,29 +133,6 @@ fn absolute(root: &Path, path: &str) -> PathBuf {
     }
 }
 
-/// Whether `outer` explicitly references `candidate` as an included build or a
-/// non-root module directory (as opposed to an unreferenced sibling directory
-/// discovered by scanning `root`'s top-level subdirectories).
-fn is_referenced_by_outer(root: &Path, outer: &ProjectConfig, candidate: &Path) -> bool {
-    let in_included = outer.included_builds.iter().any(|p| {
-        let dir = absolute(root, p);
-        !crate::trust::same_canonical_root(&dir, root)
-            && crate::trust::same_canonical_root(&dir, candidate)
-    });
-    if in_included {
-        return true;
-    }
-    outer
-        .modules
-        .iter()
-        .filter_map(|m| m.path.as_deref())
-        .any(|p| {
-            let dir = absolute(root, p);
-            !crate::trust::same_canonical_root(&dir, root)
-                && crate::trust::same_canonical_root(&dir, candidate)
-        })
-}
-
 /// Sync each nested build under `root` and merge it into `outer`, in memory.
 /// A nested build whose sync fails leaves the outer model as it was, and
 /// says so. `options` are the ones the build at `root` syncs with, and
@@ -177,11 +154,6 @@ pub(super) fn merge_nested_builds(
             continue;
         };
         let rel = rel.to_string_lossy().replace('\\', "/");
-        let nested_options = if is_referenced_by_outer(root, outer, &dir) {
-            options.with_inherited_subbuild(&dir)
-        } else {
-            options.without_inherited_subbuild()
-        };
         let nested_tool = match build_kind(&dir) {
             Some("maven") => "Maven",
             _ => "Gradle",
@@ -194,14 +166,14 @@ pub(super) fn merge_nested_builds(
         // only for a nested build that is itself allowed to run.
         if outer_is_maven
             && build_kind(&dir) == Some("gradle")
-            && super::ensure_workspace_trusted(&dir, &nested_options, nested_tool).is_ok()
+            && super::ensure_workspace_trusted(&dir, options, nested_tool).is_ok()
         {
             let unbuilt = referenced_unpackaged_modules(root, outer, &dir);
             if !unbuilt.is_empty() {
                 super::maven::package_modules(root, &unbuilt, &rel, options)?;
             }
         }
-        match super::build_nested_model(&dir, &nested_options, flight) {
+        match super::build_nested_model(&dir, options, flight) {
             Ok(nested) => {
                 let is_nested_maven = build_kind(&dir) == Some("maven");
                 merge_build(root, outer, nested, &rel);

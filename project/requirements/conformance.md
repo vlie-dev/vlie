@@ -1157,9 +1157,9 @@ When javac exits from a run of `cargo xtask oracle --project` without compiling,
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/nested.rs, crates/vlie-project/tests/it/trust_gate.rs]
 
-When a directory one level below the root of a Maven project holds a Maven reactor root of its own, a `pom.xml` that declares modules and no parent, and no module of the outer reactor lies at or under that directory, `vlie sync` MUST resolve that reactor with Maven and merge its modules into the project model, provided the user has trusted that reactor's own root. Without that grant, `vlie sync` MUST NOT run the reactor's Maven and MUST record the reactor as a build that didn't sync.
+When a directory one level below the root of a Maven project holds a Maven reactor root of its own, a `pom.xml` that declares modules and no parent, and no module of the outer reactor lies at or under that directory, `vlie sync` MUST resolve that reactor with Maven and merge its modules into the project model, provided the user has trusted the outer root and the reactor has no VCS root of its own, or has trusted that reactor's own root. Without either grant, `vlie sync` MUST NOT run the reactor's Maven and MUST record the reactor as a build that didn't sync.
 
-guava builds its Android flavor from `android/pom.xml`, a reactor the root `pom.xml` doesn't list, so its 1,590 Java files had no module and the comparison never read them. The outer build names no file of such a reactor, so the trust the user gave the outer root says nothing about it (REQ-0756, REQ-0758): it needs a grant of its own, as any build the outer one doesn't reference does.
+guava builds its Android flavor from `android/pom.xml`, a reactor the root `pom.xml` doesn't list, so its 1,590 Java files had no module and the comparison never read them. The reactor is code in the repository the user trusted, so it inherits that trust (REQ-0756, REQ-0758); one with a VCS root of its own is another owner's checkout and needs a grant of its own.
 
 ## REQ-9903
 

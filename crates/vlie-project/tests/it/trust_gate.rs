@@ -5,8 +5,6 @@
 //! REQ-0757, REQ-0758): which roots a grant covers, and that an ungranted
 //! root's build tool never runs.
 
-use std::fs;
-
 use vlie_project::{
     ModelSyncOutcome, SyncCheckMode, ensure_model_current, load_project_config, sync, sync_gradle,
     sync_maven,
@@ -193,9 +191,9 @@ fn outer_referenced_module_directory_inherits_outer_trust() {
 }
 
 /// REQ-0756, REQ-0758: a Maven repository cloned inside a trusted Gradle
-/// workspace, or any nested build the outer model doesn't name, inherits no
-/// trust: it starts no automatic sync, and its `mvnw` runs only once the
-/// clone holds a grant of its own.
+/// workspace, with a VCS root of its own, inherits no trust: it starts no
+/// automatic sync, and its `mvnw` runs only once the clone holds a grant of
+/// its own.
 #[test]
 fn unreferenced_nested_clone_requires_its_own_trust_grant() {
     let workspace = Workspace::trusted();
@@ -242,8 +240,6 @@ fn unreferenced_nested_clone_requires_its_own_trust_grant() {
     let loaded = load_project_config(root).unwrap().unwrap();
     assert!(refused(&loaded.failed_builds), "{:?}", loaded.failed_builds);
 
-    // A nested directory with no `.git` inherits nothing either.
-    fs::remove_dir_all(cloned.join(".git")).unwrap();
     let resynced = sync(root, &options).unwrap();
     assert!(
         refused(&resynced.failed_builds),
@@ -272,13 +268,34 @@ fn unreferenced_nested_clone_requires_its_own_trust_grant() {
     );
 }
 
-/// REQ-9901, REQ-0756: a Maven reactor one level below the root that holds
-/// no outer module is a build the outer model doesn't name, so the outer
-/// root's grant doesn't cover it. Without a grant of its own it is reported
-/// as a failed build and its Maven never runs; with one, its modules are
-/// merged.
+/// Write a Maven reactor at `dir` (relative to the workspace) that holds one
+/// module `lib`, and give both stand-in wrappers.
+fn write_reactor(workspace: &Workspace, dir: &str, runs: &std::path::Path) {
+    workspace.write(
+        &format!("{dir}/pom.xml"),
+        "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId>\
+         <artifactId>reactor</artifactId><version>1</version><packaging>pom</packaging>\
+         <modules><module>lib</module></modules></project>\n",
+    );
+    workspace.write(
+        &format!("{dir}/lib/pom.xml"),
+        "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId>\
+         <artifactId>lib</artifactId><version>1</version></project>\n",
+    );
+    workspace.write(
+        &format!("{dir}/lib/src/main/java/a/A.java"),
+        "package a; class A {}\n",
+    );
+    maven_wrapper(&workspace.root.join(dir), runs, "", &[".", "lib"]);
+}
+
+/// REQ-9901, REQ-0756, REQ-0758: a Maven reactor one level below the root
+/// that holds no outer module and no VCS root of its own inherits the outer
+/// root's grant, so its modules merge with no warning; one with its own
+/// `.git` needs a grant of its own, is reported as a failed build without it,
+/// and its Maven never runs.
 #[test]
-fn a_sibling_maven_reactor_is_merged_only_with_a_grant_of_its_own() {
+fn a_sibling_maven_reactor_inherits_trust_unless_it_has_its_own_vcs_root() {
     let workspace = Workspace::trusted();
     let root = &workspace.root;
     workspace.write(
@@ -286,60 +303,49 @@ fn a_sibling_maven_reactor_is_merged_only_with_a_grant_of_its_own() {
         "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId>\
          <artifactId>outer</artifactId><version>1</version></project>\n",
     );
-    workspace.write(
-        "android/pom.xml",
-        "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId>\
-         <artifactId>android</artifactId><version>1</version><packaging>pom</packaging>\
-         <modules><module>lib</module></modules></project>\n",
-    );
-    workspace.write(
-        "android/lib/pom.xml",
-        "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId>\
-         <artifactId>lib</artifactId><version>1</version></project>\n",
-    );
-    workspace.write(
-        "android/lib/src/main/java/a/A.java",
-        "package a; class A {}\n",
-    );
     let outer_runs = root.join("outer-runs.txt");
-    let reactor_runs = root.join("reactor-runs.txt");
     maven_wrapper(root, &outer_runs, "", &["."]);
-    maven_wrapper(&root.join("android"), &reactor_runs, "", &[".", "lib"]);
+    let android_runs = root.join("android-runs.txt");
+    let vendored_runs = root.join("vendored-runs.txt");
+    write_reactor(&workspace, "android", &android_runs);
+    write_reactor(&workspace, "vendored", &vendored_runs);
+    workspace.write("vendored/.git/HEAD", "ref: refs/heads/main\n");
 
     // Only the outer root is trusted.
     let outer_only = sync(root, &workspace.options()).unwrap();
+    assert!(line_count(&android_runs) > 0);
     assert_eq!(
-        line_count(&reactor_runs),
+        line_count(&vendored_runs),
         0,
-        "the reactor's Maven must not run on the outer root's grant"
+        "a reactor with its own VCS root must not run on the outer root's grant"
     );
+    let ids: Vec<&str> = outer_only.modules.iter().map(|m| m.id.as_str()).collect();
+    assert!(ids.contains(&":android:lib"), "{ids:?}");
+    assert!(!ids.iter().any(|id| id.starts_with(":vendored")), "{ids:?}");
+    let failed: Vec<&str> = outer_only
+        .failed_builds
+        .iter()
+        .map(|f| f.path.as_str())
+        .collect();
+    assert_eq!(failed, ["vendored"], "{:?}", outer_only.failed_builds);
     assert!(
-        outer_only
-            .failed_builds
-            .iter()
-            .any(|f| f.path == "android" && f.error.contains("this workspace isn't trusted")),
+        outer_only.failed_builds[0]
+            .error
+            .contains("this workspace isn't trusted"),
         "{:?}",
         outer_only.failed_builds
     );
-    assert!(
-        !outer_only
-            .modules
-            .iter()
-            .any(|m| m.id.starts_with(":android")),
-        "{:?}",
-        outer_only.modules.iter().map(|m| &m.id).collect::<Vec<_>>()
-    );
 
-    // With its own grant, the reactor syncs and its modules are merged.
-    workspace.trust(&root.join("android"));
+    // With its own grant, the vendored reactor syncs and its modules merge.
+    workspace.trust(&root.join("vendored"));
     let both = sync(root, &workspace.options()).unwrap();
-    assert!(line_count(&reactor_runs) > 0);
+    assert!(line_count(&vendored_runs) > 0);
     assert!(both.failed_builds.is_empty(), "{:?}", both.failed_builds);
     let ids: Vec<&str> = both.modules.iter().map(|m| m.id.as_str()).collect();
-    assert!(ids.contains(&":android:lib"), "{ids:?}");
+    assert!(ids.contains(&":vendored:lib"), "{ids:?}");
 
     // Revoking the outer root's grant refuses the whole sync, whatever the
-    // reactor holds.
+    // reactors hold.
     workspace.revoke(root);
     assert!(sync(root, &workspace.options()).unwrap_err().is_untrusted());
 }

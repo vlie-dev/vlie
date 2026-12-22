@@ -3,7 +3,7 @@
 
 //! What a sync is asked to do, and how it fails.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -221,8 +221,6 @@ pub struct SyncOptions {
     pub trust_policy: crate::TrustPolicy,
     /// Optional per-user configuration directory containing `trust.toml`.
     pub trust_config_dir: Option<PathBuf>,
-    /// A referenced sub-build allowed to inherit trust from the outer root.
-    pub(crate) inherited_subbuild: Option<PathBuf>,
     /// The sink each progress and warning line goes to besides `tracing`,
     /// such as stderr in `vlie sync`; `None` logs them through `tracing` only.
     progress: Option<SyncProgress>,
@@ -243,7 +241,6 @@ impl SyncOptions {
             capture: None,
             trust_policy: crate::TrustPolicy::UserList,
             trust_config_dir: None,
-            inherited_subbuild: None,
             progress: None,
             cancel: None,
         }
@@ -279,20 +276,6 @@ impl SyncOptions {
     pub fn with_progress(mut self, sink: impl Fn(&str) + Send + Sync + 'static) -> Self {
         self.progress = Some(SyncProgress(Arc::new(sink)));
         self
-    }
-
-    /// Authorize an explicitly referenced sub-build for the trust check.
-    pub(crate) fn with_inherited_subbuild(&self, subbuild: &Path) -> Self {
-        let mut next = self.clone();
-        next.inherited_subbuild = Some(subbuild.to_path_buf());
-        next
-    }
-
-    /// Clear inherited authorization before probing a separate build root.
-    pub(crate) fn without_inherited_subbuild(&self) -> Self {
-        let mut next = self.clone();
-        next.inherited_subbuild = None;
-        next
     }
 
     /// Set how the caller's trust interacts with the per-user list.

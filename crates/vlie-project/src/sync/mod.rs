@@ -158,13 +158,10 @@ pub(crate) fn ensure_workspace_trusted(
     if is_root_trusted(root) {
         return Ok(());
     }
-    // Only sub-builds explicitly referenced by the outer model (`buildSrc`,
-    // `included_builds`, or outer module directories) may inherit trust from
-    // `options.project_dir`, and only when their canonical root stays inside
+    // A nested build inherits the trust of `options.project_dir`, whether or
+    // not the outer model references it, when its canonical root stays inside
     // `options.project_dir` without crossing into a separate VCS root.
-    if let Some(authorized) = options.inherited_subbuild.as_deref()
-        && crate::trust::same_canonical_root(root, authorized)
-        && !crate::trust::same_canonical_root(root, &options.project_dir)
+    if !crate::trust::same_canonical_root(root, &options.project_dir)
         && crate::trust::is_nested_under_canonical(root, &options.project_dir)
         && !crate::trust::has_nested_vcs_root(root, &options.project_dir)
         && is_root_trusted(&options.project_dir)
