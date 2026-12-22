@@ -32,7 +32,7 @@ The formatter MUST NOT drop or reorder a comment, including when range formattin
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/formatting.rs]
+- tests: [crates/vlie-formatter/tests/formatting.rs, crates/vlie-formatter/tests/properties.rs]
 
 The formatter MUST reproduce the text of every `ERROR` node region verbatim.
 

@@ -3,10 +3,12 @@
 
 //! Property tests proving formatter idempotency (`REQ-1420`) and lossless
 //! comment preservation (`REQ-1421`, `REQ-8203`) across generated Java and
-//! Kotlin programs.
+//! Kotlin programs, and byte-identical `ERROR` region preservation on broken
+//! sources (`REQ-1422`).
 
 use proptest::prelude::*;
 use vlie_common::{Language, SyntaxKind};
+use vlie_formatter::comments::Comments;
 use vlie_formatter::{FormatOptions, IndentStyle, format_source};
 use vlie_parser::{ParseMode, SyntaxNode};
 
@@ -163,5 +165,93 @@ proptest! {
             "comment loss/reorder for:\n{}",
             src
         );
+    }
+}
+
+fn parse_root(source: &str, language: Language) -> SyntaxNode {
+    let green = match language {
+        Language::Java => vlie_parser::parse_java(source, ParseMode::Full)
+            .green()
+            .clone(),
+        _ => vlie_parser::parse_kotlin(source, ParseMode::Full)
+            .green()
+            .clone(),
+    };
+    SyntaxNode::new_root(green)
+}
+
+/// Source text of every outermost `ERROR` node, trimmed of trivia.
+fn error_regions(source: &str, language: Language) -> Vec<String> {
+    let root = parse_root(source, language);
+    let comments = Comments::from_root(&root);
+    root.descendants()
+        .filter(|node| node.kind() == SyntaxKind::ERROR)
+        .filter(|node| {
+            !node
+                .ancestors()
+                .skip(1)
+                .any(|a| a.kind() == SyntaxKind::ERROR)
+        })
+        .filter_map(|node| {
+            let range = comments.trimmed_range(&node)?;
+            Some(source[usize::from(range.start())..usize::from(range.end())].to_owned())
+        })
+        .collect()
+}
+
+fn junk_strategy() -> impl Strategy<Value = String> {
+    prop::sample::select(vec![
+        "$",
+        "???",
+        "@@",
+        "int = ;",
+        "1 +   +   2",
+        "}  }",
+        "bad   tokens",
+        "# #",
+        "val = =",
+    ])
+    .prop_map(str::to_owned)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        rng_seed: proptest::test_runner::RngSeed::Fixed(598),
+        ..ProptestConfig::with_cases(64)
+    })]
+
+    /// REQ-1422: every Java `ERROR` region survives formatting byte-identical.
+    #[test]
+    fn java_error_regions_are_preserved_verbatim(
+        stmt in java_stmt_strategy(),
+        junk in junk_strategy(),
+        opts in options_strategy(),
+    ) {
+        let src = format!("class A {{\n    void f() {{\n        {stmt}\n        {junk}\n        {stmt}\n    }}\n}}\n");
+        let regions = error_regions(&src, Language::Java);
+        prop_assume!(!regions.is_empty());
+        let out = format_source(&src, Language::Java, &opts).unwrap().code;
+        for region in &regions {
+            prop_assert!(out.contains(region.as_str()), "ERROR {:?} altered:\n{}\n->\n{}", region, src, out);
+        }
+    }
+
+    /// REQ-1422: every Kotlin and Kotlin script `ERROR` region survives
+    /// formatting byte-identical.
+    #[test]
+    fn kotlin_error_regions_are_preserved_verbatim(
+        stmt in kotlin_stmt_strategy(),
+        junk in junk_strategy(),
+        script in any::<bool>(),
+        opts in options_strategy(),
+    ) {
+        let language = if script { Language::KotlinScript } else { Language::Kotlin };
+        let src = format!("fun f() {{\n    {stmt}\n    {junk}\n    {stmt}\n}}\n");
+        let regions = error_regions(&src, language);
+        prop_assume!(!regions.is_empty());
+        let out = format_source(&src, language, &opts).unwrap().code;
+        for region in &regions {
+            prop_assert!(out.contains(region.as_str()), "ERROR {:?} altered:\n{}\n->\n{}", region, src, out);
+        }
     }
 }

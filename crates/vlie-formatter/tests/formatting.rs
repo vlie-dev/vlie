@@ -780,3 +780,31 @@ fn formats_every_method_of_thousand_line_java_and_kotlin_files() {
         assert_eq!(again.code, printed.code, "{language:?} must be idempotent");
     }
 }
+
+/// `SPC-0340`: the formatter is a plain function over a CST. It has no Salsa
+/// dependency and defines no tracked query, so `rowan` nodes never cross a
+/// query boundary.
+#[test]
+fn formatter_defines_no_salsa_query() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).expect("manifest");
+    assert!(
+        !manifest.contains("salsa"),
+        "vlie-formatter must not depend on Salsa"
+    );
+
+    let mut pending = vec![root.join("src")];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).expect("read dir") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                let text = std::fs::read_to_string(&path).expect("source");
+                for needle in ["salsa::tracked", "salsa::input", "salsa::interned"] {
+                    assert!(!text.contains(needle), "{} uses {needle}", path.display());
+                }
+            }
+        }
+    }
+}
