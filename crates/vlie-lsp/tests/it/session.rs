@@ -3191,6 +3191,14 @@ async fn definition_into_the_jdk_opens_library_content() {
         )
         .await;
     assert_eq!(missing["error"]["code"], -32602, "{missing}");
+
+    // A well-formed address of a class the archive lacks is invalid params
+    // in either spelling.
+    let absent = omitted.replace("/java/lang/String.java", "/java/lang/NoSuchClassHere.java");
+    let absent = client
+        .request(7, "workspace/textDocumentContent", json!({"uri": absent}))
+        .await;
+    assert_eq!(absent["error"]["code"], -32602, "{absent}");
 }
 
 /// ADR-0448: a reload that finds the source archive the model names for a
@@ -3280,8 +3288,12 @@ async fn source_archive_refreshes_a_stub(language: &str, file: &str, a_text: &st
         .unwrap_or_else(|| panic!("{found}"))
         .to_owned();
     assert!(target.ends_with("/com/example/Dog.java"), "{found}");
+    // The client may omit the empty authority; the refresh still names the
+    // canonical address.
+    let omitted = target.replacen("vlie-lib:///", "vlie-lib:/", 1);
+    assert_ne!(omitted, target, "{found}");
     let stub = client
-        .request(3, "workspace/textDocumentContent", json!({"uri": target}))
+        .request(3, "workspace/textDocumentContent", json!({"uri": omitted}))
         .await;
     assert!(
         stub["result"]["text"]

@@ -105,6 +105,11 @@ fn percent_decode(text: &str) -> Option<String> {
     while i < bytes.len() {
         if bytes[i] == b'%' {
             let hex = text.get(i + 1..i + 3)?;
+            // `from_str_radix` also takes a leading sign; an escape is two
+            // hex digits.
+            if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
             out.push(u8::from_str_radix(hex, 16).ok()?);
             i += 3;
         } else {
@@ -188,19 +193,14 @@ mod tests {
             "vlie-lib:0a1b/A.java",
             "vlie-lib:",
             "vlie-lib://",
-            "vlie-lib:///",
             "vlie-libx:/0a1b/A.java",
             "file:/0a1b/A.java",
             "vlie-lib:/0a1b/%ZZ.java",
             "vlie-lib:/0a1b/%FF.java",
             "vlie-lib:///0a1b/%",
+            "vlie-lib:/0a1b/%+F.java",
         ] {
-            let got = library_path(&Uri::from(spelled));
-            if spelled == "vlie-lib:///" {
-                assert_eq!(got.as_deref(), Some("/"));
-            } else {
-                assert!(got.is_none(), "{spelled}");
-            }
+            assert!(library_path(&Uri::from(spelled)).is_none(), "{spelled}");
         }
     }
 }

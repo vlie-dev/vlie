@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use gen_lsp_types::TextDocumentIdentifier;
+use gen_lsp_types::{TextDocumentIdentifier, Uri};
 
 use super::*;
 
@@ -31,11 +31,28 @@ fn a_closed_library_document_forgets_its_semantic_tokens() {
     state.library_root = PathBuf::from("/cache/vlie/library");
     let library = uri::library("0a1b/java/lang/String.java");
     let copy = uri::from_path(&state.library_root.join("0a1b/java/lang/String.java"));
-    state.semantic.store(&library.0, Vec::new());
-    state.semantic.store(&copy.0, Vec::new());
+    state.semantic.store(&library, Vec::new());
+    state.semantic.store(&copy, Vec::new());
     close(&mut state, library);
     close(&mut state, copy);
     assert_eq!(state.semantic.len(), 0);
+}
+
+/// A library document served or tokenized under one spelling of its
+/// `vlie-lib` URI is forgotten when closed under the other.
+#[test]
+fn a_library_document_closes_under_either_spelling() {
+    let written = Uri::from("vlie-lib:///0a1b/java/lang/String.java");
+    let omitted = Uri::from("vlie-lib:/0a1b/java/lang/String.java");
+    for (opened, closed) in [(&written, &omitted), (&omitted, &written)] {
+        let mut state = ServerState::for_test();
+        state.semantic.store(opened, Vec::new());
+        let path = uri::library_path(opened).unwrap();
+        state.library.serve(path, 1);
+        close(&mut state, closed.clone());
+        assert_eq!(state.semantic.len(), 0, "{opened:?}");
+        assert_eq!(state.library.len(), 0, "{opened:?}");
+    }
 }
 
 fn open(state: &mut ServerState, path: &str, text: &str) {
