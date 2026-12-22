@@ -18,6 +18,7 @@ import {
 import { DEBUG_VIEWS, advertisedRequests, debugText, unknownDocumentMessage } from "./debug.ts";
 import { closedHandler, missingServerMessage, releaseUrl } from "./messages.ts";
 import { protocolUri } from "./library.ts";
+import { stopForRestart } from "./restart.ts";
 import { executeCommandMiddleware } from "./references.ts";
 import { locateServer, serverEnv } from "./server.ts";
 import { IndexingTracker, statusFor, type ServerState } from "./status.ts";
@@ -298,7 +299,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         return;
       }
       if (client.isRunning()) {
-        await client.stop();
+        await stopForRestart(client, (message) => output.error(message));
       }
       await client.start();
     }),
@@ -353,7 +354,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           now.env !== started.env ||
           (now.path !== "" && now.path !== started.path))
       ) {
-        await client.stop();
+        // A stop that times out must not strand the extension without a client.
+        await stopForRestart(client, (message) => output.error(message));
         client = undefined;
         await start();
       } else {
