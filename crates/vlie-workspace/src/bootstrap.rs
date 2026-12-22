@@ -3870,7 +3870,11 @@ mod tests {
     #[test]
     fn a_module_dependency_on_itself_is_its_main_compilation() {
         let tmp = tempfile::TempDir::new().unwrap();
-        for (dir, class) in [("src/main/java", "Main"), ("src/demo/java", "Demo")] {
+        for (dir, class) in [
+            ("src/main/java", "Main"),
+            ("src/demo/java", "Demo"),
+            ("src/fixtures/java", "Fixture"),
+        ] {
             let src = tmp.path().join(dir);
             std::fs::create_dir_all(&src).unwrap();
             std::fs::write(
@@ -3911,18 +3915,33 @@ mod tests {
             id: ":".to_string(),
             display_name: None,
             path: None,
-            source_roots: vec![root("src/main/java"), root("src/demo/java")],
+            source_roots: vec![
+                root("src/main/java"),
+                root("src/demo/java"),
+                root("src/fixtures/java"),
+            ],
             dependencies: Vec::new(),
-            module_deps: vec![vlie_project::sync::ModuleDepConfig {
+            module_deps: [
+                // `main` reading its own project is no edge to itself.
+                ("compile", None),
+                ("demoTests", None),
+                ("demoTests", Some("fixtures")),
+                // A compilation the module doesn't have is no edge.
+                ("demoTests", Some("absent")),
+            ]
+            .into_iter()
+            .map(|(scope, compilation)| vlie_project::sync::ModuleDepConfig {
                 id: ":".to_string(),
-                scope: "demoTests".to_string(),
+                scope: scope.to_string(),
                 exported: false,
-                compilation: None,
-            }],
+                compilation: compilation.map(str::to_string),
+            })
+            .collect(),
             compiler: None,
             compilations: vec![
                 compilation("main", "src/main/java", "compile"),
                 compilation("demoTests", "src/demo/java", "demoTests"),
+                compilation("fixtures", "src/fixtures/java", "fixtures"),
             ],
             java_module: None,
             declared_java_module: None,
@@ -3941,8 +3960,12 @@ mod tests {
             name: name.into(),
         };
         let table = compilations.compilations(&db);
-        assert_eq!(table[&id("demoTests")].depends_on, [id("main")]);
+        assert_eq!(
+            table[&id("demoTests")].depends_on,
+            [id("main"), id("fixtures")]
+        );
         assert!(table[&id("main")].depends_on.is_empty());
+        assert!(table[&id("fixtures")].depends_on.is_empty());
     }
 
     /// REQ-7930: a compilation whose build passes its dependencies to javac on the

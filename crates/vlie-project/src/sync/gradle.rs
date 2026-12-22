@@ -1264,8 +1264,8 @@ mod failure_tests;
 #[cfg(test)]
 mod tests {
     use super::super::config::{
-        ClasspathItem, DependencyConfig, DependencyRef, ModuleConfig, ModuleDepConfig,
-        SourceRootConfig,
+        ClasspathItem, CompilationConfig, DependencyConfig, DependencyRef, ModuleConfig,
+        ModuleDepConfig, SourceRootConfig,
     };
     use vlie_common::testing::lacks;
 
@@ -1321,6 +1321,50 @@ mod tests {
         }
     }
 
+    /// The `demoTests` compilation of a
+    /// one-project build whose `build.gradle` is `build` and whose `main` and
+    /// `demoTests` source sets have a class each, plus those of the extra
+    /// `files` given as `(path, text)`.
+    fn sync_demo_tests(build: &str, files: &[(&str, &str)]) -> CompilationConfig {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("settings.gradle", "rootProject.name = 'p'\n");
+        write("build.gradle", build);
+        write("libs/a.jar", "");
+        write("src/main/java/p/A.java", "package p; public class A {}\n");
+        write("src/demo/java/d/D.java", "package d; class D { p.A a; }\n");
+        for (path, text) in files {
+            write(path, text);
+        }
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let config = sync_gradle(&root, &options).unwrap();
+        let module = &config.modules[0];
+        module
+            .effective_compilations()
+            .into_iter()
+            .find(|c| c.name == "demoTests")
+            .unwrap()
+    }
+
+    /// The build file of a `demoTests` suite on `src/demo/java` with the
+    /// given `dependencies` and `extra` configuration.
+    fn demo_suite_build(plugins: &str, dependencies: &str, extra: &str) -> String {
+        format!(
+            "plugins {{ id 'java'; id 'jvm-test-suite'; {plugins} }}\n\
+             dependencies {{ implementation files('libs/a.jar') }}\n\
+             testing {{ suites {{ demoTests(JvmTestSuite) {{\n\
+               dependencies {{ {dependencies} }}\n\
+               sources {{ java {{ srcDir('src/demo/java') }} }}\n\
+             }} }} }}\n{extra}\n"
+        )
+    }
+
     /// A test suite that declares `implementation(project(project.path))`
     /// depends on the project's `main`, as junit-pioneer's `demoTests` does,
     /// though the suite's compile classpath can't be read. Needs `gradle` on
@@ -1330,42 +1374,90 @@ mod tests {
         if lacks("gradle on PATH", which::which("gradle").is_ok()) {
             return;
         }
-        let tmp = tempfile::TempDir::new().unwrap();
-        let root = tmp.path().canonicalize().unwrap();
-        let write = |p: &str, text: &str| {
-            let path = root.join(p);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, text).unwrap();
-        };
-        write("settings.gradle", "rootProject.name = 'p'\n");
-        write(
-            "build.gradle",
-            "plugins { id 'java'; id 'jvm-test-suite' }\n\
-             testing {\n\
-               suites {\n\
-                 demoTests(JvmTestSuite) {\n\
-                   dependencies { implementation(project(project.path)) }\n\
-                   sources { java { srcDir('src/demo/java') } }\n\
-                 }\n\
-               }\n\
-             }\n\
-             tasks.named('compileDemoTestsJava') {\n\
+        let build = demo_suite_build(
+            "",
+            "implementation(project(project.path))",
+            "tasks.named('compileDemoTestsJava') {\n\
                classpath = files({ throw new IllegalStateException('unreadable') })\n\
-             }\n",
+             }",
         );
-        write("src/main/java/p/A.java", "package p; public class A {}\n");
-        write("src/demo/java/d/D.java", "package d; class D { p.A a; }\n");
-
-        let mut options = SyncOptions::new(root.clone());
-        options.offline = true;
-        let config = sync_gradle(&root, &options).unwrap();
-
-        let demo = config.modules[0]
-            .effective_compilations()
-            .into_iter()
-            .find(|c| c.name == "demoTests")
-            .unwrap();
+        let demo = sync_demo_tests(&build, &[]);
         assert_eq!(demo.depends_on, ["main"]);
+    }
+
+    /// A suite on its own project whose project jar isn't built, which
+    /// fails Gradle's module-name transform of that jar for a modular
+    /// project, still reads the jars that do resolve, in addition to
+    /// depending on `main`.
+    #[test]
+    fn a_suite_on_its_own_unbuilt_project_reads_the_jars_that_resolve() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let build = demo_suite_build(
+            "",
+            "implementation(project(project.path)); implementation files('libs/a.jar')",
+            "",
+        );
+        let demo = sync_demo_tests(
+            &build,
+            &[(
+                "src/main/java/module-info.java",
+                "module p { exports p; }\n",
+            )],
+        );
+        assert_eq!(demo.depends_on, ["main"]);
+        assert!(
+            demo.classpath
+                .iter()
+                .any(|item| matches!(item, ClasspathItem::Archive { .. })),
+            "{:?}",
+            demo.classpath
+        );
+    }
+
+    /// A dependency on another variant of the project itself is not a
+    /// dependency on its `main`, so a suite whose classpath can't be read
+    /// gets no `main` edge for it.
+    #[test]
+    fn a_suite_on_another_variant_of_its_own_project_does_not_depend_on_main() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let build = demo_suite_build(
+            "",
+            "implementation(project(project.path)) { targetConfiguration = 'apiElements' }",
+            "tasks.named('compileDemoTestsJava') {\n\
+               classpath = files({ throw new IllegalStateException('unreadable') })\n\
+             }",
+        );
+        let demo = sync_demo_tests(&build, &[]);
+        assert!(demo.depends_on.is_empty(), "{:?}", demo.depends_on);
+    }
+
+    /// A suite on `testFixtures(project())` depends on the project's
+    /// `testFixtures` compilation, not on `main`, though its classpath can't
+    /// be read.
+    #[test]
+    fn a_suite_on_its_own_test_fixtures_depends_on_them() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let build = demo_suite_build(
+            "id 'java-test-fixtures'",
+            "implementation(testFixtures(project()))",
+            "tasks.named('compileDemoTestsJava') {\n\
+               classpath = files({ throw new IllegalStateException('unreadable') })\n\
+             }",
+        );
+        let demo = sync_demo_tests(
+            &build,
+            &[(
+                "src/testFixtures/java/f/F.java",
+                "package f; public class F {}\n",
+            )],
+        );
+        assert_eq!(demo.depends_on, ["testFixtures"]);
     }
 
     /// A compile task whose classpath the build sets, as caffeine compiles

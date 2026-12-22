@@ -1052,28 +1052,80 @@ allprojects {
                 }
                 def taskCp = (task != null && task.hasProperty('classpath')) ?
                     task.classpath : set.compileClasspath
-                files.addAll(taskCp.files)
+                try {
+                    files.addAll(taskCp.files)
+                } catch (Exception failure) {
+                    // The project's own jar isn't built when sync runs, so
+                    // transforming it (a module's `javaModule` variant) fails
+                    // and fails the whole resolution. A lenient view of the
+                    // configuration the task compiles against keeps the
+                    // artifacts that do resolve. A classpath the build set
+                    // itself has no such fallback.
+                    def conf = p.configurations.findByName(set.compileClasspathConfigurationName)
+                    if (conf == null || !conf.canBeResolved || !taskCp.is(set.compileClasspath)) {
+                        throw failure
+                    }
+                    files.addAll(conf.incoming.artifactView { it.lenient = true }.files.files)
+                }
                 files
             }
-            // Whether the compile classpath configuration of `set` declares a
-            // dependency on `p` itself, directly or through the
-            // configurations it extends.
-            def declaresOwnProject = { p, set ->
+            def projectDependencyPath = { dep ->
+                try {
+                    return dep.path
+                } catch (MissingPropertyException ignored) {
+                    return dep.dependencyProject.path
+                }
+            }
+            // The compilation of the target project a project dependency
+            // reads: `main` for a plain dependency, `testFixtures` for the
+            // test fixtures capability, `null` for any other variant, which
+            // names no compilation the model knows.
+            def projectDependencyCompilation = { dep ->
+                try {
+                    if (dep.targetConfiguration != null && dep.targetConfiguration != 'default') {
+                        return null
+                    }
+                } catch (Exception ignored) {
+                }
+                try {
+                    if (!dep.attributes.keySet().isEmpty()) {
+                        return null
+                    }
+                } catch (Exception ignored) {
+                }
+                def capabilities = []
+                try {
+                    capabilities = dep.requestedCapabilities.collect { it.name }
+                } catch (Exception ignored) {
+                    try {
+                        capabilities = dep.capabilitySelectors.collect { it.toString() }
+                    } catch (Exception ignoredToo) {
+                    }
+                }
+                if (capabilities.isEmpty()) {
+                    return 'main'
+                }
+                return capabilities.size() == 1 && capabilities[0].contains('test-fixtures') ?
+                    'testFixtures' : null
+            }
+            // The compilations of `p` that the compile classpath configuration
+            // of `set` depends on through a dependency on `p` itself, directly
+            // or through the configurations it extends.
+            def ownProjectCompilations = { p, set ->
+                def names = [] as LinkedHashSet
                 try {
                     def conf = p.configurations.findByName(set.compileClasspathConfigurationName)
-                    return conf != null && conf.allDependencies
-                        .withType(org.gradle.api.artifacts.ProjectDependency).any { dep ->
-                            def path
-                            try {
-                                path = dep.path
-                            } catch (MissingPropertyException ignored) {
-                                path = dep.dependencyProject.path
+                    conf?.allDependencies?.withType(org.gradle.api.artifacts.ProjectDependency)?.each { dep ->
+                        if (projectDependencyPath(dep) == p.path) {
+                            def name = projectDependencyCompilation(dep)
+                            if (name != null) {
+                                names << name
                             }
-                            path == p.path
                         }
+                    }
                 } catch (Exception ignored) {
-                    return false
                 }
+                names
             }
             def model = [version: @SCHEMA@, build_system: 'gradle', modules: [], jar_pool: []]
             def jarIndex = [:]
@@ -1359,17 +1411,24 @@ allprojects {
                             if (conf) {
                                 conf.dependencies.withType(org.gradle.api.artifacts.ProjectDependency).each { dep ->
                                     def exported = (confName == ss.apiConfigurationName)
-                                    def depPath
-                                    try {
-                                        depPath = dep.path
-                                    } catch (MissingPropertyException ignored) {
-                                        depPath = dep.dependencyProject.path
-                                    }
-                                    module.module_deps << [
+                                    def depPath = projectDependencyPath(dep)
+                                    def edge = [
                                         id: depPath,
                                         scope: scope,
                                         exported: exported,
                                     ]
+                                    if (depPath == proj.path) {
+                                        // A variant of the project itself is
+                                        // its own compilation, or none.
+                                        def target = projectDependencyCompilation(dep)
+                                        if (target == null) {
+                                            return
+                                        }
+                                        if (target != 'main') {
+                                            edge.compilation = target
+                                        }
+                                    }
+                                    module.module_deps << edge
                                 }
                             }
                         }
@@ -1589,12 +1648,15 @@ allprojects {
                             }
                         }
                         // `implementation(project(project.path))` is the
-                        // project's own `main`, whether or not the resolved
+                        // project's own `main`, and `testFixtures(project())`
+                        // its `testFixtures`, whether or not the resolved
                         // classpath could be read.
-                        if (ss.name != 'main' && !compilationRoots['main'].isEmpty() &&
-                                !dependsOn.contains('main') &&
-                                declaresOwnProject(proj, ss)) {
-                            dependsOn << 'main'
+                        ownProjectCompilations(proj, ss).each { name ->
+                            if (name != ss.name && compilationRoots.containsKey(name) &&
+                                    !compilationRoots[name].isEmpty() &&
+                                    !dependsOn.contains(name)) {
+                                dependsOn << name
+                            }
                         }
                         def compilation = [
                             name: ss.name,
