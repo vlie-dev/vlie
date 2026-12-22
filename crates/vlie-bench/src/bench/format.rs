@@ -17,8 +17,10 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
+use text_size::{TextRange, TextSize};
 use vlie_common::Language;
-use vlie_formatter::{FormatOptions, format_source};
+use vlie_formatter::{FormatOptions, format_range, format_source};
+use vlie_parser::{ParseMode, SyntaxNode};
 
 use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 
@@ -158,7 +160,9 @@ fn generated(language: Language) -> (String, String) {
 }
 
 /// The time each of `runs` formatting passes over `text` takes, after one
-/// untimed pass that initializes the frontend, and the file's line count.
+/// untimed pass that initializes the frontend, the time of a range request
+/// at the middle of the file (parse, whole-file print and trimming to the
+/// enclosing statement, `REQ-1424`), and the file's line count.
 fn measure(text: &str, language: Language, runs: usize) -> Result<Vec<Figure>> {
     let options = FormatOptions::default();
     format_source(text, language, &options).context("formatting the file")?;
@@ -170,8 +174,32 @@ fn measure(text: &str, language: Language, runs: usize) -> Result<Vec<Figure>> {
         samples.push(started.elapsed().as_secs_f64());
         std::hint::black_box(printed);
     }
+    let middle = TextSize::try_from(text.len() / 2).context("the file is too large")?;
+    let mut range_samples = Vec::with_capacity(runs);
+    for _ in 0..runs {
+        let started = Instant::now();
+        let root = SyntaxNode::new_root(match language {
+            Language::Java => vlie_parser::parse_java(text, ParseMode::Full)
+                .green()
+                .clone(),
+            _ => vlie_parser::parse_kotlin(text, ParseMode::Full)
+                .green()
+                .clone(),
+        });
+        let edit = format_range(
+            &root,
+            std::hint::black_box(text),
+            TextRange::empty(middle),
+            language,
+            &options,
+        )
+        .context("formatting a range")?;
+        range_samples.push(started.elapsed().as_secs_f64());
+        std::hint::black_box(edit);
+    }
     Ok(vec![
         Figure::new("format", Unit::Seconds, samples),
+        Figure::new("range", Unit::Seconds, range_samples),
         Figure::new("lines", Unit::Count, vec![text.lines().count() as f64]),
     ])
 }
@@ -225,7 +253,8 @@ mod tests {
     fn measure_takes_one_sample_per_run() {
         let figures = measure("class A {}\n", Language::Java, 3).unwrap();
         assert_eq!(figures[0].samples.len(), 3);
-        assert_eq!(figures[1].samples, [1.0]);
+        assert_eq!(figures[1].samples.len(), 3);
+        assert_eq!(figures[2].samples, [1.0]);
     }
 
     #[test]

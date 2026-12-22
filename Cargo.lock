@@ -3706,6 +3706,7 @@ dependencies = [
  "sha2",
  "sysinfo",
  "tempfile",
+ "text-size",
  "toml",
  "vlie",
  "vlie-analysis",
