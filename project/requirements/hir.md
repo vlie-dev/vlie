@@ -82,6 +82,7 @@ Every `Expr::Missing` that lowering produces for source text MUST map in the sou
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-hir/tests/it/main.rs, crates/vlie-hir/tests/it/lower_misc_tests.rs]
 
 When the operator token of a binary or unary expression is absent, lowering MUST produce `Expr::Missing` rather than a default operator.
 
@@ -221,6 +222,7 @@ Lowering MUST lower each colon-form switch case group's statements once, in one 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-hir/tests/it/main.rs, crates/vlie-hir/tests/it/lower_misc_tests.rs]
 
 Every `Expr::Missing` and `Pat::Missing` that HIR lowering allocates SHOULD carry a source pointer to its recovery span.
 

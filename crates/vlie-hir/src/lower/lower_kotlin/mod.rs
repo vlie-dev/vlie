@@ -93,7 +93,7 @@ pub(crate) fn lower_function_body<'db>(
         return Some(if let Some(child) = stub.children().next() {
             expr::lower_expr(ctx, &child)
         } else {
-            ctx.missing_expr()
+            ctx.alloc_expr_with_ptr(Expr::Missing, &stub)
         });
     }
     // Full parse: expression body has EQ and expression as direct children of function.
@@ -114,7 +114,7 @@ pub(crate) fn lower_function_body<'db>(
                 _ => {}
             }
         }
-        return Some(ctx.missing_expr());
+        return Some(ctx.alloc_expr_with_ptr(Expr::Missing, func_node));
     }
     // Fallback: KT_BLOCK directly as child (can happen in some CST variants).
     if let Some(block) = child_node(func_node, SyntaxKind::KT_BLOCK) {

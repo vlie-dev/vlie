@@ -326,10 +326,17 @@ impl<'db> LoweringCtx<'db> {
     }
 
     pub(crate) fn alloc_expr(&mut self, expr: Expr<'db>, ptr: Option<CstPtr>) -> ExprId<'db> {
+        let missing = matches!(expr, Expr::Missing);
         let id = self.exprs.alloc(expr);
         self.source_map.expr_map_back.insert(id, ptr.clone());
         if let Some(p) = ptr {
-            self.source_map.expr_map.insert(p, id);
+            // A `Missing` stands in for an absent child at its parent's
+            // node: it must not displace the expression that owns the node.
+            if missing {
+                self.source_map.expr_map.entry(p).or_insert(id);
+            } else {
+                self.source_map.expr_map.insert(p, id);
+            }
         }
         self.record_expr_scope(id);
         id
@@ -359,10 +366,6 @@ impl<'db> LoweringCtx<'db> {
         self.alloc_expr(expr, Some(ptr))
     }
 
-    pub(crate) fn missing_expr(&mut self) -> ExprId<'db> {
-        self.alloc_expr(Expr::Missing, None)
-    }
-
     /// Stand in for an expression nested past the thread's recursion budget
     /// (REQ-9889): a `Missing` expression at `node`, which every later stage
     /// treats as an error value, and one internal-limit diagnostic for the
@@ -387,10 +390,15 @@ impl<'db> LoweringCtx<'db> {
     }
 
     pub(crate) fn alloc_pat(&mut self, pat: Pat<'db>, ptr: Option<CstPtr>) -> PatId<'db> {
+        let missing = matches!(pat, Pat::Missing);
         let id = self.pats.alloc(pat);
         self.source_map.pat_map_back.insert(id, ptr.clone());
         if let Some(p) = ptr {
-            self.source_map.pat_map.insert(p, id);
+            if missing {
+                self.source_map.pat_map.entry(p).or_insert(id);
+            } else {
+                self.source_map.pat_map.insert(p, id);
+            }
         }
         id
     }
@@ -398,10 +406,6 @@ impl<'db> LoweringCtx<'db> {
     pub(crate) fn alloc_pat_with_ptr(&mut self, pat: Pat<'db>, node: &SyntaxNode) -> PatId<'db> {
         let ptr = CstPtr::new(node.text_range(), node.kind());
         self.alloc_pat(pat, Some(ptr))
-    }
-
-    pub(crate) fn missing_pat(&mut self) -> PatId<'db> {
-        self.alloc_pat(Pat::Missing, None)
     }
 
     pub(crate) fn alloc_stmt(&mut self, stmt: Stmt<'db>, ptr: Option<CstPtr>) -> StmtId<'db> {

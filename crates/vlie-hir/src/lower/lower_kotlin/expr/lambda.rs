@@ -43,7 +43,7 @@ pub(super) fn lower_kt_lambda_expr<'db>(
     let body = if destructure_stmts.is_empty() {
         body_block
             .map(|b| lower_kt_block(ctx, &b))
-            .unwrap_or_else(|| ctx.missing_expr())
+            .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node))
     } else {
         match body_block {
             Some(b) => {
@@ -58,7 +58,7 @@ pub(super) fn lower_kt_lambda_expr<'db>(
                     &b,
                 )
             }
-            None => ctx.missing_expr(),
+            None => ctx.alloc_expr_with_ptr(Expr::Missing, node),
         }
     };
 
@@ -329,7 +329,7 @@ pub(super) fn lower_kt_object_literal<'db>(
                 .map(|a| {
                     kt_value_arg_expr(&a)
                         .map(|c| lower_expr(ctx, &c))
-                        .unwrap_or_else(|| ctx.missing_expr())
+                        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node))
                 })
                 .collect()
         })
@@ -487,7 +487,7 @@ pub(super) fn lower_kt_annotated_expr<'db>(
         .children()
         .find(|c| c.kind() != SyntaxKind::KT_ANNOTATION)
         .map(|c| super::super::lower_stmt_or_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
     let annotations: Vec<AnnotationRef<'db>> = node
         .children()
         .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION)
@@ -518,7 +518,7 @@ fn lower_kt_annotation<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> An
                 .map(|a| {
                     kt_value_arg_expr(&a)
                         .map(|c| lower_expr(ctx, &c))
-                        .unwrap_or_else(|| ctx.missing_expr())
+                        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node))
                 })
                 .collect()
         })
@@ -538,7 +538,7 @@ pub(super) fn lower_kt_spread_expr<'db>(
         .children()
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
     ctx.alloc_expr_with_ptr(Expr::Spread(inner), node)
 }
 
@@ -567,11 +567,11 @@ pub(super) fn lower_kt_range_expr<'db>(
     let lhs = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
     let rhs = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.missing_expr());
+        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
     ctx.alloc_expr_with_ptr(
         Expr::Call {
             receiver: Some(lhs),
