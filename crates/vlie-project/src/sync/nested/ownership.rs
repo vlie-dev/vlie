@@ -30,18 +30,102 @@ pub(super) fn normalize_rel_path(path: &str) -> String {
     parts.join("/")
 }
 
-/// Resolves `..` and `.` segments of a `:`-separated module id. `None` when
-/// the id climbs above the root.
-fn normalize_module_id(id: &str) -> Option<String> {
+/// Resolves `..` and `.` segments of a `:`-separated module id. A `..` that
+/// climbs above the id's root stays, for the build that includes this one to
+/// resolve.
+fn normalize_module_id(id: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
     for seg in id.split(':').filter(|s| !s.is_empty() && *s != ".") {
-        if seg == ".." {
-            parts.pop()?;
+        if seg == ".." && parts.last().is_some_and(|p| *p != "..") {
+            parts.pop();
         } else {
             parts.push(seg);
         }
     }
-    Some(format!(":{}", parts.join(":")))
+    format!(":{}", parts.join(":"))
+}
+
+fn id_escapes_root(id: &str) -> bool {
+    id.split(':').any(|seg| seg == "..")
+}
+
+fn path_escapes_root(path: &str) -> bool {
+    !Path::new(path).is_absolute() && path.split(['/', '\\']).any(|seg| seg == "..")
+}
+
+/// Drops what the outermost build's model holds outside its root: a build a
+/// nested build includes through `..` resolves against each including
+/// build's directory as it is merged outward, so only the model of the
+/// outermost build can say a path or module id leaves the project. Returns
+/// one warning for each module, source root, dependency, or failed build
+/// dropped, naming the module and path.
+pub(in crate::sync) fn confine_to_root(model: &mut ProjectConfig) -> Vec<String> {
+    let mut warnings = Vec::new();
+    model.failed_builds.retain(|failed| {
+        let keep = !path_escapes_root(&failed.path);
+        if !keep {
+            warnings.push(format!(
+                "Warning: dropping the failed nested build {}, which is outside the project root",
+                failed.path
+            ));
+        }
+        keep
+    });
+    let mut dropped: FxHashSet<String> = FxHashSet::default();
+    model.modules.retain(|module| {
+        let path = module.path.as_deref().unwrap_or("");
+        let keep = !id_escapes_root(&module.id) && !path_escapes_root(path);
+        if !keep {
+            warnings.push(format!(
+                "Warning: dropping module {} ({path}), which is outside the project root",
+                module.id
+            ));
+            dropped.insert(module.id.clone());
+        }
+        keep
+    });
+    let gone = |id: &str| id_escapes_root(id) || dropped.contains(id);
+    for module in &mut model.modules {
+        let id = module.id.clone();
+        module.source_roots.retain(|sr| {
+            let keep = !path_escapes_root(&sr.path);
+            if !keep {
+                warnings.push(format!(
+                    "Warning: dropping source root {} of module {id}, which is outside the project root",
+                    sr.path
+                ));
+            }
+            keep
+        });
+        module.module_deps.retain(|dep| {
+            let keep = !gone(&dep.id);
+            if !keep {
+                warnings.push(format!(
+                    "Warning: dropping the dependency of module {id} on {}, which is outside the project root",
+                    dep.id
+                ));
+            }
+            keep
+        });
+        let keeps_item = |item: &ClasspathItem| match item {
+            ClasspathItem::Archive { .. } => true,
+            ClasspathItem::Compilation { module, .. } => !gone(module),
+        };
+        module.exported_classpath.retain(keeps_item);
+        for compilation in &mut module.compilations {
+            compilation.source_roots.retain(|root| {
+                let keep = !path_escapes_root(root);
+                if !keep {
+                    warnings.push(format!(
+                        "Warning: dropping source root {root} of module {id}, which is outside the project root"
+                    ));
+                }
+                keep
+            });
+            compilation.classpath.retain(keeps_item);
+        }
+    }
+    warnings
 }
 
 fn relativize_to_root(path: &str, root: &Path, canon_root: &Path) -> String {
@@ -167,20 +251,25 @@ fn is_distinct_compilation_view(
         || nested_home != owner.platform_home.as_deref()
 }
 
-/// Merge `nested`, the model of the build in `rel`, into `outer`.
+/// Merge `nested`, the model of the build in `rel`, into `outer`, and return
+/// a warning for each module of `nested` that a different module of `outer`
+/// already holds the id of.
+///
+/// Paths and module ids resolve `..` lexically, so a build has one path and
+/// one id however it was reached. One that still climbs above `outer`'s root
+/// keeps its `..` for the build that includes `outer` to resolve;
+/// [`confine_to_root`] drops it once the outermost model is complete.
 pub(in crate::sync) fn merge_build(
     root: &Path,
     outer: &mut ProjectConfig,
     nested: ProjectConfig,
     rel: &str,
-) {
+) -> Vec<String> {
+    let mut warnings = Vec::new();
     let canon_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let rel = &normalize_rel_path(rel);
     let prefix = format!(":{}", rel.replace('/', ":"));
-    // Lexically resolves `..` segments, so a build reached through a sibling
-    // include has the one id it has when reached directly. `None` when the
-    // id climbs out of the root.
-    let remap_id = |id: &str| -> Option<String> {
+    let remap_id = |id: &str| -> String {
         let joined = match id {
             ":" | ":root" | "" => prefix.clone(),
             id if id.starts_with(':') => format!("{prefix}{id}"),
@@ -189,18 +278,17 @@ pub(in crate::sync) fn merge_build(
         normalize_module_id(&joined)
     };
     // Rebases a path of the nested build onto the outer root and resolves `..`
-    // lexically. `None` when the path climbs out of the root.
-    let rebase = |path: &str| -> Option<String> {
+    // lexically.
+    let rebase = |path: &str| -> String {
         if Path::new(path).is_absolute() {
-            return Some(path.to_string());
+            return path.to_string();
         }
         let joined = if path.is_empty() || path == "." {
             rel.clone()
         } else {
             format!("{rel}/{path}")
         };
-        let normalized = normalize_rel_path(&joined);
-        (!normalized.split('/').any(|part| part == "..")).then_some(normalized)
+        normalize_rel_path(&joined)
     };
     let owned_by_nested_dir = |path: &Option<String>| -> bool {
         path.as_deref().is_some_and(|p| {
@@ -299,64 +387,54 @@ pub(in crate::sync) fn merge_build(
     let complete = outer.module_deps_complete() && nested.module_deps_complete();
     let jar_offset = outer.jar_pool.len();
     outer.jar_pool.extend(nested.jar_pool);
-    for failed in nested.failed_builds {
-        match rebase(&failed.path) {
-            Some(path) => outer.failed_builds.push(FailedBuild { path, ..failed }),
-            None => tracing::warn!(
-                path = %failed.path,
-                build = %rel,
-                "dropping a failed nested build outside the project root"
-            ),
-        }
-    }
+    outer
+        .failed_builds
+        .extend(nested.failed_builds.into_iter().map(|failed| FailedBuild {
+            path: rebase(&failed.path),
+            ..failed
+        }));
 
     let mut merged_count = 0;
     for mut module in nested.modules {
-        let (Some(id), Some(path)) = (
-            remap_id(&module.id),
-            rebase(module.path.as_deref().unwrap_or("")),
-        ) else {
-            tracing::warn!(
-                module = %module.id,
-                build = %rel,
-                "dropping a nested module outside the project root"
-            );
-            continue;
-        };
-        // A build reached by two routes merges once.
-        if outer.modules.iter().any(|m| m.id == id) {
+        let id = remap_id(&module.id);
+        let path = rebase(module.path.as_deref().unwrap_or(""));
+        // A build reached by two routes merges once. A different module that
+        // holds the id keeps it.
+        if let Some(held) = outer.modules.iter().find(|m| m.id == id) {
+            if held.path.as_deref().map(normalize_rel_path) != Some(path.clone()) {
+                warnings.push(format!(
+                    "Warning: the module {id} of the nested build in {rel} ({path}) has the id of the module in {}, so it is left out",
+                    held.path.as_deref().unwrap_or("")
+                ));
+            }
             continue;
         }
         merged_count += 1;
         module.id = id;
         module.path = Some(path);
-        module
-            .source_roots
-            .retain_mut(|sr| rebase(&sr.path).map(|p| sr.path = p).is_some());
+        for sr in &mut module.source_roots {
+            sr.path = rebase(&sr.path);
+        }
         for dep in &mut module.dependency_refs {
             dep.index += jar_offset;
         }
         for dep in &mut module.module_deps {
-            dep.id = remap_id(&dep.id).unwrap_or_else(|| dep.id.clone());
+            dep.id = remap_id(&dep.id);
         }
         for item in &mut module.exported_classpath {
             match item {
                 ClasspathItem::Archive { index } => *index += jar_offset,
-                ClasspathItem::Compilation { module, .. } => {
-                    *module = remap_id(module).unwrap_or_else(|| module.clone());
-                }
+                ClasspathItem::Compilation { module, .. } => *module = remap_id(module),
             }
         }
         for compilation in &mut module.compilations {
-            compilation
-                .source_roots
-                .retain_mut(|root| rebase(root).map(|p| *root = p).is_some());
+            for src_root in &mut compilation.source_roots {
+                *src_root = rebase(src_root);
+            }
             for item in &mut compilation.classpath {
                 match item {
                     ClasspathItem::Archive { index } => *index += jar_offset,
-                    ClasspathItem::Compilation { module, .. } => {
-                        *module = remap_id(module).unwrap_or_else(|| module.clone());
-                    }
+                    ClasspathItem::Compilation { module, .. } => *module = remap_id(module),
                 }
             }
         }
@@ -472,6 +550,7 @@ pub(in crate::sync) fn merge_build(
         redirect_replaced_compilations(&mut outer.modules[first_nested..], &replaced);
     }
     outer.module_edges_complete = Some(complete);
+    warnings
 }
 
 /// Expand every reference in `modules` (`module_deps`, `depends_on`, and

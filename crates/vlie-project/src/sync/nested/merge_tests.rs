@@ -6,7 +6,7 @@ use crate::sync::config::{
     ModuleCoordinates, ModuleDepConfig, SourceRootConfig,
 };
 
-use super::ownership::normalize_rel_path;
+use super::ownership::{confine_to_root, normalize_rel_path};
 use super::*;
 
 fn config(build_system: &str) -> ProjectConfig {
@@ -517,30 +517,43 @@ fn absolute_outer_maven_roots_deduplicate_nested_gradle_filetree_paths() {
     );
 }
 
-/// REQ-9762: a nested build included through `..` merges once, with the path
-/// and module id it has when reached directly.
-#[test]
-fn a_sibling_build_included_through_a_nested_build_merges_without_dotdot() {
-    let mut outer = config("gradle");
-    let mut a_nested = config("gradle");
-    a_nested.modules = vec![
-        module(":", "", "src/main/kotlin"),
-        module(":..:b:plugin", "../b/plugin", "../b/plugin/src/main/kotlin"),
-        module(":..:..:escaped", "../../escaped", "../../escaped/src"),
-    ];
-    a_nested.modules[1].module_deps.push(ModuleDepConfig {
-        id: ":..:b:lib".into(),
+/// The model of build `a`, which includes its sibling `../b`, as the nested
+/// merge produces it: `b` merged into `a` with the relative path `../b`.
+fn a_with_sibling_b() -> ProjectConfig {
+    let mut a = config("gradle");
+    a.modules = vec![module(":", "", "src/main/kotlin")];
+    let mut b = config("gradle");
+    let mut plugin = module(":plugin", "plugin", "plugin/src/main/kotlin");
+    plugin.module_deps.push(ModuleDepConfig {
+        id: ":lib".into(),
         scope: "compile".into(),
         exported: false,
         compilation: None,
     });
-    a_nested.modules[1].compilations = vec![compilation("main", &["../b/plugin/src/main/kotlin"])];
+    plugin.compilations = vec![compilation("main", &["plugin/src/main/kotlin"])];
+    b.modules = vec![module(":", "", "src/main/kotlin"), plugin];
+    b.failed_builds.push(FailedBuild {
+        path: "tool".into(),
+        error: "failed".into(),
+    });
+    merge_build(Path::new("/r/a"), &mut a, b, "../b");
+    a
+}
 
-    merge_build(Path::new("/r"), &mut outer, a_nested, "a");
+/// REQ-9762: a nested build included through `..` merges once, with the path
+/// and module id it has when reached directly.
+#[test]
+fn a_sibling_build_included_through_a_nested_build_merges_without_dotdot() {
+    let a = a_with_sibling_b();
+    assert_eq!(a.modules[2].id, ":..:b:plugin", "kept for the outer root");
+    assert_eq!(a.modules[2].path.as_deref(), Some("../b/plugin"));
+
+    let mut outer = config("gradle");
+    assert!(merge_build(Path::new("/r"), &mut outer, a, "a").is_empty());
 
     let ids: Vec<&str> = outer.modules.iter().map(|m| m.id.as_str()).collect();
-    assert_eq!(ids, [":a", ":b:plugin"]);
-    let plugin = &outer.modules[1];
+    assert_eq!(ids, [":a", ":b", ":b:plugin"]);
+    let plugin = &outer.modules[2];
     assert_eq!(plugin.path.as_deref(), Some("b/plugin"));
     assert_eq!(plugin.source_roots[0].path, "b/plugin/src/main/kotlin");
     assert_eq!(
@@ -548,14 +561,112 @@ fn a_sibling_build_included_through_a_nested_build_merges_without_dotdot() {
         ["b/plugin/src/main/kotlin"]
     );
     assert_eq!(plugin.module_deps[0].id, ":b:lib");
+    assert_eq!(outer.failed_builds[0].path, "b/tool");
+    assert!(confine_to_root(&mut outer).is_empty());
     assert_eq!(crate::sync::refinement::validate(&outer), Ok(()));
 
     // The same build reached by a second route merges once.
-    let mut via_a = config("gradle");
-    via_a.modules = vec![module(":..:b:plugin", "../b/plugin", "../b/plugin/src")];
-    merge_build(Path::new("/r"), &mut outer, via_a, "a");
+    let mut route_two = config("gradle");
+    route_two.modules = vec![module(":plugin", "plugin", "plugin/src")];
+    let mut outer_twice = outer.clone();
+    assert!(merge_build(Path::new("/r"), &mut outer_twice, route_two, "b").is_empty());
     assert_eq!(
-        outer.modules.iter().filter(|m| m.id == ":b:plugin").count(),
+        outer_twice
+            .modules
+            .iter()
+            .filter(|m| m.id == ":b:plugin")
+            .count(),
         1
     );
+}
+
+/// A module id held by a different module is kept, and the clash is reported.
+#[test]
+fn a_nested_module_with_the_id_of_another_module_is_reported() {
+    let mut outer = config("gradle");
+    outer.modules = vec![module(":b", "libs/b", "libs/b/src")];
+    let mut nested = config("gradle");
+    nested.modules = vec![module(":", "", "src")];
+    let warnings = merge_build(Path::new("/r"), &mut outer, nested, "b");
+    assert_eq!(outer.modules.len(), 1);
+    assert_eq!(outer.modules[0].path.as_deref(), Some("libs/b"));
+    assert!(warnings[0].contains(":b") && warnings[0].contains("libs/b"));
+}
+
+/// What still climbs above the outermost root is dropped, with a warning that
+/// names the module and the path, and no edge keeps its id.
+#[test]
+fn the_outermost_model_drops_what_leaves_the_project_root() {
+    let mut a = config("gradle");
+    let mut kept = module(":", "", "src");
+    kept.source_roots.push(kept.source_roots[0].clone());
+    kept.source_roots[1].path = "../../shared/src".into();
+    kept.module_deps.push(ModuleDepConfig {
+        id: ":..:escaped".into(),
+        scope: "compile".into(),
+        exported: false,
+        compilation: None,
+    });
+    kept.compilations = vec![compilation("main", &["src", "../../shared/src"])];
+    a.modules = vec![kept, module(":..:escaped", "../escaped", "../escaped/src")];
+    a.failed_builds.push(FailedBuild {
+        path: "../gone".into(),
+        error: "failed".into(),
+    });
+    let mut outer = config("gradle");
+    assert!(merge_build(Path::new("/r"), &mut outer, a, "a").is_empty());
+    assert_eq!(outer.modules.len(), 2, "`:..:escaped` of `a` is `:escaped`");
+
+    // A build one level deeper climbs out of the project.
+    let mut deeper = config("gradle");
+    deeper.modules = vec![module(":..:escaped", "../escaped", "../escaped/src")];
+    assert!(merge_build(Path::new("/r"), &mut outer, deeper, "x").is_empty());
+    outer
+        .modules
+        .push(module(":..:out", "../out", "../out/src"));
+
+    let warnings = confine_to_root(&mut outer).join("\n");
+    assert!(warnings.contains("../shared/src") && warnings.contains(":a"));
+    assert!(warnings.contains("../out"));
+    assert!(outer.modules.iter().all(|m| !m.id.contains("..")));
+    assert_eq!(crate::sync::refinement::validate(&outer), Ok(()));
+}
+
+/// A failed build and a dependency on a dropped module go with the module.
+#[test]
+fn the_outermost_model_drops_edges_and_failed_builds_outside_the_root() {
+    let mut outer = config("gradle");
+    let mut user = module(":user", "user", "user/src");
+    user.module_deps.push(ModuleDepConfig {
+        id: ":..:out".into(),
+        scope: "compile".into(),
+        exported: false,
+        compilation: None,
+    });
+    outer.modules = vec![user, module(":..:out", "../out", "../out/src")];
+    outer.failed_builds.push(FailedBuild {
+        path: "../gone".into(),
+        error: "failed".into(),
+    });
+    let warnings = confine_to_root(&mut outer).join("\n");
+    assert_eq!(outer.modules.len(), 1);
+    assert!(outer.modules[0].module_deps.is_empty());
+    assert!(outer.failed_builds.is_empty());
+    assert!(warnings.contains("../gone") && warnings.contains(":..:out"));
+}
+
+/// A source root outside an intermediate build but inside the project is kept.
+#[test]
+fn a_source_root_outside_an_intermediate_build_but_inside_the_project_is_kept() {
+    let mut a = config("gradle");
+    let mut c = config("gradle");
+    let mut app = module(":", "", "src");
+    app.source_roots[0].path = "../../shared/src".into();
+    c.modules = vec![app];
+    merge_build(Path::new("/r"), &mut a, c, "c");
+    assert_eq!(a.modules[0].source_roots[0].path, "../shared/src");
+
+    let mut outer = config("gradle");
+    merge_build(Path::new("/r"), &mut outer, a, "a/x");
+    assert_eq!(outer.modules[0].source_roots[0].path, "a/shared/src");
 }

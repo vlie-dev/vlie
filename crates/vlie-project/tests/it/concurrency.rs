@@ -467,3 +467,47 @@ fn a_nested_build_named_by_two_outer_builds_is_locked_and_run_once() {
     assert!(!root.join("a/b/.vlie/sync-output.json").exists());
     assert!(!root.join("a/b/.vlie/sync-run.json").exists());
 }
+
+/// A build an included build includes through `..` is merged once, at the
+/// path and under the module id it has when the outer build reaches it
+/// directly.
+#[test]
+fn a_build_included_through_dotdot_by_a_nested_build_is_merged_once() {
+    let workspace = Workspace::trusted();
+    let root = workspace.root.clone();
+    workspace.write("settings.gradle.kts", "includeBuild(\"a\")\n");
+    workspace.write("build.gradle.kts", "plugins { java }\n");
+    workspace.write("a/settings.gradle.kts", "includeBuild(\"../b\")\n");
+    workspace.write("a/build.gradle.kts", "plugins { java }\n");
+    workspace.write("b/settings.gradle.kts", "rootProject.name = \"b\"\n");
+    workspace.write("b/build.gradle.kts", "plugins { java }\n");
+    let b_runs = root.join("b-runs.txt");
+    gradle_wrapper(
+        &root,
+        &root.join("outer-runs.txt"),
+        "",
+        r#"{"version":2,"build_system":"gradle","included_builds":["a"],"modules":[{"id":":app","path":".","source_roots":[]}]}"#,
+    );
+    gradle_wrapper(
+        &root.join("a"),
+        &root.join("a-runs.txt"),
+        "",
+        r#"{"version":2,"build_system":"gradle","included_builds":["../b"],"modules":[{"id":":","path":".","source_roots":[]}]}"#,
+    );
+    gradle_wrapper(
+        &root.join("b"),
+        &b_runs,
+        "",
+        r#"{"version":2,"build_system":"gradle","modules":[{"id":":","path":".","source_roots":[{"path":"src/main/java","kind":"source","language":"java"}]}]}"#,
+    );
+
+    let model = sync(&root, &workspace.options()).unwrap();
+
+    assert!(model.failed_builds.is_empty(), "{:?}", model.failed_builds);
+    assert_eq!(line_count(&b_runs), 1);
+    let ids: Vec<&str> = model.modules.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, [":app", ":a", ":b"]);
+    let b = &model.modules[2];
+    assert_eq!(b.path.as_deref(), Some("b"));
+    assert_eq!(b.source_roots[0].path, "b/src/main/java");
+}

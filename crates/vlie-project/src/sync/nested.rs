@@ -21,7 +21,7 @@ mod wire;
 
 use std::path::{Path, PathBuf};
 
-pub(super) use ownership::merge_build;
+pub(super) use ownership::{confine_to_root, merge_build};
 use wire::wire_nested_maven_to_outer_gradle;
 
 use super::config::{FailedBuild, ProjectConfig};
@@ -204,7 +204,9 @@ pub(super) fn merge_nested_builds(
         match super::build_nested_model(&dir, &nested_options, flight) {
             Ok(nested) => {
                 let is_nested_maven = build_kind(&dir) == Some("maven");
-                merge_build(root, outer, nested, &rel);
+                for warning in merge_build(root, outer, nested, &rel) {
+                    options.report_warn(&warning);
+                }
                 if outer_is_gradle && is_nested_maven {
                     wire_nested_maven_to_outer_gradle(outer, &dir, &rel);
                 }
