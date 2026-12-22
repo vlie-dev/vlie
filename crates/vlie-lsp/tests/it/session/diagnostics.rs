@@ -137,7 +137,7 @@ async fn workspace_pull_streams_open_views_first_and_descriptors_last() {
     let streamed = client
         .skipped
         .iter()
-        .filter(|m| m["method"] == "$/progress" && m["params"]["token"] == "batch")
+        .filter(|m| m["method"] == "$/progress" && m["params"]["token"] == token.as_str())
         .count();
     assert_eq!(streamed, 2);
     let mut reports = Vec::new();

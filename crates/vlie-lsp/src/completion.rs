@@ -603,9 +603,10 @@ mod tests {
     async fn another_spelling_of_the_uri_supersedes_the_same_document() {
         let (sender, receiver) = oneshot::channel();
         let mut wire = Wire::serve(move |router| register_held(router, sender));
-        wire.initialize().await;
+        wire.initialize_full(json!({})).await;
         let text = "class Alias { int alpha; void f() { int y = al; } }\n";
         open(&mut wire, "file:///comp/Alias.java", "java", text).await;
+        wire.wait_for_usage_collection().await;
 
         wire.send_request(
             1,
@@ -635,10 +636,11 @@ mod tests {
     async fn closing_the_document_ends_its_completion_in_flight() {
         let (sender, receiver) = oneshot::channel();
         let mut wire = Wire::serve(move |router| register_held(router, sender));
-        wire.initialize().await;
+        wire.initialize_full(json!({})).await;
         let uri = "file:///comp/Closed.java";
         let text = "class Closed { int alpha; void f() { int y = al; } }\n";
         open(&mut wire, uri, "java", text).await;
+        wire.wait_for_usage_collection().await;
 
         let params = json!({"textDocument": {"uri": uri}, "position": after(text, "= al")});
         wire.send_request(1, "textDocument/completion", params)
