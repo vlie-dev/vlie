@@ -25,6 +25,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-D warnings"
+  KOTLIN_STDLIB_VERSION: "2.4.20"
+  KOTLIN_STDLIB_SHA256: "2226de463d309d4a5500a481320b3dea515a6981dcae1def531fbc158884e25f"
 
 # Every Rust job installs the release `rust-toolchain.toml` pins, and every
 # other tool comes from `mise.toml`, with mise itself pinned here, so CI and a
@@ -49,6 +51,7 @@ jobs:
       grammars: ${{ steps.filter.outputs.grammars }}
       vscode: ${{ steps.filter.outputs.vscode }}
       clients: ${{ steps.filter.outputs.clients }}
+      pr-base: ${{ steps.filter.outputs.pr-base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'merge_group' || github.event.pull_request.user.login == 'dependabot[bot]'
@@ -62,7 +65,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           RUN_ID: ${{ github.run_id }}
           CURRENT_SHA: ${{ github.sha }}
-          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           quick=true
@@ -88,6 +91,12 @@ jobs:
               clients=true
               ;;
           esac
+          if [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" = 'dependabot[bot]' ]; then
+            # The first parent of GitHub's test merge commit is the base used
+            # for this run. The PR's recorded base SHA can lag behind main.
+            BASE_SHA=$(git rev-parse --verify "$CURRENT_SHA^1")
+            printf 'pr-base=%s\n' "$BASE_SHA" >> "$GITHUB_OUTPUT"
+          fi
           if [ "$EVENT" = merge_group ] || { [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" = 'dependabot[bot]' ]; }; then
             if paths=$(git -c core.quotePath=false diff --name-only --no-renames "$BASE_SHA" "$CURRENT_SHA" --); then
               if grep -Eq '(^|/)Cargo\.(toml|lock)$|^(deny\.toml|mise\.toml|rust-toolchain\.toml|\.github/workflows/(ci|deny)\.yml)$' <<< "$paths"; then deny=true; fi
@@ -243,6 +252,36 @@ jobs:
         with:
           version: 2026.12.5
           install: false
+      - name: Restore the Kotlin standard library
+        id: kotlin-cache
+        uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: ${{ runner.temp }}/kotlin/kotlin-stdlib.jar
+          key: kotlin-stdlib-${{ env.KOTLIN_STDLIB_SHA256 }}
+      # All test and gold shards use one verified copy of the compiler-pinned JAR.
+      - name: Verify the Kotlin standard library
+        run: |
+          jar="$RUNNER_TEMP/kotlin/kotlin-stdlib.jar"
+          mkdir -p "$RUNNER_TEMP/kotlin"
+          if [ ! -f "$jar" ] || ! sha256sum -c <(printf '%s  %s\n' "$KOTLIN_STDLIB_SHA256" "$jar") >/dev/null 2>&1; then
+            curl --fail --silent --show-error --location --retry 5 --retry-connrefused \
+              --max-time 30 --retry-max-time 120 --output "$jar" \
+              "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/$KOTLIN_STDLIB_VERSION/kotlin-stdlib-$KOTLIN_STDLIB_VERSION.jar"
+          fi
+          sha256sum -c <(printf '%s  %s\n' "$KOTLIN_STDLIB_SHA256" "$jar")
+      - name: Save the Kotlin standard library
+        if: github.ref == 'refs/heads/main' && steps.kotlin-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: ${{ runner.temp }}/kotlin/kotlin-stdlib.jar
+          key: kotlin-stdlib-${{ env.KOTLIN_STDLIB_SHA256 }}
+      - name: Upload the Kotlin standard library
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kotlin-stdlib
+          path: ${{ runner.temp }}/kotlin/kotlin-stdlib.jar
+          if-no-files-found: error
+          retention-days: 1
       - name: Install nextest
         run: mise install github:nextest-rs/nextest
       - name: Build and archive workspace tests
@@ -320,20 +359,14 @@ jobs:
         run: |
           mise install java@temurin-27.0.1.1+4
           echo "VLIE_TEST_JDK_27=$(mise where java@temurin-27.0.1.1+4)" >> "$GITHUB_ENV"
-      # The gold harness reads Kotlin's standard library from this jar, the
-      # release `mise.toml` pins for kotlinc, so Kotlin fixtures resolve the
-      # same `kotlin.*` declarations on every runner. The checksum makes a
-      # changed download fail here, where every Kotlin verdict would otherwise
-      # read it.
-      - &kotlin-stdlib
-        name: Fetch the Kotlin standard library
-        run: |
-          jar="$RUNNER_TEMP/kotlin/kotlin-stdlib-2.4.20.jar"
-          mkdir -p "$RUNNER_TEMP/kotlin"
-          curl --fail --silent --show-error --location --output "$jar" \
-            https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.4.20/kotlin-stdlib-2.4.20.jar
-          echo "2226de463d309d4a5500a481320b3dea515a6981dcae1def531fbc158884e25f  $jar" | sha256sum --check
-          echo "KOTLIN_STDLIB=$jar" >> "$GITHUB_ENV"
+      - &download-kotlin-stdlib
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kotlin-stdlib
+          path: ${{ runner.temp }}/kotlin
+      - &set-kotlin-stdlib
+        name: Set the Kotlin standard library path
+        run: echo "KOTLIN_STDLIB=$RUNNER_TEMP/kotlin/kotlin-stdlib.jar" >> "$GITHUB_ENV"
       # The sync tests run real Gradle and Maven builds and fail when either is
       # missing.
       - name: Install Gradle, Maven and nextest
@@ -383,7 +416,8 @@ jobs:
           path: ${{ runner.temp }}/ci-bins
       - *mise
       - *jdk
-      - *kotlin-stdlib
+      - *download-kotlin-stdlib
+      - *set-kotlin-stdlib
       - name: Run layer gold tree
         if: matrix.shard == 1
         run: |
@@ -540,7 +574,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ needs.changes.outputs.pr-base }}
           persist-credentials: false
       - name: Verify the Dependabot update and squash text
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
