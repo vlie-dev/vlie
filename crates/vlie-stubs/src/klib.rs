@@ -194,11 +194,8 @@ fn read_components<R: Read + Seek>(
         let Some((package, stem)) = name.get(cut + 1..).and_then(fragment_path) else {
             continue;
         };
-        let facade = facade_name(
-            package,
-            components[component].1.unique_name.as_deref(),
-            stem,
-        );
+        let (prefix, contents) = &components[component];
+        let facade = facade_name(package, &component_identity(prefix, contents), stem);
         let bytes = budget.read(entry)?;
         let Ok(fragment) =
             crate::kotlin_builtins::parse_fragment(&bytes, Flavor::Klib, Some(&facade))
@@ -218,23 +215,41 @@ fn read_components<R: Read + Seek>(
     Ok(components)
 }
 
+/// What tells the klib component at directory `prefix` apart from the
+/// other components on a classpath: its module name, then, for a component
+/// of a composite metadata archive, its source set, and its directory when
+/// that isn't the usual `default`. The source sets of one composite
+/// archive can share a module name, as the standard library's all name
+/// theirs `kotlin-stdlib-common`.
+fn component_identity<'a>(prefix: &'a str, contents: &'a KlibContents) -> Vec<&'a str> {
+    let mut dirs: Vec<&str> = prefix.split('/').filter(|d| !d.is_empty()).collect();
+    if dirs.last() == Some(&"default") {
+        dirs.pop();
+    }
+    contents
+        .unique_name
+        .as_deref()
+        .into_iter()
+        .chain(dirs)
+        .collect()
+}
+
 /// The name of the file facade that holds the package declarations of
-/// fragment `stem` of `package` in the klib component named `module`:
-/// `<package>.__<module>__<stem>`, with each character of the module name
-/// that can't stand in a class name replaced by `_`, so that two components
-/// with fragments of the same package and file name, such as two source sets
-/// of one composite metadata archive, keep apart facades.
-fn facade_name(package: &str, module: Option<&str>, stem: &str) -> String {
-    let mut name = String::with_capacity(package.len() + stem.len() + 32);
+/// fragment `stem` of `package` in the klib component that `identity`
+/// tells apart ([`component_identity`]): `<package>.__<part>__…__<stem>`,
+/// with each character of a part that can't stand in a class name
+/// replaced by `_`, so that two components with fragments of the same
+/// package and file name keep apart facades.
+fn facade_name(package: &str, identity: &[&str], stem: &str) -> String {
+    let mut name = String::with_capacity(package.len() + stem.len() + 48);
     if !package.is_empty() {
         name.push_str(package);
         name.push('.');
     }
     name.push_str("__");
-    if let Some(module) = module {
+    for part in identity {
         name.extend(
-            module
-                .chars()
+            part.chars()
                 .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }),
         );
         name.push_str("__");
@@ -260,18 +275,47 @@ mod tests {
     #[test]
     fn facades_of_one_package_stay_apart_across_components() {
         assert_eq!(
-            facade_name("fixture.lib", Some("kmplib_commonMain"), "0_lib"),
+            facade_name("fixture.lib", &["kmplib_commonMain"], "0_lib"),
             "fixture.lib.__kmplib_commonMain__0_lib"
         );
         assert_eq!(
             facade_name(
                 "a",
-                Some("org.jetbrains.kotlinx:kotlinx-coroutines-core_nativeMain"),
+                &["org.jetbrains.kotlinx:kotlinx-coroutines-core_nativeMain"],
                 "0_a"
             ),
             "a.__org_jetbrains_kotlinx_kotlinx_coroutines_core_nativeMain__0_a"
         );
-        assert_eq!(facade_name("", None, "0_root"), "__0_root");
+        assert_eq!(facade_name("", &[], "0_root"), "__0_root");
+    }
+
+    /// The source sets of one composite archive that share a module name,
+    /// as the standard library's do, keep apart facades.
+    #[test]
+    fn composite_components_with_one_module_name_stay_apart() {
+        let contents = KlibContents {
+            unique_name: Some("kotlin-stdlib-common".into()),
+            classes: Vec::new(),
+        };
+        let facade = |prefix: &str| {
+            facade_name("kotlin", &component_identity(prefix, &contents), "0_kotlin")
+        };
+        assert_eq!(
+            facade("commonMain/default/"),
+            "kotlin.__kotlin_stdlib_common__commonMain__0_kotlin"
+        );
+        assert_eq!(
+            facade("webMain/default/"),
+            "kotlin.__kotlin_stdlib_common__webMain__0_kotlin"
+        );
+        assert_eq!(
+            facade("webMain/extra/"),
+            "kotlin.__kotlin_stdlib_common__webMain__extra__0_kotlin"
+        );
+        assert_eq!(
+            facade("default/"),
+            "kotlin.__kotlin_stdlib_common__0_kotlin"
+        );
     }
 
     #[test]

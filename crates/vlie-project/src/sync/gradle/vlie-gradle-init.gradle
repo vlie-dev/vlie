@@ -2040,6 +2040,7 @@ allprojects {
                         // The variant each Kotlin Multiplatform library resolves to for
                         // a platform compilation, which picks the source sets of the
                         // library's composite metadata a shared source set reads.
+                        if (!useStandardSourceSets && c.target_platform != 'common' && sets[name]?.compilation != null) c.kmp_default_source_set = true
                         def compileConf = c.target_platform == 'common' ? null :
                             proj.configurations.findByName(read(sets[name]?.compilation,'compileDependencyConfigurationName') ?: '')
                         if (compileConf?.canBeResolved && !useStandardSourceSets) {

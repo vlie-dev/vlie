@@ -49,9 +49,10 @@ impl CompositeArchives {
 /// metadata compilation sees, of each library, the source sets the
 /// platform compilations that compile it see, by the variants the project
 /// model records each of them resolved the library to
-/// ([`CompilationConfig::kmp_variants`]); a platform compilation that
-/// records none, or an archive without coordinates, leaves the source sets
-/// every published variant includes.
+/// ([`CompilationConfig::kmp_variants`]). A platform compilation that
+/// records none is left out; with none recorded, or for an archive without
+/// coordinates, the compilation reads the source sets every platform
+/// variant includes.
 pub(crate) fn kmp_source_sets(
     config: &ProjectConfig,
     module: &ModuleConfig,
@@ -90,27 +91,25 @@ pub(crate) fn kmp_source_sets(
 }
 
 /// The platform compilations of `compilations` that compile `compilation`,
-/// as the Kotlin Gradle plugin's platform compilations do: those whose
-/// target isn't common, that no other compilation refines, and whose
-/// `kmp_depends_on` closure holds it. A source set another one refines,
-/// such as `androidMain` under `androidDebug`, is shared, not a compilation
-/// of its own.
+/// as the Kotlin Gradle plugin's platform compilations do: the default
+/// source sets of target compilations
+/// ([`CompilationConfig::kmp_default_source_set`]) whose target isn't
+/// common and whose `kmp_depends_on` closure holds it. The plugin links
+/// every source set of a compilation, such as `androidMain` beside
+/// `androidDebug`, to `commonMain` directly, so a source set no other one
+/// refines is not therefore a compilation of its own.
 fn depending_platforms<'a>(
     compilations: &'a [CompilationConfig],
     compilation: &CompilationConfig,
 ) -> Vec<&'a CompilationConfig> {
     let by_name: FxHashMap<&str, &CompilationConfig> =
         compilations.iter().map(|c| (c.name.as_str(), c)).collect();
-    let refined: FxHashSet<&str> = compilations
-        .iter()
-        .flat_map(|c| c.kmp_depends_on.iter().map(String::as_str))
-        .collect();
     compilations
         .iter()
         .filter(|c| {
-            c.target_platform != TargetPlatform::Common
+            c.kmp_default_source_set
+                && c.target_platform != TargetPlatform::Common
                 && c.name != compilation.name
-                && !refined.contains(c.name.as_str())
         })
         .filter(|c| {
             // The project model rejects a refinement cycle; the visited set
@@ -152,7 +151,7 @@ fn library_ids<'a>(
 mod tests {
     use super::*;
 
-    fn compilation(name: &str, target: TargetPlatform, parents: &[&str]) -> CompilationConfig {
+    fn source_set(name: &str, target: TargetPlatform, parents: &[&str]) -> CompilationConfig {
         CompilationConfig {
             name: name.to_owned(),
             target_platform: target,
@@ -161,30 +160,61 @@ mod tests {
         }
     }
 
+    /// The default source set of a target compilation.
+    fn compilation(name: &str, target: TargetPlatform, parents: &[&str]) -> CompilationConfig {
+        CompilationConfig {
+            kmp_default_source_set: true,
+            ..source_set(name, target, parents)
+        }
+    }
+
     fn names(platforms: &[&CompilationConfig]) -> Vec<String> {
         platforms.iter().map(|c| c.name.clone()).collect()
     }
 
-    /// The platforms of a shared source set are the leaf compilations
-    /// under it: `androidMain`, which `androidDebug` refines, compiles
-    /// nothing of its own, and `jvmMain` doesn't refine `webMain`.
+    /// The source sets and edges the Kotlin Gradle plugin creates for an
+    /// `androidTarget()` beside jvm, js and wasmJs targets: each of the
+    /// Android compilations' source sets, `androidMain` among them,
+    /// depends on `commonMain` or `commonTest` directly, and only the
+    /// compilations' default source sets compile anything.
+    fn android_build() -> Vec<CompilationConfig> {
+        use TargetPlatform::{Android, Common, Js, Jvm, Wasm};
+        vec![
+            source_set("commonMain", Common, &[]),
+            source_set("commonTest", Common, &[]),
+            source_set("webMain", Common, &["commonMain"]),
+            compilation("jvmMain", Jvm, &["commonMain"]),
+            compilation("jvmTest", Jvm, &["commonTest"]),
+            source_set("androidMain", Android, &["commonMain"]),
+            compilation("androidDebug", Android, &["commonMain"]),
+            compilation("androidRelease", Android, &["commonMain"]),
+            source_set("androidUnitTest", Android, &["commonTest"]),
+            compilation("androidUnitTestDebug", Android, &["commonTest"]),
+            compilation("jsMain", Js, &["webMain"]),
+            compilation("wasmJsMain", Wasm, &["webMain"]),
+        ]
+    }
+
     #[test]
-    fn a_shared_source_set_is_compiled_by_the_leaf_platforms_under_it() {
-        let compilations = [
-            compilation("commonMain", TargetPlatform::Common, &[]),
-            compilation("webMain", TargetPlatform::Common, &["commonMain"]),
-            compilation("jvmMain", TargetPlatform::Jvm, &["commonMain"]),
-            compilation("androidMain", TargetPlatform::Jvm, &["commonMain"]),
-            compilation("androidDebug", TargetPlatform::Jvm, &["androidMain"]),
-            compilation("jsMain", TargetPlatform::Js, &["webMain"]),
-            compilation("wasmJsMain", TargetPlatform::Wasm, &["webMain"]),
-        ];
+    fn a_shared_source_set_is_compiled_by_the_target_compilations_under_it() {
+        let build = android_build();
+        let named = |name: &str| build.iter().find(|c| c.name == name).unwrap();
         assert_eq!(
-            names(&depending_platforms(&compilations, &compilations[0])),
-            ["jvmMain", "androidDebug", "jsMain", "wasmJsMain"]
+            names(&depending_platforms(&build, named("commonMain"))),
+            [
+                "jvmMain",
+                "androidDebug",
+                "androidRelease",
+                "jsMain",
+                "wasmJsMain"
+            ]
         );
         assert_eq!(
-            names(&depending_platforms(&compilations, &compilations[1])),
+            names(&depending_platforms(&build, named("commonTest"))),
+            ["jvmTest", "androidUnitTestDebug"]
+        );
+        assert_eq!(
+            names(&depending_platforms(&build, named("webMain"))),
             ["jsMain", "wasmJsMain"]
         );
     }
@@ -193,15 +223,76 @@ mod tests {
     #[test]
     fn a_refinement_cycle_ends_the_walk() {
         let compilations = [
-            compilation("a", TargetPlatform::Common, &["b"]),
-            compilation("b", TargetPlatform::Common, &["a"]),
+            source_set("a", TargetPlatform::Common, &["b"]),
+            source_set("b", TargetPlatform::Common, &["a"]),
             compilation("jvmMain", TargetPlatform::Jvm, &["a"]),
-            compilation("other", TargetPlatform::Common, &[]),
+            source_set("other", TargetPlatform::Common, &[]),
         ];
         assert_eq!(
             names(&depending_platforms(&compilations, &compilations[1])),
             ["jvmMain"]
         );
         assert!(depending_platforms(&compilations, &compilations[3]).is_empty());
+    }
+
+    /// kotlin-test's composite metadata, as `crates/vlie-stubs` reads it.
+    fn kotlin_test() -> vlie_stubs::ProjectStructure {
+        vlie_stubs::ProjectStructure::parse(
+            br#"{"projectStructure":{"variants":[
+              {"name":"jvmApiElements","sourceSet":["assertionsCommonMain","commonMain","annotationsCommonMain"]},
+              {"name":"jvmJUnitApiElements","sourceSet":["annotationsCommonMain","commonMain"]},
+              {"name":"jsApiElements","sourceSet":["assertionsCommonMain","commonMain","annotationsCommonMain"]}],
+              "sourceSets":[{"name":"annotationsCommonMain","dependsOn":["commonMain"]},
+              {"name":"assertionsCommonMain","dependsOn":["commonMain"]},{"name":"commonMain","dependsOn":[]}]}}"#,
+        )
+        .unwrap()
+    }
+
+    /// The variants each platform of `consumer` records for kotlin-test,
+    /// `None` for a platform that records none.
+    fn recorded<'a>(build: &'a [CompilationConfig], consumer: &str) -> Vec<Option<&'a [String]>> {
+        let consumer = build.iter().find(|c| c.name == consumer).unwrap();
+        depending_platforms(build, consumer)
+            .into_iter()
+            .map(|p| {
+                let variants = p.kmp_variants.as_ref()?;
+                Some(
+                    variants
+                        .get("org.jetbrains.kotlin:kotlin-test")
+                        .map_or(&[][..], Vec::as_slice),
+                )
+            })
+            .collect()
+    }
+
+    /// An Android unit test compilation whose classpath the build couldn't
+    /// resolve records no variants, and `commonTest` still reads
+    /// kotlin-test's assertions through the jvm test compilation.
+    #[test]
+    fn an_unresolved_android_compilation_leaves_the_recorded_platforms_to_decide() {
+        let mut build = android_build();
+        for c in &mut build {
+            if c.name == "jvmTest" {
+                c.kmp_variants = Some(BTreeMap::from([(
+                    "org.jetbrains.kotlin:kotlin-test".to_owned(),
+                    vec![
+                        "jvmApiElements".to_owned(),
+                        "jvmJUnitApiElements".to_owned(),
+                    ],
+                )]));
+            }
+        }
+        let platforms = recorded(&build, "commonTest");
+        assert_eq!(platforms.len(), 2);
+        let mut visible = kotlin_test().visible_source_sets(&platforms);
+        visible.sort();
+        assert_eq!(
+            visible,
+            [
+                "annotationsCommonMain",
+                "assertionsCommonMain",
+                "commonMain"
+            ]
+        );
     }
 }

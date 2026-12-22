@@ -2049,6 +2049,8 @@ mod tests {
     /// A platform compilation records the variant its compile classpath
     /// resolved each Kotlin library to, as Gradle's module metadata names
     /// it, and leaves out a library whose variant has no Kotlin platform.
+    /// It is marked as its compilation's default source set, which the
+    /// shared `commonMain` is not.
     #[test]
     fn a_platform_compilation_records_the_kotlin_variant_of_each_library() {
         if lacks("gradle on PATH", which::which("gradle").is_ok()) {
@@ -2163,6 +2165,8 @@ mod tests {
             ]))
         );
         assert_eq!(set("commonMain").kmp_variants, None);
+        assert!(set("jvmMain").kmp_default_source_set);
+        assert!(!set("commonMain").kmp_default_source_set);
     }
 
     #[test]

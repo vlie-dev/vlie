@@ -769,6 +769,32 @@ fn kotlin_fixture_parse_all_entries_succeed() {
     }
 }
 
+/// The first file of any version of `group/artifact` in the Gradle files
+/// cache whose name ends with `suffix`, such as `-all.jar`. The cache is
+/// under `GRADLE_USER_HOME` when set, as Gradle keeps it, else `~/.gradle`.
+fn gradle_cache_jar(group_artifact: &str, suffix: &str) -> Option<PathBuf> {
+    let gradle_home = std::env::var_os("GRADLE_USER_HOME")
+        .map(PathBuf::from)
+        .or_else(|| dirs_home().map(|home| home.join(".gradle")))?;
+    let base = gradle_home
+        .join("caches/modules-2/files-2.1")
+        .join(group_artifact);
+    let mut versions: Vec<PathBuf> = std::fs::read_dir(base)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    versions.sort();
+    versions
+        .iter()
+        .filter_map(|version| std::fs::read_dir(version).ok())
+        .flat_map(|hashes| hashes.flatten())
+        .filter_map(|hash| std::fs::read_dir(hash.path()).ok())
+        .flat_map(|files| files.flatten())
+        .map(|file| file.path())
+        .find(|path| path.to_string_lossy().ends_with(suffix))
+}
+
 /// Find a JAR in the Gradle files cache under `group/artifact/`.
 ///
 /// The Gradle cache layout is `version/<sha>/artifact.jar` — two levels deep,
@@ -1313,14 +1339,40 @@ fn composable_type_annotation_survives_metadata() {
     );
 }
 
+/// `common.klib` is a slice of the js standard library's klib holding
+/// `kotlin.collections` and not the built-ins, so it serves no function
+/// classes.
 #[test]
 fn common_archive_supplies_collection_declarations() {
     let index = JarClassIndex::build_from_path(&fixtures_dir().join("common.klib"), None).unwrap();
     assert!(index.builtin_stub("kotlin.collections.List").is_some());
-    assert!(index.builtin_stub("kotlin.Function1").is_some());
+    assert!(index.builtin_stub("kotlin.Function1").is_none());
+}
+
+/// The source set of the standard library's common metadata that declares
+/// the built-ins serves `kotlin.FunctionN` and `SuspendFunctionN`, which no
+/// klib declares. Soft-skips when the Gradle cache holds no
+/// `kotlin-stdlib-*-all.jar`.
+#[test]
+fn the_common_standard_library_serves_the_function_classes() {
+    let Some(jar) = gradle_cache_jar("org.jetbrains.kotlin/kotlin-stdlib", "-all.jar") else {
+        return;
+    };
+    let index = JarClassIndex::build_from_path(&jar, None).unwrap();
+    let serving: Vec<&str> = index
+        .source_set_names()
+        .filter(|set| {
+            index
+                .source_set(set)
+                .builtin_stub("kotlin.Function1")
+                .is_some()
+        })
+        .collect();
+    assert_eq!(serving, ["commonMain"], "{}", jar.display());
+    let common = index.source_set("commonMain");
     assert!(
-        index
-            .builtin_stub("kotlin.coroutines.SuspendFunction1")
+        common
+            .builtin_stub("kotlin.coroutines.SuspendFunction2")
             .is_some()
     );
 }
@@ -1390,22 +1442,80 @@ fn a_composite_source_set_keeps_its_expect_and_actual_declarations() {
     );
 }
 
+/// The names of the top-level functions source set `source_set` of the
+/// composite archive `index` serves, sorted.
+fn top_level_functions(index: &JarClassIndex, source_set: &str) -> Vec<String> {
+    let view = index.source_set(source_set);
+    let mut names: Vec<String> = view
+        .iter()
+        .filter_map(|(fqn, _)| view.builtin_stub(fqn))
+        .filter(|stub| stub.kotlin_info.as_ref().is_some_and(|k| k.is_file_facade))
+        .flat_map(|stub| stub.members.iter().map(|m| m.name.to_string()))
+        .collect();
+    names.sort();
+    names
+}
+
 #[test]
 fn a_composite_source_set_serves_its_top_level_functions() {
     let index = kmplib_metadata();
-    let functions = |source_set: &str| {
+    assert_eq!(top_level_functions(&index, "commonMain"), ["commonFun"]);
+    assert_eq!(top_level_functions(&index, "nonJvmMain"), ["nonJvmFun"]);
+}
+
+/// Source sets that share a module name, as the standard library's all
+/// name theirs `kotlin-stdlib-common`, keep their facades apart: the
+/// fixture's source sets all hold `fixture/lib/0_lib.knm`, and here every
+/// manifest names the module `kmplib`.
+#[test]
+fn composite_source_sets_with_one_module_name_keep_their_functions() {
+    use std::io::{Read, Write};
+    let mut original = zip::ZipArchive::new(
+        std::fs::File::open(fixtures_dir().join("kmplib-metadata-1.0.jar")).unwrap(),
+    )
+    .unwrap();
+    let tmp = tempfile::TempDir::new().unwrap();
+    let path = tmp.path().join("kmplib-metadata-1.0.jar");
+    let mut copy = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    for i in 0..original.len() {
+        let mut entry = original.by_index(i).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        if name.ends_with("/manifest") {
+            let manifest: String = String::from_utf8(bytes)
+                .unwrap()
+                .lines()
+                .map(|line| match line.strip_prefix("unique_name=") {
+                    Some(_) => "unique_name=kmplib\n".to_owned(),
+                    None => format!("{line}\n"),
+                })
+                .collect();
+            bytes = manifest.into_bytes();
+        }
+        copy.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        copy.write_all(&bytes).unwrap();
+    }
+    copy.finish().unwrap();
+    let index = JarClassIndex::build_from_path(&path, None).unwrap();
+    assert_eq!(top_level_functions(&index, "commonMain"), ["commonFun"]);
+    assert_eq!(top_level_functions(&index, "nonJvmMain"), ["nonJvmFun"]);
+    // A classpath reading both source sets merges their views, where the
+    // first class of a name wins, so their facades must not share one.
+    let facades = |source_set: &str| -> Vec<String> {
         let view = index.source_set(source_set);
-        let mut names: Vec<String> = view
-            .iter()
+        view.iter()
             .filter_map(|(fqn, _)| view.builtin_stub(fqn))
             .filter(|stub| stub.kotlin_info.as_ref().is_some_and(|k| k.is_file_facade))
-            .flat_map(|stub| stub.members.iter().map(|m| m.name.to_string()))
-            .collect();
-        names.sort();
-        names
+            .map(|stub| stub.fqn.to_string())
+            .collect()
     };
-    assert_eq!(functions("commonMain"), ["commonFun"]);
-    assert_eq!(functions("nonJvmMain"), ["nonJvmFun"]);
+    let common = facades("commonMain");
+    assert!(!common.is_empty());
+    for facade in facades("nonJvmMain") {
+        assert!(!common.contains(&facade), "{facade}");
+    }
 }
 
 #[test]

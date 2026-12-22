@@ -133,7 +133,7 @@ Archive indexes share the hash and release key used by prefetch and demand reads
 - `has_package(package)`: O(1) lookup over `packages`, which stores every package holding a class along with all ancestor prefixes.
 - `classes_in_package(package)`: the sorted simple (binary) names of the classes declared directly in `package`, read from `by_package`, which records each class's first copy under its package as the index is merged, so the cost is that package's class count. It serves Kotlin top-level facade discovery and the package types `ScopedTypeIndex::types_in_package` lists for name completion across package, star, and module imports.
 
-`ClassLocation` stores `{ jar_index: u32, class_path: SmolStr }` with no `'db` handles (`REQ-3119`). `classpath_class_index` additionally caches up to `MERGED_INDEX_MEMO = 8` merged maps per process keyed by the ordered vector of archive fingerprints, each of which also hashes the entry's source set, so repeated database creation (such as gold tests) avoids re-merging tens of thousands of JDK entries.
+`ClassLocation` stores `{ jar_index: u32, class_path: SmolStr }` with no `'db` handles (`REQ-3119`). `classpath_class_index` additionally caches up to `MERGED_INDEX_MEMO = 32` merged maps per process keyed by the ordered vector of archive fingerprints, each of which also hashes the entry's source set, so repeated database creation (such as gold tests) avoids re-merging tens of thousands of JDK entries.
 
 ### Per-compilation class views and multi-copy resolution
 

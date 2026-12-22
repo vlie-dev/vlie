@@ -463,12 +463,20 @@ impl From<std::io::Error> for JarReadError {
 /// [`JarClassIndex::builtin_stub`].
 pub const BUILTINS_SENTINEL_PREFIX: &str = "<kotlin-builtins>:";
 
+/// The class whose declaration marks a klib component as the one holding
+/// the Kotlin built-ins, beside which kotlinc synthesizes the function
+/// classes.
+const BUILTINS_MARKER: &str = "kotlin.Function";
+
 /// The metadata stubs a klib component serves: its classes and package
 /// facades, with the function classes kotlinc synthesizes when the
-/// component is the standard library's (`unique_name=kotlin`).
+/// component declares the built-ins ([`BUILTINS_MARKER`]), as a platform
+/// standard library's klib (`unique_name=kotlin`) and every source set of
+/// the standard library's common metadata that holds them
+/// (`unique_name=kotlin-stdlib-common`) do.
 fn klib_stubs(contents: crate::klib::KlibContents) -> Vec<ClassStub> {
     let mut stubs = contents.classes;
-    if contents.unique_name.as_deref() == Some("kotlin") {
+    if stubs.iter().any(|stub| stub.fqn == BUILTINS_MARKER) {
         stubs.extend(crate::kotlin_builtins::synthetic_function_classes());
     }
     stubs
@@ -802,6 +810,38 @@ impl JarClassIndex {
 mod tests {
     use super::*;
     use std::io::{Cursor, Write};
+
+    fn klib(unique_name: &str, classes: &[&str]) -> crate::klib::KlibContents {
+        crate::klib::KlibContents {
+            unique_name: Some(unique_name.into()),
+            classes: classes
+                .iter()
+                .map(|fqn| ClassStub::new((*fqn).into()))
+                .collect(),
+        }
+    }
+
+    fn declares(stubs: &[ClassStub], fqn: &str) -> bool {
+        stubs.iter().any(|stub| stub.fqn == fqn)
+    }
+
+    /// The component that declares the built-ins serves the function
+    /// classes whatever its module name, as the source sets of the
+    /// standard library's common metadata (`kotlin-stdlib-common`) do; a
+    /// component without them, even the standard library's, serves none.
+    #[test]
+    fn the_component_declaring_the_built_ins_serves_the_function_classes() {
+        for name in ["kotlin", "kotlin-stdlib-common"] {
+            let stubs = klib_stubs(klib(name, &["kotlin.Function", "kotlin.Any"]));
+            assert!(declares(&stubs, "kotlin.Function1"), "{name}");
+            assert!(
+                declares(&stubs, "kotlin.coroutines.SuspendFunction1"),
+                "{name}"
+            );
+        }
+        let stubs = klib_stubs(klib("kotlin", &["kotlin.collections.List"]));
+        assert!(!declares(&stubs, "kotlin.Function1"));
+    }
 
     /// A jar holding `a/A.class` at its base and at versions 11 and 17, and
     /// `a/B.class` at version 11 only, with `manifest` as its manifest.

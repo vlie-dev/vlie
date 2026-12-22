@@ -74,16 +74,13 @@ impl LibraryDocument {
 /// The archive view and dotted binary name a document path names, or `None`
 /// for a path [`LibraryDocument::path`] can't have written. The path comes
 /// from a client, so every segment must be a name: no empty segment, no `.`
-/// or `..`, and a hash of hex digits with an optional `-<release>`.
+/// or `..`, and an archive name [`document_archive`] can have written.
 pub(crate) fn parse_document_path(path: &str) -> Option<(&str, String)> {
     let (archive, rest) = path.trim_start_matches('/').split_once('/')?;
     let internal = rest
         .strip_suffix(".java")
         .or_else(|| rest.strip_suffix(".kt"))?;
-    let (hash, release) = archive.split_once('-').unwrap_or((archive, "0"));
-    let hex = !hash.is_empty()
-        && hash.bytes().all(|b| b.is_ascii_hexdigit())
-        && release.parse::<u16>().is_ok();
+    let hex = valid_archive_name(archive);
     let names = internal.split('/').all(|segment| {
         !segment.is_empty()
             && segment != "."
@@ -313,14 +310,16 @@ impl Parsed {
     }
 }
 
-/// The content hash of the `jar_index`-th classpath archive, in hex, as a
-/// `vlie-lib` path and a `SymbolId` name the archive.
+/// The name a `SymbolId` gives the `jar_index`-th classpath archive: its
+/// content hash in hex, then `.<source set>` for a source set of a Kotlin
+/// Multiplatform composite metadata archive, each of which holds its own
+/// classes ([`archive_index`] reads it back).
 pub(crate) fn archive_hex(db: &dyn Db, jar_index: u32) -> Option<SmolStr> {
     archive_hexes(db).get(jar_index as usize).cloned()
 }
 
-/// Every classpath archive's content hash in hex, in classpath order,
-/// computed once for the many keys a completion builds.
+/// Every classpath archive's `SymbolId` name ([`archive_hex`]), in
+/// classpath order, computed once for the many keys a completion builds.
 #[salsa::tracked(returns(clone))]
 fn archive_hexes(db: &dyn Db) -> Arc<[SmolStr]> {
     let Some(classpath) = db.classpath() else {
@@ -330,24 +329,53 @@ fn archive_hexes(db: &dyn Db) -> Arc<[SmolStr]> {
         .jars(db)
         .iter()
         .map(|entry| {
-            entry
-                .hash
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>()
-                .into()
+            let mut name = hex(&entry.hash);
+            push_source_set(&mut name, entry);
+            name.into()
         })
         .collect()
 }
 
-/// The view of `entry` a document names: its content hash in hex, then
-/// `-<release>` for a view read at a release.
-fn document_archive(entry: &vlie_salsa::JarEntry) -> String {
-    let hash: String = entry.hash.iter().map(|b| format!("{b:02x}")).collect();
-    match entry.release {
-        Some(release) => format!("{hash}-{release}"),
-        None => hash,
+fn hex(hash: &[u8]) -> String {
+    hash.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Append `.<source set>` to the name of `entry` when it is a source set of
+/// a composite metadata archive. A source set is a Kotlin identifier, so
+/// the name holds no `.` before it.
+fn push_source_set(name: &mut String, entry: &vlie_salsa::JarEntry) {
+    if let Some(source_set) = &entry.source_set {
+        name.push('.');
+        name.push_str(source_set);
     }
+}
+
+/// The view of `entry` a document names: its content hash in hex, then
+/// `-<release>` for a view read at a release and `.<source set>` for a
+/// source set of a composite metadata archive.
+fn document_archive(entry: &vlie_salsa::JarEntry) -> String {
+    let mut name = hex(&entry.hash);
+    if let Some(release) = entry.release {
+        name.push('-');
+        name.push_str(&release.to_string());
+    }
+    push_source_set(&mut name, entry);
+    name
+}
+
+/// Whether `archive` is a name [`document_archive`] can have written: a
+/// hash of hex digits, an optional `-<release>` and an optional
+/// `.<source set>` of identifier characters.
+fn valid_archive_name(archive: &str) -> bool {
+    let (view, source_set) = archive.split_once('.').unwrap_or((archive, "a"));
+    let (hash, release) = view.split_once('-').unwrap_or((view, "0"));
+    !hash.is_empty()
+        && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        && release.parse::<u16>().is_ok()
+        && !source_set.is_empty()
+        && source_set
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 /// The index of the classpath archive view a document's `archive` names.
@@ -360,12 +388,19 @@ fn document_archive_index(db: &dyn Db, archive: &str) -> Option<u32> {
     u32::try_from(index).ok()
 }
 
-/// The index of the first classpath archive whose content hash is
-/// `archive`, in hex, as a `SymbolId` names the pool's first copy.
+/// The index of the first classpath archive a `SymbolId` names
+/// ([`archive_hex`]): its content hash in hex, with the source set of a
+/// composite metadata archive after a `.`, as a `SymbolId` names the
+/// pool's first copy.
 pub(crate) fn archive_index(db: &dyn Db, archive: &str) -> Option<u32> {
     let classpath = db.classpath()?;
+    let (archive, source_set) = match archive.split_once('.') {
+        Some((hash, source_set)) => (hash, Some(source_set)),
+        None => (archive, None),
+    };
     let index = classpath.jars(db).iter().position(|entry| {
         entry.hash.len() * 2 == archive.len()
+            && entry.source_set.as_deref() == source_set
             && entry
                 .hash
                 .iter()

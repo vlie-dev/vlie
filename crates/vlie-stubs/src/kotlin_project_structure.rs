@@ -32,6 +32,21 @@ pub const PROJECT_STRUCTURE_ENTRY: &str = "META-INF/kotlin-project-structure-met
 /// structure metadata names without it.
 const PUBLISHED_SUFFIX: &str = "-published";
 
+/// The usages the Kotlin Gradle plugin appends to a target's name to name
+/// the variant it publishes for that usage.
+const VARIANT_USAGES: [&str; 3] = ["ApiElements", "RuntimeElements", "SourcesElements"];
+
+/// The target name variant `name` is published for, as in `jvm` for
+/// `jvmApiElements`: the name without the `-published` suffix and the
+/// usage. A name with no usage suffix is its own target name.
+fn variant_target(name: &str) -> &str {
+    let name = name.strip_suffix(PUBLISHED_SUFFIX).unwrap_or(name);
+    VARIANT_USAGES
+        .iter()
+        .find_map(|usage| name.strip_suffix(usage))
+        .unwrap_or(name)
+}
+
 /// What a composite metadata archive's structure metadata declares.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProjectStructure {
@@ -115,16 +130,6 @@ impl ProjectStructure {
             .map_err(|e| JarReadError::ParseFailed(e.to_string()))
     }
 
-    /// The structure metadata of the archive at `path`, or `None` when the
-    /// archive can't be opened or isn't a composite metadata archive.
-    pub fn of_archive(path: &std::path::Path) -> Option<Self> {
-        if path.is_dir() {
-            return None;
-        }
-        let mut archive = crate::jar::open_archive(path).ok()?;
-        Self::read(&mut archive).ok().flatten()
-    }
-
     /// The source sets a consumer source set sees, most specific first.
     ///
     /// `platforms` holds, for each platform compilation that compiles the
@@ -133,31 +138,61 @@ impl ProjectStructure {
     /// none for it. Gradle names a published variant `<name>-published`,
     /// which the structure metadata lists as `<name>`.
     ///
-    /// With every platform recorded, this is the Kotlin Gradle plugin's
-    /// rule: a library no platform compilation resolves contributes nothing,
-    /// and the result is the intersection, over the platform compilations,
-    /// of the source sets of the variants each resolved; a compilation whose
-    /// variants the structure metadata doesn't list is left out of the
-    /// intersection. When no platform compilation is known or one is
-    /// unrecorded, the consumer sees the source sets every published variant
-    /// includes, which every consumer sees whatever platforms it targets.
+    /// Over the recorded platform compilations, this is the Kotlin Gradle
+    /// plugin's rule: a library a recorded compilation doesn't resolve
+    /// contributes nothing, and the result is the intersection, over the
+    /// recorded compilations, of the source sets of the variants each
+    /// resolved; a compilation whose variants the structure metadata
+    /// doesn't list is left out of the intersection. An unrecorded platform
+    /// compilation, such as one whose classpath the build couldn't resolve,
+    /// is left out too. When no platform compilation is recorded, the
+    /// consumer sees the source sets every platform variant includes
+    /// ([`Self::common_source_sets`]).
     pub fn visible_source_sets<S: AsRef<str>>(&self, platforms: &[Option<&[S]>]) -> Vec<SmolStr> {
-        let visible = if platforms.is_empty() || platforms.iter().any(Option::is_none) {
+        let mut recorded = platforms.iter().flatten().peekable();
+        let visible = if recorded.peek().is_none() {
             self.common_source_sets()
         } else {
-            self.resolved_source_sets(platforms.iter().flatten())
+            self.resolved_source_sets(recorded)
         };
         self.most_specific_first(&visible)
     }
 
-    /// The source sets every published variant includes.
+    /// The source sets every platform variant includes: the intersection
+    /// over the published variants that a consumer resolves on its own.
+    ///
+    /// A variant that publishes a feature of another variant's target under
+    /// a capability of its own, such as kotlin-test's `jvmJUnitApiElements`
+    /// beside `jvmApiElements`, is resolved only beside that variant, so it
+    /// adds to what a consumer sees and narrows nothing; it is left out. The
+    /// structure metadata doesn't name capabilities, so such a variant is
+    /// recognized as the Kotlin Gradle plugin names it: its target name
+    /// extends another variant's, and it holds fewer source sets.
     fn common_source_sets(&self) -> BTreeSet<SmolStr> {
-        let mut variants = self.variants.values();
-        let Some(first) = variants.next() else {
+        let mut alone = self
+            .variants
+            .iter()
+            .filter(|(name, sets)| !self.is_feature_variant(name, sets))
+            .map(|(_, sets)| sets);
+        let Some(first) = alone.next() else {
             return BTreeSet::new();
         };
-        variants.fold(first.clone(), |acc, sets| {
+        alone.fold(first.clone(), |acc, sets| {
             acc.intersection(sets).cloned().collect()
+        })
+    }
+
+    /// Whether variant `name`, compiled from `sets`, publishes a feature of
+    /// another variant's target: one whose target name `name`'s extends,
+    /// compiled from a strict superset of `sets`.
+    fn is_feature_variant(&self, name: &str, sets: &BTreeSet<SmolStr>) -> bool {
+        let target = variant_target(name);
+        self.variants.iter().any(|(other, other_sets)| {
+            let base = variant_target(other);
+            target.len() > base.len()
+                && target.starts_with(base)
+                && sets.is_subset(other_sets)
+                && sets.len() < other_sets.len()
         })
     }
 
@@ -278,15 +313,15 @@ mod tests {
     const JS: &[&str] = &["jsApiElements-published"];
     const WASM: &[&str] = &["wasmJsApiElements-published"];
 
+    /// The variants each platform compilation of a consumer resolved.
+    type Platforms<'a> = &'a [Option<&'a [&'a str]>];
+
     /// Gradle 9.9.3 with the Kotlin Gradle plugin 2.4.20 gave a consumer
     /// targeting jvm, js and wasmJs these transformed libraries of the
     /// library: `compileCommonMainKotlinMetadata` and
     /// `compileJvmAndJsMainKotlinMetadata` read `commonMain`, and
     /// `compileWebMainKotlinMetadata` read `webMain`, `nonJvmMain` and
     /// `commonMain`, in that order.
-    /// The variants each platform compilation of a consumer resolved.
-    type Platforms<'a> = &'a [Option<&'a [&'a str]>];
-
     #[test]
     fn a_consumer_sees_the_source_sets_gradle_transforms_for_it() {
         let structure = kmplib();
@@ -349,9 +384,80 @@ mod tests {
         let none: &[Option<&[&str]>] = &[];
         assert_eq!(names(&structure.visible_source_sets(none)), ["commonMain"]);
         assert_eq!(
-            names(&structure.visible_source_sets(&[Some(JS), None])),
+            names(&structure.visible_source_sets::<&str>(&[None, None])),
             ["commonMain"]
         );
+    }
+
+    /// A platform compilation the project model records no variants for,
+    /// such as an Android compilation whose classpath the build couldn't
+    /// resolve, leaves the recorded ones to decide.
+    #[test]
+    fn an_unrecorded_platform_leaves_the_recorded_ones_to_decide() {
+        assert_eq!(
+            names(&kmplib().visible_source_sets(&[Some(JS), None])),
+            ["webMain", "nonJvmMain", "commonMain"]
+        );
+    }
+
+    /// The structure metadata of kotlin-test 2.5.0's `-all.jar`, whose jvm
+    /// test-framework variants, published under capabilities of their own,
+    /// leave out `assertionsCommonMain`.
+    const KOTLIN_TEST: &str = r#"{"projectStructure":{"variants":[
+          {"name":"jsApiElements","sourceSet":["assertionsCommonMain","commonMain","annotationsCommonMain"]},
+          {"name":"jsRuntimeElements","sourceSet":["assertionsCommonMain","commonMain","annotationsCommonMain"]},
+          {"name":"jvmApiElements","sourceSet":["assertionsCommonMain","commonMain","annotationsCommonMain"]},
+          {"name":"jvmRuntimeElements","sourceSet":["assertionsCommonMain","commonMain","annotationsCommonMain"]},
+          {"name":"jvmJUnitApiElements","sourceSet":["annotationsCommonMain","commonMain"]},
+          {"name":"jvmJUnitRuntimeElements","sourceSet":["annotationsCommonMain","commonMain"]},
+          {"name":"jvmJUnit5ApiElements","sourceSet":["annotationsCommonMain","commonMain"]},
+          {"name":"jvmJUnit5RuntimeElements","sourceSet":["annotationsCommonMain","commonMain"]},
+          {"name":"jvmTestNGApiElements","sourceSet":["annotationsCommonMain","commonMain"]},
+          {"name":"jvmTestNGRuntimeElements","sourceSet":["annotationsCommonMain","commonMain"]},
+          {"name":"nativeApiElements","sourceSet":["assertionsCommonMain","commonMain","annotationsCommonMain"]},
+          {"name":"wasmJsApiElements","sourceSet":["assertionsCommonMain","commonMain","annotationsCommonMain"]},
+          {"name":"wasmWasiApiElements","sourceSet":["assertionsCommonMain","commonMain","annotationsCommonMain"]}],
+        "sourceSets":[
+          {"name":"annotationsCommonMain","dependsOn":["commonMain"]},
+          {"name":"assertionsCommonMain","dependsOn":["commonMain"]},
+          {"name":"commonMain","dependsOn":[]}]}}"#;
+
+    /// A capability variant, resolved only beside its target's own
+    /// variant, doesn't narrow what a consumer with no recorded variants
+    /// sees, so kotlin-test's assertions stay visible.
+    #[test]
+    fn a_capability_variant_does_not_narrow_the_fallback() {
+        let structure = ProjectStructure::parse(KOTLIN_TEST.as_bytes()).unwrap();
+        let mut visible = structure.visible_source_sets::<&str>(&[]);
+        visible.sort();
+        assert_eq!(
+            names(&visible),
+            [
+                "annotationsCommonMain",
+                "assertionsCommonMain",
+                "commonMain"
+            ]
+        );
+        // A jvm compilation that resolves kotlin-test-junit reads both.
+        let junit: &[&str] = &["jvmApiElements", "jvmJUnitApiElements"];
+        let mut visible = structure.visible_source_sets(&[Some(junit)]);
+        visible.sort();
+        assert_eq!(
+            names(&visible),
+            [
+                "annotationsCommonMain",
+                "assertionsCommonMain",
+                "commonMain"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_variant_names_its_target() {
+        assert_eq!(variant_target("jvmApiElements-published"), "jvm");
+        assert_eq!(variant_target("wasmJsRuntimeElements"), "wasmJs");
+        assert_eq!(variant_target("metadataApiElements"), "metadata");
+        assert_eq!(variant_target("custom"), "custom");
     }
 
     /// The order puts a source set before those it depends on, whatever

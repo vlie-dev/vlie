@@ -20,8 +20,9 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 /// A project whose `commonMain` compiles against the composite archive and
-/// whose `jsMain` refines it and compiles against the js klib, as `vlie
-/// sync` writes it for a Gradle build with the js target alone. `variants`
+/// whose `jsMain`, the default source set of the js compilation, refines it
+/// and compiles against the js klib, as `vlie sync` writes it for a Gradle
+/// build with the js target alone. `variants`
 /// is the `kmp_variants` record of `jsMain`, `None` for a model that
 /// records none.
 fn project(variants: Option<serde_json::Value>) -> tempfile::TempDir {
@@ -53,6 +54,7 @@ fn project(variants: Option<serde_json::Value>) -> tempfile::TempDir {
     };
     let mut js = serde_json::json!({
         "name": "jsMain", "target_platform": "js", "kmp_depends_on": ["commonMain"],
+        "kmp_default_source_set": true,
         "source_roots": [], "scopes": ["jsMain"], "classpath": [{"ref": 1}]
     });
     if let Some(variants) = variants {

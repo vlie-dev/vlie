@@ -438,6 +438,7 @@ mod tests {
             friend_compilations: Vec::new(),
             kmp_depends_on: Vec::new(),
             kmp_variants: None,
+            kmp_default_source_set: false,
             kotlin_compiler_args: None,
             java_release: None,
             java_source: None,

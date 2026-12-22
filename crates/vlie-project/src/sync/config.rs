@@ -430,6 +430,15 @@ pub struct CompilationConfig {
     /// those variants include. `None` when the sync records none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kmp_variants: Option<BTreeMap<String, Vec<String>>>,
+    /// Whether this source set is the default source set of a Kotlin
+    /// target's compilation, the one the compilation is named after, as
+    /// `jvmMain` is of the jvm target's `main` compilation. A shared source
+    /// set reads, of a library's composite metadata, what the compilations
+    /// whose default source sets refine it see; a source set a compilation
+    /// only includes, such as `androidMain` beside `androidDebug`, is no
+    /// compilation of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kmp_default_source_set: bool,
     /// Complete task arguments, including plugin options. Absent inherits the module's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kotlin_compiler_args: Option<Vec<String>>,
@@ -565,6 +574,7 @@ impl ModuleConfig {
             friend_compilations: Vec::new(),
             kmp_depends_on: Vec::new(),
             kmp_variants: None,
+            kmp_default_source_set: false,
             kotlin_compiler_args: None,
             java_release: None,
             java_source: None,
@@ -578,6 +588,7 @@ impl ModuleConfig {
         let has_main = !main.source_roots.is_empty();
         let test = CompilationConfig {
             kmp_variants: None,
+            kmp_default_source_set: false,
             name: "test".into(),
             source_roots: roots(true),
             scopes,
@@ -1673,6 +1684,7 @@ mod tests {
             friend_compilations: Vec::new(),
             kmp_depends_on: Vec::new(),
             kmp_variants: None,
+            kmp_default_source_set: false,
             kotlin_compiler_args: None,
             java_release: None,
             java_source: None,
@@ -1703,6 +1715,7 @@ mod tests {
             friend_compilations: Vec::new(),
             kmp_depends_on: Vec::new(),
             kmp_variants: None,
+            kmp_default_source_set: false,
             kotlin_compiler_args: None,
             java_release: None,
             java_source: None,
