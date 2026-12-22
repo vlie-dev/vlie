@@ -12,9 +12,9 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable.java, tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable_002.java, tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable_003.java]
+- tests: [tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable.java, tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable_002.java, tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable_003.java, tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable_staticCallThroughRawEnumBound_negative.java]
 
-When a member is selected from a target that resolves to a type variable, such as `T.class`, semantic analysis MUST report `J09001 CannotSelectFromTypeVariable`. A type selected from a type variable in the `extends` or `implements` clause of the class that declares it (`class Holder<T> extends Base<T.foo>`) MUST also be reported as `J09001` at the type variable's name, whereas elsewhere a type selected from a type variable names a member type of its bounds and an absent member reports `J06007`.
+When a member is selected from a target that resolves to a type variable, such as `T.class`, semantic analysis MUST report `J09001 CannotSelectFromTypeVariable`, except for a field or method that a bound of the type variable declares or inherits, such as `T.valueOf(..)` with `T extends Enum`, which resolves through the bound. A type selected from a type variable in the `extends` or `implements` clause of the class that declares it (`class Holder<T> extends Base<T.foo>`) MUST also be reported as `J09001` at the type variable's name, whereas elsewhere a type selected from a type variable names a member type of its bounds and an absent member reports `J06007`.
 
 ## REQ-4551
 

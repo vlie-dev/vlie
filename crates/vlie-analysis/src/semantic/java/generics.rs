@@ -387,7 +387,7 @@ impl SemanticVisitor for SelectFromTypeVarVisitor {
         ]
     }
 
-    fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         if node.kind() == SyntaxKind::CLASS_TYPE {
             let segments: Vec<SyntaxNode> = node
                 .children()
@@ -428,7 +428,8 @@ impl SemanticVisitor for SelectFromTypeVarVisitor {
         };
         // The selection `T.class` or `T.field`, whose `.` javac reports at
         // (ADR-0531).
-        if enclosing_type_var_names(node).contains(&name) {
+        if enclosing_type_var_names(node).contains(&name) && !selects_bound_member(node, &name, cx)
+        {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::CannotSelectFromTypeVariable,
                 node.text_range(),
@@ -436,6 +437,45 @@ impl SemanticVisitor for SelectFromTypeVarVisitor {
             ));
         }
     }
+}
+
+/// Whether the selection `node`, `T.name` or the callee of `T.name(..)`, names
+/// a field or method that a bound of the type variable `T` declares or
+/// inherits. javac reads the member through the bounds (`Attr.selectSym`) and
+/// reports `type.var.cant.be.deref` only when none has it; a class literal
+/// `T.class` is no such member.
+fn selects_bound_member(node: &SyntaxNode, var: &str, cx: &SemanticContext<'_>) -> bool {
+    if node.kind() != SyntaxKind::FIELD_ACCESS_EXPR {
+        return false;
+    }
+    let Some(member) = node
+        .children_with_tokens()
+        .skip_while(|e| e.kind() != SyntaxKind::DOT)
+        .skip(1)
+        .find_map(|e| match e {
+            rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
+                Some(t.text().to_string())
+            }
+            rowan::NodeOrToken::Node(n) => ident_text(&n),
+            rowan::NodeOrToken::Token(_) => None,
+        })
+    else {
+        return false;
+    };
+    let import_map = cx.import_map();
+    let crate::semantic::TypeNameAt::TypeVar(type_var) =
+        crate::semantic::type_name_at(cx.db(), &import_map, node, var)
+    else {
+        return false;
+    };
+    vlie_resolve::type_var_has_member_value(
+        cx.db(),
+        &import_map,
+        &type_var.class_path,
+        &type_var.method_params,
+        &type_var.bounds,
+        &member,
+    )
 }
 
 /// The type references whose form only a reference type of a class or

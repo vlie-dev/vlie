@@ -57,7 +57,8 @@ pub use receivers::{
     class_inherits_member_type, compute_static_receivers, dsl_markers_of,
     enclosing_member_type_is_ambiguous, on_demand_types, resolve_supertype_ref,
     resolve_supertype_ref_in, resolve_type_ref_in_class, resolve_type_ref_in_class_in,
-    resolve_type_ref_to_id, resolve_type_ref_to_id_in_class_scope, type_var_member_type,
+    resolve_type_ref_to_id, resolve_type_ref_to_id_in_class_scope, type_var_has_member_value,
+    type_var_member_type,
 };
 pub use resolve::{
     InnerClassSupertypes, WrittenSupertypes, enclosing_type_ids, inner_class_supertype_ids,

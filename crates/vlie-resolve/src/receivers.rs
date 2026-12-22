@@ -569,6 +569,73 @@ pub fn type_var_member_type<'db>(
     )
 }
 
+/// Whether a type variable whose bounds are `bounds`, written in the class
+/// `enclosing_class_path` names, has a member value (field or method) called
+/// `name`, declared or inherited by one of its bounds (JLS 4.4, 4.9, 15.11):
+/// each bound of an intersection `A & B` in its order, and a bound that is
+/// itself a type variable through its own bounds. `method_params` is as for
+/// [`type_var_member_type`].
+pub fn type_var_has_member_value<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    enclosing_class_path: &[smol_str::SmolStr],
+    method_params: &[vlie_def::TypeParam],
+    bounds: &[TypeRef],
+    name: &str,
+) -> bool {
+    bound_has_member_value(
+        db,
+        file_import_map,
+        TypeVarScope {
+            class_path: enclosing_class_path,
+            method_params,
+        },
+        bounds,
+        name,
+        &mut Vec::new(),
+    )
+}
+
+fn bound_has_member_value<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    scope: TypeVarScope<'_>,
+    bounds: &[TypeRef],
+    name: &str,
+    visiting: &mut Vec<VisitingTypeVar<'db>>,
+) -> bool {
+    let each_bound = bounds.iter().flat_map(|bound| match bound {
+        TypeRef::Intersection(parts) => parts.iter().collect::<Vec<_>>(),
+        bound => vec![bound],
+    });
+    for bound in each_bound {
+        if let Some((var, var_scope, var_bounds)) =
+            bound_type_var(db, file_import_map, scope, bound)
+        {
+            if visiting.contains(&var) {
+                continue;
+            }
+            visiting.push(var);
+            let found =
+                bound_has_member_value(db, file_import_map, var_scope, &var_bounds, name, visiting);
+            visiting.pop();
+            if found {
+                return true;
+            }
+            continue;
+        }
+        let Some(bound_tid) =
+            resolve_in_class_scope(db, file_import_map, bound, scope.class_path, visiting)
+        else {
+            continue;
+        };
+        if !crate::members_over_type_closure(db, bound_tid, name, file_import_map.file).is_empty() {
+            return true;
+        }
+    }
+    false
+}
+
 /// Where a type variable's bounds are written: the class path they resolve
 /// against and the type parameters of the method or constructor declaring
 /// the variable, empty for a class's.
