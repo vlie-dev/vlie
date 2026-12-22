@@ -9,10 +9,13 @@
 //! types; and a local's inferred type. Below it come the qualified name of
 //! what holds it and the doc comment, rendered as CommonMark (REQ-8768).
 
+use std::sync::Arc;
+
 use rowan::{TextRange, TextSize};
 use vlie_common::{Language, SyntaxKind};
-use vlie_def::{MemberDeclKind, MemberItem, PrimitiveType, TypeRef, WildcardBound};
+use vlie_def::{FileAstId, MemberDeclKind, MemberItem, PrimitiveType, TypeRef, WildcardBound};
 use vlie_hir::{DefKind, MemberId};
+use vlie_parser::doc_comment::AttachedComment;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{AvailabilityLevel, Db, DeclOrigin, SourceFile};
 
@@ -44,7 +47,7 @@ pub fn hover(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<HoverRes
             &header_text(&node),
             file.language(db),
             None,
-            doc_comment(&node).map(|raw| doc_to_markdown(&raw)),
+            node_documentation(&node, file.language(db)),
             token.text_range(),
         ));
     }
@@ -214,7 +217,7 @@ pub(crate) fn declaration_hover<'db>(
         Some((node, language)) => (
             header_text(&node),
             language,
-            doc_comment(&node).map(|raw| doc_to_markdown(&raw)),
+            source_documentation(db, symbol).map(|doc| doc.to_string()),
         ),
         None => (
             library_signature(db, view, symbol, hovered != Language::Java)?,
@@ -308,6 +311,14 @@ pub(crate) fn source_declaration(
         nodes.get(location.ast_id.0 as usize)?.clone(),
         source.language(db),
     ))
+}
+
+/// The documentation of the source declaration of `symbol`, from the
+/// shared [`doc_comment`] query.
+pub(crate) fn source_documentation(db: &dyn Db, symbol: &DefKind<'_>) -> Option<Arc<str>> {
+    let location = def_location(db, symbol)?;
+    let source = db.lookup_file(location.file)?;
+    doc_comment(db, source, location.ast_id)
 }
 
 /// The qualified name of what holds the declaration: the type for a
@@ -427,10 +438,41 @@ fn hugs(before: &str, next: &str) -> bool {
             && next != ":"
 }
 
-/// The doc comment that precedes `node`, inside it as leading trivia or
-/// just before it.
-pub(crate) fn doc_comment(node: &SyntaxNode) -> Option<String> {
-    doc_token(node).map(|t| t.text().to_owned())
+/// The doc comment `node` takes, as CommonMark: the `/** */` or `///`
+/// comment javac attaches to it, or a doc comment just before it.
+pub(crate) fn node_documentation(node: &SyntaxNode, language: Language) -> Option<String> {
+    // Only Java reads `///` lines as a comment; KDoc is `/** */` alone.
+    if language == Language::Java {
+        match vlie_parser::doc_comment::attached_comment(node) {
+            Some(AttachedComment::Block(token)) => {
+                return Some(doc_to_markdown(token.text()));
+            }
+            Some(AttachedComment::Markdown(lines)) => {
+                return Some(markdown_doc_to_markdown(&lines));
+            }
+            None => {}
+        }
+    }
+    doc_token(node).map(|token| doc_to_markdown(token.text()))
+}
+
+/// The documentation of the source declaration `ast_id` of `file`, as
+/// CommonMark, which hover, completion resolve and signature help share.
+/// It reads the file's diet tree, whose leading trivia keeps the comment,
+/// and not `ItemTree`, so a comment edit never invalidates a declaration
+/// query.
+#[salsa::tracked(lru = 128, returns(clone))]
+pub(crate) fn doc_comment(db: &dyn Db, file: SourceFile, ast_id: FileAstId) -> Option<Arc<str>> {
+    let parse = vlie_parser::queries::expanded_cst(db, file);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    let nodes = vlie_def::declaration_nodes(&root, file.language(db));
+    let markdown = node_documentation(nodes.get(ast_id.0 as usize)?, file.language(db))?;
+    Some(Arc::from(markdown))
+}
+
+/// Keep at most `cap` declarations' documentation.
+pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
+    doc_comment::set_lru_capacity(db, cap);
 }
 
 pub(crate) fn doc_token(node: &SyntaxNode) -> Option<SyntaxToken> {
@@ -470,6 +512,126 @@ pub fn doc_to_markdown(raw: &str) -> String {
                 .unwrap_or(line)
         })
         .collect();
+    render_doc(&lines, true)
+}
+
+/// A JEP 467 Markdown comment, its `///` lines, as CommonMark: the text is
+/// already Markdown, so only its inline and block tags are rewritten and
+/// its HTML stays as written.
+fn markdown_doc_to_markdown(lines: &[SyntaxToken]) -> String {
+    let stripped: Vec<&str> = lines
+        .iter()
+        .map(|line| {
+            let text = line.text();
+            text.strip_prefix("///").unwrap_or(text).trim_end()
+        })
+        .collect();
+    let indent = stripped
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    let lines: Vec<&str> = stripped
+        .iter()
+        .map(|line| line.get(indent..).unwrap_or(""))
+        .collect();
+    render_doc(&lines, false)
+}
+
+/// Which lines of a Markdown comment are code: those of a fenced block, and
+/// an indented block after a blank line (CommonMark).
+#[derive(Default)]
+struct CodeTracker {
+    fence: Option<(char, usize)>,
+    blank: bool,
+    indented: bool,
+}
+
+impl CodeTracker {
+    fn is_code(&mut self, line: &str) -> bool {
+        let trimmed = line.trim();
+        let marker = trimmed
+            .chars()
+            .next()
+            .filter(|c| matches!(c, '`' | '~'))
+            .map(|c| (c, trimmed.chars().take_while(|&d| d == c).count()))
+            .filter(|&(_, run)| run >= 3);
+        let code = match (self.fence, marker) {
+            (Some((open, length)), Some((c, run))) => {
+                if c == open && run >= length && trimmed.chars().all(|d| d == c) {
+                    self.fence = None;
+                }
+                true
+            }
+            (Some(_), None) => true,
+            (None, Some(fence)) => {
+                self.fence = Some(fence);
+                true
+            }
+            (None, None) => {
+                let indented = !trimmed.is_empty()
+                    && (line.starts_with("    ") || line.starts_with('\t'))
+                    && (self.blank || self.indented);
+                self.indented = indented;
+                indented
+            }
+        };
+        self.blank = trimmed.is_empty();
+        code
+    }
+}
+
+/// A Markdown comment's description, with the inline tags outside its code
+/// blocks and code spans rewritten.
+fn markdown_description(text: &[(String, bool)]) -> String {
+    let mut out = String::new();
+    let mut prose = String::new();
+    let flush = |prose: &mut String, out: &mut String| {
+        if !prose.is_empty() {
+            out.push_str(&inline_outside_spans(prose));
+            prose.clear();
+        }
+    };
+    for (line, is_code) in text {
+        if *is_code {
+            flush(&mut prose, &mut out);
+            out.push_str(line);
+            out.push('\n');
+        } else {
+            prose.push_str(line);
+            prose.push('\n');
+        }
+    }
+    flush(&mut prose, &mut out);
+    out.trim().to_owned()
+}
+
+/// `text` with its inline tags rewritten, except inside a code span.
+fn inline_outside_spans(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('`') {
+        let length = rest[start..].chars().take_while(|&c| c == '`').count();
+        let ticks = &rest[start..start + length];
+        let after = &rest[start + length..];
+        let Some(end) = after.find(ticks) else {
+            break;
+        };
+        out.push_str(&inline(&rest[..start]));
+        out.push_str(ticks);
+        out.push_str(&after[..end + length]);
+        rest = &after[end + length..];
+    }
+    out.push_str(&inline(rest));
+    out
+}
+
+/// The Markdown of a comment's `lines`, their decoration already removed:
+/// the description, then the block tags as labelled sections. `html` says
+/// whether the description holds Javadoc's HTML, as a `/** */` comment's
+/// does, to convert.
+fn render_doc(lines: &[&str], html: bool) -> String {
     let mut text = Vec::new();
     let mut params = Vec::new();
     let mut returns = None;
@@ -498,9 +660,15 @@ pub fn doc_to_markdown(raw: &str) -> String {
             _ => {}
         }
     };
-    for line in lines {
+    // A Markdown comment's code, fenced or indented, is text: no tag starts
+    // in it and no inline tag is rewritten in it.
+    let mut code = CodeTracker::default();
+    for &line in lines {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix('@') {
+        let in_code = !html && current.is_none() && code.is_code(line);
+        if in_code {
+            text.push((line.to_owned(), true));
+        } else if let Some(rest) = trimmed.strip_prefix('@') {
             flush(
                 &mut current,
                 &mut params,
@@ -515,7 +683,7 @@ pub fn doc_to_markdown(raw: &str) -> String {
             value.push(' ');
             value.push_str(trimmed);
         } else {
-            text.push(line.to_owned());
+            text.push((line.to_owned(), false));
         }
     }
     flush(
@@ -526,7 +694,12 @@ pub fn doc_to_markdown(raw: &str) -> String {
         &mut see,
         &mut receiver,
     );
-    let mut out = html_to_markdown(&inline(text.join("\n").trim()));
+    let mut out = if html {
+        let joined: Vec<&str> = text.iter().map(|(line, _)| line.as_str()).collect();
+        html_to_markdown(&inline(joined.join("\n").trim()))
+    } else {
+        markdown_description(&text)
+    };
     let mut section = |title: &str, body: String| {
         if !out.is_empty() {
             out.push_str("\n\n");
@@ -1122,6 +1295,109 @@ mod tests {
         db.seal_workspace();
         let shown = hover(db.db(), file, at(text, "count", 0)).unwrap();
         assert!(shown.markdown.ends_with("Counts."), "{}", shown.markdown);
+    }
+
+    #[test]
+    fn a_markdown_doc_comment_is_shown_as_commonmark() {
+        let text = "class A {\n  /// Counts the `items`.\n  ///\n  /// - one\n  ///   - two\n  /// @param n how many\n  /// @return the count\n  int count(int n) { return n; }\n}\n";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let shown = hover(db.db(), file, at(text, "count(int", 0)).unwrap();
+        assert!(
+            shown.markdown.ends_with(
+                "Counts the `items`.\n\n- one\n  - two\n\n**Parameters**\n- `n` how many\n\n**Returns** the count"
+            ),
+            "{}",
+            shown.markdown
+        );
+    }
+
+    #[test]
+    fn a_markdown_doc_comment_keeps_its_code_as_written() {
+        let text = "class A {\n  /// Run it:\n  ///\n  /// ```java\n  /// @Override\n  /// void f() { {@code x} }\n  /// ```\n  ///\n  /// Then `{@code y}` and {@code z}.\n  /// @param n how many\n  int count(int n) { return n; }\n}\n";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let shown = hover(db.db(), file, at(text, "count(int", 0)).unwrap();
+        assert!(
+            shown.markdown.contains(
+                "Run it:\n\n```java\n@Override\nvoid f() { {@code x} }\n```\n\nThen `{@code y}` and `z`."
+            ),
+            "{}",
+            shown.markdown
+        );
+        assert!(
+            shown.markdown.ends_with("**Parameters**\n- `n` how many"),
+            "{}",
+            shown.markdown
+        );
+    }
+
+    #[test]
+    fn a_markdown_doc_comment_drops_exactly_three_slashes() {
+        let text = "class A {\n  ////// x\n  int count() { return 0; }\n}\n";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let shown = hover(db.db(), file, at(text, "count()", 0)).unwrap();
+        assert!(shown.markdown.ends_with("\n/// x"), "{}", shown.markdown);
+    }
+
+    #[test]
+    fn kotlin_reads_kdoc_only() {
+        let text = "/// not documentation\nfun plain() {}\n/** KDoc. */\n/// a note\nfun documented() {}\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let plain = hover(db.db(), file, at(text, "plain", 0)).unwrap();
+        assert!(!plain.markdown.contains("---"), "{}", plain.markdown);
+        let documented = hover(db.db(), file, at(text, "documented", 0)).unwrap();
+        assert!(
+            documented.markdown.ends_with("KDoc."),
+            "{}",
+            documented.markdown
+        );
+    }
+
+    #[test]
+    fn a_comment_edit_runs_the_doc_comment_query_again_once() {
+        let text = "class A {\n  /** Counts. */\n  int count() { return 0; }\n  int other() { return 0; }\n}\n";
+        let logs = Arc::new(parking_lot::Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let runs = |logs: &parking_lot::Mutex<Option<Vec<String>>>| {
+            logs.lock()
+                .take()
+                .unwrap_or_default()
+                .iter()
+                .filter(|event| event.contains("doc_comment("))
+                .count()
+        };
+        {
+            let symbol = crate::symbol_at(db.db(), file, at(text, "count()", 0)).unwrap();
+            *logs.lock() = Some(Vec::new());
+            let first = source_documentation(db.db(), &symbol).unwrap();
+            assert_eq!(&*first, "Counts.");
+            assert_eq!(runs(&logs), 1);
+            // Hover, completion resolve and signature help read the memo.
+            *logs.lock() = Some(Vec::new());
+            let again = source_documentation(db.db(), &symbol).unwrap();
+            let view = crate::navigation::symbol_view(db.db(), file);
+            let resolved = symbol_documentation(db.db(), view, &symbol, Language::Java).unwrap();
+            assert!(resolved.ends_with("Counts."));
+            assert!(Arc::ptr_eq(&first, &again));
+            assert_eq!(runs(&logs), 0);
+        }
+        // An edit to the comment runs the query once and shows the new text.
+        let edited_text = text.replace("Counts.", "Counts the items.");
+        db.set_file_text(file, &edited_text);
+        let symbol = crate::symbol_at(db.db(), file, at(&edited_text, "count()", 0)).unwrap();
+        *logs.lock() = Some(Vec::new());
+        let edited = source_documentation(db.db(), &symbol).unwrap();
+        assert_eq!(&*edited, "Counts the items.");
+        assert_eq!(runs(&logs), 1);
     }
 
     #[test]
