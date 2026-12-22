@@ -77,7 +77,7 @@ fn lower_expr_at_depth<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
             .children()
             .next()
             .map(|c| lower_expr(ctx, &c))
-            .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node)),
+            .unwrap_or_else(|| ctx.absent_expr(node)),
         SyntaxKind::KT_BLOCK => lower_kt_block(ctx, node),
         SyntaxKind::KT_FOR_STMT => lower_kt_for_stmt(ctx, node),
         SyntaxKind::KT_WHILE_STMT => lower_kt_while_stmt(ctx, node),
@@ -183,11 +183,11 @@ fn lower_kt_binary_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> E
     let lhs = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let rhs = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let expr = match form {
         KtBinaryForm::Binary(op) => Expr::BinaryOp { lhs, rhs, op },
         KtBinaryForm::Assign => Expr::Assign {
@@ -223,11 +223,11 @@ fn lower_kt_in_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprI
     let lhs = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let rhs = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.alloc_expr_with_ptr(Expr::BinaryOp { lhs, rhs, op }, node)
 }
 
@@ -246,7 +246,7 @@ fn lower_kt_unary_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
             .children()
             .next()
             .map(|c| lower_expr(ctx, &c))
-            .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+            .unwrap_or_else(|| ctx.absent_expr(node));
         let expr = if is_pre_inc {
             Expr::PreIncrement { target }
         } else {
@@ -264,7 +264,7 @@ fn lower_kt_unary_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
             .children()
             .next()
             .map(|c| lower_expr(ctx, &c))
-            .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+            .unwrap_or_else(|| ctx.absent_expr(node));
     }
 
     let op = node.children_with_tokens().find_map(|it| match it {
@@ -284,7 +284,7 @@ fn lower_kt_unary_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
         .children()
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.alloc_expr_with_ptr(Expr::UnaryOp { expr, op }, node)
 }
 
@@ -306,7 +306,7 @@ fn lower_kt_postfix_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> 
         .children()
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let expr = if is_assert {
         Expr::NotNullAssert(operand)
     } else if is_inc {
@@ -322,7 +322,7 @@ fn lower_kt_as_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprI
     let expr = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let safe = node.children_with_tokens().any(
         |it| matches!(&it, rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::KT_AS_SAFE_KW),
     );
@@ -345,7 +345,7 @@ fn lower_kt_is_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprI
     let expr = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let negated = node
         .children_with_tokens()
         .any(|it| matches!(&it, rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::BANG));
@@ -370,11 +370,11 @@ fn lower_kt_elvis_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
     let expr = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let fallback = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.alloc_expr_with_ptr(Expr::Elvis { expr, fallback }, node)
 }
 
@@ -384,12 +384,12 @@ fn lower_kt_infix_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
     let receiver = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let method_name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("invoke"));
     let arg = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.alloc_expr_with_ptr(
         Expr::Call {
             receiver: Some(receiver),
@@ -425,7 +425,7 @@ fn call_target<'db>(
 ) -> (Option<ExprId<'db>>, SmolStr, bool) {
     let Some(callee) = callee_node else {
         return (
-            Some(ctx.alloc_expr_with_ptr(Expr::Missing, node)),
+            Some(ctx.absent_expr(node)),
             SmolStr::new_inline("invoke"),
             false,
         );
@@ -440,7 +440,7 @@ fn call_target<'db>(
                 .children()
                 .next()
                 .map(|c| lower_expr(ctx, &c))
-                .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, callee));
+                .unwrap_or_else(|| ctx.absent_expr(callee));
             let name = node_ident_text(callee).unwrap_or_else(|| SmolStr::new_inline("invoke"));
             let is_safe = callee.kind() == SyntaxKind::KT_SAFE_ACCESS_EXPR;
             (Some(base), name, is_safe)
@@ -524,7 +524,7 @@ fn lower_kt_call_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Exp
         .map(|a| {
             kt_value_arg_expr(a)
                 .map(|c| lower_expr(ctx, &c))
-                .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node))
+                .unwrap_or_else(|| ctx.absent_expr(node))
         })
         .collect();
 
@@ -592,7 +592,7 @@ fn lower_kt_dot_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Expr
     let Some(receiver_node) = children.next() else {
         let name =
             node_ident_text(node).unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
-        let receiver = ctx.alloc_expr_with_ptr(Expr::Missing, node);
+        let receiver = ctx.absent_expr(node);
         return ctx.alloc_expr_with_ptr(Expr::FieldAccess { receiver, name }, node);
     };
     let name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
@@ -652,7 +652,7 @@ fn lower_kt_safe_access_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode)
     let receiver = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     // The member name is a `KT_NAME_REF` token child, or absent in recovery
     // (`s?.`), so the access is always a `FieldAccess` on the receiver, which
     // keeps `SafeCall::call` a `FieldAccess` by construction.
@@ -672,13 +672,13 @@ fn lower_kt_index_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
     let base = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let indices: Vec<ExprId<'db>> = children.map(|c| lower_expr(ctx, &c)).collect();
     if indices.len() <= 1 {
         let index = indices
             .first()
             .copied()
-            .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+            .unwrap_or_else(|| ctx.absent_expr(node));
         ctx.alloc_expr_with_ptr(Expr::Index { base, index }, node)
     } else {
         let arg_names = vec![None; indices.len()].into_boxed_slice();

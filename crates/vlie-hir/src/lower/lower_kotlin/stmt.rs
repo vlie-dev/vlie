@@ -91,7 +91,7 @@ pub(super) fn lower_kt_for_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNo
     let iterable = iterable_node
         .as_ref()
         .map(|c| lower_expr(ctx, c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
 
     ctx.loop_depth += 1;
     ctx.push_scope(crate::scopes::ScopeKind::For);
@@ -195,7 +195,7 @@ pub(super) fn lower_kt_for_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNo
         // Simple for-parameter: for (x in xs).
         let param = param_node
             .map(|p| lower_param(ctx, p.syntax()))
-            .unwrap_or_else(|| ctx.alloc_pat_with_ptr(Pat::Missing, node));
+            .unwrap_or_else(|| ctx.absent_pat(node));
         let let_x = ctx.alloc_stmt(
             Stmt::Let {
                 pat: param,
@@ -249,7 +249,7 @@ pub(super) fn lower_kt_while_stmt<'db>(
     let cond = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
 
     ctx.loop_depth += 1;
     // `while (cond);` has no body node — parse_control_body skips `;` without producing one.
@@ -293,7 +293,7 @@ pub(super) fn lower_kt_do_while_stmt<'db>(
         ctx.loop_depth -= 1;
         cond_node
             .map(|c| lower_expr(ctx, &c))
-            .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node))
+            .unwrap_or_else(|| ctx.absent_expr(node))
     };
     ctx.loop_depth += 1;
     let (body_inner, cond) = match children.into_iter().next() {
@@ -354,7 +354,7 @@ pub(super) fn lower_kt_assignment_stmt<'db>(
     let target = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let op_token = node.children_with_tokens().find_map(|it| match it {
         rowan::NodeOrToken::Token(t) if is_kt_assign_op(t.kind()) => Some(t.kind()),
         _ => None,
@@ -362,7 +362,7 @@ pub(super) fn lower_kt_assignment_stmt<'db>(
     let value = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
 
     if let Some(op_kind) = op_token {
         // op_kind was gated by is_kt_assign_op, so kt_compound_assign_op is always Some.
@@ -378,7 +378,7 @@ pub(super) fn lower_kt_if_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNod
     let condition = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     // `if (cond);` has no then-body node — parse_control_body skips `;`.
     let then_branch = children
         .next()
@@ -534,7 +534,7 @@ fn lower_kt_when_entry<'db>(
             )
         })
         .map(|c| lower_stmt_or_block(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
 
     Some(MatchArm {
         pat,
@@ -601,7 +601,7 @@ fn lower_kt_when_condition<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -
                         .children()
                         .next()
                         .map(|c| lower_expr(ctx, &c))
-                        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+                        .unwrap_or_else(|| ctx.absent_expr(node));
                     ctx.alloc_pat(Pat::Literal(range_expr), None)
                 }
                 _ => {
@@ -609,7 +609,7 @@ fn lower_kt_when_condition<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -
                         .children()
                         .next()
                         .map(|c| lower_expr(ctx, &c))
-                        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+                        .unwrap_or_else(|| ctx.absent_expr(node));
                     ctx.alloc_pat(Pat::Literal(expr), None)
                 }
             }
@@ -620,7 +620,7 @@ fn lower_kt_when_condition<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -
                 .children()
                 .next()
                 .map(|c| lower_expr(ctx, &c))
-                .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+                .unwrap_or_else(|| ctx.absent_expr(node));
             ctx.alloc_pat(Pat::Literal(range_expr), None)
         }
         _ => {
@@ -629,7 +629,7 @@ fn lower_kt_when_condition<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -
                 .children()
                 .next()
                 .map(|c| lower_expr(ctx, &c))
-                .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+                .unwrap_or_else(|| ctx.absent_expr(node));
             ctx.alloc_pat(Pat::Literal(expr), None)
         }
     }
@@ -641,7 +641,7 @@ pub(super) fn lower_kt_try_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNo
         .as_ref()
         .and_then(|t| t.block())
         .map(|b| lower_kt_block(ctx, b.syntax()))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
 
     let catches: Vec<CatchClause<'db>> = match kt_try.as_ref() {
         Some(t) => t
@@ -786,7 +786,7 @@ pub(super) fn lower_kt_jump_expr<'db>(
                 .children()
                 .next()
                 .map(|c| lower_expr(ctx, &c))
-                .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+                .unwrap_or_else(|| ctx.absent_expr(node));
             ctx.alloc_expr_with_ptr(Expr::Throw(expr), node)
         }
         _ => ctx.alloc_expr_with_ptr(Expr::Missing, node),
@@ -829,8 +829,7 @@ pub(super) fn lower_kt_labeled_expr<'db>(
             // Label on a property declaration (e.g. `L@ val fn = {}`) is syntactically
             // accepted but semantically invalid. Extract the initializer as the expression.
             if c.kind() == SyntaxKind::KT_PROPERTY_DECL {
-                lower_kt_property_initializer_expr(ctx, &c)
-                    .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node))
+                lower_kt_property_initializer_expr(ctx, &c).unwrap_or_else(|| ctx.absent_expr(node))
             } else {
                 if matches!(
                     c.kind(),
@@ -843,7 +842,7 @@ pub(super) fn lower_kt_labeled_expr<'db>(
                 lower_stmt_or_expr(ctx, &c)
             }
         })
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.pending_loop_label = prev_pending;
 
     ctx.named_labels.pop();

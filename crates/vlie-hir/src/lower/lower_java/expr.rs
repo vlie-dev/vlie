@@ -270,7 +270,7 @@ fn lower_binary_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Expr
     let lhs = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     // JLS 6.3.1.1, 6.3.1.2: the right operand of `&&` sees what the left
     // introduces when true, and that of `||` what it introduces when false.
     let seen = match op {
@@ -282,7 +282,7 @@ fn lower_binary_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Expr
     let rhs = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.pop_pattern_scope(pushed);
     // JLS 6.3.1.1, 6.3.1.2: neither operand may introduce a pattern variable
     // of a name the other introduces on the same outcome; the outcome the
@@ -314,7 +314,7 @@ fn lower_unary_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprI
             .children()
             .next()
             .map(|c| lower_expr(ctx, &c))
-            .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+            .unwrap_or_else(|| ctx.absent_expr(node));
         let expr = if is_inc {
             Expr::PreIncrement { target }
         } else {
@@ -340,7 +340,7 @@ fn lower_unary_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprI
             .children()
             .next()
             .map(|c| lower_expr(ctx, &c))
-            .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+            .unwrap_or_else(|| ctx.absent_expr(node));
         ctx.alloc_expr_with_ptr(Expr::UnaryOp { expr, op }, node)
     }
 }
@@ -363,7 +363,7 @@ fn lower_postfix_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Exp
         .children()
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let expr = if is_inc {
         Expr::PostIncrement { target }
     } else {
@@ -377,7 +377,7 @@ fn lower_assign_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Expr
     let target = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let op_token = node.children_with_tokens().find_map(|it| match it {
         rowan::NodeOrToken::Token(t) if is_compound_assign_op(t.kind()) => Some(t.kind()),
         _ => None,
@@ -385,7 +385,7 @@ fn lower_assign_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Expr
     let value = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
 
     if let Some(op_kind) = op_token {
         // op_kind was gated by is_compound_assign_op, so compound_assign_op is always Some.
@@ -402,7 +402,7 @@ fn lower_ternary_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Exp
     let condition = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     // JLS 6.3.1.4: the second operand sees what the condition introduces
     // when true, the third what it introduces when false, and the whole
     // expression introduces nothing.
@@ -411,14 +411,14 @@ fn lower_ternary_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Exp
     let then_branch = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.pop_pattern_scope(pushed);
     let when_false = introduced_when(ctx, condition, false);
     let pushed = ctx.push_pattern_scope(&when_false);
     let else_branch = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.pop_pattern_scope(pushed);
     // JLS 6.3.1.4: the operands may not introduce a pattern variable of one
     // name in these pairs, where neither sees the other's.
@@ -468,7 +468,7 @@ fn lower_cast_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId
         .children()
         .find(|c| c.kind() != SyntaxKind::ANNOTATION && !is_java_type(c.kind()))
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     ctx.alloc_expr_with_ptr(
         Expr::Cast {
             expr,
@@ -484,7 +484,7 @@ fn lower_instanceof_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> 
     let expr = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     // The right side is a TYPE_PATTERN node (even without a binding variable),
     // or a RECORD_PATTERN, which lowers to the pattern a switch arm would.
     let right = children.find(|c| {
@@ -665,7 +665,7 @@ fn lower_call_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId
         let recv = first
             .as_ref()
             .map(|f| lower_expr(ctx, f))
-            .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+            .unwrap_or_else(|| ctx.absent_expr(node));
         let name = node_ident_text(node).unwrap_or_else(super_or_this_name);
         (Some(recv), name)
     } else if has_super || has_this {
@@ -689,7 +689,7 @@ fn lower_call_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId
             let recv = fa_children
                 .next()
                 .map(|c| lower_expr(ctx, &c))
-                .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+                .unwrap_or_else(|| ctx.absent_expr(node));
             let name = node_ident_text(&first).unwrap_or_else(|| SmolStr::new_inline("call"));
             (Some(recv), name)
         } else if first.kind() == SyntaxKind::TYPE_ARG_LIST {
@@ -820,7 +820,7 @@ fn lower_field_access_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -
     let receiver = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
     let id = ctx.alloc_expr_with_ptr(Expr::FieldAccess { receiver, name }, node);
     if let Some(range) = super::super::util::node_ident_range(node) {
@@ -854,11 +854,11 @@ fn lower_array_access_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -
     let base = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let index = children
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
     let id = ctx.alloc_expr_with_ptr(Expr::Index { base, index }, node);
     record_selection_site(ctx, id, node, SyntaxKind::L_BRACKET);
     id
@@ -1212,7 +1212,7 @@ fn lower_lambda_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Expr
         .children()
         .find(|c| !matches!(c.kind(), SyntaxKind::PARAM_LIST | SyntaxKind::PARAM))
         .map(|c| lower_expr_or_block(ctx, &c))
-        .unwrap_or_else(|| ctx.alloc_expr_with_ptr(Expr::Missing, node));
+        .unwrap_or_else(|| ctx.absent_expr(node));
 
     let result = ctx.alloc_expr_with_ptr(
         Expr::Lambda {

@@ -234,7 +234,7 @@ pub(crate) fn lower_field_init<'db>(
     if let (true, Some(call)) = (delegates, invocation_call.as_ref()) {
         for &(binding, _) in &fields {
             let target = ctx.alloc_expr(Expr::LocalRef(binding), None);
-            let value = ctx.alloc_expr_with_ptr(Expr::Missing, call.syntax());
+            let value = ctx.absent_expr(call.syntax());
             // javac reports a field the prologue already assigned at the
             // invocation.
             let assign = ctx.alloc_expr_reported_at(Expr::Assign { target, value }, call.syntax());
@@ -301,7 +301,7 @@ pub(crate) fn lower_field_init<'db>(
                 continue;
             };
             let target = ctx.alloc_expr(Expr::LocalRef(binding), None);
-            let value = ctx.alloc_expr_with_ptr(Expr::Missing, &plugin.site);
+            let value = ctx.absent_expr(&plugin.site);
             let assign = ctx.alloc_expr_reported_at(Expr::Assign { target, value }, &plugin.site);
             stmts.push(ctx.alloc_stmt(Stmt::Expr(assign), None));
         }
@@ -313,7 +313,7 @@ pub(crate) fn lower_field_init<'db>(
         if let Some(params) = child_node(ctor, SyntaxKind::PARAM_LIST).and_then(ParamList::cast) {
             for p in params.params() {
                 let pat = lower_param(ctx, p.syntax());
-                let value = ctx.alloc_expr_with_ptr(Expr::Missing, p.syntax());
+                let value = ctx.absent_expr(p.syntax());
                 inner.push(ctx.alloc_stmt(
                     Stmt::Let {
                         pat,
