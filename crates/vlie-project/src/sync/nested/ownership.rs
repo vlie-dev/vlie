@@ -57,20 +57,12 @@ fn path_escapes_root(path: &str) -> bool {
 /// nested build includes through `..` resolves against each including
 /// build's directory as it is merged outward, so only the model of the
 /// outermost build can say a path or module id leaves the project. Returns
-/// one warning for each module, source root, dependency, or failed build
-/// dropped, naming the module and path.
+/// one warning for each module, source root, or dependency dropped, naming the
+/// module and path. A failed build stays, wherever it is: its entry is the
+/// model's record of what didn't sync (REQ-7067), and nothing reads files
+/// through it.
 pub(in crate::sync) fn confine_to_root(model: &mut ProjectConfig) -> Vec<String> {
     let mut warnings = Vec::new();
-    model.failed_builds.retain(|failed| {
-        let keep = !path_escapes_root(&failed.path);
-        if !keep {
-            warnings.push(format!(
-                "Warning: dropping the failed nested build {}, which is outside the project root",
-                failed.path
-            ));
-        }
-        keep
-    });
     let mut dropped: FxHashSet<String> = FxHashSet::default();
     model.modules.retain(|module| {
         let path = module.path.as_deref().unwrap_or("");

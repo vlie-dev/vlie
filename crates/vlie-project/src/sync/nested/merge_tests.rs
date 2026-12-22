@@ -632,9 +632,10 @@ fn the_outermost_model_drops_what_leaves_the_project_root() {
     assert_eq!(crate::sync::refinement::validate(&outer), Ok(()));
 }
 
-/// A failed build and a dependency on a dropped module go with the module.
+/// A dependency on a dropped module goes with it, and a failed build outside
+/// the root stays on record (REQ-7067).
 #[test]
-fn the_outermost_model_drops_edges_and_failed_builds_outside_the_root() {
+fn the_outermost_model_drops_edges_and_keeps_failed_builds_outside_the_root() {
     let mut outer = config("gradle");
     let mut user = module(":user", "user", "user/src");
     user.module_deps.push(ModuleDepConfig {
@@ -651,8 +652,9 @@ fn the_outermost_model_drops_edges_and_failed_builds_outside_the_root() {
     let warnings = confine_to_root(&mut outer).join("\n");
     assert_eq!(outer.modules.len(), 1);
     assert!(outer.modules[0].module_deps.is_empty());
-    assert!(outer.failed_builds.is_empty());
-    assert!(warnings.contains("../gone") && warnings.contains(":..:out"));
+    assert_eq!(outer.failed_builds[0].path, "../gone");
+    assert!(warnings.contains(":..:out"));
+    assert_eq!(crate::sync::refinement::validate(&outer), Ok(()));
 }
 
 /// A source root outside an intermediate build but inside the project is kept.

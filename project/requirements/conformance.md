@@ -756,7 +756,7 @@ When a directory of one build holds a complete build of another kind, or a Gradl
 
 An included Gradle build that fails standalone dependency verification MUST retain verification during a retry through its enclosing build. Malformed output left by an interrupted sync MUST NOT prevent the retry. If the build still produces no model, sync MUST preserve the outer model and report the failure.
 
-A build included through a nested build by a `..` path MUST merge once, with the same path and module id as when included directly, and no `..` component in the model. Only the outermost build's root decides that a path leaves the project: such a path MUST be dropped with a warning that names the module and path.
+A build included through a nested build by a `..` path MUST merge once, with the same path and module id as when included directly, and no `..` component in a module's id or paths. Only the outermost build's root decides that a path leaves the project: such a module path or source root MUST be dropped with a warning that names the module and path.
 
 An included build can depend on plugins whose checksums appear only in the enclosing build's verification metadata. Resolving the build on its own can leave its sources without their compile classpath.
 
