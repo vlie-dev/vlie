@@ -696,6 +696,11 @@ fn build_model(
     flight.builds[active_build].raw_output = extracted.raw_output;
     let mut config = extracted.config;
     nested::merge_nested_builds(root, &mut config, options, flight)?;
+    if !is_nested {
+        for warning in nested::confine_to_root(&mut config) {
+            options.report_warn(&warning);
+        }
+    }
     if is_nested {
         flight.builds[active_build].model = Some(config.clone());
     }
