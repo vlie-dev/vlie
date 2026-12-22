@@ -1040,6 +1040,25 @@ allprojects {
                     return false
                 }
             }
+            // The files of a classpath that fails to resolve as a whole, part
+            // by part in order: each configuration in it resolves leniently,
+            // and every other part, as the sibling source set outputs that
+            // `test` and `compileClasspath += ..` add, is read as it is. A
+            // part that can be neither read nor taken apart fails the call.
+            def resolvableFilesOf
+            resolvableFilesOf = { p, part ->
+                if (part instanceof org.gradle.api.artifacts.Configuration && part.canBeResolved) {
+                    return part.incoming.artifactView { it.lenient = true }.files.files
+                }
+                if (part instanceof org.gradle.api.file.ConfigurableFileCollection) {
+                    return part.from.collectMany { resolvableFilesOf(p, it) }
+                }
+                // The parts of a sum such as `a + b`.
+                if (part.metaClass.respondsTo(part, 'getSources')) {
+                    return part.sources.collectMany { resolvableFilesOf(p, it) }
+                }
+                p.files(part).files as List
+            }
             def javacClasspathOf = { p, set ->
                 def task = p.tasks.findByName(set.compileJavaTaskName)
                 def files = [] as LinkedHashSet
@@ -1054,18 +1073,11 @@ allprojects {
                     task.classpath : set.compileClasspath
                 try {
                     files.addAll(taskCp.files)
-                } catch (Exception failure) {
-                    // The project's own jar isn't built when sync runs, so
-                    // transforming it (a module's `javaModule` variant) fails
-                    // and fails the whole resolution. A lenient view of the
-                    // configuration the task compiles against keeps the
-                    // artifacts that do resolve. A classpath the build set
-                    // itself has no such fallback.
-                    def conf = p.configurations.findByName(set.compileClasspathConfigurationName)
-                    if (conf == null || !conf.canBeResolved || !taskCp.is(set.compileClasspath)) {
-                        throw failure
-                    }
-                    files.addAll(conf.incoming.artifactView { it.lenient = true }.files.files)
+                } catch (Exception ignored) {
+                    // One unresolvable module, or an artifact transform that
+                    // reads the project's unbuilt jar, fails the whole
+                    // resolution.
+                    files.addAll(resolvableFilesOf(p, taskCp))
                 }
                 files
             }
@@ -1076,19 +1088,31 @@ allprojects {
                     return dep.dependencyProject.path
                 }
             }
-            // The compilation of the target project a project dependency
-            // reads: `main` for a plain dependency, `testFixtures` for the
-            // test fixtures capability, `null` for any other variant, which
-            // names no compilation the model knows.
+            // The compilation of its own project that a project dependency
+            // reads: `main` for a plain dependency or one on `main`'s API or
+            // runtime variant, `testFixtures` likewise for the test fixtures,
+            // and `null` for a variant known to be neither: another named
+            // configuration or capability, a category other than a library,
+            // or a usage that isn't Java's.
             def projectDependencyCompilation = { dep ->
                 try {
-                    if (dep.targetConfiguration != null && dep.targetConfiguration != 'default') {
+                    def target = dep.targetConfiguration
+                    if (target == 'testFixturesApiElements' || target == 'testFixturesRuntimeElements') {
+                        return 'testFixtures'
+                    }
+                    if (target != null && !(target in ['default', 'apiElements', 'runtimeElements'])) {
                         return null
                     }
                 } catch (Exception ignored) {
                 }
                 try {
-                    if (!dep.attributes.keySet().isEmpty()) {
+                    def other = dep.attributes.keySet().any { key ->
+                        def value = dep.attributes.getAttribute(key)
+                        def name = value instanceof org.gradle.api.Named ? value.name : value.toString()
+                        (key.name == 'org.gradle.category' && name != 'library') ||
+                            (key.name == 'org.gradle.usage' && !name.startsWith('java-'))
+                    }
+                    if (other) {
                         return null
                     }
                 } catch (Exception ignored) {

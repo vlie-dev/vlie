@@ -1358,6 +1358,8 @@ mod tests {
         format!(
             "plugins {{ id 'java'; id 'jvm-test-suite'; {plugins} }}\n\
              dependencies {{ implementation files('libs/a.jar') }}\n\
+             // The suite's default test framework has no repository to come from.\n\
+             configurations.configureEach {{ exclude group: 'org.junit.jupiter' }}\n\
              testing {{ suites {{ demoTests(JvmTestSuite) {{\n\
                dependencies {{ {dependencies} }}\n\
                sources {{ java {{ srcDir('src/demo/java') }} }}\n\
@@ -1386,9 +1388,8 @@ mod tests {
     }
 
     /// A suite on its own project whose project jar isn't built, which
-    /// fails Gradle's module-name transform of that jar for a modular
-    /// project, still reads the jars that do resolve, in addition to
-    /// depending on `main`.
+    /// fails an artifact transform that reads that jar, still reads the jars
+    /// that do resolve, in addition to depending on `main`.
     #[test]
     fn a_suite_on_its_own_unbuilt_project_reads_the_jars_that_resolve() {
         if lacks("gradle on PATH", which::which("gradle").is_ok()) {
@@ -1397,42 +1398,151 @@ mod tests {
         let build = demo_suite_build(
             "",
             "implementation(project(project.path)); implementation files('libs/a.jar')",
-            "",
+            "import org.gradle.api.artifacts.transform.*\n\
+             abstract class ReadsJar implements TransformAction<TransformParameters.None> {\n\
+               @InputArtifact abstract Provider<FileSystemLocation> getInput()\n\
+               void transform(TransformOutputs outputs) {\n\
+                 if (!input.get().asFile.isFile()) throw new IllegalStateException('unbuilt')\n\
+                 outputs.file(input)\n\
+               }\n\
+             }\n\
+             def type = Attribute.of('artifactType', String)\n\
+             dependencies { registerTransform(ReadsJar) {\n\
+               from.attribute(type, 'jar'); to.attribute(type, 'read-jar')\n\
+             } }\n\
+             configurations.demoTestsCompileClasspath.attributes {\n\
+               attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE,\n\
+                 objects.named(LibraryElements, LibraryElements.JAR))\n\
+               attribute(type, 'read-jar')\n\
+             }",
         );
-        let demo = sync_demo_tests(
-            &build,
-            &[(
-                "src/main/java/module-info.java",
-                "module p { exports p; }\n",
-            )],
-        );
+        let demo = sync_demo_tests(&build, &[]);
         assert_eq!(demo.depends_on, ["main"]);
-        assert!(
-            demo.classpath
-                .iter()
-                .any(|item| matches!(item, ClasspathItem::Archive { .. })),
-            "{:?}",
-            demo.classpath
-        );
+        assert!(has_archive(&demo), "{:?}", demo.classpath);
     }
 
-    /// A dependency on another variant of the project itself is not a
-    /// dependency on its `main`, so a suite whose classpath can't be read
-    /// gets no `main` edge for it.
+    /// A module that can't be resolved leaves a suite the jars that can.
     #[test]
-    fn a_suite_on_another_variant_of_its_own_project_does_not_depend_on_main() {
+    fn a_suite_with_an_unresolvable_module_reads_the_jars_that_resolve() {
         if lacks("gradle on PATH", which::which("gradle").is_ok()) {
             return;
         }
         let build = demo_suite_build(
             "",
-            "implementation(project(project.path)) { targetConfiguration = 'apiElements' }",
-            "tasks.named('compileDemoTestsJava') {\n\
+            "implementation(project(project.path)); implementation files('libs/a.jar'); \
+             implementation 'no.such:module:1.0'",
+            "",
+        );
+        let demo = sync_demo_tests(&build, &[]);
+        assert_eq!(demo.depends_on, ["main"]);
+        assert!(has_archive(&demo), "{:?}", demo.classpath);
+    }
+
+    /// `test`, and a source set that adds `main`'s output to its classpath
+    /// with `+=`, declare no dependency on their own project. One
+    /// unresolvable dependency leaves them `main`, on their ordered
+    /// classpath too.
+    #[test]
+    fn an_unresolvable_dependency_keeps_main_on_the_classpath() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("settings.gradle", "rootProject.name = 'p'\n");
+        write(
+            "build.gradle",
+            "plugins { id 'java' }\n\
+             sourceSets { extra { compileClasspath += sourceSets.main.output } }\n\
+             dependencies {\n\
+               testImplementation 'no.such:module:1.0'\n\
+               extraImplementation 'no.such:module:1.0'\n\
+             }\n",
+        );
+        write("src/main/java/p/A.java", "package p; public class A {}\n");
+        write(
+            "src/test/java/p/ATest.java",
+            "package p; class ATest { A a; }\n",
+        );
+        write("src/extra/java/p/E.java", "package p; class E { A a; }\n");
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let config = sync_gradle(&root, &options).unwrap();
+
+        let compilations = config.modules[0].effective_compilations();
+        for name in ["test", "extra"] {
+            let compilation = compilations.iter().find(|c| c.name == name).unwrap();
+            assert_eq!(compilation.depends_on, ["main"], "{name}");
+            assert!(
+                compilation.classpath.iter().any(|item| matches!(
+                    item,
+                    ClasspathItem::Compilation { compilation, .. } if compilation == "main"
+                )),
+                "{name}: {:?}",
+                compilation.classpath
+            );
+        }
+    }
+
+    fn has_archive(compilation: &CompilationConfig) -> bool {
+        compilation
+            .classpath
+            .iter()
+            .any(|item| matches!(item, ClasspathItem::Archive { .. }))
+    }
+
+    /// The compilations a suite depends on for a dependency on its own
+    /// project, declared as `dependency`, when its classpath can't be read.
+    fn own_project_edges(dependency: &str) -> Vec<String> {
+        let build = demo_suite_build(
+            "id 'java-test-fixtures'",
+            dependency,
+            "configurations { custom { canBeResolved = false } }\n\
+             tasks.named('compileDemoTestsJava') {\n\
                classpath = files({ throw new IllegalStateException('unreadable') })\n\
              }",
         );
-        let demo = sync_demo_tests(&build, &[]);
-        assert!(demo.depends_on.is_empty(), "{:?}", demo.depends_on);
+        sync_demo_tests(
+            &build,
+            &[(
+                "src/testFixtures/java/f/F.java",
+                "package f; public class F {}\n",
+            )],
+        )
+        .depends_on
+    }
+
+    /// `apiElements` and `runtimeElements` are variants of `main`, and an
+    /// attribute that repeats its usage selects it; the test fixtures'
+    /// variants are `testFixtures`. A custom configuration or a
+    /// documentation variant is neither.
+    #[test]
+    fn a_suite_on_a_variant_of_its_own_project_depends_on_its_compilation() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let target = |name: &str| {
+            own_project_edges(&format!(
+                "implementation(project(project.path)) {{ targetConfiguration = '{name}' }}"
+            ))
+        };
+        let attribute = |key: &str, kind: &str, value: &str| {
+            own_project_edges(&format!(
+                "implementation(project(project.path)) {{ attributes {{ \
+                 attribute({kind}.{key}, objects.named({kind}, '{value}')) }} }}"
+            ))
+        };
+        assert_eq!(target("apiElements"), ["main"]);
+        assert_eq!(target("runtimeElements"), ["main"]);
+        assert_eq!(target("testFixturesApiElements"), ["testFixtures"]);
+        assert_eq!(attribute("USAGE_ATTRIBUTE", "Usage", "java-api"), ["main"]);
+        assert!(target("custom").is_empty());
+        assert!(attribute("CATEGORY_ATTRIBUTE", "Category", "documentation").is_empty());
     }
 
     /// A suite on `testFixtures(project())` depends on the project's
