@@ -180,38 +180,104 @@ fn parse_root(source: &str, language: Language) -> SyntaxNode {
     SyntaxNode::new_root(green)
 }
 
-/// Source text of every outermost `ERROR` node, trimmed of trivia.
+/// Source text of every outermost `ERROR` region, trimmed of trivia. Adjacent
+/// `ERROR` siblings form one region, as the formatter emits them as one span.
 fn error_regions(source: &str, language: Language) -> Vec<String> {
     let root = parse_root(source, language);
     let comments = Comments::from_root(&root);
-    root.descendants()
-        .filter(|node| node.kind() == SyntaxKind::ERROR)
-        .filter(|node| {
-            !node
-                .ancestors()
-                .skip(1)
-                .any(|a| a.kind() == SyntaxKind::ERROR)
-        })
-        .filter_map(|node| {
-            let range = comments.trimmed_range(&node)?;
-            Some(source[usize::from(range.start())..usize::from(range.end())].to_owned())
-        })
+    let is_error = |node: &SyntaxNode| node.kind() == SyntaxKind::ERROR;
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    for node in root.descendants().filter(is_error) {
+        if node.ancestors().skip(1).any(|a| is_error(&a)) {
+            continue;
+        }
+        let Some(range) = comments.trimmed_range(&node) else {
+            continue;
+        };
+        let end = usize::from(range.end());
+        match spans.last_mut() {
+            Some(last) if node.prev_sibling().is_some_and(|prev| is_error(&prev)) => last.1 = end,
+            _ => spans.push((usize::from(range.start()), end)),
+        }
+    }
+    spans
+        .into_iter()
+        .map(|(start, end)| source[start..end].to_owned())
         .collect()
 }
 
-fn junk_strategy() -> impl Strategy<Value = String> {
-    prop::sample::select(vec![
-        "$",
-        "???",
-        "@@",
-        "int = ;",
-        "1 +   +   2",
-        "}  }",
-        "bad   tokens",
-        "# #",
-        "val = =",
-    ])
-    .prop_map(str::to_owned)
+/// A broken top-level declaration and the multi-token `ERROR` region it holds.
+#[derive(Clone, Debug)]
+struct Broken {
+    source: String,
+    region: String,
+}
+
+fn gap_strategy() -> impl Strategy<Value = &'static str> {
+    prop::sample::select(vec!["  ", "   ", "     ", " \t ", "\t\t"])
+}
+
+fn java_broken_strategy() -> impl Strategy<Value = Broken> {
+    (0..3u8, gap_strategy()).prop_map(|(shape, gap)| {
+        let (source, region) = match shape {
+            0 => (
+                format!("class B extends   $  C{gap}implements D{{}}"),
+                format!("C{gap}implements D"),
+            ),
+            1 => (
+                format!("class B implements C   D{gap}E{{}}"),
+                format!("D{gap}E"),
+            ),
+            _ => (
+                format!("class B {{\n    int x = 1   2{gap}3;\n}}"),
+                format!("2{gap}3;"),
+            ),
+        };
+        Broken { source, region }
+    })
+}
+
+fn kotlin_broken_strategy() -> impl Strategy<Value = Broken> {
+    (0..3u8, gap_strategy()).prop_map(|(shape, gap)| {
+        let (source, region) = match shape {
+            0 => (format!("class B<T,  ${gap}U>"), format!("${gap}U")),
+            1 => (format!("val v: List<A   ${gap}B> = x"), format!("${gap}B")),
+            // Top-level recovery, one `ERROR` node per token.
+            _ => (format!("val x = 1   2{gap}3"), format!("2{gap}3")),
+        };
+        Broken { source, region }
+    })
+}
+
+/// Asserts that `src` holds exactly the expected regions and that formatting
+/// reproduces each of them, in order.
+fn assert_regions_preserved(
+    src: &str,
+    language: Language,
+    broken: &[Broken],
+    opts: &FormatOptions,
+) -> Result<(), TestCaseError> {
+    let expected: Vec<&str> = broken.iter().map(|b| b.region.as_str()).collect();
+    prop_assert_eq!(
+        error_regions(src, language),
+        expected.clone(),
+        "source:\n{}",
+        src
+    );
+    let out = format_source(src, language, opts).unwrap().code;
+    let mut rest = out.as_str();
+    for region in expected {
+        let at = rest.find(region);
+        prop_assert!(
+            at.is_some(),
+            "ERROR {:?} altered:\n{}\n->\n{}",
+            region,
+            src,
+            out
+        );
+        rest = &rest[at.unwrap_or_default() + region.len()..];
+    }
+    Ok(())
 }
 
 proptest! {
@@ -224,16 +290,15 @@ proptest! {
     #[test]
     fn java_error_regions_are_preserved_verbatim(
         stmt in java_stmt_strategy(),
-        junk in junk_strategy(),
+        first in java_broken_strategy(),
+        second in java_broken_strategy(),
         opts in options_strategy(),
     ) {
-        let src = format!("class A {{\n    void f() {{\n        {stmt}\n        {junk}\n        {stmt}\n    }}\n}}\n");
-        let regions = error_regions(&src, Language::Java);
-        prop_assume!(!regions.is_empty());
-        let out = format_source(&src, Language::Java, &opts).unwrap().code;
-        for region in &regions {
-            prop_assert!(out.contains(region.as_str()), "ERROR {:?} altered:\n{}\n->\n{}", region, src, out);
-        }
+        let src = format!(
+            "{}\nclass A {{\n    void f() {{\n        {stmt}\n    }}\n}}\n{}\n",
+            first.source, second.source,
+        );
+        assert_regions_preserved(&src, Language::Java, &[first, second], &opts)?;
     }
 
     /// REQ-1422: every Kotlin and Kotlin script `ERROR` region survives
@@ -241,17 +306,16 @@ proptest! {
     #[test]
     fn kotlin_error_regions_are_preserved_verbatim(
         stmt in kotlin_stmt_strategy(),
-        junk in junk_strategy(),
+        first in kotlin_broken_strategy(),
+        second in kotlin_broken_strategy(),
         script in any::<bool>(),
         opts in options_strategy(),
     ) {
         let language = if script { Language::KotlinScript } else { Language::Kotlin };
-        let src = format!("fun f() {{\n    {stmt}\n    {junk}\n    {stmt}\n}}\n");
-        let regions = error_regions(&src, language);
-        prop_assume!(!regions.is_empty());
-        let out = format_source(&src, language, &opts).unwrap().code;
-        for region in &regions {
-            prop_assert!(out.contains(region.as_str()), "ERROR {:?} altered:\n{}\n->\n{}", region, src, out);
-        }
+        let src = format!(
+            "{}\nfun f() {{\n    {stmt}\n}}\n{}\n",
+            first.source, second.source,
+        );
+        assert_regions_preserved(&src, language, &[first, second], &opts)?;
     }
 }

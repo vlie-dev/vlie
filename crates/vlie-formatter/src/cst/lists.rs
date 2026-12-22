@@ -33,12 +33,17 @@ where
     let mut open_brace: Option<SyntaxToken> = None;
     let mut close_brace: Option<SyntaxToken> = None;
     let mut items: Vec<SyntaxElement> = Vec::new();
+    // Recovery can put a broken header region inside the body, before its `{`.
+    let mut header: Vec<SyntaxElement> = Vec::new();
 
     for child in children {
         match &child {
             NodeOrToken::Token(tok)
-                if tok.kind() == SyntaxKind::L_BRACE && open_brace.is_none() =>
+                if tok.kind() == SyntaxKind::L_BRACE
+                    && open_brace.is_none()
+                    && items.iter().all(|item| item.kind() == SyntaxKind::ERROR) =>
             {
+                header = std::mem::take(&mut items);
                 open_brace = Some(tok.clone());
             }
             NodeOrToken::Token(tok) if tok.kind() == SyntaxKind::R_BRACE => {
@@ -51,6 +56,20 @@ where
     }
 
     let mut out = Vec::new();
+    if !header.is_empty() {
+        if let Some(span) = verbatim_run(&header, source, comments) {
+            out.push(span);
+        } else {
+            out.extend(
+                header
+                    .iter()
+                    .filter_map(NodeOrToken::as_node)
+                    .map(&mut format_child),
+            );
+        }
+        out.push(line_suffix_boundary());
+        out.push(space());
+    }
     if let Some(ref open) = open_brace {
         out.push(format_token(open, comments));
     }
