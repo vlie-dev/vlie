@@ -43,6 +43,7 @@ pub fn register(router: &mut Router<ServerState>) {
             contents: Contents::MarkupContent(markdown(found.markdown)),
             range: Some(text.range(found.range)),
         };
+        let uris = state.uri_mapper();
         on_document::<HoverRequest, _, _>(
             state,
             &at.text_document.uri,
@@ -50,7 +51,15 @@ pub fn register(router: &mut Router<ServerState>) {
             move |db, document, text| {
                 let offset = text.offset(position);
                 let found = match document {
-                    Document::Workspace(file) => vlie_service::hover(db, *file, offset)?,
+                    Document::Workspace(file) => {
+                        let mut converter =
+                            crate::convert::Converter::new(db, &uris, text.encoding);
+                        let cell = std::cell::RefCell::new(&mut converter);
+                        let uri = |destination: &vlie_service::Destination| {
+                            crate::structure::destination_uri(&mut cell.borrow_mut(), destination)
+                        };
+                        vlie_service::hover_linked(db, *file, offset, Some(&uri))?
+                    }
                     Document::Library(library) => {
                         vlie_service::library::library_hover(db, library, offset)?
                     }

@@ -723,7 +723,7 @@ Every command the LSP server returns in a code lens MUST carry a `tooltip` sayin
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/structure/links.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/src/structure/links.rs, crates/vlie-service/src/hover.rs, crates/vlie-lsp/tests/it/session.rs]
 
 `textDocument/documentLink` MUST return a link to the target declaration for every resolved `{@link}`, `{@linkplain}` and `@see` reference in a Javadoc comment, and every resolved `[name]` reference in a KDoc comment.
 
@@ -755,7 +755,7 @@ Java and Kotlin have no color literal, and these Android calls are the color val
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-service/src/structure.rs]
+- tests: [crates/vlie-service/src/structure/selection.rs]
 
 `textDocument/selectionRange` MUST return, for each requested position, the ranges of the syntax nodes that enclose it, from the innermost token to the whole file, with no two ranges equal.
 
@@ -765,6 +765,7 @@ Java and Kotlin have no color literal, and these Android calls are the color val
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests: [crates/vlie-service/src/hierarchy.rs, crates/vlie-lsp/tests/it/session.rs]
 
 `callHierarchy/incomingCalls` MUST list every method, constructor, initializer and Kotlin property accessor in the workspace that calls the item, including calls through a method reference or a callable reference, with the range of each call.
 
@@ -774,6 +775,7 @@ Java and Kotlin have no color literal, and these Android calls are the color val
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests: [crates/vlie-service/src/hierarchy.rs, crates/vlie-lsp/tests/it/session.rs]
 
 `callHierarchy/outgoingCalls` MUST list every method, constructor and Kotlin property accessor that the item's body calls, library members included, with the range of each call.
 
@@ -783,6 +785,7 @@ Java and Kotlin have no color literal, and these Android calls are the color val
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests: [crates/vlie-service/src/hierarchy.rs, crates/vlie-lsp/tests/it/session.rs]
 
 `typeHierarchy/supertypes` MUST list every direct supertype of the item, library and JDK types included.
 
@@ -792,6 +795,7 @@ Java and Kotlin have no color literal, and these Android calls are the color val
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests: [crates/vlie-service/src/hierarchy.rs, crates/vlie-lsp/tests/it/session.rs]
 
 `typeHierarchy/subtypes` MUST list every direct subtype of the item declared in the workspace, anonymous classes and Kotlin object expressions included.
 
@@ -801,7 +805,7 @@ Java and Kotlin have no color literal, and these Android calls are the color val
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/structure.rs, crates/vlie-service/src/structure/labels.rs]
+- tests: [crates/vlie-service/src/structure/labels.rs]
 
 `textDocument/linkedEditingRange` MUST link a Java statement label with every `break` and `continue` that names it, and a Kotlin `label@` with every `@label` that names it.
 
@@ -813,6 +817,7 @@ Labels are the only names in either language whose every use sits in one file ne
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-service/src/moniker.rs, crates/vlie-lsp/tests/it/session.rs]
 
 `textDocument/moniker` MUST return, for the declaration at or referenced from the position, a moniker whose identifier is the same for every reference to that declaration from any project that compiles against it.
 

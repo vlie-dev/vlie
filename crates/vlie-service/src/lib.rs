@@ -123,7 +123,7 @@ pub use hierarchy::{
     Call, HierarchyItem, anonymous_at, callable_at, callable_item, declaration, incoming_calls,
     outgoing_calls, subtypes, supertypes, type_at, type_item,
 };
-pub use hover::{HoverResult, doc_to_markdown, hover};
+pub use hover::{HoverResult, LinkUri, doc_to_markdown, hover, hover_linked};
 pub use implementation::{
     implementation, implementations, overridden, overriders, type_definition,
 };

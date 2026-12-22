@@ -12,8 +12,8 @@ states: [REQ-9842, REQ-9843, REQ-9846, REQ-9851]
 
 | Aspect            | State                                                                                                                                                                                       |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates     | `crates/vlie-service/src/structure.rs`, `crates/vlie-service/src/document.rs`, `crates/vlie-lsp/src/structure.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-lsp/src/document.rs` |
-| Provided requests | `textDocument/selectionRange` (`REQ-9846`), `textDocument/linkedEditingRange` (`REQ-9851`), `textDocument/documentLink` (`REQ-9842`), `documentLink/resolve`                                |
+| Owning crates     | `crates/vlie-service/src/structure.rs`, `crates/vlie-service/src/structure/selection.rs`, `crates/vlie-service/src/structure/labels.rs`, `crates/vlie-service/src/structure/links.rs`, `crates/vlie-service/src/document.rs`, `crates/vlie-lsp/src/structure.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-lsp/src/document.rs` |
+| Provided requests | `textDocument/selectionRange` (`REQ-9846`), `textDocument/linkedEditingRange` (`REQ-9851`), `textDocument/documentLink` (`REQ-9842`, `REQ-9843`), `documentLink/resolve` (`REQ-9843`)                                |
 
 ## Scope
 
@@ -71,7 +71,9 @@ flowchart LR
 
 ### Linked editing range (`textDocument/linkedEditingRange`)
 
-`linked_label_ranges` binds a Java `break` or `continue` and a Kotlin `@label` to the nearest enclosing labeled statement or expression of that name (`REQ-9851`). The search follows lexical control-flow nesting, including labels inside initializers, accessors and lambdas. A sibling label, a shadowed declaration and a jump across a Java lambda or method boundary belong to separate scopes.
+`linked_label_ranges` binds a Java `break` or `continue`, and a Kotlin `break@label`, `continue@label`, `return@label` or `this@label`, to the nearest enclosing labeled statement or expression of that name (`REQ-9851`). The search follows lexical control-flow nesting, including labels inside initializers, compact constructors, accessors, anonymous functions and lambdas. A sibling label, a shadowed declaration and a jump across a Java lambda or method boundary belong to separate scopes; the nearest of several nested Kotlin labels of one name binds. A value expression that merely shares the label's name, as `x` in `return@x x`, is not a use. `this@label` links to a labeled lambda across the functions and classes between them, and a `this@` with no labeled lambda around it, which names a class or extension receiver, links nothing.
+
+Top-level statements of a Kotlin script are recovery tokens, not syntax nodes, so their labels bind by tokens: a declaration `name@` covers the braces of the loop or lambda after it, or the rest of the file without braces, and each `break@`, `continue@`, `return@` or `this@` use of that name binds to the innermost declaration whose scope holds it.
 
 The handler returns `LinkedEditingRanges` only when the declaration and at least one use share the same target. Other positions return `null`.
 
@@ -79,7 +81,7 @@ The handler returns `LinkedEditingRanges` only when the declaration and at least
 
 `document_links` scans comments, string literals, template parts and Java text blocks for HTTP and HTTPS URLs (`REQ-9842`). The URL must extend past the matched scheme. Whitespace, quotes and markup delimiters terminate it, and trailing punctuation is stripped. Web links carry their URI immediately.
 
-In workspace documentation, Javadoc `{@link}`, `{@linkplain}` and `@see` references and KDoc bracket references produce a range with versioned `ResolveData` containing the source URI and content hash (`REQ-9843`). Resolve checks the hash and verifies that the range still denotes a documentation reference. It resolves a type or member in the file's import and enclosing class scope, then converts the navigation destination to a URI with a one-based line and column fragment. Unresolved, stale and malformed links retain their original target.
+In workspace documentation, Javadoc `{@link}`, `{@linkplain}` and `@see` references and KDoc bracket references produce a range with versioned `ResolveData` containing the source URI and content hash (`REQ-9843`). Resolve checks the hash and verifies that the range still denotes a documentation reference. It resolves the reference in the scope of the declaration the comment documents: a type through the file's imports and enclosing classes; a member, or a constructor named by its class, of the named type, of each enclosing type from the innermost out, and of their supertypes; a Kotlin top-level function or property of the file's package, its imports, or a named package; and, for a bare KDoc name, a parameter of the documented declaration first. It then converts the navigation destination to a URI with a one-based line and column fragment. Unresolved, stale and malformed links retain their original target.
 
 ## Failure paths
 

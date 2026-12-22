@@ -58,6 +58,10 @@ Both `textDocument/hover` and `textDocument/signatureHelp` register dynamically 
 
 ## Behaviour
 
+### Documentation links
+
+`hover_linked` takes a `LinkUri` that turns a navigation destination into the text of a Markdown link target, which `vlie-lsp` builds with the document-link URI (`path#Lline,column`). With it, each Javadoc `{@link}`, `{@linkplain}` and `@see` reference and each Kotlin KDoc `[name]` in a workspace declaration's comment that resolves in the declaration's scope, by the rules of `SPC-0282`, renders as `[`label`](target)`. A reference that does not resolve, a reference in a library document and `hover` itself, which takes no `LinkUri`, render as code.
+
 ### Startup
 
 Both services return `None` at `Lexical`. At `OpenFilesParsed`, hover shows a declaration's own header and documentation when the cursor names that declaration. At `FullyParsed`, it adds workspace declarations, header references and written local types, including each Java declarator's array dimensions. Unresolved expressions and inferred local types have no early hover.

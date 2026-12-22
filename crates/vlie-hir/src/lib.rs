@@ -591,6 +591,55 @@ pub fn file_field_initializers<'db>(
     out
 }
 
+/// The initialization bodies of a Kotlin `file` as [`FunctionLoc`]s: each
+/// class's at any depth ([`BodyOwner::ClassInit`], its property initializers,
+/// delegates and `init` blocks) and each top-level property's initializer.
+/// Empty for a Java file, whose initializers [`file_field_initializers`]
+/// and [`file_functions`] list. Requests that read what a name resolves to
+/// search these bodies; the semantic checks don't list them.
+pub fn file_kotlin_initializers<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    file: vlie_salsa::SourceFile,
+) -> Vec<FunctionLoc<'db>> {
+    use vlie_def::{ClassItem, Item, MemberItem, queries::item_tree};
+
+    fn class_inits<'db>(
+        db: &'db dyn vlie_salsa::Db,
+        file_id: vlie_salsa::FileId,
+        cls: &ClassItem,
+        loc: &ItemLoc,
+        out: &mut Vec<FunctionLoc<'db>>,
+    ) {
+        out.push(FunctionLoc::class_init(db, file_id, loc.clone()));
+        for (index, member) in cls.members.iter().enumerate() {
+            if let MemberItem::Nested(inner) = member {
+                class_inits(db, file_id, inner, &loc.clone().nested(index as u32), out);
+            }
+        }
+    }
+
+    if !matches!(
+        file.language(db),
+        vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
+    ) {
+        return Vec::new();
+    }
+    let tree = item_tree(db, file);
+    let file_id = file.file_id(db);
+    let mut out = Vec::new();
+    for (top, item) in tree.items.iter().enumerate() {
+        let loc = ItemLoc::top_level(top as u32);
+        match item {
+            Item::Class(cls) => class_inits(db, file_id, cls, &loc, &mut out),
+            Item::Property(property) if property.has_initializer => {
+                out.push(FunctionLoc::of_member(db, file_id, loc, 0));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 /// The bodies of annotation element values of a Java `file` (ADR-0766), one
 /// per declaration the item tree declares whose annotations, parameters'
 /// annotations or element default give a value: each type at any depth, its

@@ -351,14 +351,7 @@ pub fn register(router: &mut Router<ServerState>) {
                                 rowan::TextRange::new(start, end),
                             )?;
                             let mut converter = Converter::new(db, &uris, text.encoding);
-                            let location = converter.location(&destination).ok()?;
-                            let start = location.range.start;
-                            Some(Uri(format!(
-                                "{}#L{},{}",
-                                location.uri.0,
-                                start.line + 1,
-                                start.character + 1
-                            )))
+                            destination_uri(&mut converter, &destination).map(Uri)
                         },
                     )
                 });
@@ -388,4 +381,20 @@ pub fn register(router: &mut Router<ServerState>) {
                 },
             )
         });
+}
+
+/// `destination` as a URI with a one-based line and column fragment, which
+/// a document link or a link in a hover opens.
+pub(crate) fn destination_uri(
+    converter: &mut Converter<'_>,
+    destination: &vlie_service::Destination,
+) -> Option<String> {
+    let location = converter.location(destination).ok()?;
+    let start = location.range.start;
+    Some(format!(
+        "{}#L{},{}",
+        location.uri.0,
+        start.line + 1,
+        start.character + 1
+    ))
 }

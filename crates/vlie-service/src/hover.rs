@@ -33,7 +33,24 @@ pub struct HoverResult {
 }
 
 /// The hover for the name at `offset`, or `None` when it names nothing.
+/// Documentation references show as code.
 pub fn hover(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<HoverResult> {
+    hover_linked(db, file, offset, None)
+}
+
+/// Where a documentation link of a hover leads, as the text of its Markdown
+/// target, or `None` for a destination the client cannot open.
+pub type LinkUri<'a> = &'a dyn Fn(&crate::navigation::Destination) -> Option<String>;
+
+/// The hover for the name at `offset`, with each documentation reference
+/// that resolves, a Javadoc `{@link}`, `{@linkplain}` or `@see` and a KDoc
+/// `[name]`, a Markdown link to its declaration through `uri` (REQ-9843).
+pub fn hover_linked(
+    db: &dyn Db,
+    file: SourceFile,
+    offset: TextSize,
+    uri: Option<LinkUri<'_>>,
+) -> Option<HoverResult> {
     let level = db.availability();
     if level == AvailabilityLevel::Lexical {
         return None;
@@ -43,11 +60,12 @@ pub fn hover(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<HoverRes
     let token = identifier_at(&root, offset)?;
     if level == AvailabilityLevel::OpenFilesParsed {
         let (_, node) = crate::navigation::declaration_named(db, file, &token)?;
+        let links = DocLinks::new(db, file, &node, uri);
         return Some(rendered(
             &header_text(&node),
             file.language(db),
             None,
-            node_documentation(&node, file.language(db)),
+            documentation(&node, file.language(db), links.as_ref()),
             token.text_range(),
         ));
     }
@@ -87,6 +105,7 @@ pub fn hover(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<HoverRes
                 &symbol,
                 file.language(db),
                 token.text_range(),
+                uri,
             );
         }
     };
@@ -161,7 +180,8 @@ pub fn symbol_documentation<'db>(
     symbol: &DefKind<'db>,
     hovered: Language,
 ) -> Option<String> {
-    declaration_hover(db, view, symbol, hovered, TextRange::default()).map(|found| found.markdown)
+    declaration_hover(db, view, symbol, hovered, TextRange::default(), None)
+        .map(|found| found.markdown)
 }
 
 /// The hover for the type or member `symbol`, named at `range` in a
@@ -174,6 +194,7 @@ pub(crate) fn declaration_hover<'db>(
     symbol: &DefKind<'db>,
     hovered: Language,
     range: TextRange,
+    uri: Option<LinkUri<'_>>,
 ) -> Option<HoverResult> {
     match symbol {
         DefKind::Package(name) => {
@@ -214,11 +235,18 @@ pub(crate) fn declaration_hover<'db>(
     }
     let detail = container(db, symbol);
     let (signature, language, doc) = match source_declaration(db, symbol) {
-        Some((node, language)) => (
-            header_text(&node),
-            language,
-            source_documentation(db, symbol).map(|doc| doc.to_string()),
-        ),
+        Some((node, language)) => {
+            let links = def_location(db, symbol)
+                .and_then(|location| db.lookup_file(location.file))
+                .and_then(|file| DocLinks::new(db, file, &node, uri));
+            // Links depend on the client's targets, so only the plain text
+            // comes from the shared query.
+            let doc = match &links {
+                Some(links) => documentation(&node, language, Some(links)),
+                None => source_documentation(db, symbol).map(|doc| doc.to_string()),
+            };
+            (header_text(&node), language, doc)
+        }
         None => (
             library_signature(db, view, symbol, hovered != Language::Java)?,
             hovered,
@@ -438,22 +466,33 @@ fn hugs(before: &str, next: &str) -> bool {
             && next != ":"
 }
 
-/// The doc comment `node` takes, as CommonMark: the `/** */` or `///`
-/// comment javac attaches to it, or a doc comment just before it.
-pub(crate) fn node_documentation(node: &SyntaxNode, language: Language) -> Option<String> {
+/// The doc comment `node` takes: the `/** */` or `///` comment javac
+/// attaches to it, or a doc comment just before it.
+fn documenting_comment(node: &SyntaxNode, language: Language) -> Option<AttachedComment> {
     // Only Java reads `///` lines as a comment; KDoc is `/** */` alone.
-    if language == Language::Java {
-        match vlie_parser::doc_comment::attached_comment(node) {
-            Some(AttachedComment::Block(token)) => {
-                return Some(doc_to_markdown(token.text()));
-            }
-            Some(AttachedComment::Markdown(lines)) => {
-                return Some(markdown_doc_to_markdown(&lines));
-            }
-            None => {}
-        }
+    if language == Language::Java
+        && let Some(comment) = vlie_parser::doc_comment::attached_comment(node)
+    {
+        return Some(comment);
     }
-    doc_token(node).map(|token| doc_to_markdown(token.text()))
+    doc_token(node).map(AttachedComment::Block)
+}
+
+/// The doc comment `node` takes, as CommonMark.
+pub(crate) fn node_documentation(node: &SyntaxNode, language: Language) -> Option<String> {
+    documentation(node, language, None)
+}
+
+/// [`node_documentation`], with the references `links` resolves as links.
+fn documentation(
+    node: &SyntaxNode,
+    language: Language,
+    links: Option<&DocLinks<'_>>,
+) -> Option<String> {
+    Some(match documenting_comment(node, language)? {
+        AttachedComment::Block(token) => doc_markdown(token.text(), links),
+        AttachedComment::Markdown(lines) => markdown_doc_to_markdown(&lines, links),
+    })
 }
 
 /// The documentation of the source declaration `ast_id` of `file`, as
@@ -502,6 +541,91 @@ pub(crate) fn doc_token(node: &SyntaxNode) -> Option<SyntaxToken> {
 /// paragraph break, `<pre>` as a fenced block, and the block tags as
 /// labelled sections.
 pub fn doc_to_markdown(raw: &str) -> String {
+    doc_markdown(raw, None)
+}
+
+/// The documentation references of one doc comment that a hover links.
+struct DocLinks<'a> {
+    db: &'a dyn Db,
+    file: SourceFile,
+    doc: SyntaxToken,
+    kotlin: bool,
+    uri: LinkUri<'a>,
+}
+
+impl<'a> DocLinks<'a> {
+    /// The links of the comment that documents `node` in `file`, when a
+    /// client target is given and the comment is workspace source.
+    fn new(
+        db: &'a dyn Db,
+        file: SourceFile,
+        node: &SyntaxNode,
+        uri: Option<LinkUri<'a>>,
+    ) -> Option<Self> {
+        let language = file.language(db);
+        Some(Self {
+            db,
+            file,
+            doc: documenting_comment(node, language)?.first_token().clone(),
+            kotlin: language != Language::Java,
+            uri: uri?,
+        })
+    }
+
+    /// `label` as a link to the declaration `reference` names.
+    fn link(&self, reference: &str, label: &str) -> Option<String> {
+        let found = crate::structure::resolve_reference(self.db, self.file, &self.doc, reference)?;
+        let target = (self.uri)(&found)?;
+        Some(format!("[{label}]({target})"))
+    }
+
+    /// `text` with each KDoc `[name]` that resolves as a link.
+    fn kdoc(&self, text: &str) -> String {
+        let mut out = String::new();
+        let mut rest = text;
+        let mut code = false;
+        while let Some(at) = rest.find(['[', '`']) {
+            out.push_str(&rest[..at]);
+            let after = &rest[at..];
+            if after.starts_with('`') {
+                code = !code;
+                out.push('`');
+                rest = &after[1..];
+                continue;
+            }
+            let linked = (!code)
+                .then(|| {
+                    let (name, tail) = after[1..].split_once(']')?;
+                    let plain = !tail.starts_with(['[', '(']);
+                    let path = name.split_once(' ').map_or(name, |(path, _)| path);
+                    let valid = !path.is_empty()
+                        && path
+                            .chars()
+                            .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '`'));
+                    let label = name.rsplit(' ').next().unwrap_or(name);
+                    let link =
+                        (plain && valid).then(|| self.link(path, &format!("`{label}`")))??;
+                    Some((link, name.len() + 2))
+                })
+                .flatten();
+            match linked {
+                Some((link, len)) => {
+                    out.push_str(&link);
+                    rest = &after[len..];
+                }
+                None => {
+                    out.push('[');
+                    rest = &after[1..];
+                }
+            }
+        }
+        out.push_str(rest);
+        out
+    }
+}
+
+/// [`doc_to_markdown`], with the references `links` resolves as links.
+fn doc_markdown(raw: &str, links: Option<&DocLinks<'_>>) -> String {
     let body = raw.trim_start_matches("/**").trim_end_matches("*/");
     let lines: Vec<&str> = body
         .lines()
@@ -512,13 +636,13 @@ pub fn doc_to_markdown(raw: &str) -> String {
                 .unwrap_or(line)
         })
         .collect();
-    render_doc(&lines, true)
+    render_doc(&lines, true, links)
 }
 
 /// A JEP 467 Markdown comment, its `///` lines, as CommonMark: the text is
 /// already Markdown, so only its inline and block tags are rewritten and
 /// its HTML stays as written.
-fn markdown_doc_to_markdown(lines: &[SyntaxToken]) -> String {
+fn markdown_doc_to_markdown(lines: &[SyntaxToken], links: Option<&DocLinks<'_>>) -> String {
     let stripped: Vec<&str> = lines
         .iter()
         .map(|line| {
@@ -536,7 +660,7 @@ fn markdown_doc_to_markdown(lines: &[SyntaxToken]) -> String {
         .iter()
         .map(|line| line.get(indent..).unwrap_or(""))
         .collect();
-    render_doc(&lines, false)
+    render_doc(&lines, false, links)
 }
 
 /// Which lines of a Markdown comment are code: those of a fenced block, and
@@ -584,12 +708,12 @@ impl CodeTracker {
 
 /// A Markdown comment's description, with the inline tags outside its code
 /// blocks and code spans rewritten.
-fn markdown_description(text: &[(String, bool)]) -> String {
+fn markdown_description(text: &[(String, bool)], links: Option<&DocLinks<'_>>) -> String {
     let mut out = String::new();
     let mut prose = String::new();
     let flush = |prose: &mut String, out: &mut String| {
         if !prose.is_empty() {
-            out.push_str(&inline_outside_spans(prose));
+            out.push_str(&inline_outside_spans(prose, links));
             prose.clear();
         }
     };
@@ -608,7 +732,7 @@ fn markdown_description(text: &[(String, bool)]) -> String {
 }
 
 /// `text` with its inline tags rewritten, except inside a code span.
-fn inline_outside_spans(text: &str) -> String {
+fn inline_outside_spans(text: &str, links: Option<&DocLinks<'_>>) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(start) = rest.find('`') {
@@ -618,12 +742,12 @@ fn inline_outside_spans(text: &str) -> String {
         let Some(end) = after.find(ticks) else {
             break;
         };
-        out.push_str(&inline(&rest[..start]));
+        out.push_str(&inline(&rest[..start], links));
         out.push_str(ticks);
         out.push_str(&after[..end + length]);
         rest = &after[end + length..];
     }
-    out.push_str(&inline(rest));
+    out.push_str(&inline(rest, links));
     out
 }
 
@@ -631,7 +755,7 @@ fn inline_outside_spans(text: &str) -> String {
 /// the description, then the block tags as labelled sections. `html` says
 /// whether the description holds Javadoc's HTML, as a `/** */` comment's
 /// does, to convert.
-fn render_doc(lines: &[&str], html: bool) -> String {
+fn render_doc(lines: &[&str], html: bool, links: Option<&DocLinks<'_>>) -> String {
     let mut text = Vec::new();
     let mut params = Vec::new();
     let mut returns = None;
@@ -648,7 +772,17 @@ fn render_doc(lines: &[&str], html: bool) -> String {
         let Some((tag, value)) = current.take() else {
             return;
         };
-        let value = inline(value.trim());
+        let raw = value.trim();
+        let see_link = (tag == "see")
+            .then(|| {
+                let reference = raw.split_whitespace().next()?;
+                let plain = !raw.starts_with(['<', '"', '`', '[', '{']);
+                let label = format!("`{}`", reference.replace('#', "."));
+                let link = links?.link(reference, &label).filter(|_| plain)?;
+                Some(format!("{link}{}", inline(&raw[reference.len()..], links)))
+            })
+            .flatten();
+        let value = see_link.unwrap_or_else(|| inline(raw, links));
         let (first, rest) = value.split_once(' ').unwrap_or((value.as_str(), ""));
         let first = first.trim_matches(['[', ']']);
         match tag.as_str() {
@@ -696,9 +830,9 @@ fn render_doc(lines: &[&str], html: bool) -> String {
     );
     let mut out = if html {
         let joined: Vec<&str> = text.iter().map(|(line, _)| line.as_str()).collect();
-        html_to_markdown(&inline(joined.join("\n").trim()))
+        html_to_markdown(&inline(joined.join("\n").trim(), links))
     } else {
-        markdown_description(&text)
+        markdown_description(&text, links)
     };
     let mut section = |title: &str, body: String| {
         if !out.is_empty() {
@@ -732,34 +866,39 @@ fn render_doc(lines: &[&str], html: bool) -> String {
 
 /// `{@code x}`, `{@literal x}`, `{@link X}` and `{@linkplain X label}` as
 /// code spans, the last by its label.
-fn inline(text: &str) -> String {
+fn inline(text: &str, links: Option<&DocLinks<'_>>) -> String {
+    let plain = |text: &str| match links {
+        Some(links) if links.kotlin => links.kdoc(text),
+        _ => text.to_owned(),
+    };
     let mut out = String::new();
     let mut rest = text;
     while let Some(start) = rest.find("{@") {
-        out.push_str(&rest[..start]);
+        out.push_str(&plain(&rest[..start]));
         let after = &rest[start + 2..];
         // `{@code}` may hold braces of its own, so the tag ends at the brace
         // that balances its opening one.
         let Some(end) = closing_brace(after) else {
-            out.push_str(&rest[start..]);
+            out.push_str(&plain(&rest[start..]));
             return out;
         };
         let inner = &after[..end];
         let (tag, value) = inner.split_once(char::is_whitespace).unwrap_or((inner, ""));
         let value = value.trim();
-        let shown = match tag {
+        let (reference, shown) = match tag {
             "linkplain" | "link" => {
                 let (reference, label) = split_reference(value);
-                if label.is_empty() { reference } else { label }.replace('#', ".")
+                let shown = if label.is_empty() { reference } else { label };
+                (Some(reference), shown.replace('#', "."))
             }
-            _ => value.to_owned(),
+            _ => (None, value.to_owned()),
         };
-        out.push('`');
-        out.push_str(shown.trim_start_matches('.'));
-        out.push('`');
+        let code = format!("`{}`", shown.trim_start_matches('.'));
+        let linked = reference.and_then(|reference| links?.link(reference, &code));
+        out.push_str(&linked.unwrap_or(code));
         rest = &after[end + 1..];
     }
-    out.push_str(rest);
+    out.push_str(&plain(rest));
     out
 }
 
@@ -1137,6 +1276,58 @@ mod tests {
         }
     }
 
+    /// REQ-9843: a hover links the references of a doc comment that
+    /// resolve, Javadoc `{@link}`, `{@linkplain}` and `@see` and KDoc
+    /// `[name]`, and shows the rest as code.
+    #[test]
+    fn hover_links_resolved_documentation_references() {
+        for (language, text, name) in [
+            (
+                Language::Java,
+                "class B { void g() {} }\nclass A {\n  /** Runs {@link B#g()}, {@linkplain B the type} and {@link Nope}.\n   * @see B */\n  void run() {}\n  void use() { run(); }\n}",
+                "run();",
+            ),
+            (
+                Language::Kotlin,
+                "class B { fun g() {} }\nclass A {\n  /** Runs [B.g], [B] and [Nope]. */\n  fun run() {}\n  fun use() { run() }\n}",
+                "run() }",
+            ),
+            (
+                Language::Java,
+                "class B { void g() {} }\nclass A {\n  /// Runs {@link B#g()}, {@linkplain B the type} and {@link Nope}.\n  /// @see B\n  void run() {}\n  void use() { run(); }\n}",
+                "run();",
+            ),
+        ] {
+            let mut db = TestDb::new();
+            let file = db.add_file_lang(text, language).0;
+            db.seal_workspace();
+            let uri = |destination: &crate::navigation::Destination| match destination {
+                crate::navigation::Destination::Workspace(target) => {
+                    Some(format!("vlie:{}", &text[target.focus_range]))
+                }
+                crate::navigation::Destination::Library(_) => None,
+            };
+            let offset = at(text, name, 0);
+            let linked = hover_linked(db.db(), file, offset, Some(&uri))
+                .unwrap()
+                .markdown;
+            assert!(linked.contains("(vlie:g)"), "{linked}");
+            assert!(linked.contains("(vlie:B)"), "{linked}");
+            assert!(
+                !linked.contains("(vlie:Nope)") && linked.contains("Nope"),
+                "{linked}"
+            );
+            let plain = hover(db.db(), file, offset).unwrap().markdown;
+            assert!(
+                !plain.contains("](vlie:") && !plain.contains("]("),
+                "{plain}"
+            );
+            if language == Language::Java {
+                assert!(linked.contains("- [`B`](vlie:B)"), "{linked}");
+            }
+        }
+    }
+
     /// REQ-1342: before inference a Java variable shows the type it was
     /// declared with, the dimensions its own declarator or parameter adds
     /// and a variable arity included, which declarators sharing one type
@@ -1436,14 +1627,17 @@ mod tests {
     #[test]
     fn inline_tags_keep_parameter_lists_and_nested_braces() {
         assert_eq!(
-            inline("See {@link Strings#pad(String, int)}."),
+            inline("See {@link Strings#pad(String, int)}.", None),
             "See `Strings.pad(String, int)`."
         );
         assert_eq!(
-            inline("{@link Strings#pad(String, int) the padder}"),
+            inline("{@link Strings#pad(String, int) the padder}", None),
             "`the padder`"
         );
-        assert_eq!(inline("{@code Map<K, V> m = {}}"), "`Map<K, V> m = {}`");
+        assert_eq!(
+            inline("{@code Map<K, V> m = {}}", None),
+            "`Map<K, V> m = {}`"
+        );
     }
 
     #[test]

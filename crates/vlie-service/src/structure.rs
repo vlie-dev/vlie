@@ -483,14 +483,6 @@ pub fn folding_ranges(db: &dyn Db, document: &SyntaxDocument) -> Vec<FoldingRang
     folds
 }
 
-/// Whether `kind` is a comment of either language.
-fn is_comment(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::LINE_COMMENT | SyntaxKind::BLOCK_COMMENT | SyntaxKind::DOC_COMMENT
-    )
-}
-
 /// A node's range without its leading and trailing trivia.
 fn trimmed(node: &SyntaxNode) -> TextRange {
     let mut tokens = node
@@ -502,59 +494,6 @@ fn trimmed(node: &SyntaxNode) -> TextRange {
     };
     let last = tokens.last().unwrap_or_else(|| first.clone());
     first.text_range().cover(last.text_range())
-}
-
-/// For each offset, the ranges that expand the selection from it, innermost
-/// first, each strictly larger than the one inside it (REQ-9846).
-pub fn selection_ranges(
-    db: &dyn Db,
-    document: &SyntaxDocument,
-    offsets: &[TextSize],
-) -> Vec<Vec<TextRange>> {
-    let root = document.root(db);
-    offsets
-        .iter()
-        .map(|&offset| {
-            let mut ranges: Vec<TextRange> = Vec::new();
-            let push = |range: TextRange, ranges: &mut Vec<TextRange>| {
-                if ranges
-                    .last()
-                    .is_none_or(|last| range != *last && range.contains_range(*last))
-                {
-                    ranges.push(range);
-                }
-            };
-            let offset = offset.min(root.text_range().end());
-            let token = root.token_at_offset(offset).right_biased();
-            let mut node = match &token {
-                Some(token) => {
-                    if !token.kind().is_trivia() || is_comment(token.kind()) {
-                        push(token.text_range(), &mut ranges);
-                    }
-                    token.parent()
-                }
-                None => Some(root.clone()),
-            };
-            while let Some(current) = node {
-                if current == root {
-                    push(root.text_range(), &mut ranges);
-                    break;
-                }
-                // A node's range leaves out its leading comment, so one
-                // around a position in that comment covers it too, and every
-                // range contains the position (REQ-9846).
-                // At whitespace or past the last token, the innermost node
-                // is trimmed away from the position, so it covers it too.
-                let range = match ranges.last() {
-                    Some(&inner) => trimmed(&current).cover(inner),
-                    None => trimmed(&current).cover_offset(offset),
-                };
-                push(range, &mut ranges);
-                node = current.parent();
-            }
-            ranges
-        })
-        .collect()
 }
 
 /// The names in `document` that denote what the name at `offset` denotes,
@@ -601,9 +540,12 @@ fn resolved_highlights(db: &dyn Db, file: SourceFile, offset: TextSize) -> Optio
 
 mod labels;
 mod links;
+mod selection;
 
 pub use labels::linked_label_ranges;
+pub(crate) use links::resolve_reference;
 pub use links::{LinkTarget, document_link_destination, document_links};
+pub use selection::selection_ranges;
 
 #[cfg(test)]
 mod tests {
@@ -733,37 +675,6 @@ mod tests {
         );
     }
 
-    /// REQ-9846: each range strictly contains the one before it.
-    #[test]
-    fn selection_ranges_grow_strictly() {
-        let text = "  class A { void f() { int x = 1 + 2; } }\n";
-        let (db, file) = java(text);
-        let chains = selection_ranges(db.db(), &file, &[offset(text, "1 +")]);
-        let chain = &chains[0];
-        assert_eq!(&text[chain[0]], "1");
-        for pair in chain.windows(2) {
-            assert!(pair[1].contains_range(pair[0]) && pair[1] != pair[0]);
-        }
-        assert_eq!(&text[*chain.last().unwrap()], text);
-    }
-
-    /// BUG-0923: a position in a comment gets ranges that each contain it,
-    /// the comment first (REQ-9846).
-    #[test]
-    fn a_selection_in_a_comment_contains_the_position() {
-        let text = "class A {\n  /** Runs it. */\n  void run() {}\n  // note\n  int x;\n}";
-        let (db, file) = java(text);
-        for needle in ["Runs", "note"] {
-            let at = offset(text, needle);
-            let chain = &selection_ranges(db.db(), &file, &[at])[0];
-            assert!(text[chain[0]].contains(needle), "{needle}: {chain:?}");
-            for pair in chain.windows(2) {
-                assert!(pair[1].contains_range(pair[0]) && pair[1] != pair[0]);
-            }
-            assert!(chain.iter().all(|r| r.contains(at)), "{needle}: {chain:?}");
-        }
-    }
-
     #[test]
     fn highlights_find_the_same_identifier() {
         let text = "class A { int n; int g() { return n + n; } }";
@@ -800,15 +711,6 @@ mod tests {
         let found = linked_label_ranges(db.db(), &file, offset(text, "a@"));
         assert_eq!(found.len(), 2, "{found:?}");
         assert_eq!(found[1].start(), offset(text, "a }"));
-    }
-
-    /// REQ-9846: the outermost range keeps the file's own trivia.
-    #[test]
-    fn the_outermost_selection_keeps_file_trivia() {
-        let text = "\n// head\nclass A {}\n\n";
-        let (db, file) = java(text);
-        let chain = &selection_ranges(db.db(), &file, &[offset(text, "A {")])[0];
-        assert_eq!(&text[*chain.last().unwrap()], text);
     }
 
     #[test]

@@ -398,8 +398,9 @@ fn file_named_edges<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<[(TypeId<'db>
 
 /// The `(supertype, subtype)` edges of the anonymous classes in `file`'s
 /// bodies, Java field initializers included, which lowering every body
-/// finds. A Kotlin property's initializer isn't a body yet, so an object
-/// expression there is missed (BUG-0836).
+/// finds, a Kotlin property initializer's and `init` block's included. An
+/// object expression in a property accessor is missed, as accessors have no
+/// body of their own (#92).
 #[salsa::tracked(returns(clone))]
 fn file_anonymous_edges<'db>(
     db: &'db dyn Db,
@@ -687,15 +688,42 @@ mod tests {
             .into_iter()
             .filter_map(|t| type_item(db.db(), t))
             .collect();
-        // The object in `direct`. The one through `Handler` joins once
-        // Kotlin expands a typealias (BUG-0841), and the one in a property
-        // initializer once a Kotlin property's initializer is a body
-        // (BUG-0836); the file that spells the alias is read already.
-        assert_eq!(names(subs), ["<anonymous Callback>"]);
+        // The objects in `direct` and in the property `h`. The one through
+        // `Handler` joins once Kotlin expands a typealias (#59); the file
+        // that spells the alias is read already.
+        assert_eq!(
+            names(subs),
+            ["<anonymous Callback>", "<anonymous Callback>"]
+        );
         assert_eq!(
             spellings_through_aliases(db.db(), "Callback".into()),
             ["Callback", "Handler"]
         );
+    }
+
+    /// REQ-9847: a method reference calls its target, in Java and Kotlin.
+    #[test]
+    fn a_method_reference_is_an_incoming_call() {
+        let java = "class A { void leaf() {} Runnable r() { return this::leaf; } void direct() { leaf(); } }";
+        let kotlin = "class A {\n  fun leaf() {}\n  fun r(): () -> Unit = this::leaf\n  fun direct() { leaf() }\n}";
+        for (language, text) in [
+            (vlie_salsa::Language::Java, java),
+            (vlie_salsa::Language::Kotlin, kotlin),
+        ] {
+            let mut db = TestDb::new();
+            let file = db.add_file_lang(text, language).0;
+            db.seal_workspace();
+            let leaf = callable_at(db.db(), file, at(text, "leaf", 0)).unwrap();
+            let incoming = incoming_calls(db.db(), &leaf);
+            assert_eq!(
+                names(incoming.iter().map(|c| c.item.clone())),
+                ["r", "direct"],
+                "{language:?}"
+            );
+            let call = &incoming[0].from_ranges;
+            assert_eq!(call.len(), 1);
+            assert_eq!(&text[call[0]], "leaf");
+        }
     }
 
     #[test]
