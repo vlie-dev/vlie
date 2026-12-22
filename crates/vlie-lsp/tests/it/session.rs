@@ -608,7 +608,16 @@ pub(crate) async fn session_on(
     files: &[(&str, &str)],
     capabilities: Value,
 ) -> (TestClient, tempfile::TempDir, Vec<String>) {
-    let workspace = tempfile::tempdir().unwrap();
+    session_in(tempfile::tempdir().unwrap(), files, capabilities).await
+}
+
+/// [`session_on`] in `workspace`, which may hold files already, such as a
+/// project model.
+pub(crate) async fn session_in(
+    workspace: tempfile::TempDir,
+    files: &[(&str, &str)],
+    capabilities: Value,
+) -> (TestClient, tempfile::TempDir, Vec<String>) {
     let mut uris = Vec::new();
     for (path, text) in files {
         let path = workspace.path().join(path);
@@ -2807,6 +2816,71 @@ async fn definition_crosses_files() {
         link["targetSelectionRange"]["start"],
         json!({"line": 0, "character": 6})
     );
+}
+
+/// REQ-7421, REQ-7028: definition reaches a class under each conventional
+/// generated-source directory, with no project model.
+#[tokio::test]
+async fn definition_reaches_generated_sources_in_an_unsynced_workspace() {
+    let a_text = "class A { Maven m; Gradle g; }\n";
+    let files = [
+        ("src/A.java", a_text),
+        (
+            "target/generated-sources/annotations/Maven.java",
+            "class Maven {}\n",
+        ),
+        (
+            "build/generated/sources/annotationProcessor/Gradle.java",
+            "class Gradle {}\n",
+        ),
+    ];
+    let capabilities = json!({"textDocument": {"definition": {"linkSupport": true}}});
+    let (mut client, _workspace, uris) = session_on(&files, capabilities).await;
+    for (id, needle, target) in [(2, "Maven", &uris[1]), (3, "Gradle", &uris[2])] {
+        let found = client
+            .request(
+                id,
+                "textDocument/definition",
+                json!({"textDocument": {"uri": uris[0]}, "position": position(a_text, needle)}),
+            )
+            .await;
+        assert_eq!(found["result"][0]["targetUri"], json!(target), "{found}");
+    }
+}
+
+/// REQ-7421, REQ-7028: definition reaches a class under a source root the
+/// project model declares generated, wherever the root lies.
+#[tokio::test]
+async fn definition_reaches_a_declared_generated_root_in_a_synced_workspace() {
+    let workspace = tempfile::tempdir().unwrap();
+    let model = json!({"version": 2, "modules": [{
+        "id": ":app", "path": ".",
+        "source_roots": [
+            {"path": "java", "kind": "source", "language": "java"},
+            {"path": "emitted", "kind": "source", "language": "java", "generated": true}
+        ]
+    }]});
+    std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
+    std::fs::write(
+        workspace.path().join(".vlie/project.json"),
+        model.to_string(),
+    )
+    .unwrap();
+    let a_text = "class A { Emitted e; }\n";
+    let files = [
+        ("java/A.java", a_text),
+        ("emitted/Emitted.java", "class Emitted {}\n"),
+    ];
+    let capabilities = json!({"textDocument": {"definition": {"linkSupport": true}}});
+    let (mut client, _workspace, uris) = session_in(workspace, &files, capabilities).await;
+    let found = client
+        .request(
+            2,
+            "textDocument/definition",
+            json!({"textDocument": {"uri": uris[0]}, "position": position(a_text, "Emitted")}),
+        )
+        .await;
+    assert_eq!(found["result"][0]["targetUri"], json!(uris[1]), "{found}");
 }
 
 /// REQ-9928, ADR-0462: definition, workspace symbols and document symbols

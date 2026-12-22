@@ -185,16 +185,55 @@ pub trait Db: salsa::Database {
 /// under another option of its own only where the configuration names it.
 pub fn check_enabled(db: &dyn Db, file: FileId, kind: vlie_common::DiagnosticKind) -> bool {
     let base = diagnostic_level(db, file, kind);
-    check_enabled_at(db, kind, base, || {
-        if kind.kotlinc_extra_warning() {
-            return kotlinc_options_of(db, file).is_some_and(|options| options.extra_warnings);
-        }
-        if kind.javac_lint().is_none() {
-            return kind.enabled_by_default();
-        }
-        let versions = resolve_target_versions(db, file);
-        javac_lint_on(kind, &javac_options_of(db, file), &versions)
-    })
+    check_enabled_at(
+        db,
+        kind,
+        base,
+        || source_origin(db, file),
+        || {
+            if kind.kotlinc_extra_warning() {
+                return kotlinc_options_of(db, file).is_some_and(|options| options.extra_warnings);
+            }
+            if kind.javac_lint().is_none() {
+                return kind.enabled_by_default();
+            }
+            let versions = resolve_target_versions(db, file);
+            javac_lint_on(kind, &javac_options_of(db, file), &versions)
+        },
+    )
+}
+
+/// Whether a person wrote `file` or the build generated it ([`is_generated`]).
+///
+/// Only a configurable check asks, so a check that can't be turned off reads
+/// nothing and records no dependency on the file's provenance.
+pub fn source_origin(db: &dyn Db, file: FileId) -> SourceOrigin {
+    if db
+        .lookup_file(file)
+        .is_some_and(|source| is_generated(db, source))
+    {
+        SourceOrigin::Generated
+    } else {
+        SourceOrigin::Written
+    }
+}
+
+/// Whether the build generates `source`: it lies under a source root the
+/// project model declares generated, or under a conventional generated-source
+/// directory (`target/generated-sources/`, `build/generated/`, ...).
+///
+/// Generated source is indexed and its compilation errors are reported; its
+/// configurable diagnostics run only where `[lint].generated` is on.
+pub fn is_generated(db: &dyn Db, source: SourceFile) -> bool {
+    generated_source(db, source)
+}
+
+#[salsa::tracked(returns(copy))]
+fn generated_source(db: &dyn Db, source: SourceFile) -> bool {
+    vlie_common::is_generated_source_path(source.path(db))
+        || db
+            .module_assignments()
+            .is_some_and(|ma| ma.is_declared_generated(db, source))
 }
 
 /// The level `kind` has in `file` before any configuration: the level its
@@ -225,7 +264,9 @@ pub fn check_enabled_in_compilation(
     versions: &vlie_common::TargetVersions,
 ) -> bool {
     let base = kind.level(|feature| versions.kotlin_feature_enabled(feature));
-    check_enabled_at(db, kind, base, || javac_lint_on(kind, javac, versions))
+    check_enabled_at(db, kind, base, SourceOrigin::default, || {
+        javac_lint_on(kind, javac, versions)
+    })
 }
 
 /// Whether the check that reports `kind` runs, as [`check_enabled`] decides
@@ -238,7 +279,13 @@ pub fn check_enabled_by(
     kind: vlie_common::DiagnosticKind,
     lint_on: impl FnOnce() -> bool,
 ) -> bool {
-    check_enabled_at(db, kind, kind.default_severity(), lint_on)
+    check_enabled_at(
+        db,
+        kind,
+        kind.default_severity(),
+        SourceOrigin::default,
+        lint_on,
+    )
 }
 
 /// [`check_enabled_by`] where `kind`'s level before any configuration is
@@ -247,13 +294,15 @@ fn check_enabled_at(
     db: &dyn Db,
     kind: vlie_common::DiagnosticKind,
     base: vlie_common::Severity,
+    origin: impl FnOnce() -> SourceOrigin,
     lint_on: impl FnOnce() -> bool,
 ) -> bool {
     if !kind.configurable_at(base) {
         return true;
     }
     match db.diagnostics_config() {
-        Some(config) => config.runs(db, kind, base, lint_on),
+        Some(config) => config.runs(db, kind, base, origin, lint_on),
+        None if origin().mutes(kind, base, false) => false,
         None => lint_on(),
     }
 }
@@ -366,6 +415,7 @@ use rowan::GreenNode;
 use std::sync::Arc;
 
 pub use salsa::Durability;
+use vlie_common::SourceOrigin;
 
 /// How much of the workspace the database can answer about, in the four
 /// levels SPC-0100 names (REQ-9891). During startup the level only rises, in

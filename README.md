@@ -66,6 +66,11 @@ roots, including generated sources exposed by the build. Vlie then analyzes that
 model natively. Trust grants are per workspace and can be listed or revoked with
 `vlie trust`.
 
+Generated sources, such as `target/generated-sources/` and `build/generated/`, are
+indexed for completion, navigation, and resolution, and their compilation errors are
+always reported. Lints and compiler warnings on them are off unless `.vlie.toml`
+sets `[lint] generated = true`.
+
 Run `vlie fmt --check` to verify formatting or `vlie check --format sarif` to export
 diagnostics. See the [CLI specification](project/specs/SPC-0750-cli-command-surface.md)
 for options and exit codes.

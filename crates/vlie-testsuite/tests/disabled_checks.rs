@@ -701,6 +701,28 @@ fn java_release(kind: DiagnosticKind) -> Option<JavaVersion> {
     }
 }
 
+/// Whether `kind`'s check runs once for a compilation's options, whether or not
+/// the compilation holds a file where it reports.
+fn compilation_wide_check(kind: DiagnosticKind) -> bool {
+    matches!(
+        kind,
+        DiagnosticKind::AddOpensIgnored
+            | DiagnosticKind::PathElementNotFound
+            | DiagnosticKind::BadNameForOptionIgnored
+            | DiagnosticKind::ModuleForOptionNotFound
+            | DiagnosticKind::ObsoleteSourceLevel
+            | DiagnosticKind::ObsoleteTargetLevel
+            | DiagnosticKind::SourceLevelWithoutBootClassPath
+            | DiagnosticKind::SourceLevelWithoutSystemModules
+            | DiagnosticKind::ProcOnlyWithoutProcessors
+            | DiagnosticKind::ProcessorIncompatibleSourceVersion
+            | DiagnosticKind::ProcessorRedundantTypesWithWildcard
+            | DiagnosticKind::ProcessorMalformedSupportedString
+            | DiagnosticKind::ProcessorUnmatchedOptions
+            | DiagnosticKind::ProcPackageDoesNotExist
+    )
+}
+
 /// How a run configures `kind`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum Setting {
@@ -717,13 +739,39 @@ enum Setting {
     Promoted,
 }
 
-/// Analyze `kind`'s fixture under `setting`, returning how many times its
-/// check ran and how many of its diagnostics came out.
+/// Where a run's fixture lies and how `[lint].generated` is set.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Placement {
+    /// Hand-written source.
+    Written,
+    /// Under `target/generated-sources/`, with `[lint].generated` unset.
+    Generated,
+    /// Under `target/generated-sources/`, with `[lint].generated = false`.
+    GeneratedOff,
+    /// Under `target/generated-sources/`, with `[lint].generated = true`.
+    GeneratedOn,
+}
+
+/// Analyze `kind`'s fixture as hand-written source under `setting`, returning
+/// how many times its check ran and how many of its diagnostics came out.
 fn run(kind: DiagnosticKind, setting: Setting) -> (u64, usize) {
+    let (executions, file, compilation) = run_placed(kind, setting, Placement::Written);
+    (executions, file + compilation)
+}
+
+/// [`run`] for a fixture at `placement`, counting a file's diagnostics apart
+/// from the compilation's, which have no source file to be generated.
+fn run_placed(kind: DiagnosticKind, setting: Setting, placement: Placement) -> (u64, usize, usize) {
     let mut db = TestDb::new();
     let files: Vec<_> = fixture(kind)
         .iter()
-        .map(|&(path, language, text)| db.add_file_at(path, text, language).0)
+        .map(|&(path, language, text)| match placement {
+            Placement::Written => db.add_file_at(path, text, language).0,
+            _ => {
+                let path = format!("target/generated-sources/{path}");
+                db.add_file_at(&path, text, language).0
+            }
+        })
         .collect();
     db.seal_workspace();
     // A preview-only warning arises only in a module that enables preview.
@@ -759,8 +807,7 @@ fn run(kind: DiagnosticKind, setting: Setting) -> (u64, usize) {
         }
     }
     let inner = db.db_mut();
-    let config = DiagnosticsConfig::new(
-        inner,
+    let config = DiagnosticsConfig::builder(
         disabled_rules,
         BTreeSet::new(),
         severity_overrides,
@@ -768,7 +815,9 @@ fn run(kind: DiagnosticKind, setting: Setting) -> (u64, usize) {
         true,
         None,
         min_severity,
-    );
+    )
+    .lint_generated(placement == Placement::GeneratedOn)
+    .new(inner);
     inner.set_diagnostics_config(config);
 
     let before = check_executions(kind);
@@ -788,7 +837,7 @@ fn run(kind: DiagnosticKind, setting: Setting) -> (u64, usize) {
         .chain(vlie_analysis::class_file_diagnostics(db.db()).iter())
         .filter(|c| c.diagnostic.kind == kind)
         .count();
-    (check_executions(kind) - before, reported + compilation)
+    (check_executions(kind) - before, reported, compilation)
 }
 
 const FLOW_WARNINGS: [DiagnosticKind; 7] = [
@@ -868,6 +917,36 @@ fn a_configurable_check_that_is_off_runs_zero_times() {
             (executions, reported),
             (0, 0),
             "{} was turned off but its check ran {executions} time(s) and reported {reported}",
+            kind.code()
+        );
+
+        // Generated source: the check doesn't run and reports nothing unless
+        // `[lint].generated` is on, and then it runs as in hand-written source,
+        // even where the setting is explicit.
+        // A diagnostic of the whole compilation has no source file to be
+        // generated, so its check is the same wherever the fixture lies.
+        let compilation_wide =
+            run_placed(kind, on, Placement::Written).2 > 0 || compilation_wide_check(kind);
+        for placement in [Placement::Generated, Placement::GeneratedOff] {
+            for setting in [on, Setting::Default, Setting::RuleOn] {
+                if compilation_wide {
+                    continue;
+                }
+                let (executions, reported, _) = run_placed(kind, setting, placement);
+                assert_eq!(
+                    (executions, reported),
+                    (0, 0),
+                    "{} in generated source ({placement:?}, {setting:?}) ran {executions} time(s) \
+                     and reported {reported}",
+                    kind.code()
+                );
+            }
+        }
+        let (executions, file, compilation) = run_placed(kind, on, Placement::Written);
+        assert_eq!(
+            run_placed(kind, on, Placement::GeneratedOn),
+            (executions, file, compilation),
+            "{} in generated source with `[lint].generated` on runs as it does in written source",
             kind.code()
         );
 

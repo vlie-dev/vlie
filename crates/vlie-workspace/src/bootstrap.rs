@@ -4492,7 +4492,11 @@ mod tests {
             "a synced source root under a target/ directory must still be indexed"
         );
         let source = db.lookup_file(report.files_indexed[0]).unwrap();
-        assert!(db.module_assignments().unwrap().is_generated(&db, source));
+        assert!(
+            db.module_assignments()
+                .unwrap()
+                .is_declared_generated(&db, source)
+        );
     }
 
     /// Regression test: a *partial* sync — a large multi-module reactor
@@ -5455,5 +5459,211 @@ mod tests {
             })
             .collect();
         assert_eq!(unresolved, vec![first, shared, third]);
+    }
+
+    /// A module of the project model with one Java source root per entry of
+    /// `roots`, as `(path, generated)`, depending on the modules `deps`.
+    fn module_with_roots(
+        name: &str,
+        roots: &[(&str, bool)],
+        deps: &[&str],
+    ) -> vlie_project::ModuleConfig {
+        vlie_project::ModuleConfig {
+            dependency_refs: Vec::new(),
+            id: format!(":{name}"),
+            display_name: None,
+            path: None,
+            source_roots: roots
+                .iter()
+                .map(|&(path, generated)| vlie_project::sync::SourceRootConfig {
+                    path: path.to_string(),
+                    kind: "source".to_string(),
+                    language: Some("java".to_string()),
+                    generated,
+                    package_prefix: None,
+                    excludes: Vec::new(),
+                })
+                .collect(),
+            dependencies: Vec::new(),
+            module_deps: deps
+                .iter()
+                .map(|d| vlie_project::sync::ModuleDepConfig {
+                    id: d.to_string(),
+                    scope: "compile".to_string(),
+                    exported: false,
+                    compilation: None,
+                })
+                .collect(),
+            compiler: None,
+            compilations: Vec::new(),
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+        }
+    }
+
+    fn write_java(root: &Path, rel: &str, text: &str) {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// Which of the indexed files the workspace treats as generated, by the
+    /// file name's stem.
+    fn generated_stems(db: &VlieDatabase, vfs: &Vfs, report: &BootstrapReport) -> Vec<String> {
+        let mut stems: Vec<String> = report
+            .files_indexed
+            .iter()
+            .filter(|&&id| vlie_salsa::is_generated(db, db.lookup_file(id).unwrap()))
+            .map(|&id| {
+                vfs.file_path(id)
+                    .file_stem()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        stems.sort();
+        stems
+    }
+
+    /// A source root the project model declares generated marks its files
+    /// generated wherever it lies, and an ordinary synced root, trusted all
+    /// the same, marks none.
+    #[test]
+    fn a_declared_generated_root_marks_its_files_generated() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        write_java(tmp.path(), "src/main/java/Written.java", "class Written {}");
+        write_java(tmp.path(), "gen/java/Emitted.java", "class Emitted {}");
+        let config = project(vec![module_with_roots(
+            "m",
+            &[("src/main/java", false), ("gen/java", true)],
+            &[],
+        )]);
+        vlie_project::write_project_config(tmp.path(), &config).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        assert_eq!(report.files_indexed.len(), 2);
+        assert_eq!(generated_stems(&db, &vfs, &report), ["Emitted"]);
+    }
+
+    /// With no project model, a file under any of the four conventional
+    /// generated-source directories is generated, one under compiled output
+    /// is not indexed.
+    #[test]
+    fn unsynced_generated_source_directories_mark_their_files_generated() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for (rel, class) in [
+            ("src/Written.java", "Written"),
+            (
+                "target/generated-sources/annotations/p/MavenAnno.java",
+                "MavenAnno",
+            ),
+            (
+                "target/generated-test-sources/test-annotations/p/MavenTest.java",
+                "MavenTest",
+            ),
+            (
+                "build/generated/sources/annotationProcessor/p/GradleAnno.java",
+                "GradleAnno",
+            ),
+            ("build/generated-src/p/GradleSrc.java", "GradleSrc"),
+            ("target/classes/Stale.java", "Stale"),
+        ] {
+            write_java(tmp.path(), rel, &format!("class {class} {{}}"));
+        }
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        let indexed: Vec<String> = {
+            let mut names: Vec<String> = report
+                .files_indexed
+                .iter()
+                .map(|&id| {
+                    vfs.file_path(id)
+                        .file_stem()
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned()
+                })
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(
+            indexed,
+            [
+                "GradleAnno",
+                "GradleSrc",
+                "MavenAnno",
+                "MavenTest",
+                "Written"
+            ]
+        );
+        assert_eq!(
+            generated_stems(&db, &vfs, &report),
+            ["GradleAnno", "GradleSrc", "MavenAnno", "MavenTest"]
+        );
+    }
+
+    /// A generated file a module republishes byte for byte is one indexed
+    /// file, owned by the first module in order, which the republishing
+    /// module, depending on it, still sees. A republishing module that
+    /// depends on nothing keeps its copy.
+    #[test]
+    fn a_republished_generated_file_is_indexed_once_for_a_dependent_module() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let text = "package p; public class Parser {}";
+        write_java(tmp.path(), "core/gen/p/Parser.java", text);
+        write_java(tmp.path(), "web/gen/p/Parser.java", text);
+        write_java(tmp.path(), "solo/gen/p/Parser.java", text);
+        let mut config = project(vec![
+            module_with_roots("core", &[("core/gen", true)], &[]),
+            module_with_roots("web", &[("web/gen", true)], &[":core"]),
+            module_with_roots("solo", &[("solo/gen", true)], &[]),
+        ]);
+        config.module_edges_complete = Some(true);
+        vlie_project::write_project_config(tmp.path(), &config).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        let mut kept: Vec<String> = report
+            .files_indexed
+            .iter()
+            .map(|&id| vfs.file_path(id).to_string_lossy().into_owned())
+            .filter(|p| p.ends_with("Parser.java"))
+            .collect();
+        kept.sort();
+        assert_eq!(
+            kept.len(),
+            2,
+            "core's copy serves web; solo keeps its own: {kept:?}"
+        );
+        assert!(
+            kept[0].contains("/core/") && kept[1].contains("/solo/"),
+            "{kept:?}"
+        );
+        assert_eq!(
+            generated_stems(&db, &vfs, &report),
+            ["Parser", "Parser"],
+            "each kept copy is generated"
+        );
+        let assignments = db.module_assignments().unwrap();
+        assert!(
+            assignments
+                .dependencies(&db)
+                .get(":web")
+                .is_some_and(|deps| deps.iter().any(|d| d == ":core")),
+            "web keeps seeing the type through its edge to core"
+        );
     }
 }

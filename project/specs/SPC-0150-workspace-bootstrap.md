@@ -12,8 +12,10 @@ states:
     REQ-1114,
     REQ-1115,
     REQ-1117,
+    REQ-7028,
     REQ-7029,
     REQ-7421,
+    REQ-7423,
     REQ-7904,
     REQ-8723,
     REQ-6038,
@@ -98,7 +100,8 @@ To avoid indexing republished copies of the same file (for example, Guava's `Loc
 - **Secondary compilation views**: When multiple compilations share a physical source root (for example, a Kotlin Multiplatform common source set or a root compiled under two tasks or multi-release variants), the first compilation owns the primary `FileId` and each subsequent compilation receives a distinct secondary `FileId`/`SourceFile` view via `Vfs::add_view`, with its own `CompilationId`, `TargetVersions`, and `ModulePlacement`. Modeling shared roots as per-compilation views avoids threading `CompilationId` through query call sites, maintaining separate Salsa databases, or unioning classpaths (which would hide target-specific errors). `ClasspathInput` remains a single ordered pool across compilations so each library class has one `TypeId`. Revisit this per-file compilation view design if single-compilation workspace benchmark overhead exceeds 5%.
 - **Unknown-module semantics**: Module-comparing diagnostics treat an unknown or unassigned module as non-firing (REQ-1112): `K14036 SealedInheritorInDifferentModule` fires only when both sides resolve to different known modules, and `J05001 DuplicateClass` treats two declarations as belonging to the same compilation unless they carry different known compilations or, when either lacks a compilation, different known modules.
 - **Scoped type visibility**: `vlie-def` scopes declaration visibility by module dependencies and compilation edges recorded in `ModuleAssignments` and `FileCompilations`. Unassigned catch-all files and modules without complete dependency edges (`deps: None`) fall back to workspace-wide visibility.
-- `apply_workspace_scan` records synced source roots marked `generated: true` in `ModuleAssignments::generated_roots`. Editor services use `ModuleAssignments::is_generated` to identify files under those roots.
+- **Generated-source provenance (`REQ-7423`)**: `apply_workspace_scan` records synced source roots marked `generated: true` in `ModuleAssignments::generated_roots`, and `ModuleAssignments::is_declared_generated` tells whether one of them holds a file. `vlie_salsa::is_generated(db, source)` (a memoized query over the file's path and `generated_roots`) is true for such a file and for a file under a conventional generated-source directory (`vlie_common::is_generated_source_path`), so unsynced workspaces classify the same layouts. `vlie_salsa::source_origin(db, file)` gives `SourceOrigin::Generated` or `Written`. Provenance is per path, so every compilation view of a file agrees, and a file that arrives after bootstrap under a generated root is classified on arrival. Editor services (rename) refuse a generated declaration through `is_generated`.
+- **Three tiers**: a generated file is indexed (item tree, type index, resolution) and analyzed like any source file; its non-configurable compiler errors are always reported; its configurable diagnostics, lints and compiler warnings, run only where `[lint].generated` is on (`SPC-0250`, `SPC-0770`). Compilation-wide diagnostics and class-file diagnostics have no source owner and are unaffected.
 
 Gold fixtures specify explicit module assignments via a `// MODULE: <id>` directive following a `// ===== file: ... =====` header.
 

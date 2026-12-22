@@ -124,6 +124,7 @@ fn non_configurable_code_ignores_every_override() {
             category_overrides: &category_overrides,
             lint_enabled: true,
             lint_default_severity: None,
+            lint_generated: false,
         }
         .resolve(DiagnosticKind::TypeMismatch, Severity::Error),
         Some(Severity::Error),
@@ -147,6 +148,7 @@ fn configurable_code_honors_overrides() {
         category_overrides: &empty_category,
         lint_enabled: true,
         lint_default_severity: None,
+        lint_generated: false,
     };
     let kind = DiagnosticKind::KNullableTypeMultiple;
     assert_eq!(
@@ -176,6 +178,8 @@ struct Overrides {
     category_overrides: BTreeMap<Category, Severity>,
     lint_enabled: bool,
     lint_default_severity: Option<Severity>,
+    lint_generated: bool,
+    origin: SourceOrigin,
 }
 
 impl Default for Overrides {
@@ -187,6 +191,8 @@ impl Default for Overrides {
             category_overrides: BTreeMap::new(),
             lint_enabled: true,
             lint_default_severity: None,
+            lint_generated: false,
+            origin: SourceOrigin::Written,
         }
     }
 }
@@ -204,8 +210,9 @@ impl Overrides {
             category_overrides: &self.category_overrides,
             lint_enabled: self.lint_enabled,
             lint_default_severity: self.lint_default_severity,
+            lint_generated: self.lint_generated,
         }
-        .resolve(kind, base)
+        .resolve_in(kind, base, self.origin)
     }
 }
 
@@ -1062,4 +1069,74 @@ fn j14006_is_named_record_instance_field() {
         kind.message(),
         "field declarations in records cannot declare instance fields"
     );
+}
+
+/// A configurable diagnostic is off in a generated file by default, whatever
+/// a more specific tier says, and a hard error is reported there anyway.
+#[test]
+fn generated_file_turns_configurable_diagnostics_off_by_default() {
+    let lint = DiagnosticKind::KNullableTypeMultiple;
+    let mut o = Overrides {
+        origin: SourceOrigin::Generated,
+        ..Overrides::default()
+    };
+    assert_eq!(o.resolve(lint), None);
+    o.severity_overrides
+        .insert(lint.code().to_string(), Severity::Error);
+    assert_eq!(o.resolve(lint), None, "a per-rule level does not undo it");
+    assert_eq!(
+        o.resolve(DiagnosticKind::TypeMismatch),
+        Some(Severity::Error),
+        "a hard error is reported in a generated file"
+    );
+    o.disabled_rules
+        .insert(DiagnosticKind::TypeMismatch.code().to_string());
+    assert_eq!(
+        o.resolve(DiagnosticKind::TypeMismatch),
+        Some(Severity::Error),
+        "configuration can't turn a hard error off in a generated file"
+    );
+}
+
+/// With `[lint].generated` on, a generated file resolves as a written one.
+#[test]
+fn generated_file_resolves_as_a_written_one_when_the_setting_is_on() {
+    let lint = DiagnosticKind::KNullableTypeMultiple;
+    for configure in [
+        |o: &mut Overrides| {
+            o.severity_overrides.insert(
+                DiagnosticKind::KNullableTypeMultiple.code().to_string(),
+                Severity::Hint,
+            );
+        },
+        |o: &mut Overrides| {
+            o.disabled_rules
+                .insert(DiagnosticKind::KNullableTypeMultiple.code().to_string());
+        },
+        |o: &mut Overrides| o.lint_default_severity = Some(Severity::Information),
+        |_: &mut Overrides| {},
+    ] {
+        let mut written = Overrides::default();
+        configure(&mut written);
+        let mut generated = Overrides {
+            origin: SourceOrigin::Generated,
+            lint_generated: true,
+            ..Overrides::default()
+        };
+        configure(&mut generated);
+        assert_eq!(generated.resolve(lint), written.resolve(lint));
+    }
+}
+
+/// A diagnostic whose level depends on a language feature is configurable in
+/// a file where it is a warning and fixed in one where it is an error.
+#[test]
+fn generated_file_keeps_a_feature_dependent_diagnostic_that_is_an_error() {
+    let kind = DiagnosticKind::KNullableTypeMultiple;
+    let o = Overrides {
+        origin: SourceOrigin::Generated,
+        ..Overrides::default()
+    };
+    assert_eq!(o.resolve_at(kind, Severity::Error), Some(Severity::Error));
+    assert_eq!(o.resolve_at(kind, Severity::Warning), None);
 }

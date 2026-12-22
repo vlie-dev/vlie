@@ -138,7 +138,7 @@ flowchart LR
 Filtering lives in `vlie-vfs` rather than being duplicated in each walker so bootstrap, scanner, and watcher paths share one boundary and excluded files do not leak into Salsa as false diagnostics:
 
 - **Built-in and generated-source exclusions (`crates/vlie-vfs/src/exclusion.rs`)**:
-- `GENERATED_SOURCE_DIRS` (`target/generated-sources/`, `target/generated-test-sources/`, `build/generated/`, `build/generated-src/`) explicitly win over build-output exclusions so generated Java/Kotlin sources are indexed even without a synced model.
+- `vlie_common::GENERATED_SOURCE_DIRS` (`target/generated-sources/`, `target/generated-test-sources/`, `build/generated/`, `build/generated-src/`) explicitly win over build-output exclusions so generated Java/Kotlin sources are indexed even without a synced model. `vlie_common::is_generated_source_path` is the one predicate for it, shared with the Salsa provenance rule (`SPC-0150`); it matches whole path components, so `mytarget/generated-sources/` is not a generated-source directory.
 - `BUILTIN_PATTERNS` exclude `build/`, `target/`, `.gradle/`, `node_modules/`, `.idea/`, `.git/`, `out/`, `bin/`, `.vlie/`, `*.class`, `*.jar`, and `*.war` (`REQ-1089`).
 - `is_build_config` excludes `*.gradle`, `*.gradle.kts`, `pom.xml`, and `gradle.properties` from ordinary source walks.
 - `populate_from_walk_trusted` bypasses `ExclusionSet` for files under source roots explicitly named in a synced `.vlie/project.json`. Bootstrap registers the same roots, with every module's source-path entries, on the `Vfs` as trusted roots (`Vfs::set_trusted_roots`), and `DiskReader` admits a path under one of them, and never prunes a directory that holds or lies under one, so a disk event or a rescan admits what bootstrap admitted.
