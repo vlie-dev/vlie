@@ -82,7 +82,7 @@ When a path that resolves to a type appears in a value position other than the r
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/08-type-compatibility/InconvertibleCast_boolean_and_numeric_primitive.java, tests/diagnostics/java/08-type-compatibility/InconvertibleCast.java, tests/diagnostics/java/08-type-compatibility/InconvertibleCast_002.java, tests/diagnostics/java/08-type-compatibility/InconvertibleCast_003.java, tests/diagnostics/java/08-type-compatibility/PolymorphicSignatureReturnTarget.java]
+- tests: [tests/diagnostics/java/08-type-compatibility/InconvertibleCast_boolean_and_numeric_primitive.java, tests/diagnostics/java/08-type-compatibility/InconvertibleCast.java, tests/diagnostics/java/08-type-compatibility/InconvertibleCast_002.java, tests/diagnostics/java/08-type-compatibility/InconvertibleCast_003.java, tests/diagnostics/java/08-type-compatibility/PolymorphicSignatureReturnTarget.java, tests/diagnostics/java/08-type-compatibility/ConditionalSameBoxedCast.java]
 
 When a Java cast's operand type and target type have no casting conversion—including unrelated types with no boxing or unboxing path, a `final` class cast to an interface it does not implement, a type variable whose bound has no casting conversion to the target, or types whose supertypes at a common generic class (including enclosing types' type arguments) are provably distinct or disjoint parameterizations when reading wildcard and type variable bounds for what they admit—the inference MUST report J08007 InconvertibleCast at the cast. This includes casting a `void` invocation to a value type or casting between `boolean` and a numeric primitive.
 

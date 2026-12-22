@@ -2985,6 +2985,33 @@ fn box_for_java_reference_lub<'db>(
     }
 }
 
+/// The wrapper type both operands of a conditional name, when they are the same
+/// wrapper class (JLS 15.25 Tables A and B: `Boolean`/`Boolean`,
+/// `Integer`/`Integer`, ... have that wrapper type, with no unboxing).
+///
+/// The operands are compared by wrapper class, not by `InferTy` identity: a
+/// field-typed `Boolean.FALSE` and a parameter-typed `Boolean` are the same
+/// class but need not be the same interned type value.
+fn same_wrapper_class<'db>(
+    ctx: &InferenceContext<'db>,
+    a: &InferTy<'db>,
+    b: &InferTy<'db>,
+) -> Option<InferTy<'db>> {
+    let wrapped = |ty: &InferTy<'db>| match ty {
+        InferTy::Resolved(t) => match t.kind(ctx.db) {
+            TypeKind::Applied { base, .. } => crate::castability::boxed_primitive_of(ctx.db, *base),
+            _ => None,
+        },
+        _ => None,
+    };
+    let prim = wrapped(a)?;
+    (wrapped(b)? == prim).then(|| {
+        InferTy::Resolved(crate::subtype_checker::primitives::boxed_type(
+            prim, ctx.db, ctx.view,
+        ))
+    })
+}
+
 /// JLS 15.25 conditional expression typing (`cond ? then_expr : else_expr`):
 ///
 /// - Boolean conditional (15.25.1, Table 15.25-A): both operands are `boolean`
@@ -3006,6 +3033,9 @@ fn java_conditional_type<'db>(
 ) -> InferTy<'db> {
     if a == b {
         return a;
+    }
+    if let Some(wrapper) = same_wrapper_class(ctx, &a, &b) {
+        return wrapper;
     }
     if let (Some(pa), Some(pb)) = (
         unboxed_primitive_infer(ctx.db, &a),
@@ -3056,6 +3086,12 @@ pub(super) fn lub_infer<'db>(
     // If both are the same, trivial.
     if a == b {
         return a;
+    }
+    // Two operands of one wrapper class keep that wrapper type.
+    if is_java(ctx)
+        && let Some(wrapper) = same_wrapper_class(ctx, &a, &b)
+    {
+        return wrapper;
     }
     // JLS §15.25 classifies a conditional or switch expression from its
     // operand types before any target type: when both operands are convertible
