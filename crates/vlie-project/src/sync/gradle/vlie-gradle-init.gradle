@@ -593,7 +593,7 @@ allprojects {
     }
 }
 // Extract just the variant that supplies the Android compilation.
-def vlieAndroidModel = { proj, module, outputOwners, internJar ->
+def vlieAndroidModel = { proj, module, ownerOf, internJar ->
     def selectedVariantName = 'debug'
     try {
         def androidExt = proj.extensions.findByName('android')
@@ -801,7 +801,7 @@ def vlieAndroidModel = { proj, module, outputOwners, internJar ->
         def collectAndroidClasspath = { filesList, scope ->
             def order = []
             filesList.each { f ->
-                def owner = outputOwners[f.absolutePath]
+                def owner = ownerOf(f)
                 if (owner != null) {
                     if (owner[0] != proj.path) {
                         def edge = [id: owner[0], scope: scope, exported: false]
@@ -1165,7 +1165,22 @@ allprojects {
                 return idx
             }
 
+            // Each build artifact belongs to one variant of its producer: a JVM jar to the
+            // jvm compilation, the metadata jar to the root shared compilation, an Android
+            // variant's class outputs to that variant. A consumer reaches an artifact only
+            // through the classpath configuration of its own variant, so the owner of the
+            // artifact it resolves is the producer compilation Gradle selected for it.
             def outputOwners = [:]
+            def outputRoots = [:]
+            def ownerOf = { f ->
+                def exact = outputOwners[f.absolutePath]
+                if (exact != null) return exact
+                for (def dir = f.parentFile; dir != null; dir = dir.parentFile) {
+                    def root = outputRoots[dir.absolutePath]
+                    if (root != null) return root
+                }
+                return null
+            }
             // Kotlin plugin versions expose different model objects. One broken
             // compilation must not prevent discovery of its siblings.
             def kotlinModel = { label, action ->
@@ -1196,23 +1211,45 @@ allprojects {
                     kotlinTargets[p.path] = sets
                     (targets ?: []).each { target ->
                         kotlinModel("target for ${p.path}") {
+                            def platform = target.platformType.toString().toLowerCase()
+                            def mains = []
                             target.compilations.each { comp ->
                                 kotlinModel("compilation for ${p.path}") {
                                     def name = comp.defaultSourceSet.name
-                                    def platform = target.platformType.toString().toLowerCase()
-                                    sets[name] = [platform:platform, compilation:comp]
+                                    def config = comp.compileDependencyConfigurationName
+                                    sets[name] = [platform:platform, compilation:comp, classpath:config]
                                     (comp.allKotlinSourceSets ?: []).each { ss ->
                                         if (ss.name.startsWith('android') && platform.contains('android'))
-                                            sets.putIfAbsent(ss.name, [platform:platform])
+                                            sets.putIfAbsent(ss.name, [platform:platform, classpath:config])
                                     }
                                     (comp.output?.classesDirs?.files ?: []).each { dir ->
                                         outputOwners[dir.absolutePath] = [p.path, name]
                                     }
-                                    if (name.endsWith('Main') && target.artifactsTaskName) {
-                                        def jar = p.tasks.findByName(target.artifactsTaskName)?.archiveFile?.orNull
-                                        if (jar) outputOwners[jar.asFile.absolutePath] = [p.path, name]
+                                    def isMain = !(name =~ /(Test|TestFixtures)$/)
+                                    if (platform.contains('android') && isMain) {
+                                        // AGP hands a consumer the variant's class jars, not its classes directories.
+                                        ['compile_library_classes_jar', 'runtime_library_classes_jar'].each { folder ->
+                                            def dir = new File(p.buildDir, "intermediates/$folder/${comp.name}")
+                                            outputRoots.putIfAbsent(dir.absolutePath, [p.path, name])
+                                        }
+                                    }
+                                    if (name.endsWith('Main') || (platform.contains('android') && isMain)) {
+                                        mains << [name:name, parents:(comp.defaultSourceSet.dependsOn ?: []).collect { it.name }]
                                     }
                                 }
+                            }
+                            def jar = target.artifactsTaskName ?
+                                p.tasks.findByName(target.artifactsTaskName)?.archiveFile?.orNull : null
+                            if (jar && !mains.isEmpty()) {
+                                // The metadata target packs every shared source set into one jar. Its
+                                // root source set owns it: commonMain, else a source set with no
+                                // parent among the target's own, else the first by name.
+                                def names = mains.collect { it.name }
+                                def owner = mains.size() == 1 ? mains[0].name : (
+                                    names.contains('commonMain') ? 'commonMain' :
+                                    (mains.findAll { m -> m.parents.every { !names.contains(it) } }
+                                        .collect { it.name }.sort() ?: names.sort())[0])
+                                outputOwners.putIfAbsent(jar.asFile.absolutePath, [p.path, owner])
                             }
                         }
                     }
@@ -1611,7 +1648,7 @@ allprojects {
                             exportedOrder << [module: proj.path, compilation: 'main']
                         }
                         apiConf.incoming.artifactView { it.lenient = true }.files.each { f ->
-                            def owner = outputOwners[f.absolutePath]
+                            def owner = ownerOf(f)
                             if (owner != null) {
                                 exportedOrder << [module: owner[0], compilation: owner[1]]
                                 return
@@ -1761,7 +1798,7 @@ allprojects {
                         if (classpath != null) {
                             def order = []
                             classpath.each { f ->
-                                def owner = outputOwners[f.absolutePath]
+                                def owner = ownerOf(f)
                                 if (owner != null) {
                                     if (!(owner[0] == proj.path && owner[1] == ss.name)) {
                                         order << [module: owner[0], compilation: owner[1]]
@@ -1786,7 +1823,7 @@ allprojects {
                         module.compilations << compilation
                     }
                 } else if (proj.extensions.findByName('android') != null) {
-                    androidVariant = vlieAndroidModel(proj, module, outputOwners, internJar)
+                    androidVariant = vlieAndroidModel(proj, module, ownerOf, internJar)
                 }
 
                 module.dependency_refs = module.dependency_refs.findAll {
@@ -1951,7 +1988,7 @@ allprojects {
                             if (bySet[main] && !c.friend_compilations.contains(main)) c.friend_compilations << main
                         }
                         def addArchive = { f, mid, classifier ->
-                            def owner = outputOwners[f.absolutePath]
+                            def owner = ownerOf(f)
                             if (owner != null) {
                                 if (owner[0] != proj.path) {
                                     def edge = [id:owner[0],scope:name,exported:false]
@@ -1974,8 +2011,18 @@ allprojects {
                             if (!module.dependency_refs.any { it.ref == idx && it.scope == name })
                                 module.dependency_refs << [ref:idx,scope:name]
                         }
-                        def conf = proj.configurations.findByName(variant+'CompileClasspath') ?:
-                            proj.configurations.findByName(name+'ResolvableDependenciesMetadata')
+                        // A source set of one platform compiles against that platform's variant of
+                        // each producer; only a shared source set reads the metadata variant.
+                        def platformSet = sets[name] != null && sets[name].platform != 'common'
+                        def conf
+                        if (platformSet) {
+                            def platformConf = sets[name].classpath ?: variant+'CompileClasspath'
+                            conf = proj.configurations.findByName(platformConf) ?:
+                                proj.configurations.findByName(variant+'CompileClasspath')
+                        } else {
+                            conf = proj.configurations.findByName(variant+'CompileClasspath') ?:
+                                proj.configurations.findByName(name+'ResolvableDependenciesMetadata')
+                        }
                         if (conf?.canBeResolved && !useStandardSourceSets) {
                             conf.resolvedConfiguration.lenientConfiguration.artifacts.each {
                                 addArchive(it.file,it.moduleVersion.id,it.classifier)
