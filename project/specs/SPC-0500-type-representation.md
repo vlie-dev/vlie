@@ -39,7 +39,6 @@ states:
 | Owning crates                   | `vlie-types` (`kind`, `nullability`, `type_arg`, `primitive`, `infer_ty`, `mapping`, `constant`), `vlie-salsa` (`TypeId`, `DeclOrigin`)                                                          |
 | Consuming cross-language layers | `vlie-def` (`jvm_projection`, `jvm_names`, `collector::types`), `vlie-infer` (`java_view`, `kotlin_view`, `subtype_checker`, `table`, `type_printer`), `vlie-stubs` (`nullability`, unwired)     |
 | Child specifications            | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine)                               |
-| Open issues                     | #1012 (Kotlin type model separation, `T & Any`, `Alias`, unsigned types), #1013 (K2 constraint solver over flagged `Type<'db>`), #1085 (three-state `TypeRef` nullability and annotation wiring) |
 
 Core interned types, three-state nullability, wildcards and projections, capture conversion, transient `InferTy`, Java constant folding, and Kotlin-to-Java JVM projection are implemented.
 

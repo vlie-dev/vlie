@@ -42,7 +42,7 @@ Theme `07` defines **19 implemented codes** (`J07001`–`J07019`): 17 `Error`-le
 | `J07003` | `NotAnEnclosingClass`                       | Error   | —        | 6        | `vlie-analysis`, `vlie-infer` |
 | `J07004` | `QualifiedNewOfStaticClass`                 | Error   | —        | 8        | `vlie-infer`                  |
 | `J07005` | `AbstractMemberAccessedDirectly`            | Error   | —        | 4        | `vlie-infer`                  |
-| `J07006` | `RedundantSuperInterfaceQualifier`          | Error   | —        | 2        | `vlie-infer`                  |
+| `J07006` | `RedundantSuperInterfaceQualifier`          | Error   | —        | 3        | `vlie-infer`                  |
 | `J07007` | `StaticAccessThroughInstance`               | Warning | `static` | 3        | `vlie-infer`                  |
 | `J07008` | `AnonymousInterfaceQualifiedNew`            | Error   | —        | 2        | `vlie-infer`                  |
 | `J07009` | `AssignmentToThis`                          | Error   | —        | 2        | `vlie-analysis`               |
@@ -125,7 +125,7 @@ Emitted by `vlie-infer` (`walk/call.rs`). Fires when `super.m(...)` resolves to 
 - **javac ref:** `compiler.err.illegal.default.super.call` (fragment `redundant.supertype`)
 - **Message**: `"'{0}.super' is not allowed because the direct supertype '{1}' already extends '{0}'. Remove '{0}' from the supertypes, or reach the member through '{1}'."`, where `{0}` is the qualified superinterface and `{1}` is the direct supertype extending it.
 
-Emitted by `vlie-infer` (`walk/resolve.rs`). Fires at `I.super` when `I.super.m(...)` names a direct superinterface `I` that another direct supertype of the class already extends (REQ-4455, JLS 15.12.3).
+Emitted by `vlie-infer` (`walk/resolve.rs`). Fires at `I.super` when `I.super.m(...)` names a direct superinterface `I` that another direct supertype of the class, the superclass included, already extends or implements (REQ-4455, JLS 15.12.3).
 
 ### J07001 for a type variable
 
@@ -287,6 +287,7 @@ Each rule condition has a fixture (`REQ-9433`). A near miss is a condition the r
 | `J07005` | `concrete-overload`                                                 | near miss: `super.with(f)` selects the concrete overload beside an abstract one                                                                                                                                                                                                                                 |
 | `J07006` | `qualifier-extended-by-another-direct-supertype`                    | `Top.super.run()` in a class implementing `Top` and `Middle extends Top`                                                                                                                                                                                                                                        |
 | `J07006` | `qualifier-names-a-direct-supertype-no-other-extends`               | near miss: `Top.super` and `Side.super` where neither interface extends the other                                                                                                                                                                                                                               |
+| `J07006` | `qualifier-implemented-by-the-superclass`                           | `Top.super.run()` where the superclass also implements `Top`                                                                                                                                                                                                                                                    |
 | `J07007` | `static-member-through-an-expression`                               | with `-Xlint:static`, a static field through `this` and through a creation, and a static method through a parameter                                                                                                                                                                                             |
 | `J07007` | `static-member-through-its-type`                                    | near miss: the same members through their class, unqualified, and an instance field through a parameter                                                                                                                                                                                                         |
 | `J07007` | `through-super-or-enum-constant`                                    | with `-Xlint:static`, a static field and method through `super` and `Sub.super`, and enum constants through `this` and a parameter; near miss: an enum constant through its enum and unqualified                                                                                                                |

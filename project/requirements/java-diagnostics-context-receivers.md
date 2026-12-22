@@ -64,9 +64,9 @@ When `super.m()` or another direct access resolves to a member declared `abstrac
 - status: approved
 - revised: 2026-11-13
 - verification: behavioural
-- tests: [tests/diagnostics/java/07-context-and-receivers/RedundantSuperInterfaceQualifier.java, tests/diagnostics/java/07-context-and-receivers/RedundantSuperInterfaceQualifier_direct_supertype_negative.java]
+- tests: [tests/diagnostics/java/07-context-and-receivers/RedundantSuperInterfaceQualifier.java, tests/diagnostics/java/07-context-and-receivers/RedundantSuperInterfaceQualifier_direct_supertype_negative.java, tests/diagnostics/java/07-context-and-receivers/RedundantSuperInterfaceQualifier_superclass_implements.java]
 
-An `I.super` member access whose direct superinterface `I` another direct supertype of the class already extends MUST report J07006 RedundantSuperInterfaceQualifier, because JLS 15.12.3 rejects it, and javac 25 reports `compiler.err.illegal.default.super.call`.
+An `I.super` member access whose direct superinterface `I` another direct supertype of the class already extends or implements MUST report J07006 RedundantSuperInterfaceQualifier, because JLS 15.12.3 rejects it, and javac 25 reports `compiler.err.illegal.default.super.call`.
 
 ## REQ-4457
 

@@ -38,7 +38,6 @@ states:
 - **Emitting crates:**
 - `vlie-analysis` (`DeprecatedTypeUseCheck`, `DeprecatedAnnotationElementCheck`, `DeprecatedOverrideCheck`, and `ProfileImportCheck` in `crates/vlie-analysis/src/semantic/java/deprecation.rs` for `J30001`, `J30002`, `J30003`, and `J30005`).
 - `vlie-infer` (`crates/vlie-infer/src/walk/deprecation.rs` for `J30001`–`J30005`).
-- **Open issues:** #717 (javac 25 error parity), #995 (javac 25 warning parity), and #999 (condition-based gold coverage).
 
 ## Scope
 
@@ -106,7 +105,7 @@ In a compilation at language level 8 or lower whose javac options specify `-prof
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`, #999). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                                 | What the fixture shows                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | -------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

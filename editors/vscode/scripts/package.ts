@@ -5,7 +5,7 @@
 //
 //   node scripts/package.ts --assets <dir> [--out <dir>]
 //
-// <dir> holds the seven archives of the server release of this extension's
+// <dir> holds the eight archives of the server release of this extension's
 // version and its SHA256SUMS.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";

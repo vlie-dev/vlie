@@ -33,7 +33,6 @@ states:
 - **Emitting crates:**
 - `vlie-analysis` (`SerialVersionUidCheck` for `J31001`–`J31002` and `SerialMemberCheck` for `J31003`–`J31014` in `crates/vlie-analysis/src/semantic/java/serial.rs`).
 - `vlie-infer` (`crates/vlie-infer/src/walk/serial_access.rs` for `J31015`–`J31016`).
-- **Open issues:** #995 (javac 25 warning parity) and #999 (condition-based gold coverage).
 
 ## Scope
 
@@ -141,7 +140,7 @@ Under `-XDwarnOnAccessToMembers` (which also forces `serial` lint on), the same 
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`, #999). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                         | What the fixture shows                                                                                                                                                                                                                                                        |
 | -------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

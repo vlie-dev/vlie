@@ -15,6 +15,7 @@
 //! `--jobs 1` is a genuinely different code path from a pool, and two workers is
 //! the smallest pool that can interleave at all.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -72,10 +73,10 @@ pub fn run(args: CheckJobsArgs) -> Result<()> {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         print!("checking {name} at jobs {} ... ", JOB_COUNTS.join(", "));
-        use std::io::Write;
+        use std::io::Write as _;
         let _ = std::io::stdout().flush();
 
-        let mut baseline: Option<String> = None;
+        let mut baseline: Option<Run> = None;
         let mut verdict = "same";
         for (index, jobs) in JOB_COUNTS.iter().enumerate() {
             let output = run_check(&binary, project, jobs)?;
@@ -131,13 +132,32 @@ pub fn run(args: CheckJobsArgs) -> Result<()> {
     Ok(())
 }
 
-/// Run `vlie check` and return its diagnostics, with timing lines removed.
+/// What one `vlie check` run reported.
+#[derive(Debug, PartialEq, Eq)]
+struct Run {
+    status: i32,
+    stdout: String,
+}
+
+impl Run {
+    /// A run that analyzed the project exits 0 or 1. Anything else (a refusal,
+    /// a malformed configuration, a panic, a signal) compared nothing, however
+    /// alike the output of four such runs looks.
+    fn new(status: Option<i32>, stdout: &[u8]) -> Option<Self> {
+        let status = status.filter(|code| matches!(code, 0 | 1))?;
+        Some(Self {
+            status,
+            stdout: String::from_utf8_lossy(stdout).into_owned(),
+        })
+    }
+}
+
+/// Run `vlie check` and return its exit status and diagnostics.
 ///
-/// Only the diagnostics are compared. The timing lines legitimately differ
-/// between runs — that is the whole point of the pool — and the reported job
-/// count differs by construction, so leaving them in would make every comparison
-/// fail for reasons that are not bugs.
-fn run_check(binary: &Path, project: &Path, jobs: &str) -> Result<String> {
+/// The timing lines legitimately differ between runs — that is the whole point
+/// of the pool — and the reported job count differs by construction. Both go to
+/// stderr, so comparing stdout alone drops them without filtering.
+fn run_check(binary: &Path, project: &Path, jobs: &str) -> Result<Run> {
     let output = Command::new(binary)
         .arg("check")
         .arg("--jobs")
@@ -146,9 +166,14 @@ fn run_check(binary: &Path, project: &Path, jobs: &str) -> Result<String> {
         .output()
         .with_context(|| format!("running {} on {}", binary.display(), project.display()))?;
 
-    // Diagnostics go to stdout; the timing report goes to stderr. Comparing
-    // stdout alone drops the timing lines without having to filter them.
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Run::new(output.status.code(), &output.stdout).with_context(|| {
+        format!(
+            "`vlie check --jobs {jobs}` did not complete on {} ({}):\n{}",
+            project.display(),
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        )
+    })
 }
 
 /// A first-difference report, rather than a whole-file diff.
@@ -158,27 +183,35 @@ fn run_check(binary: &Path, project: &Path, jobs: &str) -> Result<String> {
 fn describe_difference(
     project: &str,
     base_jobs: &str,
-    base: &str,
+    base: &Run,
     jobs: &str,
-    other: &str,
+    other: &Run,
 ) -> String {
-    let base_lines: Vec<&str> = base.lines().collect();
-    let other_lines: Vec<&str> = other.lines().collect();
+    let base_lines: Vec<&str> = base.stdout.lines().collect();
+    let other_lines: Vec<&str> = other.stdout.lines().collect();
     let mut report = format!(
         "{project}: --jobs {base_jobs} produced {} diagnostic line(s), --jobs {jobs} produced {}",
         base_lines.len(),
         other_lines.len()
     );
+    if base.status != other.status {
+        let _ = write!(
+            report,
+            "\n  exit status: {} and {}",
+            base.status, other.status
+        );
+    }
     if let Some((index, (a, b))) = base_lines
         .iter()
         .zip(&other_lines)
         .enumerate()
         .find(|(_, (a, b))| a != b)
     {
-        report.push_str(&format!(
+        let _ = write!(
+            report,
             "\n  first difference at line {}:\n    --jobs {base_jobs}: {a}\n    --jobs {jobs}: {b}",
             index + 1
-        ));
+        );
     }
     report
 }
@@ -203,4 +236,29 @@ fn discover_projects(corpus: &Path, only: Option<&str>) -> Result<Vec<PathBuf>> 
 
 fn workspace_root() -> Result<PathBuf> {
     crate::workspace::workspace_root()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_that_did_not_analyze_the_project_is_not_a_result() {
+        assert!(Run::new(Some(0), b"").is_some());
+        assert!(Run::new(Some(1), b"error").is_some());
+        assert_eq!(Run::new(Some(2), b"same"), None);
+        assert_eq!(Run::new(Some(101), b""), None);
+        assert_eq!(Run::new(None, b""), None);
+    }
+
+    #[test]
+    fn runs_differing_only_in_exit_status_differ() {
+        let clean = Run::new(Some(0), b"same");
+        let failed = Run::new(Some(1), b"same");
+        assert_ne!(clean, failed);
+        let report = clean
+            .zip(failed)
+            .map(|(a, b)| describe_difference("p", "1", &a, "2", &b));
+        assert!(report.is_some_and(|r| r.contains("exit status: 0 and 1")));
+    }
 }

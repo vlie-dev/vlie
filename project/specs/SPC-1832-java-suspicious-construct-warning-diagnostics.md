@@ -30,7 +30,6 @@ states:
 - `vlie-infer` (`crates/vlie-infer/src/walk/expr.rs` for `J32001`; `crates/vlie-infer/src/walk/divzero.rs` for `J32002`; `crates/vlie-infer/src/walk/identity.rs` for `J32006`).
 - `vlie-cfg` (`crates/vlie-cfg/src/flow_diagnostics.rs` for `J32004`).
 - `vlie-analysis` (`RequiresIdentityTypeCheck` in `crates/vlie-analysis/src/semantic/java/identity.rs` for `J32006`).
-- **Open issues:** #995 (javac 25 warning parity) and #999 (condition-based gold coverage).
 
 ## Scope
 
@@ -89,7 +88,7 @@ javac checks a variable's declared type and a method's return type and type para
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`, #999). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                  | What the fixture shows                                                                                                                                                                                                                                                                                                              |
 | -------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

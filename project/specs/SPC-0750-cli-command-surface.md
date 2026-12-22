@@ -244,7 +244,8 @@ All eight targets build natively on same-architecture runners rather than cross-
 | ------------------- | --------------------------- | ------------------ | -------------- | ------------------------------------------- |
 | `linux-x64-glibc`   | `x86_64-unknown-linux-gnu`  | `ubuntu-22.04`     | `.tar.gz`      | glibc 2.35 or later                         |
 | `linux-arm64-glibc` | `aarch64-unknown-linux-gnu` | `ubuntu-22.04-arm` | `.tar.gz`      | glibc 2.35 or later                         |
-| `alpine-x64`        | `x86_64-unknown-linux-musl` | `ubuntu-24.04`     | `.tar.gz`      | Static musl binary (`musl-tools`)           |
+| `linux-x64-musl`    | `x86_64-unknown-linux-musl` | `ubuntu-24.04`     | `.tar.gz`      | Static musl binary (`musl-tools`)           |
+| `linux-arm64-musl`  | `aarch64-unknown-linux-musl`| `ubuntu-24.04-arm` | `.tar.gz`      | Static musl binary (`musl-tools`)           |
 | `darwin-x64`        | `x86_64-apple-darwin`       | `macos-15-intel`   | `.tar.gz`      | macOS 11+ (`MACOSX_DEPLOYMENT_TARGET=11.0`) |
 | `darwin-arm64`      | `aarch64-apple-darwin`      | `macos-15`         | `.tar.gz`      | macOS 11+ (`MACOSX_DEPLOYMENT_TARGET=11.0`) |
 | `win32-x64`         | `x86_64-pc-windows-msvc`    | `windows-2025`     | `.zip`         | Static CRT (`+crt-static`), no VC++ redist  |

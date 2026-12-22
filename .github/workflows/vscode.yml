@@ -58,7 +58,7 @@ jobs:
               exit 0
             }
             count=$(printf '%s\n' "$changed" | sed '/^$/d' | wc -l)
-            if [ "$count" -lt 300 ] && ! grep -Eq '^(editors/vscode/|grammars/|project/specs/SPC-0880-editor-integrations\.md$|\.github/workflows/vscode\.yml$)' <<< "$changed"; then
+            if [ "$count" -lt 300 ] && ! grep -Eq '^(editors/vscode/|grammars/|project/specs/SPC-0880-editor-integrations\.md$|\.github/workflows/(vscode|release)\.yml$)' <<< "$changed"; then
               echo "New commits on main (${last_sha} -> ${CURRENT_SHA}) did not touch editors/vscode/ or grammars/; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
               echo "run=false" >> "$GITHUB_OUTPUT"
               exit 0

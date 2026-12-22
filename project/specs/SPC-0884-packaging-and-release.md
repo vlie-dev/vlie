@@ -31,9 +31,8 @@ states:
 
 | Field                | Value                                                                                                                                                                                                                                  |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** (server release archives, multi-platform VSIX packaging script, local unpublished VSIX packaging, and package content check are implemented)                                                                 |
+| Implementation state | **Partially implemented** (server release archives, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                 |
 | Owning paths         | `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml` |
-| Open issues          | #1003 (tagged CI packaging, post-package verification checks, OIDC publishing to Visual Studio Marketplace and Open VSX, and even-minor release checklist gate)                                                                        |
 
 ## Scope
 
@@ -57,7 +56,7 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 ### Server release inputs
 
 - **Version convention:** The extension shares the server's plain `major.minor.patch` version (both root `Cargo.toml` and `editors/vscode/package.json`; `REQ-6000, REQ-6018`). During GitHub-only pre-alpha, `0.0.N` denotes a pre-release. Afterwards odd minor numbers designate pre-releases and even minor numbers designate releases.
-- **Archive matrix:** The release workflow produces eight native server archives and `SHA256SUMS`. VSIX targets `linux-x64` and `linux-arm64` consume the matching `linux-*-glibc` archives. `alpine-x64` and `alpine-arm64` consume the matching `linux-*-musl` archives. The other targets use the server archive's target name.n platform archives whose names match VS Code's `--target` identifiers: `win32-x64`, `win32-arm64` (`.zip`), `linux-x64`, `linux-arm64`, `alpine-x64`, `darwin-x64`, and `darwin-arm64` (`.tar.gz`), alongside `SHA256SUMS`. Each binary is verified with `vlie version` and `vlie --version` after platform signing.
+- **Archive matrix:** The release workflow produces eight native server archives and `SHA256SUMS`. VSIX targets `linux-x64` and `linux-arm64` consume the matching `linux-*-glibc` archives. `alpine-x64` and `alpine-arm64` consume the matching `linux-*-musl` archives. The other targets use the server archive's target name. Windows archives are `.zip` and the others `.tar.gz`. Each binary is verified with `vlie version` and `vlie --version` after platform signing.
 
 ### Multi-platform packaging (`npm run package`)
 
@@ -97,7 +96,7 @@ Packaging and publishing constraints for these artifacts:
 
 | Condition                                                             | Behavior                                                                               |
 | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `--assets` lacks `SHA256SUMS` or any of the 7 archives                | `scripts/package.ts` exits before packaging, naming missing files (`REQ-0953`)         |
+| `--assets` lacks `SHA256SUMS` or any of the 8 archives                | `scripts/package.ts` exits before packaging, naming missing files (`REQ-0953`)         |
 | Archive SHA-256 differs from `SHA256SUMS` (or missing entry)          | `verifyArchive` throws before packaging, naming the archive (`REQ-0951`)               |
 | Local `--server` binary reports a different version or invalid output | `scripts/package-local.ts` exits before packaging and names both versions (`REQ-0963`) |
 | Package contains `.jar`, JDK/JRE binary, or extension dependencies    | `scripts/check-package.ts` fails before packaging (`REQ-0926`)                         |

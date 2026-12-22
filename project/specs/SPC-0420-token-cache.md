@@ -25,7 +25,6 @@ states:
 | Implementation | Standalone module with unit tests; unused by Salsa parse queries, `parse_java`, and `parse_kotlin`                      |
 | Owning crate   | `vlie-parser` (`crates/vlie-parser/src/token_cache/mod.rs`)                                                             |
 | Related specs  | `SPC-0400` (parsing pipeline), `SPC-0410` (lexer), `SPC-0170` (subtree reparse)                                         |
-| Open issues    | #1079 (trivia-only edit short-circuiting), #1042 (body-level CST subtree reparse in `parser/reparse.rs` for open edits) |
 
 ## Scope
 
@@ -35,7 +34,7 @@ In the current parse pipeline, open-document incremental edits use body-level CS
 
 ### Design boundary and validity conditions
 
-Short-circuiting trivia-only edits avoids full-file re-lexing when changes touch only whitespace or comments, which alter no syntactic structure (#1079). Retaining `TokenCache` and its trivia fast path depends on two empirical conditions:
+Short-circuiting trivia-only edits avoids full-file re-lexing when changes touch only whitespace or comments, which alter no syntactic structure. Retaining `TokenCache` and its trivia fast path depends on two empirical conditions:
 
 - Profiling shows incremental trivia detection and cache bookkeeping cost less than a full re-lex of a typical open file.
 - Parsing remains non-incremental at the token level rather than adopting fully incremental parsing whose own reuse makes a separate token cache redundant.

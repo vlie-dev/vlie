@@ -7,7 +7,7 @@ The verification tiers are in [WORKFLOW.md](WORKFLOW.md).
 
 ## Gold first
 
-Issue #998 sets these rules. Test anything a source file can show with a gold
+Issue #82 sets these rules. Test anything a source file can show with a gold
 fixture in the tree of the layer that owns it, because a fixture can carry a
 compiler verdict and a source inside a Rust string can't.
 
@@ -48,7 +48,7 @@ with `//!` lines for the rest; regeneration never touches either:
   a line. The word after the code names the rule condition the fixture
   targets. `//! at: CODE@line:column` covers a spot no line can carry, and
   `//! expect: none` states a near miss. Each condition a code's theme
-  specification lists needs a fixture that targets it (#999).
+  specification lists needs a fixture that targets it (#83).
 - `//! release:` or `//! language-version:` sets the level. A language-level
   gate gets a fixture at a level that rejects and a near miss at one that
   accepts.
@@ -171,7 +171,7 @@ A fixture-driven test uses the fixture's basename.
   with `cargo +nightly fuzz run <target>`. `cargo fuzz` needs a nightly
   toolchain, which you install yourself, because the pinned toolchain is
   stable and no task installs one for you. Fuzz once per phase, and land each
-  crash as a property test case or a gold fixture before fixing it (#999).
+  crash as a property test case or a gold fixture before fixing it (#83).
 - A change that adds or widens a memo comes with a test that mutates a Salsa
   input and queries again, because `vlie check` never mutates an input and a
   batch run can't detect a stale result.
