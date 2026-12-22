@@ -82,6 +82,7 @@ A protobuf field number the metadata decoder reads MUST be verified by decoding 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-stubs/src/queries.rs, crates/vlie-workspace/tests/changes.rs]
 
 A classpath entry that is a directory of `.class` files MUST be indexed, readable, cached, and invalidated as a JAR entry is, so that classes in a build's own output tree resolve.
 
@@ -91,6 +92,7 @@ A classpath entry that is a directory of `.class` files MUST be indexed, readabl
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-stubs/src/queries.rs]
 
 A classpath entry's fingerprint MUST change when the entry's content changes, or a stale index survives an edit.
 

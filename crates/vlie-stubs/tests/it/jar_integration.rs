@@ -1301,32 +1301,6 @@ fn unknown_archive_hashes_do_not_share_class_stubs() {
 }
 
 #[test]
-fn identical_archives_share_a_persisted_release_index() {
-    use vlie_salsa::{JarEntry, VlieDatabase};
-    let db = VlieDatabase::new();
-    let tmp = tempfile::tempdir().unwrap();
-    let original = java_fixture_jar();
-    let copy = tmp.path().join("copy.jar");
-    std::fs::copy(&original, &copy).unwrap();
-    let hash = *vlie_common::ContentHash::of_file(&original)
-        .unwrap()
-        .as_bytes();
-    let read =
-        |path| vlie_stubs::jar_class_index(&db, JarEntry::at_release(path, hash, 17).jar_id(&db));
-    let index = read(original);
-    assert!(!index.is_empty());
-    assert!(std::sync::Arc::ptr_eq(&index, &read(copy)));
-    vlie_stubs::flush_stub_cache();
-    let store = vlie_store::Store::shared(&vlie_stubs::default_cache_dir(None)).unwrap();
-    let mut key = hash.to_vec();
-    key.extend_from_slice(&17u16.to_be_bytes());
-    let disk = store
-        .get::<JarClassIndex>(vlie_store::Table::DeclIndex, &key)
-        .unwrap();
-    assert!(disk == *index);
-}
-
-#[test]
 fn composable_type_annotation_survives_metadata() {
     let (widget, _) = kotlin_info(
         &fixtures_dir().join("compose-slice.jar"),

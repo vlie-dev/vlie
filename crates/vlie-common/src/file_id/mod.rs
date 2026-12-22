@@ -97,9 +97,16 @@ impl ContentHash {
     /// # Errors
     /// Returns the error opening or reading the file or a class file.
     pub fn of_classpath_entry(path: &std::path::Path) -> std::io::Result<Self> {
-        if !path.is_dir() {
-            return Self::of_file(path);
+        // A file is the common case, so it is read first with no `stat`: a
+        // directory fails to open (Windows) or to read (`EISDIR`), and only
+        // that failure asks the path whether it is a directory.
+        match Self::of_file(path) {
+            Err(_) if path.is_dir() => Self::of_class_directory(path),
+            result => result,
         }
+    }
+
+    fn of_class_directory(path: &std::path::Path) -> std::io::Result<Self> {
         let mut entries = Vec::new();
         let mut stack = vec![(path.to_path_buf(), String::new())];
         while let Some((dir, prefix)) = stack.pop() {

@@ -22,6 +22,8 @@ use std::path::Path;
 
 use crate::jdk_modules::{ModuleDescriptor, module_descriptor_from_class_bytes};
 
+type Archive = zip::ZipArchive<crate::jar::JarBytes>;
+
 /// The module a JAR on the module path is: an explicit module, whose
 /// `module-info.class` states its directives, or an automatic one, which
 /// reads every module and exports every package it holds.
@@ -40,26 +42,57 @@ pub struct JarModule {
 /// javac's `Locations.ModulePathLocationHandler` reads one; it has no
 /// automatic name.
 pub fn jar_module(jar_path: &Path) -> Option<JarModule> {
-    if jar_path.is_dir() {
-        let bytes = std::fs::read(jar_path.join("module-info.class")).ok()?;
-        let descriptor = module_descriptor_from_class_bytes(&bytes)?;
-        return Some(JarModule {
-            name: descriptor.name.clone(),
-            descriptor: Some(descriptor),
-        });
+    // Opened as an archive first, which costs no `stat`; only a path that
+    // does not open is asked whether it is a class directory.
+    match crate::jar::open_archive(jar_path) {
+        Ok(archive) => archive_module(jar_path, archive),
+        Err(_) if jar_path.is_dir() => exploded_module(jar_path),
+        Err(_) => file_name_module(jar_path),
     }
-    if let Some(descriptor) = real_module_descriptor(jar_path) {
-        return Some(JarModule {
-            name: descriptor.name.clone(),
-            descriptor: Some(descriptor),
-        });
+}
+
+/// [`jar_module`] for a path whose kind the caller already knows.
+pub(crate) fn jar_module_of(jar_path: &Path, is_dir: bool) -> Option<JarModule> {
+    if is_dir {
+        return exploded_module(jar_path);
     }
-    let name = match manifest_automatic_module_name(jar_path) {
-        Some(name) => name,
-        None => derive_from_filename(jar_path.file_name()?.to_str()?),
-    };
+    match crate::jar::open_archive(jar_path) {
+        Ok(archive) => archive_module(jar_path, archive),
+        Err(_) => file_name_module(jar_path),
+    }
+}
+
+/// The module the class directory at `path` is, if it holds a descriptor.
+fn exploded_module(path: &Path) -> Option<JarModule> {
+    let bytes = std::fs::read(path.join("module-info.class")).ok()?;
+    module_descriptor_from_class_bytes(&bytes).map(explicit_module)
+}
+
+fn explicit_module(descriptor: ModuleDescriptor) -> JarModule {
+    JarModule {
+        name: descriptor.name.clone(),
+        descriptor: Some(descriptor),
+    }
+}
+
+/// The module the opened archive at `path` is.
+fn archive_module(path: &Path, mut archive: Archive) -> Option<JarModule> {
+    if let Some(descriptor) = real_module_descriptor(&mut archive) {
+        return Some(explicit_module(descriptor));
+    }
+    match manifest_automatic_module_name(path) {
+        Some(name) => Some(JarModule {
+            name,
+            descriptor: None,
+        }),
+        None => file_name_module(path),
+    }
+}
+
+/// The automatic module the file name of `path` gives.
+fn file_name_module(path: &Path) -> Option<JarModule> {
     Some(JarModule {
-        name,
+        name: derive_from_filename(path.file_name()?.to_str()?),
         descriptor: None,
     })
 }
@@ -70,14 +103,13 @@ pub fn jar_module(jar_path: &Path) -> Option<JarModule> {
 /// the name its file name gives, which Gradle's module detector leaves on
 /// the class path (ADR-0678).
 pub fn declared_module(path: &Path) -> Option<JarModule> {
-    if path.is_dir() {
-        return jar_module(path);
-    }
-    if let Some(descriptor) = real_module_descriptor(path) {
-        return Some(JarModule {
-            name: descriptor.name.clone(),
-            descriptor: Some(descriptor),
-        });
+    let mut archive = match crate::jar::open_archive(path) {
+        Ok(archive) => archive,
+        Err(_) if path.is_dir() => return exploded_module(path),
+        Err(_) => return None,
+    };
+    if let Some(descriptor) = real_module_descriptor(&mut archive) {
+        return Some(explicit_module(descriptor));
     }
     Some(JarModule {
         name: manifest_automatic_module_name(path)?,
@@ -95,9 +127,7 @@ pub fn automatic_module_name(jar_path: &Path) -> Option<SmolStr> {
 /// root, or (for a multi-release JAR whose base classes predate JPMS) the
 /// highest `META-INF/versions/N/module-info.class` present. `None` when the
 /// JAR carries no module descriptor at all (a real automatic-module JAR).
-fn real_module_descriptor(jar_path: &Path) -> Option<ModuleDescriptor> {
-    let mut archive = crate::jar::open_archive(jar_path).ok()?;
-
+fn real_module_descriptor(archive: &mut Archive) -> Option<ModuleDescriptor> {
     if let Ok(mut entry) = archive.by_name("module-info.class") {
         let mut bytes = Vec::new();
         entry.read_to_end(&mut bytes).ok()?;
