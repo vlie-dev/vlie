@@ -302,7 +302,9 @@ mod tests {
                 });
         });
 
-        wire.initialize().await;
+        // A revision change under a request answers it `ContentModified`,
+        // so the requests wait for the load and the usage collection.
+        wire.initialize_full(json!({})).await;
         let uri = "file:///panic/A.java";
         let text = "class A { int value; void f() { int x = value; } }\n";
         wire.notify(
@@ -310,6 +312,8 @@ mod tests {
             json!({"textDocument": {"uri": uri, "languageId": "java", "version": 1, "text": text}}),
         )
         .await;
+
+        wire.wait_for_usage_collection().await;
 
         wire.send_request(1, "test/syncPanic", json!(null)).await;
         let sync_err = wire.response(1).await;
