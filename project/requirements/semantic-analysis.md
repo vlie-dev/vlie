@@ -1259,6 +1259,7 @@ Evaluate all five check probes in `SPC-0830` at the default worker count and at 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-analysis/tests/jobs_invariance.rs, crates/vlie-workspace/src/bootstrap.rs, crates/vlie-def/src/decl_queries.rs, crates/vlie-analysis/src/lib.rs, src/output/tests.rs]
 
 Two `vlie check` runs on an unchanged tree at the same worker count MUST report identical diagnostics.
 
@@ -1268,6 +1269,7 @@ Two `vlie check` runs on an unchanged tree at the same worker count MUST report 
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [crates/vlie-testsuite/tests/it/workspace_lints.rs, crates/vlie-stubs/src/queries.rs, crates/vlie-analysis/src/module_graph.rs]
 
 Analysis code MUST NOT iterate a `std::collections::HashMap` or `HashSet` seeded with `RandomState` where the order reaches output; it uses `FxHashMap` and `FxHashSet`.
 
