@@ -42,12 +42,16 @@ cargo build --locked --profile dist -p vlie
 ./target/dist/vlie version
 ```
 
-On Windows, check a downloaded `win32` archive against its checksum and
-Authenticode signature with `tools/verify-windows-release.ps1`:
+A release's notes list each Windows platform as `signed` or `unsigned`. For a
+`signed` `win32` archive, download its `.sha256` file beside it and run the
+verification with the signer named in the notes (`Windows signer`):
 
 ```powershell
-./tools/verify-windows-release.ps1 -Archive vlie-<version>-win32-x64.zip
+./tools/verify-windows-release.ps1 -Archive vlie-<version>-win32-x64.zip -Subject '<signer>'
 ```
+
+It fails unless the checksum matches and `vlie.exe` carries a valid Authenticode
+signature, a trusted timestamp, and that signer.
 
 For a Maven or Gradle project you trust:
 
