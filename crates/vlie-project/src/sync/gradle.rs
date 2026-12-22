@@ -1502,6 +1502,79 @@ mod tests {
         assert_ne!(running.file_name(), Some("jre".as_ref()));
     }
 
+    /// A KMP producer's metadata jar is shared by every `*Main` compilation of
+    /// its metadata target. A consumer's `commonMain` resolves to the root
+    /// compilation, not to whichever sibling (`webMain`) came last.
+    ///
+    /// Runs the real init script, so it needs `gradle` on `PATH`.
+    #[test]
+    fn kmp_metadata_jar_is_owned_by_the_root_compilation() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        for path in [
+            "producer/src/commonMain/kotlin",
+            "consumer/src/commonMain/kotlin",
+        ] {
+            std::fs::create_dir_all(root.join(path)).unwrap();
+        }
+        std::fs::write(
+            root.join("settings.gradle"),
+            "rootProject.name = 'kmp'\ninclude ':producer', ':consumer'",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("producer/build.gradle"),
+            r#"
+            def source = { n, parents ->
+                new Expando(name:n, dependsOn:parents, kotlin:new Expando(srcDirs:[file("src/$n/kotlin")]))
+            }
+            def common = source('commonMain', [])
+            def web = source('webMain', [common])
+            tasks.register('metadataJar', Jar) {
+                archiveFileName = 'producer-metadata.jar'
+                destinationDirectory = layout.buildDirectory.dir('libs')
+            }
+            def output = new Expando(classesDirs: files())
+            def metadata = new Expando(platformType:'common', artifactsTaskName:'metadataJar',
+                compilations:[new Expando(defaultSourceSet:common, output:output),
+                              new Expando(defaultSourceSet:web, output:output)])
+            extensions.add('kotlin', new Expando(targets:[metadata], sourceSets:[common, web]))
+            "#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("consumer/build.gradle"),
+            r#"
+            def common = new Expando(name:'commonMain', dependsOn:[],
+                kotlin:new Expando(srcDirs:[file('src/commonMain/kotlin')]))
+            def jar = rootProject.project(':producer').layout.buildDirectory.file('libs/producer-metadata.jar')
+            def task = new Expando(libraries: files(jar))
+            def target = new Expando(platformType:'common', compilations:[new Expando(defaultSourceSet:common, compileTaskProvider:task)])
+            extensions.add('kotlin', new Expando(targets:[target], sourceSets:[common]))
+            "#,
+        )
+        .unwrap();
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let model = sync_gradle(&root, &options).unwrap();
+        let consumer = model.modules.iter().find(|m| m.id == ":consumer").unwrap();
+        let common = consumer
+            .compilations
+            .iter()
+            .find(|c| c.name == "commonMain")
+            .unwrap();
+        assert_eq!(
+            common.classpath,
+            [ClasspathItem::Compilation {
+                module: ":producer".into(),
+                compilation: "commonMain".into(),
+            }]
+        );
+    }
+
     #[test]
     fn kotlin_extension_reports_source_sets_and_generated_roots_without_java() {
         if lacks("gradle on PATH", which::which("gradle").is_ok()) {
