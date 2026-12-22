@@ -992,9 +992,9 @@ impl<'db> ReferenceSite<'db> {
 
     /// Whether the second search of an unbound reference runs for a function
     /// type whose first parameter is `first` (JLS 15.13.1): `first` may be a
-    /// subtype of the qualifier's class ([`may_be_subclass_of`]).
+    /// subtype of the qualifier's class ([`proper_may_be_subclass_of`]).
     fn second_search_runs(&self, ctx: &InferenceContext<'db>, first: Type<'db>) -> bool {
-        may_be_subclass_of(ctx, first, self.tid)
+        proper_may_be_subclass_of(ctx, first, self.tid)
     }
 
     /// The type an unbound reference's second search looks in for a function
@@ -1169,6 +1169,57 @@ pub(super) fn may_be_subclass_of<'db>(
             .is_subtype(first.with_nullability_stripped(ctx.db), class()),
         _ => true,
     }
+}
+
+/// Whether `first`, a function type parameter that the compile-time
+/// declaration search of a reference reads, may be a subtype of the class
+/// `class` (JLS 15.13.1). That search runs once the variables the
+/// parameters name are resolved (JLS 18.5.2.2), so a type variable rigid in
+/// the body under inference and a capture are proper types there. Their
+/// bounds decide them (JLS 4.10.2): a capture through its upper bound, an
+/// intersection through any of its components, and a rigid type variable
+/// through its declared bounds. An unbounded `S` is no `Objects`, so
+/// `Objects::equals` against `(S, Object) -> C` finds the static
+/// `equals(Object, Object)` alone, without also finding `Object.equals(Object)`
+/// on an `S` receiver.
+/// [`may_be_subclass_of`] decides any other part.
+fn proper_may_be_subclass_of<'db>(
+    ctx: &InferenceContext<'db>,
+    first: Type<'db>,
+    class: TypeId<'db>,
+) -> bool {
+    let db = ctx.db;
+    let mut pending = vec![first];
+    let mut seen: Vec<Type<'db>> = Vec::new();
+    while let Some(t) = pending.pop() {
+        if seen.contains(&t) {
+            continue;
+        }
+        seen.push(t);
+        let reaches = match t.kind(db) {
+            TypeKind::Captured { upper, .. } => {
+                pending.push(t.captured_upper(db).unwrap_or(*upper));
+                false
+            }
+            TypeKind::Intersection(parts) => {
+                pending.extend(parts.iter().copied());
+                false
+            }
+            TypeKind::TypeParam { owner, .. }
+                if super::resolve::rigid_type_param_owners(ctx).contains(owner) =>
+            {
+                let class =
+                    crate::supertypes::erased_class_type(db, ctx.view, class, Nullability::Unknown);
+                crate::subtype_checker::SubtypeChecker::new(db, ctx.view)
+                    .is_subtype(t.with_nullability_stripped(db), class)
+            }
+            _ => may_be_subclass_of(ctx, t, class),
+        };
+        if reaches {
+            return true;
+        }
+    }
+    false
 }
 
 /// The parameters an exact method reference's one method declares, when
