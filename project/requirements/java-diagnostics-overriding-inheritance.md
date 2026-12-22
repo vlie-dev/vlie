@@ -161,11 +161,11 @@ When a Java interface declares a default method `toString()`, `hashCode()` or `e
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/diagnostics/java/13-overriding-and-inheritance/AnonymousDiamondMethodNotOverride_parameters.java]
+- tests: [tests/diagnostics/java/13-overriding-and-inheritance/AnonymousDiamondMethodNotOverride_parameters.java, tests/diagnostics/java/13-overriding-and-inheritance/AnonymousDiamondMethodNotOverride_inaccessible_member_type_negative.java, tests/diagnostics/java/13-overriding-and-inheritance/AnonymousDiamondMethodNotOverride_accessible_member_type_negative.java]
 
-When an anonymous Java class created with a diamond, `new C<>() {}`, declares a method that is neither private nor static and that overrides no method by name and instantiated parameter erasures, including public methods of `Object`, the semantic analysis MUST report J13020 AnonymousDiamondMethodNotOverride at the method's name, because such a class may only override (JLS 15.9.5) and javac 25 reports `compiler.err.anonymous.diamond.method.does.not.override.superclass` for it.
+When an anonymous Java class created with a diamond, `new C<>() {}`, declares a method that is neither private nor static and that overrides no method by name and instantiated parameter erasures, including public methods of `Object` (a parameter type's simple name resolving to a member type the class inherits only when its package can access it, JLS 8.5), the semantic analysis MUST report J13020 AnonymousDiamondMethodNotOverride at the method's name, because such a class may only override (JLS 15.9.5) and javac 25 reports `compiler.err.anonymous.diamond.method.does.not.override.superclass` for it.
 
 ## REQ-5448
 

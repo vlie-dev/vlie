@@ -2769,6 +2769,32 @@ impl Drop for InheritedLookup {
     }
 }
 
+/// Every distinct member type named `name` that a class of package `package`
+/// inherits from `supertypes`, its direct supertypes, as
+/// [`inherited_nested_types_in`] reads them for a class that has a
+/// declaration: a local or anonymous class has none, so its caller names the
+/// supertypes of its clause.
+pub fn inherited_nested_types_through<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    package: &str,
+    supertypes: &[TypeId<'db>],
+    name: &str,
+) -> smallvec::SmallVec<[(TypeId<'db>, TypeId<'db>); 1]> {
+    let mut found = smallvec::SmallVec::new();
+    let mut visited: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
+    collect_through_supertypes(
+        db,
+        view,
+        package,
+        supertypes.iter().copied(),
+        name,
+        &mut visited,
+        &mut found,
+    );
+    found
+}
+
 /// Collects into `found` the member types named `name` that `t`'s direct
 /// supertypes declare or inherit, as the class of package `package` that
 /// the walk started from inherits them.
@@ -2787,7 +2813,20 @@ fn collect_inherited_nested<'db>(
         .into_iter()
         .chain(decl.interfaces(db).iter().copied())
         .collect();
-    for s in direct {
+    collect_through_supertypes(db, view, package, direct, name, visited, found);
+}
+
+/// [`collect_inherited_nested`] for the direct supertypes `supertypes`.
+fn collect_through_supertypes<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    package: &str,
+    supertypes: impl IntoIterator<Item = TypeId<'db>>,
+    name: &str,
+    visited: &mut rustc_hash::FxHashSet<TypeId<'db>>,
+    found: &mut smallvec::SmallVec<[(TypeId<'db>, TypeId<'db>); 1]>,
+) {
+    for s in supertypes {
         if !visited.insert(s) {
             continue;
         }

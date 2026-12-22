@@ -449,22 +449,29 @@ pub(crate) fn nested_type_in<'db>(
     if let Some(own) = declared_nested_type_in(db, view, class, name) {
         return Some(own);
     }
-    let this = Type::new(
-        db,
-        TypeKind::Applied {
-            base: class,
-            args: Box::new([]),
-            outer: None,
-        },
-        vlie_types::Nullability::NotNull,
-    );
-    parameterized_supertypes(db, view, this)
-        .iter()
-        .filter_map(|s| match s.kind(db) {
-            TypeKind::Applied { base, .. } if *base != class => Some(*base),
-            _ => None,
-        })
-        .find_map(|base| vlie_def::declared_nested_type_id_in(db, view, base, name))
+    // The class inherits the member types of its direct supertypes that its
+    // own package can access, and an inaccessible one still hides what its
+    // declaring supertype would inherit under the name (JLS 8.5). A name two
+    // supertypes supply differently is the first's here, and ambiguous to the
+    // callers that ask for it.
+    let package = package_of_local_or_anonymous(db, class)?;
+    let supertypes = direct_supertypes(db, view, class);
+    vlie_def::inherited_nested_types_through(db, view, &package, &supertypes, name)
+        .first()
+        .map(|&(member, _)| member)
+}
+
+/// The package of the top-level class that lexically contains the local or
+/// anonymous class `class`, which has no name of its own to read it from.
+fn package_of_local_or_anonymous<'db>(
+    db: &'db dyn Db,
+    class: TypeId<'db>,
+) -> Option<smol_str::SmolStr> {
+    let mut named = class;
+    while vlie_hir::is_local_or_anonymous(db, named) {
+        named = lexically_enclosing_class(db, named)?;
+    }
+    Some(named.fqn(db).package)
 }
 
 /// The member type `name` that `class` itself declares, not one it inherits:
