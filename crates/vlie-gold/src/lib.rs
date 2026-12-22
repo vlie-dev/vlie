@@ -603,6 +603,10 @@ impl GoldWriter {
             }
         }
         let force_preview = javac.hidden.force_preview;
+        // `-Wextra` among the Kotlin arguments reaches the checks through the
+        // file's compilation, as a synced module's does.
+        let kotlinc = vlie_common::kotlinc_extra_warnings(&header.kotlin_args)
+            .then(|| std::sync::Arc::new(vlie_salsa::KotlincOptions::parse(&header.kotlin_args)));
         let options = vlie_salsa::CompilerOptions::new(
             db.db(),
             by_module,
@@ -639,7 +643,7 @@ impl GoldWriter {
             let compilations = BTreeMap::from([(id, compilation)]);
             let compilations = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
             vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
-        } else if !module_assignments.is_empty()
+        } else if (!module_assignments.is_empty() || kotlinc.is_some())
             && files
                 .iter()
                 .any(|file| matches!(file.language, Language::Kotlin | Language::KotlinScript))
@@ -648,13 +652,31 @@ impl GoldWriter {
                 module: module.into(),
                 name: "main".into(),
             };
-            let by_file = module_assignments
+            // A fixture with no `// MODULE:` line is one module.
+            let assignments: BTreeMap<_, _> = if module_assignments.is_empty() {
+                file_ids
+                    .iter()
+                    .map(|&f| (f, ":fixture".to_string()))
+                    .collect()
+            } else {
+                module_assignments
+                    .iter()
+                    .map(|(&f, m)| (f, m.to_string()))
+                    .collect()
+            };
+            let by_file = assignments
                 .iter()
                 .map(|(&file, module)| (file, id(module)))
                 .collect();
-            let mut compilations: BTreeMap<_, _> = module_assignments
+            let mut compilations: BTreeMap<_, _> = assignments
                 .values()
-                .map(|module| (id(module), vlie_salsa::Compilation::default()))
+                .map(|module| {
+                    let compilation = vlie_salsa::Compilation {
+                        kotlinc: kotlinc.clone(),
+                        ..Default::default()
+                    };
+                    (id(module), compilation)
+                })
                 .collect();
             for (module, deps) in &mut module_dependencies {
                 let compilation = compilations
@@ -692,7 +714,7 @@ impl GoldWriter {
         if header.release.is_some()
             || header.source.is_some()
             || header.language_version.is_some()
-            || !header.language_features.is_empty()
+            || !header.kotlin_args.is_empty()
             || header.preview
             || force_preview
         {
@@ -702,7 +724,7 @@ impl GoldWriter {
                 java_release: header.release.is_some(),
                 // Apply the same feature switches a synced Kotlin module uses.
                 kotlin_features: vlie_common::KotlinFeatures::from_compiler_args(
-                    &header.language_features,
+                    &header.kotlin_args,
                 ),
                 ..TargetVersions::default()
             };

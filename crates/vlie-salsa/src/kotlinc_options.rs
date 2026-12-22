@@ -39,6 +39,8 @@ pub struct KotlincOptions {
     pub explicit_api: Option<SmolStr>,
     /// Whether progressive behavior is enabled.
     pub progressive: bool,
+    /// Whether `-Wextra` turns on the warnings kotlinc reports only under it.
+    pub extra_warnings: bool,
     /// Whether named context parameters are opted in.
     pub context_parameters: bool,
     /// Java nullability migration policy.
@@ -60,6 +62,7 @@ impl KotlincOptions {
         let mut result = Self {
             raw_args: args.to_vec(),
             language_features,
+            extra_warnings: vlie_common::kotlinc_extra_warnings(args),
             context_parameters: language_features.explicitly_enabled("ContextParameters"),
             ..Self::default()
         };
@@ -251,6 +254,12 @@ mod tests {
             .set_compilations(fixture.db_mut())
             .to(invocation(&["-Xcontext-parameters".into()]));
         assert!(enabled(fixture.db()));
+    }
+
+    #[test]
+    fn wextra_turns_on_extra_warnings() {
+        assert!(KotlincOptions::parse(&["-Wextra".into()]).extra_warnings);
+        assert!(!KotlincOptions::parse(&["-progressive".into()]).extra_warnings);
     }
 
     #[test]

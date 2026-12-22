@@ -33,6 +33,19 @@ pub(super) fn assigned_category(code: &str) -> Category {
 }
 
 impl DiagnosticKind {
+    /// Returns whether kotlinc reports this warning only under `-Wextra`,
+    /// so a module whose compiler arguments carry it runs the check at its
+    /// default level while every other module leaves it off.
+    pub fn kotlinc_extra_warning(self) -> bool {
+        matches!(
+            self,
+            Self::KUnusedVariable
+                | Self::KVariableNeverRead
+                | Self::KAssignedValueIsNeverRead
+                | Self::KVariableInitializerIsRedundant
+        )
+    }
+
     /// Returns the language whose source this diagnostic is about, from its
     /// code's letter: `J` for Java and `K` for Kotlin, a script included.
     pub fn language(self) -> crate::Language {

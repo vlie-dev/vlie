@@ -76,6 +76,13 @@ pub fn kotlin_feature(name: &str) -> Option<&'static KotlinFeature> {
     KOTLIN_FEATURES.iter().find(|f| f.name == name)
 }
 
+/// Whether kotlinc's arguments `args` carry `-Wextra`, which turns on the
+/// warnings kotlinc reports only under it (the liveness warnings of
+/// `DiagnosticKind::kotlinc_extra_warning`).
+pub fn kotlinc_extra_warnings<S: AsRef<str>>(args: &[S]) -> bool {
+    args.iter().any(|arg| arg.as_ref() == "-Wextra")
+}
+
 /// The Kotlin language features a compilation turns on or off: by name, as
 /// kotlinc's `-XXLanguage:+Feature` and `-XXLanguage:-Feature` do, or by an
 /// opt-in flag such as `-Xwhen-guards`, for the features of
@@ -196,6 +203,14 @@ mod tests {
         let unrelated =
             KotlinFeatures::from_compiler_args(&["-XXLanguage:+NoSuchFeature", "-progressive"]);
         assert_eq!(unrelated, KotlinFeatures::default());
+    }
+
+    /// `-Wextra` is the whole argument, as kotlinc reads it.
+    #[test]
+    fn wextra_is_read_from_the_arguments() {
+        assert!(kotlinc_extra_warnings(&["-progressive", "-Wextra"]));
+        assert!(!kotlinc_extra_warnings(&["-Xwextra", "-Wextra=1"]));
+        assert!(!kotlinc_extra_warnings::<&str>(&[]));
     }
 
     /// An opt-in flag enables its feature below the release that makes it

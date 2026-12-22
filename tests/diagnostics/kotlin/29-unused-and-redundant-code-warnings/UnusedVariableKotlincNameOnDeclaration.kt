@@ -1,4 +1,4 @@
-//! enable: K29001
+//! options: -Wextra
 fun locals() {
     @Suppress("UNUSED_VARIABLE")
     val hidden = 1

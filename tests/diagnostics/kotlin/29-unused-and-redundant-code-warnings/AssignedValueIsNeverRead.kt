@@ -1,4 +1,4 @@
-//! enable: K29003
+//! options: -Wextra
 fun use(value: Any?) {}
 
 fun overwritten(): Int {

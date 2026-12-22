@@ -1,4 +1,4 @@
-//! enable: K29004
+//! options: -Wextra
 fun redundant(flag: Boolean): Int {
     var x = 0
          // ^ K29004 overwritten-before-read

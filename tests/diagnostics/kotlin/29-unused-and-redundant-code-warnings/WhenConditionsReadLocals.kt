@@ -1,5 +1,5 @@
 //! tests: K29001 when-condition-read
-//! enable: K29001, K29002, K29003, K29004
+//! options: -Wextra
 //! expect: none
 fun byValue(n: Int): Int {
     val limit = 10

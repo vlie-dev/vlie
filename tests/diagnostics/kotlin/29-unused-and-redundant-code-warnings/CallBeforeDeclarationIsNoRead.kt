@@ -1,4 +1,4 @@
-//! enable: K29001, K29002, K29003, K29004
+//! options: -Wextra
 fun make() = 1
 
 fun shadowed() {

@@ -1,4 +1,4 @@
-//! enable: K29001, K29002, K29003, K29004
+//! options: -Wextra
 class Num {
     operator fun plusAssign(s: String) {}
     operator fun plus(n: Int): Num = this

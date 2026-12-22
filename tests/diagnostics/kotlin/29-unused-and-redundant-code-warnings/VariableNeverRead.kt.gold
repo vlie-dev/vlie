@@ -1,5 +1,5 @@
 ## Source
-//! enable: K29002, K29003, K29004
+//! options: -Wextra
 fun neverRead() {
     var counter = 0
      // ^ K29002 assigned-never-read

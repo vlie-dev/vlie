@@ -1,5 +1,5 @@
 //! tests: K29001 captured-or-ignored
-//! enable: K29001, K29002, K29003, K29004
+//! options: -Wextra
 //! expect: none
 fun use(value: Any?) {}
 

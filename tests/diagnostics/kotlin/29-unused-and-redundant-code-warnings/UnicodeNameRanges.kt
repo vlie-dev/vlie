@@ -1,4 +1,4 @@
-//! enable: K29001
+//! options: -Wextra
 // A local after a supplementary character, and one with a non-ASCII name,
 // each report at their name.
 fun f() {

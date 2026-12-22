@@ -1,5 +1,5 @@
 //! tests: K29003 assignment-operator
-//! enable: K29001, K29002, K29003, K29004
+//! options: -Wextra
 //! expect: none
 import java.util.ArrayList
 

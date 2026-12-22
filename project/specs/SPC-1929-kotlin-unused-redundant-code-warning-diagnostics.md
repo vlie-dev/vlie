@@ -23,8 +23,8 @@ Theme `29` holds the Kotlin compiler-parity warnings about locals whose values n
 ## Boundary
 
 - A user turns each code on, off or to another level under `[lint.rules]` in `.vlie.toml` (`SPC-0770`); naming a default-off code there with a level turns it on (`SPC-0250`). Setting `unused-and-redundant-code-warnings` to `"off"` under `[lint.categories]` turns every code of the theme off, a per-code level included, while a category level alone turns no code on, and a code turned on keeps its own level.
-- Every code in the theme is off by default, because kotlinc reports none of them without `-Wextra` (`REQ-9721`).
-- A gold fixture turns the codes on with an `//! enable:` header line (`SPC-0790`).
+- Every code in the theme is off by default, because kotlinc reports none of them without `-Wextra` (`REQ-9721`). A file whose module's synced kotlinc arguments (`kotlin_compiler_args`, from Gradle's `freeCompilerArgs` and Maven's Kotlin plugin configuration) carry `-Wextra` runs all four codes at their default `Warning` level with no `.vlie.toml` entry, as javac's `-Xlint:<category>` turns on a default-off javac warning; a module without `-Wextra` leaves them off. A `[lint.rules]` entry still decides a code's level, and `"off"` turns it off, whatever the build passes.
+- A gold fixture turns the codes on with `//! options: -Wextra`, as a module's build does (`SPC-0790`).
 - `@Suppress("UNUSED_VARIABLE")` suppresses `K29001` within the annotated declaration. Sibling declarations remain eligible. `@file:Suppress("UNUSED_VARIABLE")` covers every declaration in the file (`REQ-3427`, `SPC-0240`).
 
 ## Behaviour
