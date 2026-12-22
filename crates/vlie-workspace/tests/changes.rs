@@ -742,7 +742,7 @@ fn a_file_over_the_size_limit_is_never_indexed() {
 
 /// A project reached through a symlinked directory, as `/var` reaches
 /// `/private/var` on macOS, keeps the class files on its classpath after an
-/// edit: the edited revision's classpath index holds what a fresh one does.
+/// edit: the edited revision still indexes the class and reads its stub.
 #[cfg(unix)]
 #[test]
 fn a_class_directory_stays_on_the_classpath_after_an_edit_through_a_symlink() {
@@ -751,7 +751,11 @@ fn a_class_directory_stays_on_the_classpath_after_an_edit_through_a_symlink() {
     let link = tmp.path().join("link");
     std::fs::create_dir_all(real.join("classes")).unwrap();
     std::os::unix::fs::symlink(&real, &link).unwrap();
-    std::fs::write(real.join("classes/Lib.class"), b"\xca\xfe\xba\xbe").unwrap();
+    // `public class Lib extends java.lang.Object`, with no members.
+    let class_file: &[u8] = b"\xca\xfe\xba\xbe\x00\x00\x00\x41\x00\x05\
+        \x07\x00\x02\x01\x00\x03Lib\x07\x00\x04\x01\x00\x10java/lang/Object\
+        \x00\x21\x00\x01\x00\x03\x00\x00\x00\x00\x00\x00\x00\x00";
+    std::fs::write(real.join("classes/Lib.class"), class_file).unwrap();
     let source = link.join("Use.java");
     std::fs::write(&source, "class Use { Lib lib; }").unwrap();
 
@@ -765,12 +769,16 @@ fn a_class_directory_stays_on_the_classpath_after_an_edit_through_a_symlink() {
     )]);
     let classpath = vlie_salsa::ClasspathInput::new(&db, jars);
     db.set_classpath(classpath);
-    let holds_lib = |db: &VlieDatabase| {
-        vlie_stubs::classpath_jar_indexes(db, db.classpath().unwrap())
+    let resolves_lib = |db: &VlieDatabase| {
+        let classpath = db.classpath().unwrap();
+        let indexed = vlie_stubs::classpath_jar_indexes(db, classpath)
             .iter()
-            .any(|index| index.contains("Lib"))
+            .any(|index| index.contains("Lib"));
+        let entry = &classpath.jars(db)[0];
+        let path = vlie_salsa::InternedPath::new(db, smol_str::SmolStr::new("Lib.class"));
+        indexed && vlie_stubs::lookup_class_stub(db, entry.jar_id(db), path).is_some()
     };
-    assert!(holds_lib(&db), "the class directory is indexed at first");
+    assert!(resolves_lib(&db), "the class resolves at first");
     let id = pipeline.vfs().lookup(&source).unwrap();
 
     std::fs::write(&source, "class Use { Lib lib; int edited; }").unwrap();
@@ -778,5 +786,5 @@ fn a_class_directory_stays_on_the_classpath_after_an_edit_through_a_symlink() {
     let summary = apply(&mut db, &mut pipeline, &link);
 
     assert_eq!(summary.modified, vec![id]);
-    assert!(holds_lib(&db), "the class directory survives the edit");
+    assert!(resolves_lib(&db), "the class resolves after the edit");
 }
