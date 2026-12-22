@@ -573,7 +573,7 @@ diagnostics! {
     KTypeArgumentsNotAllowed = "K09003" => kotlinc["TYPE_ARGUMENTS_NOT_ALLOWED"], "Type arguments are not allowed here. Remove the angle-bracket arguments.";
 
     // Kotlin Type inference — inference by-product
-    KRecursionInImplicitTypes = "K10001" => kotlinc["RECURSION_IN_IMPLICIT_TYPES"], "The implicit return type of '{0}' depends on itself. Declare an explicit return type.";
+    KRecursionInImplicitTypes = "K10001" => kotlinc["TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM", "RECURSION_IN_IMPLICIT_TYPES"], "The implicit return type of '{0}' depends on itself. Declare an explicit return type.";
     KImplicitNothingType = "K10002" => kotlinc["IMPLICIT_NOTHING_RETURN_TYPE", "IMPLICIT_NOTHING_PROPERTY_TYPE"], "Implicit 'Nothing' type inferred. Declare an explicit type to make the intent clear.";
     /// A generic call's type parameter has no binding at all to infer from.
     KNoInformationForTypeParameter = "K10003" => kotlinc["CANNOT_INFER_PARAMETER_TYPE"], "Cannot infer a type for type parameter '{0}'. Specify it explicitly with a type argument.";

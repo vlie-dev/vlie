@@ -53,17 +53,17 @@ Theme `10` covers Kotlin constraint-solver failures: a type parameter nothing co
 
 Every descriptor in this theme has severity `Error`, is emitted by `vlie-infer`, and carries `Counterpart::Kotlinc` in `crates/vlie-common/src/diagnostics/kind.rs`.
 
-| Code     | Descriptor                                | Level | Counterpart                                                                 | Stage     | Status  |
-| -------- | ----------------------------------------- | ----- | --------------------------------------------------------------------------- | --------- | ------- |
-| `K10001` | `KRecursionInImplicitTypes`               | Error | `kotlinc["RECURSION_IN_IMPLICIT_TYPES"]`                                    | Inference | Emitted |
-| `K10002` | `KImplicitNothingType`                    | Error | `kotlinc["IMPLICIT_NOTHING_RETURN_TYPE", "IMPLICIT_NOTHING_PROPERTY_TYPE"]` | Inference | Emitted |
-| `K10003` | `KNoInformationForTypeParameter`          | Error | `kotlinc["CANNOT_INFER_PARAMETER_TYPE"]`                                    | Inference | Emitted |
-| `K10004` | `KIncompatibleInferenceBounds`            | Error | `kotlinc["INFERENCE_ERROR", "NEW_INFERENCE_ERROR"]`                         | Inference | Emitted |
-| `K10005` | `KInferredTypeViolatesBounds`             | Error | `kotlinc["INFERENCE_ERROR", "NEW_INFERENCE_ERROR"]`                         | Inference | Emitted |
-| `K10006` | `KCannotInferParameterType`               | Error | `kotlinc["CANNOT_INFER_VALUE_PARAMETER_TYPE"]`                              | Inference | Emitted |
-| `K10007` | `KBuilderInferenceMultiLambdaRestriction` | Error | `kotlinc["BUILDER_INFERENCE_MULTI_LAMBDA_RESTRICTION"]`                     | Inference | Emitted |
-| `K10008` | `KBuilderInferenceStubReceiverEscapes`    | Error | `kotlinc["BUILDER_INFERENCE_STUB_RECEIVER"]`                                | Inference | Emitted |
-| `K10009` | `KBuilderInferenceAnonymousType`          | Error | `kotlinc["AMBIGUOUS_ANONYMOUS_TYPE_INFERRED"]`                              | Inference | Emitted |
+| Code     | Descriptor                                | Level | Counterpart                                                                            | Stage     | Status  |
+| -------- | ----------------------------------------- | ----- | -------------------------------------------------------------------------------------- | --------- | ------- |
+| `K10001` | `KRecursionInImplicitTypes`               | Error | `kotlinc["TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM", "RECURSION_IN_IMPLICIT_TYPES"]` | Inference | Emitted |
+| `K10002` | `KImplicitNothingType`                    | Error | `kotlinc["IMPLICIT_NOTHING_RETURN_TYPE", "IMPLICIT_NOTHING_PROPERTY_TYPE"]`            | Inference | Emitted |
+| `K10003` | `KNoInformationForTypeParameter`          | Error | `kotlinc["CANNOT_INFER_PARAMETER_TYPE"]`                                               | Inference | Emitted |
+| `K10004` | `KIncompatibleInferenceBounds`            | Error | `kotlinc["INFERENCE_ERROR", "NEW_INFERENCE_ERROR"]`                                    | Inference | Emitted |
+| `K10005` | `KInferredTypeViolatesBounds`             | Error | `kotlinc["INFERENCE_ERROR", "NEW_INFERENCE_ERROR"]`                                    | Inference | Emitted |
+| `K10006` | `KCannotInferParameterType`               | Error | `kotlinc["CANNOT_INFER_VALUE_PARAMETER_TYPE"]`                                         | Inference | Emitted |
+| `K10007` | `KBuilderInferenceMultiLambdaRestriction` | Error | `kotlinc["BUILDER_INFERENCE_MULTI_LAMBDA_RESTRICTION"]`                                | Inference | Emitted |
+| `K10008` | `KBuilderInferenceStubReceiverEscapes`    | Error | `kotlinc["BUILDER_INFERENCE_STUB_RECEIVER"]`                                           | Inference | Emitted |
+| `K10009` | `KBuilderInferenceAnonymousType`          | Error | `kotlinc["AMBIGUOUS_ANONYMOUS_TYPE_INFERRED"]`                                         | Inference | Emitted |
 
 When the constraint solver cannot fix a type variable of a Kotlin generic call, the analyzer reports an inference error whose code distinguishes the cause: no constraining information (`K10003`), conflicting constraints (`K10004`), or a declared upper-bound violation (`K10005`), without flagging generic calls that infer cleanly (REQ-8499).
 
@@ -77,7 +77,7 @@ When the constraint solver cannot fix a type variable of a Kotlin generic call, 
   - A block written with braces whose value is a reported call also reports at its `{`: a function body, an `if`, `when` or loop body, or a `try` block. A lambda literal's body reports at its calls alone.
   - The reports cover the bodies `file_functions` lists, and the calls inference resolves to a member or to such a local function. That list holds no member of a Kotlin nested class, companion object or anonymous object. A read of a variable that holds a poisoned value, operator conventions such as `a + b`, callable references, property initializers, property accessors and parameter default values report nothing.
 - Message: `"The implicit return type of '{0}' depends on itself. Declare an explicit return type."`
-- Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR `RECURSION_IN_IMPLICIT_TYPES`.
+- Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR `TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM` (`FirRecursiveProblemChecker`) for functions, and `RECURSION_IN_IMPLICIT_TYPES` for delegated properties.
 
 ### K10002 ImplicitNothingType
 
