@@ -695,7 +695,7 @@ impl ModuleDecl {
     }
 }
 
-impl HasAnnotations for ModuleDecl {}
+impl HasModifierList for ModuleDecl {}
 impl HasNameRefs for ModuleDecl {}
 
 /// `ModifierList` node.

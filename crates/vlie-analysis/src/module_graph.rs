@@ -912,12 +912,11 @@ fn parse_module(node: &SyntaxNode, file: FileId, path: &str) -> ModuleNode {
     }
 }
 
-/// How the annotations of a module declaration deprecate it: the annotations
-/// the declaration's node holds before its `module` word.
+/// How the annotations of a module declaration deprecate it: those in the
+/// declaration's modifier list.
 fn module_deprecation(module_decl: &SyntaxNode) -> Option<Deprecation> {
-    module_decl
-        .children()
-        .filter(|n| n.kind() == SyntaxKind::ANNOTATION)
+    vlie_parser::ast::java::modifier_annotations(module_decl)
+        .map(|annotation| vlie_parser::AstNode::syntax(&annotation).clone())
         .filter_map(|annotation| {
             let tokens: Vec<_> = annotation
                 .descendants_with_tokens()
@@ -3688,8 +3687,8 @@ mod tests {
         assert_eq!(executed(&logs), 1, "the placements are read once again");
     }
 
-    /// The annotations a module declaration's node holds deprecate it, whether
-    /// or not `open` follows them, and only those before its name.
+    /// The annotations in a module declaration's modifier list deprecate it, whether
+    /// or not `open` follows them, and no others.
     #[test]
     fn a_module_declaration_is_deprecated_by_its_own_annotations() {
         use vlie_parser::AstNode as _;

@@ -113,7 +113,7 @@ Keeping dotted paths flat reflects parser emission without an outer wrapper node
 | `DIMENSIONS`          | `('[' ']')*` run for array types and C-style declarator or parameter dimensions                               |
 | `DECLARATOR`          | One per declared Java variable, including the first: `Declarator = Name Dimensions? ('=' Expr)?` (`REQ-1776`) |
 | `MODULE_BODY`         | `module-info.java` directive block `'{' ModuleDirective* '}'`                                                 |
-| `MODULE_DECL`         | `Annotation* 'open'? 'module' NameRef ('.' NameRef)* MODULE_BODY`; the annotations and the `open` word are children of the node, in a descriptor and in a misplaced declaration alike |
+| `MODULE_DECL`         | `ModifierList 'open'? 'module' NameRef ('.' NameRef)* MODULE_BODY`; the modifier list holds the annotations and the `open` word is a child of the node, in a descriptor and in a misplaced declaration alike |
 | `SWITCH_RULE`         | Arrow-style Java switch arm, distinct from colon-style `SWITCH_CASE`                                          |
 | `KT_ANNOTATION_ENTRY` | One Kotlin annotation use `KtNameRef ('.' KtNameRef)* KtValueArgList?`, grouped under `KT_ANNOTATION`         |
 

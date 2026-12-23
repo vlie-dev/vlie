@@ -20,6 +20,7 @@ NEWLINE                      1  "\n"
 ## CST
 SOURCE_FILE
   MODULE_DECL
+    MODIFIER_LIST
     IDENT "module"
     NAME_REF
       WHITESPACE " "

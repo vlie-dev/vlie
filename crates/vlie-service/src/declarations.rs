@@ -62,13 +62,17 @@ pub fn file_declaration_hash(db: &dyn Db, file: SourceFile) -> DeclarationHash {
     hash_declarations(&SyntaxNode::new_root(parse.green().clone()))
 }
 
-/// The declaration hash of `text` read as `language`, parsed outside any
+/// The declaration hash of `text` of the file at `path` read as `language`, parsed outside any
 /// database, as [`file_declaration_hash`] gives it for a file holding the
 /// text: for comparing a file's saved text with the buffer an editor holds.
-pub fn declaration_hash_of_text(text: &str, language: vlie_common::Language) -> DeclarationHash {
+pub fn declaration_hash_of_text(
+    path: &str,
+    text: &str,
+    language: vlie_common::Language,
+) -> DeclarationHash {
     use vlie_common::Language;
     let green = match language {
-        Language::Java => vlie_parser::parse_java(text, vlie_parser::ParseMode::Full)
+        Language::Java => vlie_parser::parse_java_at(path, text, vlie_parser::ParseMode::Full)
             .green()
             .clone(),
         Language::Kotlin | Language::KotlinScript => {

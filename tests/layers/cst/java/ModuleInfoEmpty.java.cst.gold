@@ -1,0 +1,8 @@
+## Source
+// ===== file: m/module-info.java =====
+// nothing here
+
+## CST
+SOURCE_FILE
+  LINE_COMMENT "// nothing here"
+  NEWLINE "\n"

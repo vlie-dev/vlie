@@ -1,0 +1,44 @@
+## Source
+// ===== file: m/module-info.java =====
+import q.R;
+
+class A { }
+interface B { }
+
+## CST
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "q"
+    DOT "."
+    NAME_REF
+      IDENT "R"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "A"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  INTERFACE_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "B"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

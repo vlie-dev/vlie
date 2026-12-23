@@ -629,7 +629,7 @@ The Java parser MUST parse guarded case patterns, treating `when` as a contextua
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs, crates/vlie-parser/src/queries/module_dispatch_tests.rs, tests/layers/cst/java/ModuleInfo.java]
+- tests: [crates/vlie-parser/tests/it/main.rs, crates/vlie-parser/src/queries/module_dispatch_tests.rs, tests/layers/cst/java/ModuleInfo.java, tests/layers/cst/java/ModuleInfoContextualWords.java]
 
 The Java module grammar MUST parse the `requires` (with `static` and `transitive`), `exports... to`, `opens`, `uses`, and `provides... with` directives.
 
@@ -725,7 +725,7 @@ Running the parser tests with `UPDATE_EXPECT=1` MUST regenerate every stale inli
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
+- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs, tests/diagnostics/java/01-syntax/UnexpectedInModule_after_the_module.java, tests/diagnostics/java/01-syntax/ExtraneousSemicolon_before_module.java, tests/diagnostics/java/01-syntax/ExpectedIdent_open_without_module.java, tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_declares_a_type_negative.java]
 
 One parse error MUST NOT cascade into diagnostics on unrelated code.
 
@@ -1429,7 +1429,7 @@ The build MUST NOT depend on running the typed-CST codegen in CI.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries/module_dispatch_tests.rs]
+- tests: [crates/vlie-parser/src/queries/module_dispatch_tests.rs, tests/layers/cst/java/ModuleInfoTwoDeclarations.java, tests/layers/cst/java/ModuleInfoPackageAndImport.java, tests/layers/cst/java/ModuleInfoWithoutModule.java, tests/layers/cst/java/ModuleInfoEmpty.java, tests/layers/cst/java/ModuleInfoStrayTokens.java]
 
 When the input file is `module-info.java`, the Java parser MUST parse it with the module-declaration grammar entry point.
 

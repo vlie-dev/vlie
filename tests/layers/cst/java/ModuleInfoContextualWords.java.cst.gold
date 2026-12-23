@@ -1,0 +1,79 @@
+## Source
+// ===== file: m/module-info.java =====
+open module open {
+    requires static transitive transitive;
+    requires transitive;
+    exports to to to, with;
+    provides with with with, to;
+}
+
+## CST
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+    IDENT "open"
+    WHITESPACE " "
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "open"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      MODULE_DIRECTIVE
+        NEWLINE "\n"
+        WHITESPACE "    "
+        IDENT "requires"
+        WHITESPACE " "
+        STATIC_KW "static"
+        WHITESPACE " "
+        IDENT "transitive"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "transitive"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        NEWLINE "\n"
+        WHITESPACE "    "
+        IDENT "requires"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "transitive"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        NEWLINE "\n"
+        WHITESPACE "    "
+        IDENT "exports"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "to"
+        WHITESPACE " "
+        IDENT "to"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "to"
+        COMMA ","
+        NAME_REF
+          WHITESPACE " "
+          IDENT "with"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        NEWLINE "\n"
+        WHITESPACE "    "
+        IDENT "provides"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "with"
+        WHITESPACE " "
+        IDENT "with"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "with"
+        COMMA ","
+        NAME_REF
+          WHITESPACE " "
+          IDENT "to"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

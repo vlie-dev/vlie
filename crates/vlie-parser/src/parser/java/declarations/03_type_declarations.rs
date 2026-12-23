@@ -241,7 +241,7 @@ fn skip_balanced_parens(p: &Parser, start: usize) -> Option<usize> {
 
 /// Token index immediately after an annotation `@Name(.Name)*[(...)]` at `start`,
 /// or `None` if malformed.
-pub(crate) fn skip_annotation_at(p: &Parser, start: usize) -> Option<usize> {
+fn skip_annotation_at(p: &Parser, start: usize) -> Option<usize> {
     if p.nth(start) != SyntaxKind::AT || p.nth(start + 1) != SyntaxKind::IDENT {
         return None;
     }
@@ -258,7 +258,7 @@ pub(crate) fn skip_annotation_at(p: &Parser, start: usize) -> Option<usize> {
 /// Token index after leading modifiers (annotations, keyword modifiers, and
 /// contextual `sealed` / `non-sealed`) starting at `start`, or `None` on a
 /// malformed annotation.
-fn skip_modifiers_at(p: &Parser, start: usize) -> Option<usize> {
+pub(crate) fn skip_modifiers_at(p: &Parser, start: usize) -> Option<usize> {
     let mut idx = start;
     loop {
         let tok = p.nth(idx);

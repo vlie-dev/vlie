@@ -1,0 +1,37 @@
+## Source
+// ===== file: m/module-info.java =====
+package p;
+import q.R;
+module m { }
+
+## CST
+SOURCE_FILE
+  PACKAGE_DECL
+    PACKAGE_KW "package"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "p"
+    SEMICOLON ";"
+  IMPORT_DECL
+    NEWLINE "\n"
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "q"
+    DOT "."
+    NAME_REF
+      IDENT "R"
+    SEMICOLON ";"
+  MODULE_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "m"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

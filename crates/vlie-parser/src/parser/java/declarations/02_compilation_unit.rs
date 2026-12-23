@@ -10,7 +10,12 @@ use crate::parser::diagnostic::DiagnosticKind;
 /// Parse a full Java compilation unit (SOURCE_FILE).
 pub(crate) fn parse_compilation_unit(p: &mut Parser) {
     parse_unit_prologue(p);
+    parse_unit_body(p);
+}
 
+/// Parse what follows a unit's prologue: the top-level declarations of an
+/// ordinary compilation unit, or the members of a compact one.
+pub(crate) fn parse_unit_body(p: &mut Parser) {
     // JLS 7.3: a compact compilation unit holds at least one top-level method
     // or field outside any explicit class declaration. Every top-level
     // declaration in the unit — methods, fields, and member types in any order

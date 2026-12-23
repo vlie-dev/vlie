@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use rowan::{NodeOrToken, TextRange};
 use rustc_hash::FxHashMap;
 use vlie_common::{Language, SyntaxKind};
-use vlie_parser::{AstNode, LineIndex, ParseMode, SyntaxNode, parse_java, parse_kotlin};
+use vlie_parser::{AstNode, LineIndex, ParseMode, SyntaxNode, parse_java_at, parse_kotlin};
 
 use crate::FileDiagnostic;
 
@@ -102,7 +102,14 @@ pub fn format_agent(diagnostics: &[FileDiagnostic]) -> String {
         let key = (d.path.clone(), source_fingerprint(&d.source));
         let root = cst_cache
             .entry(key)
-            .or_insert_with(|| parse_root(&d.source, d.language))
+            .or_insert_with(|| {
+                let file_name = d
+                    .path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or_default();
+                parse_root(file_name, &d.source, d.language)
+            })
             .clone();
 
         let range = d.diagnostic.range;
@@ -160,9 +167,16 @@ fn source_fingerprint(source: &str) -> u64 {
     xxhash_rust::xxh3::xxh3_64(source.as_bytes())
 }
 
-fn parse_root(source: &str, language: Language) -> Option<SyntaxNode> {
+/// The syntax tree of the file named `file_name`, read as the parse queries
+/// read it: a `module-info.java` is a module descriptor.
+fn parse_root(file_name: &str, source: &str, language: Language) -> Option<SyntaxNode> {
     match language {
-        Language::Java => Some(parse_java(source, ParseMode::Full).tree().syntax().clone()),
+        Language::Java => Some(
+            parse_java_at(file_name, source, ParseMode::Full)
+                .tree()
+                .syntax()
+                .clone(),
+        ),
         Language::Kotlin | Language::KotlinScript => Some(
             parse_kotlin(source, ParseMode::Full)
                 .tree()
@@ -500,7 +514,7 @@ mod tests {
         // Pin the non-null `recovery` object schema using syntax that produces
         // an `ERROR` node around the diagnostic range.
         let bad_java = "class C { @@@ }\n";
-        let parsed_java = parse_java(bad_java, ParseMode::Full);
+        let parsed_java = vlie_parser::parse_java(bad_java, ParseMode::Full);
         let err_diag = parsed_java
             .errors()
             .first()

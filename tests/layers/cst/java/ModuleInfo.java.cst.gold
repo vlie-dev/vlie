@@ -12,20 +12,21 @@ open module com.example.app {
 ## CST
 SOURCE_FILE
   MODULE_DECL
-    ANNOTATION
-      AT "@"
-      NAME_REF
-        IDENT "Deprecated"
-      L_PAREN "("
-      ANNOTATION_ELEM
+    MODIFIER_LIST
+      ANNOTATION
+        AT "@"
         NAME_REF
-          IDENT "forRemoval"
-        WHITESPACE " "
-        EQ "="
-        LITERAL_EXPR
+          IDENT "Deprecated"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          NAME_REF
+            IDENT "forRemoval"
           WHITESPACE " "
-          BOOL_LITERAL "true"
-      R_PAREN ")"
+          EQ "="
+          LITERAL_EXPR
+            WHITESPACE " "
+            BOOL_LITERAL "true"
+        R_PAREN ")"
     NEWLINE "\n"
     IDENT "open"
     WHITESPACE " "

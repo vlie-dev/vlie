@@ -813,3 +813,19 @@ fn formatter_defines_no_salsa_query() {
         }
     }
 }
+
+/// A module descriptor is formatted as the file named `module-info.java`, and
+/// each annotation of its declaration stays on a line of its own.
+#[test]
+fn an_annotated_module_descriptor_keeps_its_annotation_lines() {
+    let source =
+        "@A\n@Deprecated(forRemoval = true)\nopen module m {\n    requires java.base;\n}\n";
+    let printed = vlie_formatter::format_source_at(
+        "module-info.java",
+        source,
+        Language::Java,
+        &FormatOptions::default(),
+    )
+    .expect("formatting a descriptor succeeds");
+    assert_eq!(printed.code, source);
+}

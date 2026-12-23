@@ -116,7 +116,7 @@ fn a_descriptor_and_a_misplaced_declaration_have_one_declaration_shape() {
         panic!("one module declaration")
     };
     let kinds: Vec<_> = decl.children().map(|c| c.kind()).collect();
-    assert_eq!(kinds[0], SyntaxKind::ANNOTATION, "annotations lead it");
+    assert_eq!(kinds[0], SyntaxKind::MODIFIER_LIST, "its modifiers lead it");
     assert_eq!(*kinds.last().unwrap(), SyntaxKind::MODULE_BODY);
     assert!(
         decl.children_with_tokens()
@@ -128,7 +128,8 @@ fn a_descriptor_and_a_misplaced_declaration_have_one_declaration_shape() {
 
 #[test]
 fn the_same_text_under_another_name_is_an_ordinary_unit() {
-    let text = "class module { }";
+    // The module entry point reads the type after the module as one fault.
+    let text = "module m { } class A { }";
     let mut db = db();
     for (id, path) in [
         (1, "Module.java"),
@@ -142,7 +143,6 @@ fn the_same_text_under_another_name_is_an_ordinary_unit() {
         assert_eq!(queried(&db, sf, ParseMode::Full).0, ordinary, "{path:?}");
         assert!(ordinary.contains("CLASS_DECL"));
     }
-    // The module entry point reads the same text as no class.
     let as_module = dump(&parse_java_module(text).tree().syntax().clone());
     assert!(!as_module.contains("CLASS_DECL"));
 }
@@ -241,90 +241,6 @@ fn an_edit_of_a_descriptor_equals_a_fresh_parse() {
             );
         }
     }
-}
-
-#[test]
-fn a_second_declaration_is_kept_for_the_check_that_reports_it() {
-    let text = "module a { } module b { }";
-    let tree = parse_java_module(text).tree().syntax().clone();
-    assert_eq!(module_decls(&tree).len(), 2);
-    assert!(parse_java_module(text).errors().is_empty());
-}
-
-#[test]
-fn an_empty_descriptor_has_no_declaration_and_no_error() {
-    for text in ["", "// nothing\n"] {
-        let parse = parse_java_module(text);
-        assert!(parse.errors().is_empty(), "{text:?}");
-        assert!(module_decls(&parse.tree().syntax().clone()).is_empty());
-    }
-}
-
-#[test]
-fn a_package_before_the_module_is_parsed_as_a_package() {
-    let text = "package p; module m { }";
-    let tree = parse_java_module(text).tree().syntax().clone();
-    assert_eq!(
-        tree.children().map(|c| c.kind()).collect::<Vec<_>>(),
-        [SyntaxKind::PACKAGE_DECL, SyntaxKind::MODULE_DECL]
-    );
-}
-
-#[test]
-fn only_the_actual_module_word_follows_open() {
-    // `open` alone, or before another word, starts no module declaration.
-    for text in ["open class A { }", "open foo { }"] {
-        let tree = parse_java(text, ParseMode::Full).tree().syntax().clone();
-        assert!(module_decls(&tree).is_empty(), "{text}");
-    }
-    // A name `open` or `transitive` is an identifier elsewhere.
-    for text in [
-        "module open { requires transitive; }",
-        "open module open { requires transitive transitive; }",
-    ] {
-        let tree = parse_java_module(text).tree().syntax().clone();
-        assert_eq!(module_decls(&tree).len(), 1, "{text}");
-        assert!(parse_java_module(text).errors().is_empty(), "{text}");
-    }
-}
-
-#[test]
-fn every_contextual_word_is_read_by_its_text_and_static_by_its_kind() {
-    let text = "open module m { requires static transitive a; exports b to c; opens d to e; \
-                uses f; provides g with h; }";
-    let parse = parse_java_module(text);
-    assert!(parse.errors().is_empty());
-    let tokens: Vec<_> = parse
-        .tree()
-        .syntax()
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-        .filter(|t| !t.kind().is_trivia())
-        .collect();
-    for word in [
-        "open",
-        "module",
-        "requires",
-        "transitive",
-        "exports",
-        "to",
-        "opens",
-        "uses",
-        "provides",
-        "with",
-    ] {
-        assert!(
-            tokens
-                .iter()
-                .any(|t| t.text() == word && t.kind() == SyntaxKind::IDENT),
-            "{word} is an IDENT"
-        );
-    }
-    assert!(
-        tokens
-            .iter()
-            .any(|t| t.text() == "static" && t.kind() == SyntaxKind::STATIC_KW)
-    );
 }
 
 #[test]
