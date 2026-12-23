@@ -14,6 +14,7 @@ pub(crate) fn parse_declaration(p: &mut Parser) -> bool {
     let has_expect_mod = has_modifier_before_class(p, "expect");
     let has_external_mod = has_modifier_before_class(p, "external");
     let is_inline_fun = has_modifier_before_fun(p, "inline");
+    let is_const = has_modifier_in_declaration_prefix(p, "const");
     parse_modifiers(p);
 
     // Handle `context(...)` clause (context parameters)
@@ -33,7 +34,7 @@ pub(crate) fn parse_declaration(p: &mut Parser) -> bool {
             return true;
         }
         SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW => {
-            parse_property_decl(p, m);
+            parse_property_decl(p, m, is_const);
             return true;
         }
         SyntaxKind::KT_OBJECT_KW => {

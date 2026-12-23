@@ -5,8 +5,20 @@ pub(super) use super::*;
 
 // === Property Declaration ===
 
+/// Accessor names that end a skipped property initializer or delegate when they start
+/// the next line.
+const PROPERTY_ACCESSORS: &[&str] = &["get", "set"];
+
 /// Parse property: `val/var name: Type = expr` or `val/var name by delegate`
-pub(crate) fn parse_property_decl(p: &mut Parser, m: crate::parser::marker::Marker) {
+///
+/// In diet mode the initializer expression is skipped into an `EXPRESSION_BODY_STUB`
+/// unless the property is `const`: a declaration extracted from the diet tree reads
+/// only explicit types, so an inferred-type initializer carries nothing it needs.
+pub(crate) fn parse_property_decl(
+    p: &mut Parser,
+    m: crate::parser::marker::Marker,
+    is_const: bool,
+) {
     p.bump(); // val or var
 
     // Optional type parameters (for extension properties)
@@ -35,7 +47,9 @@ pub(crate) fn parse_property_decl(p: &mut Parser, m: crate::parser::marker::Mark
     }
 
     // Initializer, delegate, or nothing
-    if p.eat(SyntaxKind::EQ) {
+    if p.at(SyntaxKind::EQ) && p.is_diet() && !is_const {
+        p.diet_skip_expression_body(PROPERTY_ACCESSORS);
+    } else if p.eat(SyntaxKind::EQ) {
         expressions::parse_required_expr(p);
     } else if p.at(SyntaxKind::IDENT) && p.current_text() == "by" {
         parse_property_delegate(p);
@@ -239,7 +253,7 @@ pub(crate) fn parse_property_delegate(p: &mut Parser) {
         // Wrap the delegate expression in EXPRESSION_BODY_STUB — the delegate type
         // is a semantic concern resolved from the delegate's getValue return type.
         let stub_m = p.start();
-        p.diet_skip_expression(stub_m, None);
+        p.diet_skip_expression(stub_m, PROPERTY_ACCESSORS);
     } else {
         expressions::parse_required_expr(p);
     }
@@ -555,7 +569,7 @@ pub(crate) fn parse_getter_body(p: &mut Parser, m: crate::parser::marker::Marker
         }
     } else if p.at(SyntaxKind::EQ) {
         if p.is_diet() {
-            p.diet_skip_expression_body(Some("set"));
+            p.diet_skip_expression_body(&["set"]);
         } else {
             p.bump(); // =
             expressions::parse_required_expr(p);
@@ -639,7 +653,7 @@ pub(crate) fn parse_setter_body(p: &mut Parser, m: crate::parser::marker::Marker
         }
     } else if p.at(SyntaxKind::EQ) {
         if p.is_diet() {
-            p.diet_skip_expression_body(Some("get"));
+            p.diet_skip_expression_body(&["get"]);
         } else {
             p.bump(); // =
             expressions::parse_required_expr(p);

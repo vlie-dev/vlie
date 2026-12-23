@@ -60,15 +60,34 @@ pub(crate) fn is_modifier_start(p: &Parser) -> bool {
 
 /// Look ahead through modifier tokens to check if a specific keyword appears before `fun`.
 pub(crate) fn has_modifier_before_fun(p: &Parser, keyword: &str) -> bool {
+    has_modifier_before(p, keyword, SyntaxKind::KT_FUN_KW)
+}
+
+/// Look ahead through the modifiers, annotations and `context(...)` clauses that
+/// precede a declaration keyword, and report whether `keyword` is one of the modifiers.
+///
+/// Used before `parse_modifiers` consumes the prefix, so the declaration parser knows a
+/// modifier such as `const` when it reaches `val`.
+pub(crate) fn has_modifier_in_declaration_prefix(p: &Parser, keyword: &str) -> bool {
+    has_modifier_before(p, keyword, SyntaxKind::KT_VAL_KW)
+        || has_modifier_before(p, keyword, SyntaxKind::KT_VAR_KW)
+}
+
+/// Whether `keyword` appears among the modifiers that precede a `stop` token.
+fn has_modifier_before(p: &Parser, keyword: &str, stop: SyntaxKind) -> bool {
     let mut offset = 0;
     loop {
         let kind = p.nth(offset);
-        if kind == SyntaxKind::KT_FUN_KW {
+        if kind == stop {
             return false;
         }
         if kind == SyntaxKind::IDENT {
             if p.nth_text(offset) == keyword {
                 return true;
+            }
+            if p.nth_text(offset) == "context" && p.nth(offset + 1) == SyntaxKind::L_PAREN {
+                offset = skip_balanced(p, offset + 1, SyntaxKind::L_PAREN, SyntaxKind::R_PAREN);
+                continue;
             }
             if !is_modifier_keyword(p.nth_text(offset)) {
                 return false;
@@ -76,6 +95,11 @@ pub(crate) fn has_modifier_before_fun(p: &Parser, keyword: &str) -> bool {
             offset += 1;
         } else if kind == SyntaxKind::AT {
             offset += 1;
+            if p.nth(offset) == SyntaxKind::L_BRACKET {
+                // `@[A B(1)]` annotation group.
+                offset = skip_balanced(p, offset, SyntaxKind::L_BRACKET, SyntaxKind::R_BRACKET);
+                continue;
+            }
             if p.nth(offset) == SyntaxKind::IDENT && p.nth(offset + 1) == SyntaxKind::COLON {
                 offset += 2;
             }
@@ -86,19 +110,31 @@ pub(crate) fn has_modifier_before_fun(p: &Parser, keyword: &str) -> bool {
                 }
             }
             if p.nth(offset) == SyntaxKind::L_PAREN {
-                offset += 1;
-                let mut depth = 1u32;
-                while p.nth(offset) != SyntaxKind::EOF && depth > 0 {
-                    match p.nth(offset) {
-                        SyntaxKind::L_PAREN => depth += 1,
-                        SyntaxKind::R_PAREN => depth -= 1,
-                        _ => {}
-                    }
-                    offset += 1;
-                }
+                offset = skip_balanced(p, offset, SyntaxKind::L_PAREN, SyntaxKind::R_PAREN);
             }
         } else {
             return false;
+        }
+    }
+}
+
+/// Offset just past the delimiter pair that opens at `offset` (or of `EOF`).
+fn skip_balanced(p: &Parser, mut offset: usize, open: SyntaxKind, close: SyntaxKind) -> usize {
+    debug_assert_eq!(p.nth(offset), open);
+    let mut depth = 0u32;
+    loop {
+        let kind = p.nth(offset);
+        if kind == SyntaxKind::EOF {
+            return offset;
+        }
+        offset += 1;
+        if kind == open {
+            depth += 1;
+        } else if kind == close {
+            depth -= 1;
+            if depth == 0 {
+                return offset;
+            }
         }
     }
 }

@@ -71,7 +71,7 @@ pub(crate) fn parse_fun_decl(p: &mut Parser, m: crate::parser::marker::Marker, i
         }
     } else if p.at(SyntaxKind::EQ) {
         if skip_body {
-            p.diet_skip_expression_body(None);
+            p.diet_skip_expression_body(&[]);
         } else {
             p.bump(); // =
             // After `=`, check if this is an annotated declaration (e.g. `= @Anno class Foo {}`)

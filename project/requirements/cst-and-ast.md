@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: cst-and-ast
-revised: 2026-12-20
+revised: 2026-12-23
 ---
 
 # CST And AST requirements
@@ -90,8 +90,9 @@ A Java variable declaration MUST yield one `DECLARATOR` node per declared variab
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-def/src/collector/mod.rs]
 
 Diet parse MUST parse `package-info.java` and `module-info.java` in full.
 
@@ -99,8 +100,9 @@ Diet parse MUST parse `package-info.java` and `module-info.java` in full.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-def/src/collector/mod.rs]
 
 Diet parse MUST keep the expression text of Java and Kotlin annotation arguments, including Kotlin `@file:` annotations.
 
@@ -108,8 +110,9 @@ Diet parse MUST keep the expression text of Java and Kotlin annotation arguments
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/java/mod.rs, crates/vlie-parser/src/parser/kotlin/mod.rs, crates/vlie-def/src/collector/mod.rs]
 
 Diet parse MUST keep the initializer expression of a Java static final field and of a Kotlin `const val`.
 

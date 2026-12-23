@@ -2,7 +2,7 @@
 id: SPC-0190
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-23
 states: [REQ-1185, REQ-1186, REQ-1187, REQ-1188, REQ-1189, REQ-1190, REQ-1191]
 ---
 
@@ -49,9 +49,9 @@ pub struct Parse<T: AstNode> {
 | Mode   | Behavior                                                                                                                                                                                                                      | Consumers                                                                                                      |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `Full` | Expands every declaration and body into CST nodes                                                                                                                                                                             | `full_cst`, `syntax_check_diagnostics`, `syntax_diagnostics`, HIR lowering, formatting, open-file IDE features |
-| `Diet` | Parses declarations in full; wraps skipped method, constructor, initializer, non-inline Kotlin function, and accessor/delegate bodies in flat composite `BLOCK_STUB` or `EXPRESSION_BODY_STUB` nodes holding their raw tokens | `diet_cst`, `expanded_cst`, `parser_diagnostics`, `ItemTree` (`vlie-def`), cross-file indexing                 |
+| `Diet` | Parses declarations in full; wraps skipped method, constructor, initializer, non-inline Kotlin function, non-`const` Kotlin property initializer, and accessor/delegate bodies in flat composite `BLOCK_STUB` or `EXPRESSION_BODY_STUB` nodes holding their raw tokens | `diet_cst`, `expanded_cst`, `parser_diagnostics`, `ItemTree` (`vlie-def`), cross-file indexing                 |
 
-In `Diet` mode, Kotlin `inline fun` bodies remain parsed in full, as do Java `static final` field initializers, Kotlin `const val` initializers, annotation arguments, `package-info.java`, and `module-info.java`.
+In `Diet` mode, Kotlin `inline fun` bodies remain parsed in full, as do Java `static final` field initializers, Kotlin `const val` initializers (a non-`const` property initializer is stubbed), annotation arguments, `package-info.java`, and `module-info.java`.
 
 ### Salsa query boundary
 

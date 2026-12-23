@@ -1027,15 +1027,19 @@ impl<'t> Parser<'t> {
     ///
     /// After an accessor, a sibling accessor can start on the next line.
     /// Precondition: current token is `=`.
-    pub(crate) fn diet_skip_expression_body(&mut self, next_accessor: Option<&str>) {
+    pub(crate) fn diet_skip_expression_body(&mut self, next_accessors: &[&str]) {
         debug_assert!(self.at(SyntaxKind::EQ));
         let m = self.start();
         self.bump(); // =
-        self.diet_skip_expression(m, next_accessor);
+        self.diet_skip_expression(m, next_accessors);
     }
 
     /// Skip a Kotlin expression after `=` or `by` into the open stub marker.
-    pub(crate) fn diet_skip_expression(&mut self, m: Marker, next_accessor: Option<&str>) {
+    ///
+    /// The scan is balanced over `()`, `[]` and `{}` and stops, at depth zero, at a `;`,
+    /// at an unmatched closer, at a declaration boundary on a new line, or at a
+    /// line-leading identifier in `next_accessors` (a sibling accessor).
+    pub(crate) fn diet_skip_expression(&mut self, m: Marker, next_accessors: &[&str]) {
         if self.at_non_expr_declaration_keyword() {
             m.complete(self, SyntaxKind::EXPRESSION_BODY_STUB);
             return;
@@ -1093,7 +1097,7 @@ impl<'t> Parser<'t> {
                     && (self.at_expression_body_boundary()
                         || (self.source.has_newline_before(self.pos)
                             && self.at(SyntaxKind::IDENT)
-                            && next_accessor == Some(self.current_text())
+                            && next_accessors.contains(&self.current_text())
                             && !matches!(
                                 self.source.kind_at(self.pos - 1),
                                 SyntaxKind::DOT | SyntaxKind::SAFE_DOT

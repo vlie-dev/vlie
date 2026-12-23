@@ -2,7 +2,7 @@
 id: SPC-0450
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-1770,
@@ -150,9 +150,10 @@ Kotlin skip matrix:
 | ------------------------------------------------------------------------ | -------------------------------------- |
 | Non-inline function block body, secondary constructor body, `init` block | `BLOCK_STUB`                           |
 | Non-inline function expression body, property `by` delegate expression   | `EXPRESSION_BODY_STUB`                 |
+| Non-`const` property `= expr` initializer, including inferred types      | `EXPRESSION_BODY_STUB` (`REQ-8130`)    |
 | Property `get`/`set` accessor body                                       | `BLOCK_STUB` or `EXPRESSION_BODY_STUB` |
 | `inline fun` body, `typealias` right-hand side                           | Full parse                             |
-| Property `= expr` initializers (including `const val`)                   | Keep full expression (`REQ-1780`)      |
+| `const val` initializer                                                  | Keep full expression (`REQ-1780`)      |
 | Default parameter values                                                 | Keep full expression                   |
 | Annotation arguments, `@file:` annotations                               | Keep full expression (`REQ-1779`)      |
 
