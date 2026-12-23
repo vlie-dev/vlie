@@ -8,6 +8,9 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { marked } from "marked";
+import { parse } from "parse5";
+import type { DefaultTreeAdapterMap } from "parse5";
 
 interface Manifest {
   icon?: string;
@@ -18,7 +21,7 @@ interface Manifest {
 const MIN_ICON_SIZE = 128;
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-/** Hosts whose SVG badges the Visual Studio Marketplace accepts (`vsce`'s trusted list). */
+/** The SVG hosts of `vsce`'s `TrustedSVGSources`, matched against the URL host (port included). */
 const TRUSTED_SVG_HOSTS = new Set([
   "api.travis-ci.com",
   "app.fossa.io",
@@ -40,7 +43,6 @@ const TRUSTED_SVG_HOSTS = new Set([
   "dev.azure.com",
   "docs.rs",
   "flat.badgen.net",
-  "github.com",
   "gitlab.com",
   "godoc.org",
   "goreportcard.com",
@@ -51,12 +53,13 @@ const TRUSTED_SVG_HOSTS = new Set([
   "opencollective.com",
   "snyk.io",
   "travis-ci.com",
-  "travis-ci.org",
   "visualstudio.com",
-  "vsmarketplacebadge.apphb.com",
-  "www.bithound.io",
-  "www.versioneye.com",
+  "vsmarketplacebadges.dev",
 ]);
+
+/** GitHub serves trusted SVG badges only for workflow status. */
+const GITHUB_WORKFLOW_BADGE =
+  /^https:\/\/github\.com\/[^/]+\/[^/]+\/(actions\/)?workflows\/.*badge\.svg/;
 
 /** Reads a file of the package by its path relative to the extension root. */
 export type ReadPackageFile = (path: string) => Uint8Array | undefined;
@@ -94,42 +97,60 @@ function iconProblems(files: string[], manifest: Manifest, read: ReadPackageFile
   return [];
 }
 
-/** The URLs of the Markdown and HTML images in `text`. */
-function imageUrls(text: string): string[] {
-  const urls: string[] = [];
-  for (const match of text.matchAll(/!\[[^\]]*\]\(\s*<?([^)\s>]+)/g)) {
-    urls.push(match[1] as string);
-  }
-  for (const match of text.matchAll(/<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/gi)) {
-    urls.push(match[1] as string);
-  }
-  return urls;
+function isTrustedHost(url: URL): boolean {
+  return TRUSTED_SVG_HOSTS.has(url.host.toLowerCase()) || GITHUB_WORKFLOW_BADGE.test(url.href);
 }
 
-function isUntrustedSvg(url: string): boolean {
-  let parsed: URL;
+/** The reason `vsce` would refuse the image `src`, or undefined when it accepts it. */
+function imageProblem(src: string): string | undefined {
+  let decoded: string;
+  let url: URL;
   try {
-    parsed = new URL(url);
+    decoded = decodeURI(src);
+    url = new URL(decoded);
   } catch {
-    return url.split(/[?#]/)[0]?.toLowerCase().endsWith(".svg") ?? false;
+    return `is not a valid image source: ${src}`;
   }
-  if (parsed.protocol !== "https:") {
-    return parsed.pathname.toLowerCase().endsWith(".svg");
+  if (url.protocol !== "https:") {
+    return `is not an HTTPS image: ${decoded}`;
   }
-  const isSvg = parsed.pathname.toLowerCase().endsWith(".svg");
-  return isSvg && !TRUSTED_SVG_HOSTS.has(parsed.hostname.toLowerCase());
+  if (/\.svg$/i.test(url.pathname) && !isTrustedHost(url)) {
+    return `is an SVG image from an untrusted source: ${decoded}`;
+  }
+  return undefined;
+}
+
+/** Walks the HTML that `vsce` renders from `markdown` and lists each image and inline SVG problem. */
+function documentProblems(markdown: string): string[] {
+  const problems: string[] = [];
+  const nodes: DefaultTreeAdapterMap["node"][] = [parse(marked.parse(markdown, { async: false }))];
+  while (nodes.length > 0) {
+    const node = nodes.pop() as DefaultTreeAdapterMap["node"];
+    if ("tagName" in node) {
+      if (node.tagName === "svg") {
+        problems.push("is an inline SVG element");
+      } else if (node.tagName === "img") {
+        const src = node.attrs.find((attribute) => attribute.name === "src")?.value;
+        const problem = src ? imageProblem(src) : "is an image without a source";
+        if (problem) {
+          problems.push(problem);
+        }
+      }
+    }
+    const children =
+      "content" in node ? node.content.childNodes : "childNodes" in node ? node.childNodes : [];
+    nodes.push(...[...children].reverse());
+  }
+  return problems;
 }
 
 function svgProblems(files: string[], read: ReadPackageFile): string[] {
   const problems: string[] = [];
   for (const doc of ["README.md", "CHANGELOG.md"]) {
     const bytes = files.includes(doc) ? read(doc) : undefined;
-    if (!bytes) {
-      continue;
-    }
-    for (const url of imageUrls(new TextDecoder().decode(bytes))) {
-      if (isUntrustedSvg(url)) {
-        problems.push(`${doc} embeds an SVG image from an untrusted source: ${url}`);
+    if (bytes) {
+      for (const problem of documentProblems(new TextDecoder().decode(bytes))) {
+        problems.push(`${doc} ${problem}`);
       }
     }
   }

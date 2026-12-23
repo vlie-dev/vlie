@@ -104,6 +104,8 @@ describe("the SVG image check (REQ-0959)", () => {
       manifest,
       reader({ ...goodIcon, ...docs }),
     );
+  const readme = (text: string) => withDocs({ "README.md": text });
+  const untrusted = (url: string) => [`README.md is an SVG image from an untrusted source: ${url}`];
 
   it("reports an untrusted SVG in the README and the CHANGELOG", () => {
     expect(
@@ -112,23 +114,66 @@ describe("the SVG image check (REQ-0959)", () => {
         "CHANGELOG.md": '<img src="https://cdn.example.org/a.svg?x=1" alt="a">',
       }),
     ).toEqual([
-      "README.md embeds an SVG image from an untrusted source: https://example.com/logo.svg",
-      "CHANGELOG.md embeds an SVG image from an untrusted source: https://cdn.example.org/a.svg?x=1",
+      ...untrusted("https://example.com/logo.svg"),
+      "CHANGELOG.md is an SVG image from an untrusted source: https://cdn.example.org/a.svg?x=1",
     ]);
   });
 
-  it("reports an SVG over plain HTTP or by relative path", () => {
-    expect(
-      withDocs({ "README.md": "![a](http://img.shields.io/a.svg) ![b](images/b.svg)" }),
-    ).toHaveLength(2);
+  it("reports every form of image vsce refuses", () => {
+    const url = "https://example.com/logo.svg";
+    expect(readme(`![logo][l]\n\n[l]: ${url}`)).toEqual(untrusted(url));
+    expect(readme(`![logo]\n\n[logo]: ${url}`)).toEqual(untrusted(url));
+    expect(readme(`<img src=${url}>`)).toEqual(untrusted(url));
+    expect(readme(`![a [b] c](${url})`)).toEqual(untrusted(url));
+    expect(readme("https://example.com/logo%2Esvg".replace(/^/, "![x](") + ")")).toEqual(
+      untrusted(url),
+    );
+    expect(readme('<svg width="1"></svg>')).toEqual(["README.md is an inline SVG element"]);
+    expect(readme('<img src="data:image/svg+xml;base64,PHN2Zz4=">')).toEqual([
+      "README.md is not an HTTPS image: data:image/svg+xml;base64,PHN2Zz4=",
+    ]);
+    expect(readme("![b](images/b.svg)")).toEqual([
+      "README.md is not a valid image source: images/b.svg",
+    ]);
+    expect(readme("![a](http://img.shields.io/a.svg)")).toEqual([
+      "README.md is not an HTTPS image: http://img.shields.io/a.svg",
+    ]);
   });
 
-  it("allows a badge from a trusted provider and raster images", () => {
+  it("compares the host with its port", () => {
+    expect(readme("![a](https://img.shields.io:8443/a.svg)")).toEqual(
+      untrusted("https://img.shields.io:8443/a.svg"),
+    );
+  });
+
+  it("reports a github.com SVG that is not a workflow badge", () => {
+    expect(readme("![a](https://github.com/o/r/raw/main/logo.svg)")).toEqual(
+      untrusted("https://github.com/o/r/raw/main/logo.svg"),
+    );
+  });
+
+  it("allows trusted badges, GitHub workflow badges and raster images", () => {
     expect(
-      withDocs({
-        "README.md":
-          "![ci](https://img.shields.io/badge/build-passing-green.svg) ![p](https://example.com/p.png)",
-      }),
+      readme(
+        [
+          "![ci](https://img.shields.io/badge/build-passing-green.svg)",
+          "![m](https://vsmarketplacebadges.dev/version/vlie.vlie.svg)",
+          "![w](https://github.com/o/r/actions/workflows/ci.yml/badge.svg)",
+          "![p](https://example.com/p.png)",
+        ].join("\n\n"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("ignores SVGs that are never rendered as images", () => {
+    expect(
+      readme(
+        [
+          "`![a](https://example.com/a.svg)`",
+          "<!-- ![a](https://example.com/a.svg) -->",
+          '<img data-src="https://example.com/a.svg" src="https://example.com/a.png">',
+        ].join("\n\n"),
+      ),
     ).toEqual([]);
   });
 });
