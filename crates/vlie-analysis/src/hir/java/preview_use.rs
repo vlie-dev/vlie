@@ -17,43 +17,23 @@ use vlie_hir::{Expr, FunctionLoc, Pat, PatId};
 use vlie_parser::SyntaxNode;
 use vlie_types::TypeKind;
 
-use crate::semantic::java::version_gates::parenthesized_selector;
-use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use super::version_gates::parenthesized_selector;
+use crate::hir::HirFileCheck;
+use crate::semantic::SemanticContext;
 
 /// J27022 at each use of primitive types in patterns while preview is on.
 pub struct PreviewFeatureUseCheck;
 
-impl SemanticCheck for PreviewFeatureUseCheck {
+impl HirFileCheck for PreviewFeatureUseCheck {
     fn name(&self) -> &'static str {
         "PreviewFeatureUseCheck"
     }
 
-    fn codes(&self) -> &'static [DiagnosticKind] {
+    fn kinds(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::PreviewFeatureUse]
     }
 
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(PrimitivePatternUseVisitor)
-    }
-}
-
-/// The rule reads inferred types from whole bodies, so the work happens in
-/// `finish`, which the driver calls once per file.
-struct PrimitivePatternUseVisitor;
-
-impl SemanticVisitor for PrimitivePatternUseVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[
-            SyntaxKind::SWITCH_STMT,
-            SyntaxKind::SWITCH_EXPR,
-            SyntaxKind::INSTANCEOF_EXPR,
-        ]
-    }
-
-    fn visit(&mut self, _node: &SyntaxNode, _cx: &SemanticContext<'_>, _out: &mut Vec<Diagnostic>) {
-    }
-
-    fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>) {
         let feature = JavaFeature::PrimitivePatterns;
         let versions = vlie_salsa::resolve_target_versions(cx.db(), cx.file().file_id(cx.db()));
         if !versions.java_preview || feature.status(versions.java) != FeatureStatus::Preview {
@@ -159,13 +139,20 @@ pub(super) fn primitive_pattern_uses<'db>(
                             }
                             let boxed_name = p.boxed_class_name();
                             let simple = boxed_name.rsplit('.').next().unwrap_or(boxed_name);
-                            let Some(boxed_id) =
-                                super::checked::resolve_fqn(cx, &["java", "lang"], simple)
-                            else {
+                            let Some(boxed_id) = crate::semantic::java::checked::resolve_fqn(
+                                cx,
+                                &["java", "lang"],
+                                simple,
+                            ) else {
                                 return true;
                             };
                             let mut checker = vlie_infer::SubtypeChecker::new(db, cx.view());
-                            super::checked::subtype(db, &mut checker, boxed_id, *base)
+                            crate::semantic::java::checked::subtype(
+                                db,
+                                &mut checker,
+                                boxed_id,
+                                *base,
+                            )
                         }
                         _ => false,
                     }
@@ -258,7 +245,7 @@ fn record_component_uses<'db>(
     let boxed = |p: vlie_types::PrimitiveType| {
         let name = p.boxed_class_name();
         let simple = name.rsplit('.').next().unwrap_or(name);
-        super::checked::resolve_fqn(cx, &["java", "lang"], simple)
+        crate::semantic::java::checked::resolve_fqn(cx, &["java", "lang"], simple)
     };
     let mut checker = vlie_infer::SubtypeChecker::new(db, cx.view());
     // Whether a value of the primitive `p` casts to the reference `r`: `r`
@@ -266,7 +253,7 @@ fn record_component_uses<'db>(
     let boxes_to = |checker: &mut vlie_infer::SubtypeChecker<'db>,
                     p: vlie_types::PrimitiveType,
                     r: vlie_salsa::TypeId<'db>| {
-        boxed(p).is_some_and(|b| super::checked::subtype(db, checker, b, r))
+        boxed(p).is_some_and(|b| crate::semantic::java::checked::subtype(db, checker, b, r))
     };
     // Whether the reference `r` is the box of a primitive that widens to
     // `p` (JLS 5.1.2, 5.5).

@@ -26,6 +26,8 @@
 //! no walk (ADR-0862).
 
 mod divzero;
+mod java;
+mod kotlin;
 
 use std::sync::Arc;
 
@@ -37,6 +39,8 @@ use vlie_hir::{
 use vlie_infer::inference;
 use vlie_salsa::{Db, SourceFile};
 use vlie_types::Type;
+
+use crate::semantic::SemanticContext;
 
 /// The read-only typed model for one function body, handed to every
 /// [`HirVisitor`] during the walk.
@@ -228,6 +232,28 @@ pub trait HirVisitor {
     }
 }
 
+/// Registration handle for one file-level HIR analysis rule.
+///
+/// A rule that reasons over several bodies of a file at once (the anonymous
+/// classes a file declares, the constructors of its classes) or reads both the
+/// declarations and the finished [`InferenceResult`] of each body it visits
+/// registers here instead of as a per-body [`HirCheck`]. It runs once per
+/// file inside [`hir_diagnostics`], gated on its [`kinds`](Self::kinds) like
+/// every check, and receives the [`SemanticContext`] for the declaration
+/// model it reads. It may call `vlie_infer::inference`; the semantic tier
+/// may not.
+pub trait HirFileCheck: Send + Sync {
+    /// Stable name for this check (used in test output and logs).
+    fn name(&self) -> &'static str;
+
+    /// The diagnostics this check reports, never none; they gate it as a
+    /// [`HirCheck`]'s do.
+    fn kinds(&self) -> &'static [DiagnosticKind];
+
+    /// Run over the file `cx` describes, appending diagnostics to `out`.
+    fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>);
+}
+
 /// Run `checks`, the ones the body's language registry
 /// ([`builtin_hir_checks`]) holds and configuration enables, over one
 /// function body in a single non-recursive walk, appending diagnostics to
@@ -273,6 +299,15 @@ pub fn builtin_hir_checks(language: Language) -> &'static [&'static dyn HirCheck
     }
 }
 
+/// The built-in file-level HIR checks that apply to `language`.
+pub fn builtin_hir_file_checks(language: Language) -> &'static [&'static dyn HirFileCheck] {
+    match language {
+        Language::Java => java::file_checks(),
+        Language::Kotlin | Language::KotlinScript => kotlin::file_checks(),
+        _ => &[],
+    }
+}
+
 /// HIR analysis diagnostics for a whole file.
 ///
 /// Enumerates the file's functions ([`file_functions`]) and field
@@ -291,10 +326,32 @@ pub fn hir_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
         .copied()
         .filter(|c| crate::semantic::gate_open(db, file_id, c.kinds()))
         .collect();
+    let file_checks: Vec<&dyn HirFileCheck> = builtin_hir_file_checks(language)
+        .iter()
+        .copied()
+        .filter(|c| crate::semantic::gate_open(db, file_id, c.kinds()))
+        .collect();
     let _span =
         vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::SemanticChecks);
     let mut out = Vec::new();
     let functions = file_functions(db, file);
+    if !file_checks.is_empty() {
+        let cx = SemanticContext::new(db, file);
+        // A file check inspects the bodies of the file, its field
+        // initializers included: they are the constructs it counts
+        // (REQ-3916).
+        let bodies = (functions.len() + file_field_initializers(db, file).len()) as u64;
+        for check in &file_checks {
+            let before = out.len();
+            check.check(&cx, &mut out);
+            vlie_common::debug_assert_declared_codes(
+                check.name(),
+                check.kinds(),
+                out.get(before..).unwrap_or_default(),
+            );
+            vlie_common::counters::record_stage(check.kinds(), bodies);
+        }
+    }
     for &func in &functions {
         // Lowering reports its own diagnostics, such as an internal depth limit
         // (REQ-9889), into the body's source map.
@@ -439,11 +496,43 @@ mod tests {
         assert_eq!(kinds, [DiagnosticKind::DivisionByConstantZero]);
     }
 
+    /// The kinds `hir_diagnostics` reports for `source`.
+    fn reported_kinds(source: &str) -> Vec<DiagnosticKind> {
+        let (mut db, sf) = TestDb::single_java(source);
+        db.seal_workspace();
+        hir_diagnostics(db.db(), sf)
+            .iter()
+            .map(|d| d.kind)
+            .collect()
+    }
+
+    /// A file check runs inside `hir_diagnostics`: J24002 for a read of an
+    /// instance field in a constructor's early construction context, which
+    /// resolution decides.
+    #[test]
+    fn a_file_check_reports_an_early_instance_field_read() {
+        let kinds = reported_kinds("class T { int f; T() { this(f); } T(int a) { } }");
+        assert_eq!(kinds, [DiagnosticKind::ReferenceBeforeConstructorCalled]);
+    }
+
+    #[test]
+    fn a_file_check_reports_nothing_for_a_clean_file() {
+        let kinds = reported_kinds("class T { int f; T() { this(1); } T(int a) { f = a; } }");
+        assert!(kinds.is_empty(), "{kinds:?}");
+    }
+
     /// Every built-in HIR check reports a code, so configuration can turn
     /// it off (REQ-3915).
     #[test]
     fn every_hir_check_reports_a_code() {
         for language in [Language::Java, Language::Kotlin] {
+            for check in builtin_hir_file_checks(language) {
+                assert!(
+                    !check.kinds().is_empty(),
+                    "{} reports no code",
+                    check.name()
+                );
+            }
             for check in builtin_hir_checks(language) {
                 assert!(
                     !check.kinds().is_empty(),

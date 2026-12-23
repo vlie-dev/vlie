@@ -8,39 +8,34 @@ use std::sync::OnceLock;
 
 use super::SemanticCheck;
 
-mod annotation_values;
+pub(crate) mod annotation_values;
 pub(crate) mod annotations;
 mod auxiliary;
-mod checked;
+pub(crate) mod checked;
 mod class_file_access;
 mod class_kind;
 mod compatibility;
-mod construction;
+pub(crate) mod construction;
 mod context;
-mod deprecation;
+pub(crate) mod deprecation;
 mod doc_comment;
 mod exceptions;
 mod extensions;
 mod generics;
 mod identity;
-mod inheritance;
+pub(crate) mod inheritance;
 mod initializer;
 mod lambda_params;
 mod modules;
 mod name_clash;
 mod overloads;
-mod preview_use;
 mod raw_types;
 mod redeclaration;
 mod redundant;
 mod resolution;
 mod serial;
 mod string_limits;
-mod synthetic_names;
-mod this_escape;
 mod unused_imports;
-mod varargs;
-mod version_gates;
 
 /// Whether `node` is the implicit class the parser builds for a compact
 /// source file (JLS 7.3): a top-level class with no `class` keyword. A class
@@ -79,13 +74,7 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(redeclaration::MemberRedeclarationCheck),
             Box::new(redeclaration::FileNameCheck),
             Box::new(resolution::JavaUnresolvedDeclarationTypeCheck),
-            Box::new(version_gates::JavaUnconditionalInstanceofPatternCheck),
-            Box::new(version_gates::JavaReifiableInstanceofTypeCheck),
-            Box::new(version_gates::JavaPatternSwitchSelectorCheck),
-            Box::new(version_gates::JavaPrimitivePatternsGateCheck),
-            Box::new(synthetic_names::SyntheticNameConflictCheck),
             Box::new(extensions::ExtensionFailedCheck),
-            Box::new(preview_use::PreviewFeatureUseCheck),
             Box::new(lambda_params::MixedLambdaAttributionCheck),
             Box::new(redeclaration::CrossUnitDuplicateCheck),
             Box::new(context::NotAnEnclosingClassCheck),
@@ -116,7 +105,6 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(inheritance::DefaultOverridesObjectMemberCheck),
             Box::new(inheritance::AnonymousDiamondMethodCheck),
             Box::new(inheritance::EqualsWithoutHashCodeCheck),
-            Box::new(varargs::AnonymousConstructorVarargsCheck),
             Box::new(overloads::PotentiallyAmbiguousOverloadCheck),
             Box::new(annotations::NotAnAnnotationTypeCheck),
             Box::new(annotations::AnnotationElementShapeCheck),
@@ -167,7 +155,6 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(raw_types::RawTypeUseCheck),
             Box::new(identity::RequiresIdentityTypeCheck),
             Box::new(redundant::PotentialLambdaCheck),
-            Box::new(this_escape::ThisEscapeCheck),
             Box::new(unused_imports::UnusedImportCheck),
             Box::new(doc_comment::MissingDocumentationCheck),
         ]

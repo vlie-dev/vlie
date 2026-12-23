@@ -27,43 +27,26 @@ use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, JavaVersion, SyntaxKind};
 use vlie_hir::{DefKind, Expr, FunctionLoc, InnerClass};
-use vlie_parser::SyntaxNode;
 use vlie_salsa::{DeclOrigin, TypeId, WellKnownType};
 
+use crate::hir::HirFileCheck;
+use crate::semantic::SemanticContext;
 use crate::semantic::common::{class_item_of, qualified_class_ref, resolve_in_owner};
-use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// J05016 for an inner class's kept enclosing-instance field that a field of
 /// a superclass clashes with.
 pub struct SyntheticNameConflictCheck;
 
-impl SemanticCheck for SyntheticNameConflictCheck {
+impl HirFileCheck for SyntheticNameConflictCheck {
     fn name(&self) -> &'static str {
         "SyntheticNameConflictCheck"
     }
 
-    fn codes(&self) -> &'static [DiagnosticKind] {
+    fn kinds(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::SyntheticNameConflict]
     }
 
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(SyntheticNameVisitor)
-    }
-}
-
-/// The rule reads the inferred bodies of each class, so the work happens in
-/// `finish`, which the driver calls once per file.
-struct SyntheticNameVisitor;
-
-impl SemanticVisitor for SyntheticNameVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::CLASS_DECL]
-    }
-
-    fn visit(&mut self, _node: &SyntaxNode, _cx: &SemanticContext<'_>, _out: &mut Vec<Diagnostic>) {
-    }
-
-    fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>) {
         let db = cx.db();
         let file = cx.file();
         let versions = vlie_salsa::resolve_target_versions(db, file.file_id(db));

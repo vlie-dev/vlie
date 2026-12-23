@@ -10,41 +10,26 @@
 //! no annotation, so a `@SafeVarargs` on the superclass constructor doesn't
 //! reach it. A declared method or constructor is the CST validator's.
 
-use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
+use vlie_common::{Diagnostic, DiagnosticKind};
 use vlie_hir::{DefKind, Expr};
-use vlie_parser::SyntaxNode;
 
-use super::inheritance::anonymous_classes;
-use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use crate::hir::HirFileCheck;
+use crate::semantic::SemanticContext;
+use crate::semantic::java::inheritance::anonymous_classes;
 
 /// See the module documentation.
 pub struct AnonymousConstructorVarargsCheck;
 
-impl SemanticCheck for AnonymousConstructorVarargsCheck {
+impl HirFileCheck for AnonymousConstructorVarargsCheck {
     fn name(&self) -> &'static str {
         "AnonymousConstructorVarargsCheck"
     }
 
-    fn codes(&self) -> &'static [DiagnosticKind] {
+    fn kinds(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::PossibleHeapPollutionVarargs]
     }
 
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(AnonymousConstructorVarargsVisitor)
-    }
-}
-
-struct AnonymousConstructorVarargsVisitor;
-
-impl SemanticVisitor for AnonymousConstructorVarargsVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[]
-    }
-
-    fn visit(&mut self, _node: &SyntaxNode, _cx: &SemanticContext<'_>, _out: &mut Vec<Diagnostic>) {
-    }
-
-    fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>) {
         let kind = DiagnosticKind::PossibleHeapPollutionVarargs;
         let db = cx.db();
         if !cx.check_enabled(kind) {

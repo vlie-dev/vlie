@@ -28,16 +28,20 @@ use vlie_parser::SyntaxNode;
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, SourceFile, TypeId};
 
-mod common;
+pub(crate) mod common;
 pub(crate) mod java;
-mod kotlin;
+pub(crate) mod kotlin;
 
 /// Context handed to every [`SemanticCheck`], exposing the resolved/typed model
 /// for the file under analysis.
 ///
 /// Checks run **inside** the [`semantic_diagnostics`] Salsa query, so — unlike
-/// CST checks — they may freely call tracked queries (resolution, inference) via
-/// the accessors here; results are cached and incremental.
+/// CST checks — they may call tracked queries that read the declaration model
+/// (resolution, `TypeDecl`s, the item tree) via the accessors here; results
+/// are cached and incremental. A semantic check never reads an expression's
+/// inferred type (`vlie_infer::inference`): a rule that needs one belongs to
+/// the [HIR tier](crate::hir), whose file checks also receive this context for
+/// the declarations they read.
 pub struct SemanticContext<'db> {
     db: &'db dyn Db,
     file: SourceFile,
@@ -100,6 +104,17 @@ pub(crate) fn is_java_type_decl(kind: SyntaxKind) -> bool {
 }
 
 impl<'db> SemanticContext<'db> {
+    /// The context for analyzing `file`.
+    pub(crate) fn new(db: &'db dyn Db, file: SourceFile) -> Self {
+        SemanticContext {
+            db,
+            file,
+            language: file.language(db),
+            view: vlie_def::ClassViewKey::of_file(db, file.file_id(db)),
+            body_types: OnceCell::new(),
+        }
+    }
+
     /// The Salsa database.
     pub fn db(&self) -> &'db dyn Db {
         self.db
@@ -844,13 +859,7 @@ pub fn semantic_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> 
 
     let _span = vlie_common::phase_spans::enter(AnalysisPhase::SemanticChecks);
     crate::counters::SEMANTIC_FILES.incr();
-    let cx = SemanticContext {
-        db,
-        file,
-        language,
-        view: vlie_def::ClassViewKey::of_file(db, file.file_id(db)),
-        body_types: OnceCell::new(),
-    };
+    let cx = SemanticContext::new(db, file);
     let dispatch = Dispatch::build(&visitors);
 
     let mut out = Vec::new();

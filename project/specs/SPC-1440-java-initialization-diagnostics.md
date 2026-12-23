@@ -31,9 +31,10 @@ states:
 
 - **Implemented codes**: 15 (`J24001`–`J24015`) — 11 `Error` diagnostics (`J24001`–`J24009`, `J24013`, `J24014`) and 4 `Warning` diagnostics (`J24010` lint `missing-explicit-ctor`, `J24011` lint `this-escape`, `J24012` and `J24015` lint `-XDuseBeforeDeclarationWarning`).
 - **Emitting crates**:
-- `vlie-analysis` (`semantic/java/construction.rs`): `J24001`–`J24009`, `J24012`–`J24015`.
+- `vlie-analysis` (`semantic/java/construction.rs`): `J24001`, `J24002`, `J24003`–`J24009`, `J24012`–`J24015`.
 - `vlie-analysis` (`module_graph.rs`): `J24010`.
-- `vlie-analysis` (`semantic/java/this_escape.rs`): `J24011`.
+- `vlie-analysis` (`hir/java/this_escape.rs`): `J24011`.
+- `vlie-analysis` (`hir/java/construction.rs`): `J24001` for an enum constant's arguments and `J24002`.
 
 ## Scope
 
@@ -41,10 +42,11 @@ Theme `24` covers Java field-initializer ordering, enum initialization, and cons
 
 ## Boundary
 
-- **Stage split (all in `vlie-analysis`)**: Theme `24`'s initialization and construction checks run as semantic visitors in `vlie-analysis` rather than in `vlie-cfg` because they inspect class-wide facts (field declaration order, constructor prologue structure, constructor `this(...)` delegation graphs, and enum constructor rules) that span a class body rather than a single function's control-flow graph.
-- `semantic/java/construction.rs`: emits `J24001`–`J24009`, `J24012`, `J24013`, `J24014` (`SuperCallInObjectCheck`), and `J24015`; no flow-stage or resolution-stage detection emits these codes.
+- **Stage split (all in `vlie-analysis`)**: Theme `24`'s initialization and construction checks run as semantic visitors, or as HIR file checks where they read a resolution (`J24001` for an enum constant's arguments, `J24002`, `J24011`), in `vlie-analysis` rather than in `vlie-cfg` because they inspect class-wide facts (field declaration order, constructor prologue structure, constructor `this(...)` delegation graphs, and enum constructor rules) that span a class body rather than a single function's control-flow graph.
+- `semantic/java/construction.rs`: emits `J24001` for field initializers, `J24003`–`J24009`, `J24012`, `J24013`, `J24014` (`SuperCallInObjectCheck`), and `J24015`, and `J24002` for `this` and `super` uses; no flow-stage or resolution-stage detection emits these codes.
 - `module_graph.rs` (`module_diagnostics`): emits `J24010`, which reads the file's module descriptor and its `exports`.
-- `semantic/java/this_escape.rs` (`ThisEscapeCheck`): emits `J24011`, following calls across the bodies of a top-level class using resolved callees from inference.
+- `hir/java/construction.rs` (`EnumConstantForwardReferenceCheck`, `EarlyInstanceMemberUseCheck`, HIR-analysis file checks): emit `J24001` for a read in an enum constant's arguments of a static field the constant doesn't follow, and `J24002` for a name, call, or inner-class creation in a constructor's early construction context that resolves to an instance member of the class under construction.
+- `hir/java/this_escape.rs` (`ThisEscapeCheck`, a HIR-analysis file check): emits `J24011`, following calls across the bodies of a top-level class using resolved callees from inference.
 - **Severities and lint categories**:
 - `Error`: `J24001`–`J24009`, `J24013`, `J24014`.
 - `Warning` (all off by default): `J24010` (`missing-explicit-ctor`), `J24011` (`this-escape`), and `J24012` and `J24015` (`-XDuseBeforeDeclarationWarning`, javac's hidden option).
@@ -52,23 +54,23 @@ Theme `24` covers Java field-initializer ordering, enum initialization, and cons
 
 ## Behaviour
 
-| Code     | Name                                      | Level     | Emitting module (`vlie-analysis`) | javac ref                                                                           |
-| -------- | ----------------------------------------- | --------- | --------------------------------- | ----------------------------------------------------------------------------------- |
-| `J24001` | `IllegalFieldReference`                   | `Error`   | `semantic/java/construction.rs`   | `compiler.err.illegal.forward.ref`, `compiler.err.illegal.self.ref`                 |
-| `J24002` | `ReferenceBeforeConstructorCalled`        | `Error`   | `semantic/java/construction.rs`   | `compiler.err.cant.ref.before.ctor.called`                                          |
-| `J24003` | `AssignInitializedFieldBeforeConstructor` | `Error`   | `semantic/java/construction.rs`   | `compiler.err.cant.assign.initialized.before.ctor.called`                           |
-| `J24004` | `RecursiveConstructorInvocation`          | `Error`   | `semantic/java/construction.rs`   | `compiler.err.recursive.ctor.invocation`                                            |
-| `J24005` | `SuperCallInEnumConstructor`              | `Error`   | `semantic/java/construction.rs`   | `compiler.err.call.to.super.not.allowed.in.enum.ctor`                               |
-| `J24006` | `ReturnBeforeConstructorInvocation`       | `Error`   | `semantic/java/construction.rs`   | `compiler.err.return.before.superclass.initialized`                                 |
-| `J24007` | `ConstructorCallOutsideConstructor`       | `Error`   | `semantic/java/construction.rs`   | `compiler.err.call.must.only.appear.in.ctor`                                        |
-| `J24008` | `ConstructorCallNotAllowedHere`           | `Error`   | `semantic/java/construction.rs`   | `compiler.err.ctor.calls.not.allowed.here`                                          |
-| `J24009` | `RedundantConstructorInvocation`          | `Error`   | `semantic/java/construction.rs`   | `compiler.err.redundant.superclass.init`                                            |
-| `J24010` | `MissingExplicitConstructor`              | `Warning` | `module_graph.rs`                 | `compiler.warn.missing-explicit-ctor`                                               |
-| `J24011` | `PossibleThisEscape`                      | `Warning` | `semantic/java/this_escape.rs`    | `compiler.warn.possible.this.escape`, `compiler.warn.possible.this.escape.location` |
-| `J24012` | `QualifiedForwardReference`               | `Warning` | `semantic/java/construction.rs`   | `compiler.warn.forward.ref`                                                         |
-| `J24015` | `QualifiedSelfReference`                  | `Warning` | `semantic/java/construction.rs`   | `compiler.warn.self.ref`                                                            |
-| `J24013` | `IllegalEnumStaticReference`              | `Error`   | `semantic/java/construction.rs`   | `compiler.err.illegal.enum.static.ref`                                              |
-| `J24014` | `SuperCallInObject`                       | `Error`   | `semantic/java/construction.rs`   | `compiler.err.no.superclass`                                                        |
+| Code     | Name                                      | Level     | Emitting module (`vlie-analysis`)                           | javac ref                                                                           |
+| -------- | ----------------------------------------- | --------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `J24001` | `IllegalFieldReference`                   | `Error`   | `semantic/java/construction.rs`, `hir/java/construction.rs` | `compiler.err.illegal.forward.ref`, `compiler.err.illegal.self.ref`                 |
+| `J24002` | `ReferenceBeforeConstructorCalled`        | `Error`   | `semantic/java/construction.rs`, `hir/java/construction.rs` | `compiler.err.cant.ref.before.ctor.called`                                          |
+| `J24003` | `AssignInitializedFieldBeforeConstructor` | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.cant.assign.initialized.before.ctor.called`                           |
+| `J24004` | `RecursiveConstructorInvocation`          | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.recursive.ctor.invocation`                                            |
+| `J24005` | `SuperCallInEnumConstructor`              | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.call.to.super.not.allowed.in.enum.ctor`                               |
+| `J24006` | `ReturnBeforeConstructorInvocation`       | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.return.before.superclass.initialized`                                 |
+| `J24007` | `ConstructorCallOutsideConstructor`       | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.call.must.only.appear.in.ctor`                                        |
+| `J24008` | `ConstructorCallNotAllowedHere`           | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.ctor.calls.not.allowed.here`                                          |
+| `J24009` | `RedundantConstructorInvocation`          | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.redundant.superclass.init`                                            |
+| `J24010` | `MissingExplicitConstructor`              | `Warning` | `module_graph.rs`                                           | `compiler.warn.missing-explicit-ctor`                                               |
+| `J24011` | `PossibleThisEscape`                      | `Warning` | `hir/java/this_escape.rs`                                   | `compiler.warn.possible.this.escape`, `compiler.warn.possible.this.escape.location` |
+| `J24012` | `QualifiedForwardReference`               | `Warning` | `semantic/java/construction.rs`                             | `compiler.warn.forward.ref`                                                         |
+| `J24015` | `QualifiedSelfReference`                  | `Warning` | `semantic/java/construction.rs`                             | `compiler.warn.self.ref`                                                            |
+| `J24013` | `IllegalEnumStaticReference`              | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.illegal.enum.static.ref`                                              |
+| `J24014` | `SuperCallInObject`                       | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.no.superclass`                                                        |
 
 ### The constructor prologue
 
@@ -78,7 +80,7 @@ A statement in a constructor's prologue—or an argument of the explicit `this(.
 
 An instance field initializer reading an instance field declared later in the same class or enum (forward reference) or the field being initialized (self reference) fires `J24001`, checked from CST declaration order in `IllegalFieldReferenceVisitor::visit` (REQ-5150, JLS 8.3.3). An enum constant is a static field initialized first by its enum, so its arguments—checked via HIR, resolution, and inference in `enum_constant_forward_references`—may read neither a later constant nor a static field of the enum by simple name, nor by qualified name unless the field is a constant variable (matching javac's `Attr.checkInit` / `isStaticEnumField`, REQ-6849). Static field forward references are checked in enum constant arguments (`enum_constant_forward_references`), while regular field initializers (`IllegalFieldReferenceVisitor::visit`) check instance fields.
 
-- Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
+- Level: `Error` | Stage: semantic analysis and HIR analysis (`vlie-analysis`)
 - javac ref: `compiler.err.illegal.forward.ref`, `compiler.err.illegal.self.ref`
 - Message: `"Illegal forward reference to 'y' — it is read before its declaration in the same initializer scope. Reorder the declarations."`
 
@@ -86,7 +88,7 @@ An instance field initializer reading an instance field declared later in the sa
 
 A `this`, `super`, qualified `this` of the class under construction, unqualified instance field read, instance method call, or unqualified inner-class creation in a constructor's prologue or explicit constructor invocation arguments fires `J24002` (REQ-5151, REQ-9752, REQ-6871, JLS 8.8.7.1). Decided from statement order and resolution rather than a CFG fact.
 
-- Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
+- Level: `Error` | Stage: semantic analysis and HIR analysis (`vlie-analysis`)
 - javac ref: `compiler.err.cant.ref.before.ctor.called`
 - Message: `"'n' may only be referenced after an explicit constructor invocation. Move the read after the 'super'/'this' call."`
 
@@ -160,7 +162,7 @@ A constructor or instance field initializer of a class that a subclass in anothe
 
 Within the top-level class scope, Vlie follows `private`, `static`, and `final` methods, methods of non-externally-extensible classes, and `private`/package-private `this(...)` constructors; `super(...)`, `super.m` calls, uninvoked and invoked lambda bodies, instance initializer blocks, member/local/anonymous class creations, return values of followed methods, and arrays holding `this` are not followed into the analysis scope. Holders of `this` propagate in evaluation order across branches, `switch` cases, `try` clauses, and loops iterated to a fixed point (including `for` initializers); later reassignments do not clear a holder. A leak is an instance call on a holder declared outside scope (except `final` methods of `java.lang.Object`) or overridable, or passing a holder (or leaking bound lambda / method reference) to an out-of-scope or overridable method/constructor. Each unit reports at most once, at the leak whose innermost point comes first in source, with a related location per followed call; identical chains report once per top-level class.
 
-- Level: `Warning` | Lint: `this-escape` (default off) | Stage: semantic analysis (`vlie-analysis`, `this_escape.rs`)
+- Level: `Warning` | Lint: `this-escape` (default off) | Stage: HIR analysis (`vlie-analysis`, `hir/java/this_escape.rs`)
 - javac ref: `compiler.warn.possible.this.escape`, `compiler.warn.possible.this.escape.location`
 - Message: `"This can hand 'this' to code a subclass supplies before the subclass is initialized. During construction call only private, static or final methods, and pass 'this' out once it is done."`
 

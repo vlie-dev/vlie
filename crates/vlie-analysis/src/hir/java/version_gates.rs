@@ -11,40 +11,24 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::WellKnownType;
 use vlie_types::TypeKind;
 
-use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use crate::hir::HirFileCheck;
+use crate::semantic::SemanticContext;
 
 /// J27014 for a type pattern in `instanceof` that its operand's type always
 /// matches, below release 21 (JEP 441). javac reports it once per file, at
 /// the first such `instanceof`.
 pub struct JavaUnconditionalInstanceofPatternCheck;
 
-impl SemanticCheck for JavaUnconditionalInstanceofPatternCheck {
+impl HirFileCheck for JavaUnconditionalInstanceofPatternCheck {
     fn name(&self) -> &'static str {
         "JavaUnconditionalInstanceofPatternCheck"
     }
 
-    fn codes(&self) -> &'static [DiagnosticKind] {
+    fn kinds(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::JFeatureBelowMinVersion]
     }
 
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(UnconditionalInstanceofPatternVisitor)
-    }
-}
-
-/// The rule reads inferred types from whole bodies, so the work happens in
-/// `finish`, which the driver calls once per file.
-struct UnconditionalInstanceofPatternVisitor;
-
-impl SemanticVisitor for UnconditionalInstanceofPatternVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::INSTANCEOF_EXPR]
-    }
-
-    fn visit(&mut self, _node: &SyntaxNode, _cx: &SemanticContext<'_>, _out: &mut Vec<Diagnostic>) {
-    }
-
-    fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>) {
         let feature = JavaFeature::UnconditionalInstanceofPattern;
         let versions = vlie_salsa::resolve_target_versions(cx.db(), cx.file().file_id(cx.db()));
         // Below the release with type patterns in `instanceof`, the pattern
@@ -82,33 +66,16 @@ impl SemanticVisitor for UnconditionalInstanceofPatternVisitor {
 /// `instanceof`, whether or not the cast it implies is checked.
 pub struct JavaReifiableInstanceofTypeCheck;
 
-impl SemanticCheck for JavaReifiableInstanceofTypeCheck {
+impl HirFileCheck for JavaReifiableInstanceofTypeCheck {
     fn name(&self) -> &'static str {
         "JavaReifiableInstanceofTypeCheck"
     }
 
-    fn codes(&self) -> &'static [DiagnosticKind] {
+    fn kinds(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::JFeatureBelowMinVersion]
     }
 
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(ReifiableInstanceofTypeVisitor)
-    }
-}
-
-/// The rule reads resolved types from whole bodies, so the work happens in
-/// `finish`.
-struct ReifiableInstanceofTypeVisitor;
-
-impl SemanticVisitor for ReifiableInstanceofTypeVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::INSTANCEOF_EXPR]
-    }
-
-    fn visit(&mut self, _node: &SyntaxNode, _cx: &SemanticContext<'_>, _out: &mut Vec<Diagnostic>) {
-    }
-
-    fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>) {
         let feature = JavaFeature::ReifiableTypesInstanceof;
         let versions = vlie_salsa::resolve_target_versions(cx.db(), cx.file().file_id(cx.db()));
         if feature.status(versions.java) == FeatureStatus::Final {
@@ -197,12 +164,12 @@ fn instanceof_keyword<'db>(
 /// first use of the feature.
 pub struct JavaPatternSwitchSelectorCheck;
 
-impl SemanticCheck for JavaPatternSwitchSelectorCheck {
+impl HirFileCheck for JavaPatternSwitchSelectorCheck {
     fn name(&self) -> &'static str {
         "JavaPatternSwitchSelectorCheck"
     }
 
-    fn codes(&self) -> &'static [DiagnosticKind] {
+    fn kinds(&self) -> &'static [DiagnosticKind] {
         &[
             DiagnosticKind::JPatternMatchingSwitchBelowMinVersion,
             DiagnosticKind::JPreviewFeatureDisabled,
@@ -210,23 +177,7 @@ impl SemanticCheck for JavaPatternSwitchSelectorCheck {
         ]
     }
 
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(PatternSwitchSelectorVisitor)
-    }
-}
-
-/// The rule reads inferred selector types, so the work happens in `finish`.
-struct PatternSwitchSelectorVisitor;
-
-impl SemanticVisitor for PatternSwitchSelectorVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::SWITCH_STMT, SyntaxKind::SWITCH_EXPR]
-    }
-
-    fn visit(&mut self, _node: &SyntaxNode, _cx: &SemanticContext<'_>, _out: &mut Vec<Diagnostic>) {
-    }
-
-    fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>) {
         let feature = JavaFeature::PatternMatchingSwitch;
         let versions = vlie_salsa::resolve_target_versions(cx.db(), cx.file().file_id(cx.db()));
         let forced = versions.java_force_preview;
@@ -282,46 +233,27 @@ impl SemanticVisitor for PatternSwitchSelectorVisitor {
 /// `vlie-parser`, and the aggregator keeps the file's first use.
 pub struct JavaPrimitivePatternsGateCheck;
 
-impl SemanticCheck for JavaPrimitivePatternsGateCheck {
+impl HirFileCheck for JavaPrimitivePatternsGateCheck {
     fn name(&self) -> &'static str {
         "JavaPrimitivePatternsGateCheck"
     }
 
-    fn codes(&self) -> &'static [DiagnosticKind] {
+    fn kinds(&self) -> &'static [DiagnosticKind] {
         &[
             DiagnosticKind::JPrimitivePatternsUnsupported,
             DiagnosticKind::JPreviewFeatureDisabled,
         ]
     }
 
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(PrimitivePatternsGateVisitor {
-            has_candidate: false,
-        })
-    }
-}
-
-/// Reads inferred expression and record-component types across the file in
-/// `finish` to find the earliest semantic JEP 507 use.
-struct PrimitivePatternsGateVisitor {
-    has_candidate: bool,
-}
-
-impl SemanticVisitor for PrimitivePatternsGateVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[
-            SyntaxKind::SWITCH_STMT,
-            SyntaxKind::SWITCH_EXPR,
-            SyntaxKind::INSTANCEOF_EXPR,
-        ]
-    }
-
-    fn visit(&mut self, _node: &SyntaxNode, _cx: &SemanticContext<'_>, _out: &mut Vec<Diagnostic>) {
-        self.has_candidate = true;
-    }
-
-    fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        if !self.has_candidate {
+    fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>) {
+        // Only a switch or an `instanceof` can use a primitive type in a
+        // pattern, so a file with neither reads no body.
+        if !cx.cst_root().descendants().any(|node| {
+            matches!(
+                node.kind(),
+                SyntaxKind::SWITCH_STMT | SyntaxKind::SWITCH_EXPR | SyntaxKind::INSTANCEOF_EXPR
+            )
+        }) {
             return;
         }
         let feature = JavaFeature::PrimitivePatterns;

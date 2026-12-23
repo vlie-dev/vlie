@@ -28,40 +28,24 @@ use vlie_parser::{AstNode, SyntaxNode};
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId, WellKnownType};
 use vlie_types::{Nullability, Type, TypeKind};
 
-use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use crate::hir::HirFileCheck;
+use crate::semantic::SemanticContext;
 
 /// The message of each related location, one per followed call.
 const VIA_INVOCATION: &str = "The possible 'this' escape continues here, through this call.";
 
 pub struct ThisEscapeCheck;
 
-impl SemanticCheck for ThisEscapeCheck {
+impl HirFileCheck for ThisEscapeCheck {
     fn name(&self) -> &'static str {
         "ThisEscapeCheck"
     }
 
-    fn codes(&self) -> &'static [DiagnosticKind] {
+    fn kinds(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::PossibleThisEscape]
     }
 
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(ThisEscapeVisitor)
-    }
-}
-
-/// The rule reads whole bodies and their inference, so the work happens in
-/// `finish`, once per file.
-struct ThisEscapeVisitor;
-
-impl SemanticVisitor for ThisEscapeVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::CONSTRUCTOR_DECL]
-    }
-
-    fn visit(&mut self, _node: &SyntaxNode, _cx: &SemanticContext<'_>, _out: &mut Vec<Diagnostic>) {
-    }
-
-    fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>) {
         let kind = DiagnosticKind::PossibleThisEscape;
         if !cx.check_enabled(kind) {
             return;

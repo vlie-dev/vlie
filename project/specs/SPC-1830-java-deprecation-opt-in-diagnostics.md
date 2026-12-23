@@ -36,7 +36,7 @@ states:
 - **Implemented codes:** 5 (`J30001`–`J30005`) — 4 `Warning` codes (`J30001` `removal`, on by default; `J30002` `deprecation`, off by default; `J30003` `always`, on by default; `J30004` `restricted`, off by default) and 1 `Error` code (`J30005`).
 - **Reserved codes:** 0.
 - **Emitting crates:**
-- `vlie-analysis` (`DeprecatedTypeUseCheck`, `DeprecatedAnnotationElementCheck`, `DeprecatedOverrideCheck`, and `ProfileImportCheck` in `crates/vlie-analysis/src/semantic/java/deprecation.rs` for `J30001`, `J30002`, `J30003`, and `J30005`).
+- `vlie-analysis` (`DeprecatedTypeUseCheck`, `DeprecatedAnnotationElementCheck`, `DeprecatedOverrideCheck`, and `ProfileImportCheck` in `crates/vlie-analysis/src/semantic/java/deprecation.rs` for `J30001`, `J30002`, `J30003`, and `J30005`; `AnonymousConstructorDeprecationCheck` in `crates/vlie-analysis/src/hir/java/anonymous_deprecation.rs` for `J30001` and `J30002` at the superclass constructor an anonymous class's implicit constructor calls).
 - `vlie-infer` (`crates/vlie-infer/src/walk/deprecation.rs` for `J30001`–`J30005`).
 
 ## Scope
@@ -61,21 +61,21 @@ Compiler rule. Every diagnostic in this theme mirrors a javac 25 error or warnin
 
 ### Summary
 
-| Code     | Name                        | Level   | Tag        | Lint category | Default | Stage                              | javac counterpart                 |
-| -------- | --------------------------- | ------- | ---------- | ------------- | ------- | ---------------------------------- | --------------------------------- |
-| `J30001` | `ForRemovalApiUse`          | Warning | Deprecated | `removal`     | on      | Type inference, Semantic validator | `has.been.deprecated.for.removal` |
-| `J30002` | `DeprecatedApiUse`          | Warning | Deprecated | `deprecation` | off     | Type inference, Semantic validator | `has.been.deprecated`             |
-| `J30003` | `InternalProprietaryApiUse` | Warning | —          | `always`      | on      | Type inference, Semantic validator | `sun.proprietary`                 |
-| `J30004` | `RestrictedMethodUse`       | Warning | —          | `restricted`  | off     | Type inference                     | `restricted.method`               |
-| `J30005` | `NotInProfile`              | Error   | —          | —             | on      | Type inference, Semantic validator | `not.in.profile`                  |
+| Code     | Name                        | Level   | Tag        | Lint category | Default | Stage                                            | javac counterpart                 |
+| -------- | --------------------------- | ------- | ---------- | ------------- | ------- | ------------------------------------------------ | --------------------------------- |
+| `J30001` | `ForRemovalApiUse`          | Warning | Deprecated | `removal`     | on      | Type inference, Semantic validator, HIR analysis | `has.been.deprecated.for.removal` |
+| `J30002` | `DeprecatedApiUse`          | Warning | Deprecated | `deprecation` | off     | Type inference, Semantic validator, HIR analysis | `has.been.deprecated`             |
+| `J30003` | `InternalProprietaryApiUse` | Warning | —          | `always`      | on      | Type inference, Semantic validator               | `sun.proprietary`                 |
+| `J30004` | `RestrictedMethodUse`       | Warning | —          | `restricted`  | off     | Type inference                                   | `restricted.method`               |
+| `J30005` | `NotInProfile`              | Error   | —          | —             | on      | Type inference, Semantic validator               | `not.in.profile`                  |
 
 ### J30001 ForRemovalApiUse
 
-A use of a type, constructor, method, field, or annotation element deprecated with `forRemoval = true`, from a class file or from source, fires at the name (or at the creation for a constructor), tagged `Deprecated` (REQ-9900, REQ-9900). Uses inside a deprecated declaration still fire, matching javac. Level: Warning. Tag: `Deprecated`. Stage: type inference (`vlie-infer`) and semantic validator (`vlie-analysis`). Lint: `removal` (on by default). javac ref: `compiler.warn.has.been.deprecated.for.removal`. Message: `"'{0}' in '{1}' is deprecated and marked for removal. Move off it before it is removed."` (with `{0}` as the member or qualified type name and `{1}` as the declaring type or package).
+A use of a type, constructor, method, field, or annotation element deprecated with `forRemoval = true`, from a class file or from source, fires at the name (or at the creation for a constructor), tagged `Deprecated` (REQ-9900, REQ-9900). Uses inside a deprecated declaration still fire, matching javac. Level: Warning. Tag: `Deprecated`. Stage: type inference (`vlie-infer`), semantic validator (`vlie-analysis`), and HIR analysis (`vlie-analysis`) for the superclass constructor an anonymous class calls. Lint: `removal` (on by default). javac ref: `compiler.warn.has.been.deprecated.for.removal`. Message: `"'{0}' in '{1}' is deprecated and marked for removal. Move off it before it is removed."` (with `{0}` as the member or qualified type name and `{1}` as the declaring type or package).
 
 ### J30002 DeprecatedApiUse
 
-The same uses of an element deprecated without `forRemoval = true` fire unless an enclosing declaration (other than a local variable or parameter) is deprecated (REQ-9904, REQ-5798). Level: Warning. Tag: `Deprecated`. Stage: type inference (`vlie-infer`) and semantic validator (`vlie-analysis`). Lint: `deprecation` (off by default). javac ref: `compiler.warn.has.been.deprecated`. Message: `"'{0}' in '{1}' is deprecated. Move to its replacement."`
+The same uses of an element deprecated without `forRemoval = true` fire unless an enclosing declaration (other than a local variable or parameter) is deprecated (REQ-9904, REQ-5798). Level: Warning. Tag: `Deprecated`. Stage: type inference (`vlie-infer`), semantic validator (`vlie-analysis`), and HIR analysis (`vlie-analysis`) for the superclass constructor an anonymous class calls. Lint: `deprecation` (off by default). javac ref: `compiler.warn.has.been.deprecated`. Message: `"'{0}' in '{1}' is deprecated. Move to its replacement."`
 
 Both `J30001` and `J30002` also report:
 

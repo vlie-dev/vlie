@@ -57,7 +57,7 @@ impl ConstantTarget {
 /// A coarse category of a constant's type, enough to tell an element value
 /// whose type can't convert to its element's from one that can.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum ValueKind {
+pub(crate) enum ValueKind {
     Integral,
     Floating,
     Boolean,
@@ -224,103 +224,125 @@ impl SemanticVisitor for AnnotationElementValueVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let anchor = annotation_scope_anchor(node);
-        let Some(tid) = annotation_type_ref(node).and_then(|r| cx.resolve_type_ref_at(&anchor, &r))
-        else {
-            return;
+        check_annotation(cx, node, None, out);
+    }
+}
+
+/// How the HIR tier reads the value category of the local variable or
+/// parameter `binding` of the body `func`: the category of the type
+/// inference gave it.
+pub(crate) type LocalKind<'a, 'db> =
+    dyn Fn(vlie_hir::FunctionLoc<'db>, vlie_hir::BindingId<'db>) -> Option<ValueKind> + 'a;
+
+/// The checks on the element values of the annotation `node`. A value that
+/// reads a local variable or parameter has the category of that local's
+/// inferred type, which only `local_kind` gives: with none, the semantic
+/// tier leaves J15028 for such a value to the HIR tier, and with one, the
+/// HIR tier reports only J15028 for a value that reads a local.
+pub(crate) fn check_annotation<'db>(
+    cx: &SemanticContext<'db>,
+    node: &SyntaxNode,
+    local_kind: Option<&LocalKind<'_, 'db>>,
+    out: &mut Vec<Diagnostic>,
+) {
+    let anchor = annotation_scope_anchor(node);
+    let Some(tid) = annotation_type_ref(node).and_then(|r| cx.resolve_type_ref_at(&anchor, &r))
+    else {
+        return;
+    };
+    if !matches!(cx.type_decl(tid).kind(cx.db()), DeclKind::AnnotationDecl) {
+        return;
+    }
+    let Some(class) = class_item_of(cx, tid) else {
+        return;
+    };
+    let interface_name = class.name.as_ref().map(|n| SmolStr::new(n.as_str()));
+    let scope = ValueScope::of(cx, node);
+    for pair in element_values(node) {
+        let declared = class.members.iter().find_map(|m| match m {
+            MemberItem::Method(f) if f.name.as_str() == pair.name.as_str() => Some(f),
+            _ => None,
+        });
+        let Some(element) = declared else {
+            // A processor that takes the element out before javac reads
+            // the annotation, Lombok's `onMethod_`, leaves nothing to
+            // report (ADR-0688).
+            let stripped = || {
+                let fqn = tid.fqn(cx.db());
+                let qualified = std::iter::once(fqn.package.as_str())
+                    .filter(|p| !p.is_empty())
+                    .chain(fqn.class_path.iter().map(|s| s.as_str()))
+                    .collect::<Vec<_>>()
+                    .join(".");
+                vlie_def::extensions::extension_stripped_elements(cx.db(), cx.file())
+                    .iter()
+                    .any(|(a, e)| *a == qualified && *e == pair.name)
+            };
+            if let (Some(at), Some(interface)) = (&pair.name_node, &interface_name)
+                && !stripped()
+            {
+                out.push(Diagnostic::with_args(
+                    DiagnosticKind::UnknownAnnotationElement,
+                    at.text_range(),
+                    [pair.name.clone(), interface.clone()],
+                ));
+            }
+            continue;
         };
-        if !matches!(cx.type_decl(tid).kind(cx.db()), DeclKind::AnnotationDecl) {
-            return;
-        }
-        let Some(class) = class_item_of(cx, tid) else {
-            return;
+        let Some(return_type) = &element.return_type else {
+            continue;
         };
-        let interface_name = class.name.as_ref().map(|n| SmolStr::new(n.as_str()));
-        let scope = ValueScope::of(cx, node);
-        for pair in element_values(node) {
-            let declared = class.members.iter().find_map(|m| match m {
-                MemberItem::Method(f) if f.name.as_str() == pair.name.as_str() => Some(f),
-                _ => None,
-            });
-            let Some(element) = declared else {
-                // A processor that takes the element out before javac reads
-                // the annotation, Lombok's `onMethod_`, leaves nothing to
-                // report (ADR-0688).
-                let stripped = || {
-                    let fqn = tid.fqn(cx.db());
-                    let qualified = std::iter::once(fqn.package.as_str())
-                        .filter(|p| !p.is_empty())
-                        .chain(fqn.class_path.iter().map(|s| s.as_str()))
-                        .collect::<Vec<_>>()
-                        .join(".");
-                    vlie_def::extensions::extension_stripped_elements(cx.db(), cx.file())
-                        .iter()
-                        .any(|(a, e)| *a == qualified && *e == pair.name)
-                };
-                if let (Some(at), Some(interface)) = (&pair.name_node, &interface_name)
-                    && !stripped()
-                {
-                    out.push(Diagnostic::with_args(
-                        DiagnosticKind::UnknownAnnotationElement,
-                        at.text_range(),
-                        [pair.name.clone(), interface.clone()],
-                    ));
+        let ty = element_type(cx, tid, return_type);
+        let checker = ValueChecker {
+            cx,
+            scope: &scope,
+            element: &pair.name,
+            type_text: SmolStr::new(component_text(return_type)),
+            local_kind,
+            read_local: std::cell::Cell::new(false),
+        };
+        match (&ty, pair.braces) {
+            (ElementType::Array(inner), Some(_)) => {
+                for value in &pair.values {
+                    checker.check(inner, value, out);
                 }
-                continue;
-            };
-            let Some(return_type) = &element.return_type else {
-                continue;
-            };
-            let ty = element_type(cx, tid, return_type);
-            let checker = ValueChecker {
-                cx,
-                scope: &scope,
-                element: &pair.name,
-                type_text: SmolStr::new(component_text(return_type)),
-            };
-            match (&ty, pair.braces) {
-                (ElementType::Array(inner), Some(_)) => {
-                    for value in &pair.values {
+            }
+            (ElementType::Array(inner), None) => {
+                for value in &pair.values {
+                    if value.kind() == SyntaxKind::NEW_ARRAY_EXPR {
+                        out.push(Diagnostic::new(
+                            DiagnosticKind::ArrayCreationInAnnotation,
+                            created_type_range(value),
+                        ));
+                    } else {
                         checker.check(inner, value, out);
                     }
                 }
-                (ElementType::Array(inner), None) => {
-                    for value in &pair.values {
-                        if value.kind() == SyntaxKind::NEW_ARRAY_EXPR {
-                            out.push(Diagnostic::new(
-                                DiagnosticKind::ArrayCreationInAnnotation,
-                                created_type_range(value),
-                            ));
-                        } else {
-                            checker.check(inner, value, out);
-                        }
-                    }
-                }
-                (ElementType::Unknown, _) => {}
-                // The whole initializer is the value an element that is no
-                // array cannot take, and javac reports it at its `{`.
-                (_, Some(braces)) => {
-                    out.push(Diagnostic::with_args(
-                        DiagnosticKind::AnnotationArrayForNonArrayElement,
-                        braces,
-                        [pair.name.clone()],
-                    ));
-                }
-                (_, None) => {
-                    for value in &pair.values {
-                        if value.kind() == SyntaxKind::NEW_ARRAY_EXPR {
-                            out.push(Diagnostic::with_args(
-                                DiagnosticKind::AnnotationArrayForNonArrayElement,
-                                value.text_range(),
-                                [pair.name.clone()],
-                            ));
-                            out.push(Diagnostic::new(
-                                DiagnosticKind::ArrayCreationInAnnotation,
-                                created_type_range(value),
-                            ));
-                        } else {
-                            checker.check(&ty, value, out);
-                        }
+            }
+            (ElementType::Unknown, _) => {}
+            // The whole initializer is the value an element that is no
+            // array cannot take, and javac reports it at its `{`.
+            (_, Some(braces)) => {
+                out.push(Diagnostic::with_args(
+                    DiagnosticKind::AnnotationArrayForNonArrayElement,
+                    braces,
+                    [pair.name.clone()],
+                ));
+            }
+            (_, None) => {
+                for value in &pair.values {
+                    if value.kind() == SyntaxKind::NEW_ARRAY_EXPR {
+                        out.push(Diagnostic::with_args(
+                            DiagnosticKind::AnnotationArrayForNonArrayElement,
+                            value.text_range(),
+                            [pair.name.clone()],
+                        ));
+                        out.push(Diagnostic::new(
+                            DiagnosticKind::ArrayCreationInAnnotation,
+                            created_type_range(value),
+                        ));
+                    } else {
+                        checker.check(&ty, value, out);
                     }
                 }
             }
@@ -370,6 +392,10 @@ struct ValueChecker<'a, 'db> {
     element: &'a SmolStr,
     /// The type a single value of the element must have, as written.
     type_text: SmolStr,
+    /// How a local's value category is read, in the HIR tier.
+    local_kind: Option<&'a LocalKind<'a, 'db>>,
+    /// Whether the value being checked reads a local.
+    read_local: std::cell::Cell<bool>,
 }
 
 impl<'db> ValueChecker<'_, 'db> {
@@ -467,7 +493,13 @@ impl<'db> ValueChecker<'_, 'db> {
         }
         let elem_kind = elem.value_kind();
         let mut leaves = Vec::new();
+        self.read_local.set(false);
         if self.constness(value, &mut leaves) != Constness::NotConstant {
+            return;
+        }
+        // Each tier reports the values it can type: the HIR tier those that
+        // read a local, the semantic tier the others.
+        if self.read_local.get() != self.local_kind.is_some() {
             return;
         }
         // A value whose type doesn't convert to the element's is a type
@@ -582,25 +614,10 @@ impl<'db> ValueChecker<'_, 'db> {
         let is_parameter = body.body.params.iter().any(|&p| {
             matches!(body.body.pats[p], vlie_hir::Pat::Bind { binding: b, .. } if b == binding)
         });
-        let ty = *vlie_infer::inference(db, func).binding_types.get(binding)?;
-        let kind = match ty.kind(db) {
-            vlie_types::TypeKind::Primitive(p) => {
-                use vlie_types::PrimitiveType as P;
-                match p {
-                    P::Boolean => ValueKind::Boolean,
-                    P::Char => ValueKind::Char,
-                    P::Float | P::Double => ValueKind::Floating,
-                    P::Byte | P::Short | P::Int | P::Long => ValueKind::Integral,
-                }
-            }
-            vlie_types::TypeKind::Applied { base, args, .. } if args.is_empty() => {
-                if base.is(db, WellKnownType::JavaLangString) {
-                    ValueKind::Str
-                } else {
-                    ValueKind::Other
-                }
-            }
-            _ => ValueKind::Other,
+        self.read_local.set(true);
+        let kind = match self.local_kind {
+            Some(local_kind) => local_kind(func, binding)?,
+            None => ValueKind::Other,
         };
         let constness = if body.body.bindings[binding].is_mutable || is_parameter {
             Constness::NotConstant

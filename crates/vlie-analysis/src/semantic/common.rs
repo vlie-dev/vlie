@@ -69,7 +69,7 @@ pub(super) fn last_ident(node: &SyntaxNode) -> Option<SmolStr> {
 /// classes, 11 of them in one package, and `ExistingPropertyTest.Dog` resolved
 /// to a bare `Dog` in the package whose supertypes declare nothing the class
 /// actually overrides.
-pub(super) fn qualified_class_ref(node: &SyntaxNode) -> Option<TypeRef> {
+pub(crate) fn qualified_class_ref(node: &SyntaxNode) -> Option<TypeRef> {
     let own = node
         .children()
         .find(|c| matches!(c.kind(), SyntaxKind::NAME | SyntaxKind::KT_NAME))
@@ -116,7 +116,7 @@ pub(super) fn is_interface(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> bool {
 
 /// The source-declared [`ClassItem`] for `tid`, if it is a class defined in this
 /// workspace's sources.
-pub(super) fn class_item_of(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> Option<ClassItem> {
+pub(crate) fn class_item_of(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> Option<ClassItem> {
     let DeclOrigin::Source(file_id) = cx.type_decl(tid).origin() else {
         return None;
     };
@@ -148,7 +148,7 @@ pub(super) fn declaration_place(
 /// through its own file's imports and member types, so a supertype from
 /// another file reads its signatures as that file wrote them; a class file
 /// stores its types qualified, so any file's imports resolve them alike.
-pub(super) fn resolve_in_owner<'db>(
+pub(crate) fn resolve_in_owner<'db>(
     cx: &SemanticContext<'db>,
     owner: TypeId<'db>,
     type_ref: &TypeRef,

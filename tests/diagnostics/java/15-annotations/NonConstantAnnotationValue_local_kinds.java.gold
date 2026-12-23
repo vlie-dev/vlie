@@ -1,0 +1,51 @@
+## Source
+//! tests: J15028 local-kinds
+//! verdict: javac 25.0.5 reject h=a83a0820437ee83f compiler.err.attribute.value.must.be.constant@20:12 compiler.err.attribute.value.must.be.constant@23:16 compiler.err.attribute.value.must.be.constant@27:16 compiler.err.attribute.value.must.be.constant@33:20 compiler.err.attribute.value.must.be.constant@38:16
+@interface A {
+    int value();
+}
+
+interface Task {
+    void run();
+}
+
+interface IntTask {
+    void apply(int k);
+}
+
+record P(int x) {}
+
+class Bindings {
+    void m(P o, int[] ns) {
+        var i = 2;
+        @A(i) int a;
+//         ^ J15028 local-kinds
+        for (var n : ns) {
+            @A(n) int b;
+//             ^ J15028 local-kinds
+        }
+        if (o instanceof P(int x)) {
+            @A(x) int c;
+//             ^ J15028 local-kinds
+        }
+        Task r = new Task() {
+            public void run() {}
+            void q(int p) {
+                @A(p) int d;
+//                 ^ J15028 local-kinds
+            }
+        };
+        IntTask f = (int k) -> {
+            @A(k) int e;
+//             ^ J15028 local-kinds
+        };
+    }
+}
+
+## Diagnostics
+  (count: 5)
+J15028    NonConstantAnnotationValue           The value of element 'value' must be a constant expression. Use a literal or a constant variable.  20:12..20:13  "i"
+J15028    NonConstantAnnotationValue           The value of element 'value' must be a constant expression. Use a literal or a constant variable.  23:16..23:17  "n"
+J15028    NonConstantAnnotationValue           The value of element 'value' must be a constant expression. Use a literal or a constant variable.  27:16..27:17  "x"
+J15028    NonConstantAnnotationValue           The value of element 'value' must be a constant expression. Use a literal or a constant variable.  33:20..33:21  "p"
+J15028    NonConstantAnnotationValue           The value of element 'value' must be a constant expression. Use a literal or a constant variable.  38:16..38:17  "k"

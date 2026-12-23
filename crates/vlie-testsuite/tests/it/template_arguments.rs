@@ -42,7 +42,7 @@ const REVIEWED: &[(&str, &str)] = &[
     ("context.rs", "this"),
     ("context.rs", "{owner}.{name}"),
     ("deprecation.rs", "package declaration"),
-    ("deprecation.rs", "{class}()"),
+    ("anonymous_deprecation.rs", "{class}()"),
     ("deprecation.rs", "{name}()"),
     ("deprecation.rs", "{}()"),
     ("diagnostics.rs", "Map<K, V>"),
