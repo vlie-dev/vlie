@@ -70,8 +70,8 @@ When a Kotlin import aliases an operator-convention name to a different operator
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/03-imports-and-packages/AmbiguousImport.kt, tests/diagnostics/kotlin/03-imports-and-packages/AmbiguousImport_002.kt, tests/diagnostics/kotlin/03-imports-and-packages/AmbiguousImport_003.kt]
+- tests: [tests/diagnostics/kotlin/03-imports-and-packages/AmbiguousImport.kt, tests/diagnostics/kotlin/03-imports-and-packages/AmbiguousImport_002.kt, tests/diagnostics/kotlin/03-imports-and-packages/AmbiguousImport_003.kt, tests/it/kotlin_source_sets.rs]
 
 When a named Kotlin import resolves to more than one distinct top-level source type with the same package and simple name, the import map MUST report K03007 AmbiguousImport once for the directive.

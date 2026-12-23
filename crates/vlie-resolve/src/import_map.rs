@@ -1049,7 +1049,9 @@ fn resolve_kotlin_named_import<'db>(
     // 2. The top-level functions and properties of the package. A class file
     // holds them in a facade class Kotlin source never names, so they take a
     // lookup by package (`classpath_package_members`), as do the ones in
-    // Kotlin source, members of their file's facade (ADR-0453).
+    // Kotlin source, members of their file's facade (ADR-0453). A file
+    // imports only what its compilation sees: a common source set can't
+    // import what only a source set refining it declares.
     let source = if path.len() >= 2 {
         vlie_def::source_package_members(db, index.from(), &owner_package, last)
     } else {

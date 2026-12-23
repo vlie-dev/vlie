@@ -791,6 +791,55 @@ mod tests {
         }
     }
 
+    /// An extension of a common file comes once to a call from a source set
+    /// that refines the common one and so reads the file as well.
+    #[test]
+    fn an_extension_of_a_common_file_comes_once_to_a_refining_source_set() {
+        use std::collections::BTreeMap;
+
+        use smol_str::SmolStr;
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+
+        let source = "package p\nfun Box.pad(a: Int) {}\nfun Box.pad(a: Int, b: Int) {}";
+        let caller = "package p\nfun f(box: Box) { box.pad(1, 2) }";
+        let mut db = TestDb::new();
+        let class = db
+            .add_file_at("lib/Box.kt", "package p\nclass Box", Language::Kotlin)
+            .1;
+        let common = db.add_file_at("common/pad.kt", source, Language::Kotlin).1;
+        let platform = db.add_file_at("common/pad.kt", source, Language::Kotlin).1;
+        let (file, user) = db.add_file_lang(caller, Language::Kotlin);
+        db.seal_workspace();
+        let id = |name: &str| CompilationId {
+            module: SmolStr::new(":app"),
+            name: name.into(),
+        };
+        let common_set = Compilation {
+            depends_on: vec![id("lib")],
+            ..Compilation::default()
+        };
+        let refining = Compilation {
+            kmp_depends_on: vec![id("commonMain")],
+            ..Compilation::default()
+        };
+        let by_file = BTreeMap::from([
+            (class, id("lib")),
+            (common, id("commonMain")),
+            (platform, id("jvmMain")),
+            (user, id("jvmMain")),
+        ]);
+        let compilations = BTreeMap::from([
+            (id("lib"), Compilation::default()),
+            (id("commonMain"), common_set),
+            (id("jvmMain"), refining),
+        ]);
+        let table = FileCompilations::new(db.db(), by_file, compilations);
+        db.db_mut().set_file_compilations(table);
+        let help = signature_help(db.db(), file, at(caller, "pad(1, ")).unwrap();
+        let found: Vec<&str> = help.signatures.iter().map(|s| s.label.as_str()).collect();
+        assert_eq!(found, ["pad(a: Int)", "pad(a: Int, b: Int)"]);
+    }
+
     /// BUG-0928: a Kotlin named argument marks the parameter it names
     /// (REQ-8777).
     #[test]

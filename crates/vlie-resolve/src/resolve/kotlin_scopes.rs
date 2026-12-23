@@ -29,6 +29,8 @@ pub(super) struct KotlinScopes<'a, 'db> {
     pub(super) from_package: &'a str,
     pub(super) ns: Namespace,
     pub(super) enforce_visibility: bool,
+    /// Whether the default imports are a scope, after the file's own.
+    pub(super) default_imports: bool,
 }
 
 /// What one scope declares under a name.
@@ -49,6 +51,7 @@ impl<'db> KotlinScopes<'_, 'db> {
         keep: &dyn Fn(Names<'db>) -> Names<'db>,
     ) -> Names<'db> {
         let (written, implicit) = self.map.on_demand.split_at(self.map.first_implicit);
+        let implicit = if self.default_imports { implicit } else { &[] };
         let own = || self.package(name);
         let stars = |stars: &[StarImport<'db>]| self.stars(stars, name);
         let levels: [&dyn Fn() -> Level<'db>; 3] = [&own, &|| stars(written), &|| stars(implicit)];

@@ -1,0 +1,25 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=26da55ea8c176de1 UNRESOLVED_IMPORT@19:10
+// ===== file: p/Jvm.kt =====
+// MODULE: jvmMain -> refines:commonMain
+package p
+
+class Sheet
+
+fun Sheet.onlyJvm(): Int = 1
+// ===== file: p/Common.kt =====
+// MODULE: commonMain ->
+package p
+
+class Shared
+// ===== file: q/Common.kt =====
+// MODULE: commonMain ->
+// A common source set can't import an extension only a source set that
+// refines it declares.
+package q
+
+import p.onlyJvm //~ K03001 platform-only-function
+
+## Diagnostics
+  (count: 1)
+K03001    KUnresolvedImport                    Unresolved import 'p.onlyJvm': the target is not on the classpath or in the project. Check the spelling, add the dependency, or remove the import.  20:1..20:17   "import p.onlyJvm"

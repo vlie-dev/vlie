@@ -5254,7 +5254,10 @@ pub(super) fn member_closure_complete<'db>(
 /// Whether a source or a class file declares `receiver`'s class and each of
 /// its supertypes, so that its members are all there to read: a Kotlin
 /// builtin no library declares has a model without members.
-fn every_class_is_declared<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>) -> bool {
+pub(super) fn every_class_is_declared<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: Type<'db>,
+) -> bool {
     let supertypes = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver);
     std::iter::once(receiver)
         .chain(supertypes.iter().copied())

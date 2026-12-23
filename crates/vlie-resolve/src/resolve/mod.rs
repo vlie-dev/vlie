@@ -100,6 +100,7 @@ pub fn resolve_name_in_body<'db>(
         imports: file_import_map,
         mode: lookup::Mode::Visible(ns),
         accepts: None,
+        default_imports: true,
     }
     .resolve(name, supertypes)
 }
@@ -153,6 +154,7 @@ pub fn resolve_callee_in_body<'db>(
         imports: file_import_map,
         mode: lookup::Mode::JavaCallee,
         accepts: None,
+        default_imports: true,
     }
     .resolve(name, supertypes);
     if !callable.is_empty() {
@@ -200,6 +202,56 @@ pub fn resolve_extension_in_body<'db>(
         imports: site.imports,
         mode: lookup::Mode::Visible(Namespace::Value),
         accepts: Some(accepts),
+        default_imports: true,
+    }
+    .resolve(name, supertypes)
+}
+
+/// Resolve `name` to the extension functions `accepts` takes in the scopes
+/// the file itself writes or declares at `scope`, those of the nearest with
+/// one: every scope but the default imports. kotlinc skips a default import
+/// whose receiver doesn't fit a call, so only these name a receiver the
+/// call has to fit.
+pub fn resolve_extension_in_written_scopes<'db>(
+    db: &'db dyn Db,
+    site: &UseSite<'_, 'db>,
+    name: &str,
+    supertypes: &dyn InnerClassSupertypes<'db>,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    lookup::Lookup {
+        db,
+        func: site.func,
+        body: site.body,
+        scope: site.scope,
+        imports: site.imports,
+        mode: lookup::Mode::Visible(Namespace::Value),
+        accepts: Some(accepts),
+        default_imports: false,
+    }
+    .resolve(name, supertypes)
+}
+
+/// Resolve `name` to the extension functions `accepts` takes at `scope`, as
+/// [`resolve_extension_in_body`] does but whatever their visibility from
+/// here: a use of one its visibility hides still resolves to it, and the
+/// use reports the access (SPC-0600).
+pub fn resolve_extension_in_body_any<'db>(
+    db: &'db dyn Db,
+    site: &UseSite<'_, 'db>,
+    name: &str,
+    supertypes: &dyn InnerClassSupertypes<'db>,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    lookup::Lookup {
+        db,
+        func: site.func,
+        body: site.body,
+        scope: site.scope,
+        imports: site.imports,
+        mode: lookup::Mode::Any(Namespace::Value),
+        accepts: Some(accepts),
+        default_imports: true,
     }
     .resolve(name, supertypes)
 }
@@ -223,6 +275,7 @@ pub fn resolve_extension_property_in_body<'db>(
         imports: site.imports,
         mode: lookup::Mode::ExtensionProperty,
         accepts: Some(accepts),
+        default_imports: true,
     }
     .resolve(name, supertypes)
 }
@@ -261,6 +314,7 @@ pub fn resolve_name_in_body_any<'db>(
         imports: file_import_map,
         mode: lookup::Mode::Any(ns),
         accepts: None,
+        default_imports: true,
     }
     .resolve(name, supertypes)
 }
@@ -441,7 +495,12 @@ pub fn resolve_name_in_class<'db>(
     if !members.is_empty() {
         return members;
     }
-    resolve_name_via_import_map(db, file_import_map, from_file, name, ns, true, &keep)
+    let asks = ImportLookup {
+        ns,
+        enforce_visibility: true,
+        default_imports: true,
+    };
+    resolve_name_via_import_map(db, file_import_map, from_file, name, asks, &keep)
 }
 
 // ── Step helpers ─────────────────────────────────────────────────────────────
@@ -2401,6 +2460,17 @@ fn bytecode_member_arity<'db>(
     Some((param_refs.len(), is_vararg, keys))
 }
 
+/// What a lookup through a file's imports asks of them.
+#[derive(Clone, Copy)]
+pub(super) struct ImportLookup {
+    /// The namespace of the name.
+    pub(super) ns: Namespace,
+    /// Whether a declaration hidden from the file drops out.
+    pub(super) enforce_visibility: bool,
+    /// Whether a Kotlin file's default imports are a scope.
+    pub(super) default_imports: bool,
+}
+
 /// Steps 4-7: explicit imports, the declarations of the file's package, then
 /// the `on_demand` list (star imports followed by implicit imports, in stored
 /// order). A Kotlin file's package and star imports are
@@ -2418,10 +2488,14 @@ fn resolve_name_via_import_map<'db>(
     map: &FileImportMap<'db>,
     from_file: FileId,
     name: &str,
-    ns: Namespace,
-    enforce_visibility: bool,
+    asks: ImportLookup,
     keep: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
+    let ImportLookup {
+        ns,
+        enforce_visibility,
+        default_imports,
+    } = asks;
     let from_package = shared::package_to_string(&map.package);
     if let Some(targets) = map.explicit.get(name) {
         let results: SmallVec<[ResolvedName<'db>; 1]> = targets
@@ -2446,6 +2520,7 @@ fn resolve_name_via_import_map<'db>(
             from_package: &from_package,
             ns,
             enforce_visibility,
+            default_imports,
         }
         .resolve(name, keep);
     }

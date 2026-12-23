@@ -78,9 +78,9 @@ When a Kotlin call's callee is a value whose fully known type is neither a funct
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/SpecificOverloadBeatsSelfBoundedOneIsClean.kt]
+- tests: [tests/diagnostics/kotlin/06-resolution/SpecificOverloadBeatsSelfBoundedOneIsClean.kt, tests/it/kotlin_source_sets.rs]
 
 When two or more Kotlin overload candidates are applicable to a call's inferred argument types and none is more specific by subtyping, the type inference MUST report K06008 OverloadResolutionAmbiguity.
 
@@ -97,10 +97,11 @@ When a Kotlin dotted path in value position names a package as a whole and no ty
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/06-resolution/WrongReceiverExtension.kt, tests/diagnostics/kotlin/06-resolution/ExtensionOfAnotherFileWithOtherReceiverFires.kt, tests/diagnostics/kotlin/06-resolution/ReceiverMeetsTypeParameterBounds.kt, tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafeInfixAndIndexCalls.kt, tests/diagnostics/kotlin/06-resolution/DefaultImportOfAnotherReceiverLeavesNameUnresolved.kt, tests/diagnostics/kotlin/06-resolution/ExtensionsOfOtherReceiversFireNoneApplicable.kt, tests/diagnostics/kotlin/06-resolution/ActualExtensionOfAnotherReceiverFiresOnce.kt, tests/it/multiplatform.rs]
 
-When a Kotlin member access finds no class member but same-file extensions of that name exist and the receiver is compatible with none of their resolved receivers, the type inference MUST report K06011 UnresolvedReferenceWrongReceiver.
+When a Kotlin member access finds no class member but same-file extensions of that name exist and the receiver is compatible with none of their resolved receivers, the type inference MUST report K06011 UnresolvedReferenceWrongReceiver. A call written through a receiver that no member answers MUST report it when exactly one extension function of the name is in a scope other than the default imports and it doesn't take the receiver; several such extensions MUST report K11003 InapplicableCandidate, and extensions of the name that only default imports bring in MUST leave the call to K06004 UnresolvedReference.
 
 ## REQ-5862
 

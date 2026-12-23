@@ -496,6 +496,30 @@ fn is_infix_call_expr<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) ->
         .is_some_and(|ptr| ptr.kind == vlie_common::SyntaxKind::KT_INFIX_EXPR)
 }
 
+/// Whether `expr_id` is a call the source writes through its receiver by
+/// name, `r.f()`, `r?.f()` or `r f x`, or by an index, `r[i]`, and not one a
+/// loop or a destructuring declaration desugars to: kotlinc reports a
+/// receiver that no extension of the name takes at the first.
+fn is_written_receiver_call<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> bool {
+    use vlie_common::SyntaxKind;
+    // A safe call's own `Call` has no syntax of its own, the `SafeCall`
+    // around it has, and both name the member they select.
+    let source_map = &ctx.bwsm.source_map;
+    source_map.member_names.contains_key(&expr_id)
+        || source_map
+            .expr_map_back
+            .get(expr_id)
+            .and_then(|opt| opt.as_ref())
+            .is_some_and(|ptr| {
+                matches!(
+                    ptr.kind,
+                    SyntaxKind::KT_CALL_EXPR
+                        | SyntaxKind::KT_INFIX_EXPR
+                        | SyntaxKind::KT_INDEX_EXPR
+                )
+            })
+}
+
 /// Whether `expr_id` is the synthetic `xs.iterator()` call a `for (x in xs)`
 /// loop desugars to: zero-arg, named `iterator`, and carrying no CST pointer
 /// (real, user-written `.iterator()` calls go through the ordinary
@@ -1565,6 +1589,156 @@ pub(super) fn extensions_in_scope<'db>(
     )
 }
 
+/// How kotlinc reports a Kotlin call through a receiver that no member and
+/// no extension in scope takes.
+enum ReceiverMiss {
+    /// `UNRESOLVED_REFERENCE`: no scope the file writes or declares has an
+    /// extension of the name. A default import whose receiver doesn't fit
+    /// is skipped as if it weren't there.
+    Unresolved,
+    /// `UNRESOLVED_REFERENCE_WRONG_RECEIVER`: one extension of the name is
+    /// in those scopes, and it takes another receiver.
+    WrongReceiver,
+    /// `NONE_APPLICABLE`: several are, across every scope, and each takes
+    /// another receiver.
+    NoneApplicable,
+}
+
+/// How kotlinc reports the Kotlin call `expr` through `receiver` to `name`,
+/// which declares no member of the name and which no extension in scope
+/// takes. A receiver whose class or a supertype no source or library
+/// declares has members that can't all be known, so its miss is reported
+/// by name.
+fn receiver_miss<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    receiver: Type<'db>,
+) -> ReceiverMiss {
+    if !members_are_known(ctx, receiver) {
+        return ReceiverMiss::Unresolved;
+    }
+    let scopes = ctx.scopes();
+    let site = vlie_resolve::UseSite {
+        imports: ctx.fim(),
+        func: ctx.func,
+        body: &ctx.bwsm,
+        scope: scopes
+            .expr_scopes
+            .get(&expr)
+            .copied()
+            .unwrap_or(scopes.root),
+    };
+    let extensions = |accepts: &dyn Fn(&ResolvedName<'db>) -> bool| {
+        vlie_resolve::resolve_extension_in_written_scopes(
+            ctx.db,
+            &site,
+            name,
+            &crate::InferredSupertypes,
+            &|candidate| is_extension_function(ctx, candidate) && accepts(candidate),
+        )
+    };
+    // A platform source set sees the `expect` functions its `actual` ones
+    // stand for, and kotlinc counts each pair as the `actual` alone.
+    let platform = !extensions(&|candidate| {
+        source_function_modifiers(ctx, candidate).contains(vlie_def::Modifiers::ACTUAL)
+    })
+    .is_empty();
+    let counts = |candidate: &ResolvedName<'db>| {
+        !platform
+            || !source_function_modifiers(ctx, candidate).contains(vlie_def::Modifiers::EXPECT)
+    };
+    let nearest = extensions(&counts);
+    let Some(one) = nearest.first() else {
+        return ReceiverMiss::Unresolved;
+    };
+    // kotlinc gathers the candidates of every scope, so a scope past the
+    // nearest one's single extension may hold another.
+    if nearest.iter().all(|other| other == one)
+        && extensions(&|candidate| counts(candidate) && candidate != one).is_empty()
+    {
+        ReceiverMiss::WrongReceiver
+    } else {
+        ReceiverMiss::NoneApplicable
+    }
+}
+
+/// The modifiers of the top-level source function `name` names, none for
+/// any other declaration.
+fn source_function_modifiers<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &ResolvedName<'db>,
+) -> vlie_def::Modifiers {
+    let (file, index) = match *name {
+        ResolvedName::TopLevelFn { file, item_index } => (file, item_index),
+        // A source file's facade numbers its members as the file's items.
+        ResolvedName::Member {
+            owner,
+            member_index,
+        } if ctx.type_decl(owner).is_kotlin_file_facade(ctx.db) => match owner.origin(ctx.db) {
+            DeclOrigin::Source(file) => (file, member_index),
+            _ => return vlie_def::Modifiers::default(),
+        },
+        _ => return vlie_def::Modifiers::default(),
+    };
+    let item = ctx
+        .db
+        .lookup_file(file)
+        .and_then(|source| ctx.declarations(source).items.get(index as usize));
+    match item {
+        Some(vlie_def::Item::Function(function)) => function.modifiers,
+        _ => vlie_def::Modifiers::default(),
+    }
+}
+
+/// Whether every member of `receiver` is known: a source or a library
+/// declares its class and each of its supertypes, as a class type. An
+/// unresolved receiver, or one whose class no library on the classpath
+/// declares, has members nobody can list, so a call through it that finds
+/// none can't tell what it misses.
+fn members_are_known<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>) -> bool {
+    matches!(receiver.kind(ctx.db), TypeKind::Applied { .. })
+        && !receiver.has_error(ctx.db)
+        && super::resolve::every_class_is_declared(ctx, receiver)
+        && super::resolve::supertypes_fully_resolved(ctx, receiver)
+}
+
+/// The extensions named `name` a Kotlin call through a receiver of type
+/// `receiver` would invoke at `expr` but for their visibility from here, as
+/// another file's private extension: the call still resolves to them, and
+/// reports the access, as kotlinc's `INVISIBLE_REFERENCE` does. None for a
+/// receiver whose members aren't all known, which may have a member of the
+/// name that the call reaches.
+fn hidden_extensions_in_scope<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    receiver: Type<'db>,
+) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    if !members_are_known(ctx, receiver) {
+        return smallvec::SmallVec::new();
+    }
+    let scopes = ctx.scopes();
+    vlie_resolve::resolve_extension_in_body_any(
+        ctx.db,
+        &vlie_resolve::UseSite {
+            imports: ctx.fim(),
+            func: ctx.func,
+            body: &ctx.bwsm,
+            scope: scopes
+                .expr_scopes
+                .get(&expr)
+                .copied()
+                .unwrap_or(scopes.root),
+        },
+        name,
+        &crate::InferredSupertypes,
+        &|candidate| {
+            is_extension_function(ctx, candidate) && takes_receiver(ctx, candidate, Some(receiver))
+        },
+    )
+}
+
 /// Whether a Kotlin call through a receiver of type `actual`, or a call
 /// without one, can invoke `candidate`: an extension takes a receiver of its
 /// own receiver type and nothing else takes any. An extension on its own type
@@ -2594,6 +2768,37 @@ fn infer_call<'db>(
         }
     }
 
+    // Resolve then flag (SPC-0600), through a receiver: an extension that
+    // only its visibility hides, such as another file's private one, is the
+    // call's declaration when the receiver has no member of the name.
+    // K04002 reports the access, as kotlinc's `INVISIBLE_REFERENCE` does.
+    let candidates = match &receiver_ty {
+        Some(InferTy::Resolved(actual)) if kotlin_caller && candidates.is_empty() => {
+            let hidden = hidden_extensions_in_scope(ctx, expr_id, method_name, *actual);
+            match hidden.first() {
+                Some(ResolvedName::TopLevelFn { file, item_index }) => {
+                    super::resolve::check_top_level_visible(ctx, *file, *item_index, expr_id);
+                    hidden
+                }
+                Some(
+                    ResolvedName::Member {
+                        owner,
+                        member_index,
+                    }
+                    | ResolvedName::Extension {
+                        receiver: owner,
+                        member_index,
+                    },
+                ) => {
+                    super::resolve::check_member_visible(ctx, *owner, *member_index, expr_id);
+                    hidden
+                }
+                _ => candidates,
+            }
+        }
+        _ => candidates,
+    };
+
     if candidates.is_empty() {
         // K06006 (call form): `o.Nested()` constructs a nested class through an
         // instance receiver instead of the enclosing class name. The receiver is an
@@ -2765,10 +2970,20 @@ fn infer_call<'db>(
             }
             return ctx.error_ty();
         }
-        let kind = if kotlin {
-            vlie_common::DiagnosticKind::KUnresolvedReference
-        } else {
-            vlie_common::DiagnosticKind::UnresolvedMethod
+        let kind = match &receiver_ty {
+            Some(InferTy::Resolved(recv_t)) if kotlin && is_written_receiver_call(ctx, expr_id) => {
+                match receiver_miss(ctx, expr_id, method_name, *recv_t) {
+                    ReceiverMiss::Unresolved => vlie_common::DiagnosticKind::KUnresolvedReference,
+                    ReceiverMiss::WrongReceiver => {
+                        vlie_common::DiagnosticKind::KUnresolvedReferenceWrongReceiver
+                    }
+                    ReceiverMiss::NoneApplicable => {
+                        vlie_common::DiagnosticKind::KInapplicableCandidate
+                    }
+                }
+            }
+            _ if kotlin => vlie_common::DiagnosticKind::KUnresolvedReference,
+            _ => vlie_common::DiagnosticKind::UnresolvedMethod,
         };
         // A synthetic (compiler-desugared or error-recovery) call carries no
         // real source range anywhere along its receiver chain — by this

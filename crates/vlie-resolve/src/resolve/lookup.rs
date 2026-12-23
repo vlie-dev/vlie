@@ -138,6 +138,7 @@ fn scope_answers<'db>(
         imports: &imports,
         mode,
         accepts: None,
+        default_imports: true,
     };
     Arc::new(
         names
@@ -157,6 +158,8 @@ pub(super) struct Lookup<'a, 'db> {
     /// What the use can take of a layer's declarations. A layer with none
     /// left hides nothing in the layers around it.
     pub(super) accepts: Option<Accepts<'a, 'db>>,
+    /// Whether a Kotlin file's default imports are a scope of the lookup.
+    pub(super) default_imports: bool,
 }
 
 impl<'db> Lookup<'_, 'db> {
@@ -175,6 +178,7 @@ impl<'db> Lookup<'_, 'db> {
             .lookup_file(self.func.file(db))
             .filter(|&file| {
                 self.accepts.is_none()
+                    && self.default_imports
                     && std::ptr::eq(self.imports, file_import_map(db, file).as_ref())
                     && std::ptr::eq(self.body, vlie_hir::function_body(db, self.func).as_ref())
             })
@@ -315,14 +319,13 @@ impl<'db> Lookup<'_, 'db> {
         if !members.is_empty() {
             return members;
         }
-        resolve_name_via_import_map(
-            db,
-            self.imports,
-            self.func.file(db),
-            name,
+        let asks = super::ImportLookup {
             ns,
-            access,
-            &|c| self.keep(c),
-        )
+            enforce_visibility: access,
+            default_imports: self.default_imports,
+        };
+        resolve_name_via_import_map(db, self.imports, self.func.file(db), name, asks, &|c| {
+            self.keep(c)
+        })
     }
 }
