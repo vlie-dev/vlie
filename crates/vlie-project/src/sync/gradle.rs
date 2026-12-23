@@ -1279,7 +1279,7 @@ fn find_gradle(root: &Path, options: &SyncOptions) -> Result<PathBuf, SyncError>
 /// The Gradle wrapper in `dir`, if it has one, made executable where it
 /// isn't (REQ-1139).
 fn wrapper_in(dir: &Path) -> Result<Option<PathBuf>, SyncError> {
-    for filename in &["gradlew", "gradlew.bat"] {
+    for filename in tool::wrapper_names(cfg!(windows), "gradlew", "gradlew.bat") {
         let wrapper = dir.join(filename);
         if wrapper.exists() {
             // `cmd.current_dir(root)` below would otherwise resolve this

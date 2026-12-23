@@ -676,7 +676,7 @@ impl JarPool {
 /// where it isn't (REQ-1139), else the `mvn` on `PATH`.
 pub(super) fn find_maven(root: &Path) -> Result<PathBuf, SyncError> {
     let root = root.canonicalize()?;
-    for filename in &["mvnw", "mvnw.cmd"] {
+    for filename in tool::wrapper_names(cfg!(windows), "mvnw", "mvnw.cmd") {
         let wrapper = root.join(filename);
         if wrapper.exists() {
             // Every command below runs with `current_dir(module_root)`; a

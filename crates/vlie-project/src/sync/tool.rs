@@ -129,6 +129,21 @@ fn collect(drained: Option<JoinHandle<Vec<u8>>>) -> Vec<u8> {
         .unwrap_or_default()
 }
 
+/// The wrapper script names to try, in order: the host's own script first.
+/// Windows runs `mvnw.cmd` and `gradlew.bat` and can't execute the Unix shell
+/// script a project ships next to them; a Unix host can't run the batch file.
+pub(super) const fn wrapper_names(
+    windows_host: bool,
+    unix: &'static str,
+    windows: &'static str,
+) -> [&'static str; 2] {
+    if windows_host {
+        [windows, unix]
+    } else {
+        [unix, windows]
+    }
+}
+
 /// Make the wrapper at `path` executable when it isn't, as a checkout that
 /// lost the executable bit leaves it, and say so (REQ-1139).
 ///
@@ -414,6 +429,24 @@ mod tests {
         ensure_executable(&wrapper).unwrap();
         let again = std::fs::metadata(&wrapper).unwrap().permissions().mode();
         assert_eq!(again & 0o777, 0o750);
+    }
+
+    /// A Windows host tries the batch wrapper before the shell
+    /// script, and every other host the reverse.
+    #[test]
+    fn a_wrapper_lookup_puts_the_host_script_first() {
+        assert_eq!(
+            wrapper_names(true, "mvnw", "mvnw.cmd"),
+            ["mvnw.cmd", "mvnw"]
+        );
+        assert_eq!(
+            wrapper_names(false, "mvnw", "mvnw.cmd"),
+            ["mvnw", "mvnw.cmd"]
+        );
+        assert_eq!(
+            wrapper_names(true, "gradlew", "gradlew.bat"),
+            ["gradlew.bat", "gradlew"]
+        );
     }
 
     /// REQ-1139: a wrapper whose permissions can't be read is an error that

@@ -6,6 +6,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      measure:
+        description: Time the PGO and BOLT binary against the plain dist binary on the training projects
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -184,14 +189,96 @@ jobs:
         if: runner.os == 'Windows'
         run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
 
-      - name: Build
-        run: cargo build --locked --profile dist -p vlie --target "$TARGET"
-
       - name: Locate the binary
         run: |
           exe=vlie
           if [ "$RUNNER_OS" = "Windows" ]; then exe=vlie.exe; fi
           echo "BIN=target/$TARGET/dist/$exe" >> "$GITHUB_ENV"
+
+      # Every binary is built with profile-guided optimization from a profile
+      # that this leg collects on its own target (REQ-8973, REQ-7427). The
+      # passes live here and in tools/pgo.sh, so developer builds never run them.
+      # The training workload is `vlie check` over the probe projects `pmd`,
+      # `vavr`, and `jackson-databind`: the tail, heavy generics, and a typical
+      # classpath-backed project, which exercise the Salsa query and allocation
+      # paths that dominate real use. A model names absolute jar paths, so each
+      # leg prepares the projects itself. The projects are pinned commits and
+      # their Maven builds run in the job that compiles the binary, the same
+      # trust that every crate's build script already has here; the Apple
+      # signing secrets are read by the signing step alone.
+      - name: Install the profile tools
+        run: rustup component add llvm-tools
+
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: 2026.12.5
+          install: false
+
+      - name: Prepare the training projects
+        run: |
+          set -euo pipefail
+          mise install java maven gradle
+          echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
+          export JAVA_HOME=$(mise where java)
+          cargo build --locked --release -p vlie-corpus --target "$TARGET"
+          for project in pmd vavr jackson-databind; do
+            "target/$TARGET/release/vlie-corpus" check-corpus --project "$project" --prepare
+          done
+
+      - name: Build the instrumented binary
+        run: |
+          RUSTFLAGS="${RUSTFLAGS:-} -C profile-generate" cargo build --locked \
+            --profile dist -p vlie --target "$TARGET" --target-dir target/pgo-instrumented
+
+      - name: Collect and merge the profile
+        run: |
+          set -euo pipefail
+          tools/pgo.sh train "target/pgo-instrumented/$TARGET/dist/$(basename "$BIN")" "$RUNNER_TEMP/pgo-raw"
+          tools/pgo.sh merge "$RUNNER_TEMP/pgo-raw" "$RUNNER_TEMP/vlie.profdata"
+          rm -rf target/pgo-instrumented
+
+      # BOLT reads the relocations the linker keeps with `--emit-relocs`, so the
+      # ELF targets link with it and the others don't.
+      - name: Build
+        run: |
+          flags="-C profile-use=$RUNNER_TEMP/vlie.profdata"
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            flags="$flags -C link-arg=-Wl,--emit-relocs"
+          fi
+          RUSTFLAGS="${RUSTFLAGS:-} $flags" cargo build --locked --profile dist -p vlie --target "$TARGET"
+
+      # BOLT applies to ELF binaries only, so the macOS and Windows legs skip it.
+      - name: Install BOLT
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          codename=$(lsb_release -cs)
+          sudo install -d -m 0755 /etc/apt/keyrings
+          curl --proto '=https' --tlsv1.2 -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
+            | sudo tee /etc/apt/keyrings/apt.llvm.org.asc > /dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/$codename/ llvm-toolchain-$codename-20 main" \
+            | sudo tee /etc/apt/sources.list.d/llvm-bolt.list
+          sudo apt-get update
+          sudo apt-get install --yes bolt-20 libbolt-20-dev
+          echo "LLVM_BOLT=/usr/lib/llvm-20/bin/llvm-bolt" >> "$GITHUB_ENV"
+          echo "MERGE_FDATA=/usr/lib/llvm-20/bin/merge-fdata" >> "$GITHUB_ENV"
+
+      - name: Lay out the binary with BOLT
+        if: runner.os == 'Linux'
+        run: tools/pgo.sh bolt "$BIN"
+
+      # A manual run with `measure` builds the plain `dist` binary of one leg
+      # and times both on the training projects. The ratio goes to the job
+      # summary, so a release that gains nothing from the passes is visible.
+      - name: Measure against the plain dist binary
+        if: github.event_name == 'workflow_dispatch' && inputs.measure && matrix.platform == 'linux-x64-glibc'
+        run: |
+          set -euo pipefail
+          cargo build --locked --profile dist -p vlie --target "$TARGET" --target-dir target/baseline
+          {
+            echo "### PGO and BOLT against plain dist ($PLATFORM)"
+            tools/pgo.sh compare "target/baseline/$TARGET/dist/$(basename "$BIN")" "$BIN" 5
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify static Linux linkage and execution
         if: endsWith(matrix.target, '-musl')
@@ -316,8 +403,8 @@ jobs:
           done
 
       # Native legs hand the final binary to the Linux `package` job, which
-      # builds the archive, so a native leg compiles, signs, and runs the binary
-      # and nothing else. A retry of one leg rebuilds only that target.
+      # builds the archive, so a native leg trains, compiles, signs, and runs the
+      # binary and nothing else. A retry of one leg rebuilds only that target.
       - name: Keep the final binary
         if: runner.os != 'Windows'
         run: |

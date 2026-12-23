@@ -507,6 +507,7 @@ A distributed Vlie binary MUST NOT be built with `target-cpu=native`.
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [tools/test-release-workflow.py]
 
 Profile-guided optimization and BOLT SHOULD run in the release pipeline and not in developer builds.
 
