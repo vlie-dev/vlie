@@ -222,6 +222,28 @@ pub struct DiagnosticsConfig {
 }
 
 impl DiagnosticsConfig {
+    /// Turn on every configurable diagnostic, as a configuration naming each
+    /// code would: nothing is disabled, no severity floor applies, and each
+    /// configurable code without a configured level takes its default one.
+    /// Set it before the first query runs, so no memo is built with a check
+    /// off.
+    pub fn enable_all(self, db: &mut dyn salsa::Database) {
+        use salsa::Setter as _;
+        let mut overrides = self.severity_overrides(db).clone();
+        for kind in vlie_common::DiagnosticKind::ALL {
+            if kind.configurable() {
+                overrides
+                    .entry(kind.code().to_string())
+                    .or_insert_with(|| kind.default_severity());
+            }
+        }
+        self.set_severity_overrides(db).to(overrides);
+        self.set_disabled_rules(db).to(BTreeSet::new());
+        self.set_disabled_categories(db).to(BTreeSet::new());
+        self.set_lint_enabled(db).to(true);
+        self.set_min_severity(db).to(None);
+    }
+
     /// Whether the check that reports `kind` runs under this config, in a
     /// file where `kind`'s level before any override is `base`: its severity
     /// resolves to a level, that level is at least `min_severity`, and either

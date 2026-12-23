@@ -53,11 +53,23 @@ pub(crate) struct EditArgs {
     /// choose.
     #[arg(long)]
     jobs: Option<usize>,
+    /// Enable every diagnostic before the project is analyzed, so the edit is
+    /// measured with the whole advisory catalog (REQ-7112).
+    #[arg(long)]
+    all_diagnostics: bool,
+    /// Exit non-zero when a project's body edit takes longer than the 50 ms
+    /// budget.
+    #[arg(long)]
+    check: bool,
     /// The name the results are saved under in `target/bench/`, after the
     /// revision.
     #[arg(long)]
     label: Option<String>,
 }
+
+/// The time a body edit may take to its file's current diagnostics
+/// (REQ-7112), in seconds.
+const EDIT_BUDGET: f64 = 0.050;
 
 /// The two edits an editor sees most.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -96,6 +108,7 @@ pub(crate) fn run(args: EditArgs) -> Result<()> {
     let conditions = Conditions::current(&profile, args.jobs, args.cold);
 
     let mut projects = Vec::new();
+    let mut edited_files = Vec::new();
     for project in &selected {
         let Some(file) = representative_file(&project.dir) else {
             eprintln!(
@@ -112,6 +125,13 @@ pub(crate) fn run(args: EditArgs) -> Result<()> {
         );
         let mut figures = open_figures(&binary, project, &file, &args)?;
         figures.extend(edit_figures(project, &file, &args)?);
+        edited_files.push((
+            project.name.clone(),
+            file.strip_prefix(&project.dir)
+                .unwrap_or(&file)
+                .display()
+                .to_string(),
+        ));
         projects.push(ProjectRecord {
             name: project.name.clone(),
             figures,
@@ -134,7 +154,42 @@ pub(crate) fn run(args: EditArgs) -> Result<()> {
     let path = record.save(&root)?;
     println!();
     println!("saved {}", path.display());
+    if args.check {
+        let over = over_budget(&record, &edited_files);
+        if !over.is_empty() {
+            bail!("body edit over the budget:\n{}", over.join("\n"));
+        }
+    }
     Ok(())
+}
+
+/// Whether `minimum` seconds is within [`EDIT_BUDGET`].
+fn within_budget(minimum: f64) -> bool {
+    minimum <= EDIT_BUDGET
+}
+
+/// One line per project whose `body:file` minimum exceeds [`EDIT_BUDGET`],
+/// naming the project, the edited file and the figure.
+fn over_budget(record: &Record, edited: &[(String, String)]) -> Vec<String> {
+    record
+        .projects
+        .iter()
+        .filter_map(|project| {
+            let minimum = project.figure("body:file").and_then(Figure::stats)?.min;
+            (!within_budget(minimum)).then(|| {
+                let file = edited
+                    .iter()
+                    .find(|(name, _)| *name == project.name)
+                    .map_or("?", |(_, file)| file.as_str());
+                format!(
+                    "{} ({file}): body:file {:.1} ms, budget {:.0} ms",
+                    project.name,
+                    minimum * 1000.0,
+                    EDIT_BUDGET * 1000.0
+                )
+            })
+        })
+        .collect()
 }
 
 /// The Java file of median size with a method body to edit, ties broken by
@@ -266,6 +321,9 @@ fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<
         eprintln!("warning: {warning}");
     })
     .with_context(|| format!("loading {}", project.dir.display()))?;
+    if args.all_diagnostics {
+        session.enable_all_diagnostics();
+    }
     let canonical = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
     let edited = session
         .files()
@@ -365,6 +423,21 @@ fn report(record: &Record) {
         );
     }
     println!();
+    println!(
+        "Body edit to the file's diagnostics against the {:.0} ms budget:",
+        EDIT_BUDGET * 1000.0
+    );
+    for p in &record.projects {
+        if let Some(stats) = p.figure("body:file").and_then(Figure::stats) {
+            let verdict = if within_budget(stats.min) {
+                "within"
+            } else {
+                "OVER"
+            };
+            println!("  {:<18} {:.1} ms, {verdict}", p.name, stats.min * 1000.0);
+        }
+    }
+    println!();
     println!("Work re-run per phase after each edit:");
     for p in &record.projects {
         for edit in [EditKind::Body, EditKind::Signature] {
@@ -426,6 +499,55 @@ mod tests {
     #[test]
     fn a_file_without_a_body_has_no_edit() {
         assert_eq!(edit("interface I { void f(); }\n", EditKind::Body), None);
+    }
+
+    #[test]
+    fn a_figure_within_the_budget_passes_and_one_over_fails() {
+        assert!(within_budget(0.049));
+        assert!(within_budget(EDIT_BUDGET));
+        assert!(!within_budget(0.051));
+    }
+
+    #[test]
+    fn check_names_each_project_over_the_budget() {
+        let project = |name: &str, seconds: f64| ProjectRecord {
+            name: name.to_string(),
+            figures: vec![Figure::new("body:file", Unit::Seconds, vec![seconds])],
+        };
+        let record = Record {
+            kind: "edit".to_string(),
+            label: "t".to_string(),
+            conditions: Conditions::current("debug", None, false),
+            projects: vec![project("fast", 0.010), project("slow", 0.080)],
+        };
+        let edited = vec![
+            ("fast".to_string(), "A.java".to_string()),
+            ("slow".to_string(), "B.java".to_string()),
+        ];
+        assert_eq!(
+            over_budget(&record, &edited),
+            vec!["slow (B.java): body:file 80.0 ms, budget 50 ms".to_string()]
+        );
+    }
+
+    #[test]
+    fn all_diagnostics_enables_an_off_by_default_kind() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = tmp.path().join("src/main/java");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("A.java"), SOURCE).unwrap();
+        let kind = vlie_common::DiagnosticKind::ALL
+            .iter()
+            .copied()
+            .find(|k| k.configurable() && !k.enabled_by_default() && k.javac_lint().is_none())
+            .expect("an off-by-default kind");
+        let mut session = vlie::Session::open(tmp.path(), None, Some(1), |_| {}).unwrap();
+        let file = session.files()[0];
+        let on =
+            |session: &vlie::Session| vlie_salsa::check_enabled(session.database(), file, kind);
+        assert!(!on(&session), "{}", kind.code());
+        session.enable_all_diagnostics();
+        assert!(on(&session), "{}", kind.code());
     }
 
     #[test]

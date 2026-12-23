@@ -127,6 +127,7 @@ Project configuration in `.vlie.toml` MUST support enabling, disabling, and sett
 - status: approved
 - revised: 2026-09-27
 - verification: evaluation
+- tests: [crates/vlie-bench/src/bench/edit.rs]
 
 When a file changes, the engine MUST recompute the changed file's engine diagnostics incrementally in under 50 ms.
 

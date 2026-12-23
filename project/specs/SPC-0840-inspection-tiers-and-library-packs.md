@@ -88,6 +88,14 @@ Each canonical check answers to the existing foreign suppression names and rule 
 - `vlie-extension.toml` parses optional `[enable].library = "group:artifact"` and `library_versions` metadata (`crates/vlie-starlark/src/manifest.rs:200-220`) in addition to the active `[enable].processor` and `[enable].always` triggers.
 - **Failure isolation for processor plugins**: When a Starlark processor plugin raises an error, exceeds its statement or heap budget, or returns an invalid member, the class receives none of that plugin's members and reports `J33058 ExtensionFailed` while all other analysis continues (`REQ-1448`).
 
+### Edit latency evaluation (`REQ-7112`)
+
+`cargo xtask bench edit` evaluates the 50 ms budget for recomputing a changed file's diagnostics. It loads a corpus project in process, analyzes every file once, inserts a statement into the first method body of the median-size Java file, and times `Session::diagnostics` for that file alone; the minimum over `--runs` is the `body:file` figure. The report prints each project's figure with a `within` or `OVER` verdict against `EDIT_BUDGET` (50 ms) and the work each phase re-ran.
+
+- `--all-diagnostics` calls `Session::enable_all_diagnostics` before the initial analysis, which clears disabled rules and categories and the severity floor and gives every configurable code a level, so the measurement includes every off-by-default advisory that exists.
+- `--check` exits non-zero when any project's `body:file` minimum exceeds the budget, naming the project, the edited file and the figure.
+- The timing is a local evaluation and no CI job gates it, because absolute timings on shared runners are noisy. The verdict holds for the advisory catalog present when it is measured, so it is measured again as the catalog grows.
+
 ## Failure paths
 
 Invalid CLI arguments, unreadable configuration files, missing toolchains, or unavailable external tools return structured non-zero exit statuses and actionable error messages rather than panicking. Partial workspace or per-file failures isolate the failing unit and report diagnostics cleanly.

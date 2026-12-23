@@ -1085,6 +1085,16 @@ impl Session {
         vlie_salsa::apply_vfs_changes(&mut self.loaded.db, &[change]);
     }
 
+    /// Turn on every configurable diagnostic, as a `.vlie.toml` naming each
+    /// code would: nothing is disabled, no severity floor applies, and each
+    /// code without a configured level takes its default one. Call it before
+    /// the first [`Self::diagnostics`], so the memos are built with every
+    /// check on.
+    pub fn enable_all_diagnostics(&mut self) {
+        let config = self.loaded.config;
+        config.enable_all(&mut self.loaded.db);
+    }
+
     /// What Salsa's memos hold now (REQ-3914).
     pub fn memo_usage(&mut self) -> vlie_salsa::MemoUsage {
         vlie_salsa::memo_usage(&mut self.loaded.db)
