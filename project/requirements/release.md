@@ -136,12 +136,16 @@ A web extension cannot spawn a native language server process, so publishing a `
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: evaluation
 
 Before each release, verify that the bundled Vlie server starts after installation from the release channel on macOS, Windows, Linux with glibc, and Alpine Dev Containers on x64 and ARM64. Record the results in the release.
 
 Platform security controls such as macOS Gatekeeper and quarantine attributes, Windows SmartScreen, and remote-host target resolution can block or mis-select a bundled native binary unless tested against a real Marketplace install.
+
+The native binary smoke tests provide pre-publication evidence that the server
+can analyze a project and answer an LSP client. The release-channel install
+evaluation also exercises editor asset selection and host security controls.
 
 ## REQ-0962
 
@@ -170,11 +174,20 @@ Because the extension emits a version-mismatch warning only for an externally su
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: judgement
 - verifier: person
 
 When a tag `v<version>` whose version is the workspace version is pushed, the release workflow MUST publish a GitHub release holding, for each of `linux-x64-glibc`, `linux-arm64-glibc`, `linux-x64-musl`, `linux-arm64-musl`, `darwin-x64`, `darwin-arm64`, `win32-x64` and `win32-arm64`, the archive `vlie-<version>-<platform>.tar.gz`, or `.zip` for a `win32` platform, with the `dist`-profile `vlie` binary at its root, beside a `<archive>.sha256` file for each archive and one `SHA256SUMS` covering the archives and the eight native VSIX packages.
+
+Before publication, the release workflow MUST exercise each of the eight
+release binaries on its native architecture. The binary MUST report the
+expected Java and Kotlin diagnostics through `vlie check --no-sync` with
+exit status 1 and through LSP stdio diagnostic pulls after initialization.
+It MUST complete LSP shutdown and exit with status 0. The macOS and Windows
+verification jobs MUST repeat the smoke test on the binaries extracted from
+the assembled archives. The probe and workflow wiring are covered by
+[the release workflow tests](../../tools/test-release-workflow.py).
 
 The packaging workflow selects the official server archive for each VSIX target. Checksums bind the packaged binary to its release archive and let users verify the published files.
 

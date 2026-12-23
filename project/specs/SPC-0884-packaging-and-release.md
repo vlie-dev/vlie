@@ -22,6 +22,7 @@ states:
     REQ-0961,
     REQ-0962,
     REQ-0963,
+    REQ-9960,
     REQ-9961,
     REQ-0964,
     REQ-0965,
@@ -32,10 +33,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                |
-| Owning paths         | `tools/release_version.py`, `tools/release-notes.py`, `tools/release-sbom.py`, `tools/server-notices.py`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/verify-release.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml` |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                               |
+| Owning paths         | `tools/release_version.py`, `tools/release-notes.py`, `tools/release-sbom.py`, `tools/server-notices.py`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/release-smoke.sh`, `tools/release-smoke.ps1`, `tools/release-smoke.py`, `tools/verify-release.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml` |
 
 ## Scope
 
@@ -60,7 +61,32 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 
 - **Version convention:** `tools/release_version.py` validates the release version, derives its numeric part and stage, and classifies suffixed versions as pre-releases. The release workflow checks that the tag and workspace version match and that other version tags use distinct numeric parts. The VS Code package manifest uses the numeric part in `version` and the full version in `vlieVersion`. The description, output log, and **Vlie: Show Version** command show the full version. VSIX packaging passes `--pre-release` for suffixed builds and uses the full version in archive lookups and asset names.
 
-- **Archive matrix:** The release workflow compiles eight server binaries on native hosts and produces eight server archives and `SHA256SUMS`. VSIX targets `linux-x64` and `linux-arm64` consume the matching `linux-*-glibc` archives. `alpine-x64` and `alpine-arm64` consume the matching `linux-*-musl` archives. The other targets use the server archive's target name. Windows archives are `.zip` and the others `.tar.gz`. Each binary is verified with `vlie version` and `vlie --version` after platform signing, each `win32` archive is opened on its own architecture and runs both commands from the extracted binary before publication (a signed one is also verified with `tools/verify-windows-release.ps1` against its checksum and the expected signer), and both macOS archives are checked again after download on an Intel and an Apple Silicon Mac before publication (`REQ-9961`). Signature and notarization checks apply to signed binaries; an unsigned one gets the checksum and version checks and is recorded as not verified.
+- **Archive matrix:** The release workflow compiles eight server binaries on native hosts and produces eight server archives and `SHA256SUMS`. VSIX targets `linux-x64` and `linux-arm64` consume the matching `linux-*-glibc` archives. `alpine-x64` and `alpine-arm64` consume the matching `linux-*-musl` archives. The other targets use the server archive's target name. Windows archives are `.zip` and the others `.tar.gz`. Each binary is verified with `vlie version` and `vlie --version` after platform signing, each `win32` archive is opened on its own architecture and runs both commands from the extracted binary before publication (a signed one is also verified with `tools/verify-windows-release.ps1` against its checksum and the expected signer), and both macOS archives are checked again after download on an Intel and an Apple Silicon Mac before publication (`REQ-9961`). Signature and notarization checks apply to signed binaries; an unsigned one gets the checksum, version, and smoke checks and is recorded as not verified for signing.
+
+### Native artifact smoke test
+
+Every `build` leg runs the smoke test on its native architecture after PGO and
+BOLT where applicable, after macOS signing where configured, and before it
+uploads the binary. The Windows build legs exercise their unsigned binaries.
+The musl legs verify static linkage and run the smoke test in a native Alpine
+container with networking disabled.
+
+`tools/release-smoke.sh <binary>` and `tools/release-smoke.ps1 -Binary <binary>`
+use Python 3 to run the same probe against a temporary project. The probe
+requires `vlie check --no-sync` to exit 1 with the expected type-mismatch error
+for each Java and Kotlin source (`J08001` and `K08001`). The stdio client
+requires a successful LSP `initialize`, sends `initialized`, waits for the
+workspace indexing trace, then opens both files and pulls their diagnostics.
+When a document pull returns `-32802 ServerCancelled`, the probe resends it
+with a fresh request ID, up to five total attempts per pull within the existing
+LSP session deadline. Other error responses fail the probe. It requires each
+expected error, a successful `shutdown` response, and an `exit` that terminates
+the process with status 0. Either phase fails on timeout.
+
+`verify-macos` and `verify-windows` run the same probe on the binaries they
+extract from the assembled archives, whether signed or unsigned. A failed
+smoke test blocks publication (`REQ-9960`). The startup check after a real
+registry installation remains the release evaluation in `REQ-0961`.
 
 ### Release preparation
 
@@ -100,18 +126,18 @@ Each step runs on the host it requires; a step that needs no particular host run
 
 The `win32-arm64` leg compiles on `windows-11-arm`, the image whose default MSVC tools target ARM64, rather than cross-building from `windows-2025`. The macOS legs compile on the Mac whose architecture matches the target, and the Apple SDK comes from the runner's Xcode, which also provides `codesign` and `notarytool`.
 
-| Job                                                                        | Host                             | Requirement that fixes the host                                                                                                        |
-| -------------------------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `meta`                                                                     | `ubuntu-24.04`                   | None                                                                                                                                   |
-| `build` (Linux legs)                                                       | The runners in the table above   | The target's C library and linker; the musl legs also run the binary in Alpine, and every leg runs `vlie version` and `vlie --version` |
-| `build` (macOS legs)                                                       | `macos-15-intel`, `macos-15`     | The Apple SDK, `codesign`, and `notarytool`, and running the signed binary on its architecture                                         |
-| `build` (Windows legs)                                                     | `windows-2025`, `windows-11-arm` | A Windows host for the MSVC linker and Windows SDK                                                                                     |
-| `sign-windows`                                                             | `windows-2025`                   | The Azure Artifact Signing action runs on x64 Windows                                                                                  |
-| `check-windows`                                                            | `windows-2025`, `windows-11-arm` | Runs `vlie version` and `vlie --version` on the signed binary on its own architecture                                                  |
-| `package`                                                                  | `ubuntu-24.04`                   | None: builds the archive with `tools/package-server-archive.sh` and the server SBOM from the final binary                              |
-| `checksums`, `vscode`, `bundle`, `provenance`, `sbom`, `verify`, `release` | `ubuntu-24.04`                   | None                                                                                                                                   |
-| `verify-macos`                                                             | `macos-15-intel`, `macos-15`     | Gatekeeper, `codesign`, and notarization checks of the assembled archive on each architecture                                          |
-| `verify-windows`                                                           | `windows-2025`, `windows-11-arm` | Opens each assembled `win32` archive on its own architecture and runs both version commands from it; verifies the signature if signed  |
+| Job                                                                        | Host                             | Requirement that fixes the host                                                                                                                  |
+| -------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `meta`                                                                     | `ubuntu-24.04`                   | None                                                                                                                                             |
+| `build` (Linux legs)                                                       | The runners in the table above   | The target's C library and linker; the musl legs also run the binary in Alpine, and all four legs run the native smoke and version checks        |
+| `build` (macOS legs)                                                       | `macos-15-intel`, `macos-15`     | The Apple SDK, `codesign`, and `notarytool`, and running the native smoke and version checks                                                     |
+| `build` (Windows legs)                                                     | `windows-2025`, `windows-11-arm` | A Windows host for the MSVC linker, Windows SDK, and unsigned binary smoke test                                                                  |
+| `sign-windows`                                                             | `windows-2025`                   | The Azure Artifact Signing action runs on x64 Windows                                                                                            |
+| `check-windows`                                                            | `windows-2025`, `windows-11-arm` | Runs `vlie version` and `vlie --version` on the signed binary on its own architecture                                                            |
+| `package`                                                                  | `ubuntu-24.04`                   | None: builds the archive with `tools/package-server-archive.sh` and the server SBOM from the final binary                                        |
+| `checksums`, `vscode`, `bundle`, `provenance`, `sbom`, `verify`, `release` | `ubuntu-24.04`                   | None                                                                                                                                             |
+| `verify-macos`                                                             | `macos-15-intel`, `macos-15`     | Gatekeeper, `codesign`, notarization, and smoke checks of the assembled archive on each architecture                                             |
+| `verify-windows`                                                           | `windows-2025`, `windows-11-arm` | Opens each assembled `win32` archive on its own architecture and runs both version commands and the smoke test; verifies the signature if signed |
 
 A native `build` leg never creates an archive. A Linux or macOS leg uploads its final binary and signing status as `binary-<platform>`. A Windows leg uploads the unsigned binary, `sign-windows` signs both binaries and uploads them with a `signing-status` file, and `check-windows` runs each signed binary. A native job does not rebuild another target, so a failed native step is retried by re-running that job alone.
 
