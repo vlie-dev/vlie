@@ -4,7 +4,7 @@
 //! Parser and lexer infrastructure for the Vlie language server platform.
 //!
 //! This crate provides:
-//! - Lexers for Java, Kotlin, Scala, Groovy, and Clojure
+//! - Lexers for Java and Kotlin
 //! - Line index for byte offset ↔ line/column conversion
 //! - Shared parser infrastructure (events, markers, tree sink)
 //! - Parse entry points producing lossless Rowan green trees

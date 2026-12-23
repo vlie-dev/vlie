@@ -60,8 +60,8 @@ Stage boundaries, synchronous entry points, parse modes (`Full` and `Diet`), inc
 | `0x0600–0x06FF` | Scala keywords                                      | `SC_ABSTRACT_KW`..`SC_YIELD_KW` (declared; no Scala frontend)                                                     |
 | `0x0700–0x07FF` | Groovy keywords                                     | `GR_AS_KW`..`GR_WHILE_KW` (declared; no Groovy frontend)                                                          |
 | `0x0800–0x08FF` | Clojure special tokens                              | Reserved empty block (included in `is_keyword` range `0x0400..=0x08FF`)                                           |
-| `0x1000–0x1FFF` | Java composite nodes                                | `SOURCE_FILE` (`0x1000`)..`MODULE_BODY` (`0x1099`); `is_java_node` checks `0x1000..=0x10FF`                       |
-| `0x2000–0x2FFF` | Kotlin composite nodes                              | `KT_SOURCE_FILE` (`0x2000`)..`KT_BACKING_FIELD` (`0x20B0`); `is_kotlin_node` checks `0x2000..=0x20FF`             |
+| `0x1000–0x1FFF` | Java composite nodes                                | `SOURCE_FILE` (`0x1000`)..`MODULE_BODY` (`0x1099`); `is_java_node` checks `0x1000..=0x1FFF`                       |
+| `0x2000–0x2FFF` | Kotlin composite nodes                              | `KT_SOURCE_FILE` (`0x2000`)..`KT_BACKING_FIELD` (`0x20B0`); `is_kotlin_node` checks `0x2000..=0x2FFF`             |
 | `0x3000–0x5FFF` | Scala, Groovy, and Clojure composite nodes          | Reserved comments only; no variants defined                                                                       |
 
 Literals, punctuation, and operators share ranges below `0x0400` across languages, while Java and Kotlin keywords occupy separate ranges (`0x0400–0x04FF` and `0x0500–0x05FF`) so a keyword from one language never matches in the other (`REQ-1525`). As a consequence, keywords spelled the same in both languages (such as `class` and `if`) intentionally have distinct `SyntaxKind` variants (`CLASS_KW` vs. `KT_CLASS_KW`), so shared code must match both variants (or use `is_keyword`) (`SPC-0430`).
@@ -74,7 +74,7 @@ Classification helpers in `crates/vlie-common/src/syntax_kind/kind_impl.rs`:
 - `is_literal`: `0x0100..=0x01FF`.
 - `is_operator`: `0x0300..=0x03FF`.
 - `is_keyword`: `0x0400..=0x08FF`.
-- `is_java_node` / `is_kotlin_node`: `0x1000..=0x10FF` and `0x2000..=0x20FF`.
+- `is_java_node` / `is_kotlin_node`: `0x1000..=0x1FFF` and `0x2000..=0x2FFF`, the full reserved blocks.
 
 ### Diagnostic phases
 

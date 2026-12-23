@@ -91,8 +91,8 @@ pub(crate) struct TreeSink<'t> {
 | `0x0200–0x02FF` | Identifiers, delimiters, punctuation                                                                                    |
 | `0x0300–0x03FF` | Shared operators (`is_operator`)                                                                                        |
 | `0x0400–0x08FF` | Per-language keywords (`is_keyword`): Java `0x04xx`, Kotlin `0x05xx`, Scala `0x06xx`, Groovy `0x07xx`, Clojure `0x08xx` |
-| `0x1000–0x10FF` | Java composite nodes (`is_java_node`)                                                                                   |
-| `0x2000–0x20FF` | Kotlin `KT_`-prefixed composite nodes (`is_kotlin_node`)                                                                |
+| `0x1000–0x1FFF` | Java composite nodes (`is_java_node`)                                                                                   |
+| `0x2000–0x2FFF` | Kotlin `KT_`-prefixed composite nodes (`is_kotlin_node`)                                                                |
 
 Every Java and Kotlin composite `SyntaxKind` variant carries a doc comment (`REQ-8053`).
 

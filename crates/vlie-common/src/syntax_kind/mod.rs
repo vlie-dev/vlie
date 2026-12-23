@@ -699,7 +699,7 @@ pub enum SyntaxKind {
     // This block is reserved for future Clojure-specific tokens if needed.
 
     // =========================================================================
-    // 0x1000–0x10FF: Java composite nodes
+    // 0x1000–0x1FFF: Java composite nodes
     // =========================================================================
 
     // --- 0x1000: Top-level ---
