@@ -16,7 +16,7 @@ fn fixture(name: &str) -> PathBuf {
 
 fn entry_of(name: &str) -> JarEntry {
     let path = fixture(name);
-    let hash = *vlie_common::ContentHash::of_file(&path)
+    let hash = *vlie_common::ContentHash::of_archive(&path)
         .expect("hash the fixture")
         .as_bytes();
     JarEntry::new(path, hash)
@@ -101,7 +101,7 @@ fn a_multi_file_facade_names_its_declarations_through_the_facade() {
 #[test]
 fn a_composite_archive_has_an_index_for_each_source_set() {
     let path = fixture("kmplib-metadata-1.0.jar");
-    let hash = *vlie_common::ContentHash::of_file(&path)
+    let hash = *vlie_common::ContentHash::of_archive(&path)
         .expect("hash the fixture")
         .as_bytes();
     let of = |source_set: &str| {

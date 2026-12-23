@@ -215,7 +215,7 @@ fn library_index_survives_a_restart() {
         let archive = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../vlie-stubs/tests/fixtures/java-fixtures.jar");
         let bytes = std::fs::read(&archive).unwrap();
-        let fingerprint = vlie_common::ContentHash::of_bytes(&bytes);
+        let fingerprint = vlie_common::ContentHash::of_archive_bytes(&bytes);
         let jar = vlie_salsa::JarEntry::new(archive, *fingerprint.as_bytes());
         // A class directory of `LIBRARY_CLASSES` classes stands for the rest
         // of a large classpath.

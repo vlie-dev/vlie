@@ -22,7 +22,6 @@ When a JAR's content hash changes, the cache MUST remove the old hash's class st
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/jdk.rs]
 
 When the stub cache format version changes, the stub cache MUST treat every entry written under an older version as invalid.
 
@@ -98,6 +97,7 @@ When the cache directory does not exist or is locked, a cache subcommand MUST pr
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-stubs/src/jdk.rs]
 
 The stub layer MUST find the active JDK without manual configuration, from `JAVA_HOME`, common install paths, or the `java` launcher on `PATH`, without starting a JVM.
 

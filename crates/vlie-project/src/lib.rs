@@ -32,7 +32,7 @@ pub use format::{
     editorconfig_overrides, normalize_path,
 };
 pub use resolve::{
-    DepResolver, ResolveError, ResolvedClasspath, ResolvedJar, UnresolvedArchive, compute_jar_hash,
+    ResolveError, ResolvedClasspath, ResolvedJar, UnresolvedArchive, compute_jar_hash,
     resolve_classpath,
 };
 pub use sync::{

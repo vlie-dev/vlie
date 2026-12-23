@@ -34,7 +34,31 @@ pub enum ParseError {
     SignatureError(String),
 }
 
+/// How often each class file, by content hash, has been parsed in this
+/// process, whichever thread parsed it, so a test can show that a path
+/// parses no class it does not need.
+#[cfg(test)]
+pub(crate) mod parse_counts {
+    use parking_lot::Mutex;
+    use rustc_hash::FxHashMap;
+
+    static COUNTS: Mutex<FxHashMap<[u8; 16], usize>> =
+        Mutex::new(FxHashMap::with_hasher(rustc_hash::FxBuildHasher));
+
+    pub(super) fn record(bytes: &[u8]) {
+        let hash = *vlie_common::ContentHash::of_bytes(bytes).as_bytes();
+        *COUNTS.lock().entry(hash).or_default() += 1;
+    }
+
+    pub(crate) fn of(bytes: &[u8]) -> usize {
+        let hash = *vlie_common::ContentHash::of_bytes(bytes).as_bytes();
+        COUNTS.lock().get(&hash).copied().unwrap_or(0)
+    }
+}
+
 pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
+    #[cfg(test)]
+    parse_counts::record(bytes);
     if bytes.len() < 10 {
         return Err(ParseError::Truncated);
     }

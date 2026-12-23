@@ -15,8 +15,6 @@ use thiserror::Error;
 /// Resolution errors.
 #[derive(Debug, Error)]
 pub enum ResolveError {
-    #[error("JDK not found")]
-    JdkNotFound,
     #[error("IO error: {0}")]
     IoError(#[from] std::io::Error),
     #[error("failed to compute hash: {0}")]
@@ -82,7 +80,9 @@ pub struct ResolvedClasspath {
     pub unresolved: Vec<UnresolvedArchive>,
 }
 
-/// JAR hash computation using xxhash3.
+/// The content hash of an archive, with xxhash3-128: a ZIP archive's is
+/// the hash of its central directory, which names each entry with its size
+/// and CRC-32, and any other file's the hash of its bytes.
 ///
 /// A classpath entry may be a *directory* of `.class` files rather than an
 /// archive (Gradle's generated version-catalog accessors, an unpackaged
@@ -95,115 +95,6 @@ pub fn compute_jar_hash(path: &Path) -> Result<[u8; 16], ResolveError> {
     Ok(*vlie_common::ContentHash::of_classpath_entry(path)?.as_bytes())
 }
 
-/// Resolves the archives a synced model names, each at the path its build
-/// resolved it to, and the JDK.
-#[derive(Debug, Clone)]
-pub struct DepResolver;
-
-impl DepResolver {
-    pub fn new() -> Self {
-        Self
-    }
-
-    /// Every archive `config` names, found and fingerprinted, and each one
-    /// resolution left off with the reason.
-    pub fn find_all_jars(&self, config: &crate::sync::ProjectConfig) -> ResolvedClasspath {
-        let mut jars = Vec::new();
-        let mut unresolved = Vec::new();
-        // Dedup by resolved *path*, not by GAV id: two modules can declare the
-        // same `group:artifact:version` id but resolve to genuinely different
-        // jars — a platform/classifier variant (e.g. a `-gwt`-classified
-        // artifact one module depends on for GWT-compatible emulation) is a
-        // distinct file from the plain jar another module depends on, even
-        // though Gradle/Maven report the same coordinate for both. Deduping
-        // by id alone let whichever module was processed first silently
-        // shadow every other module's jar for that id — if the first jar
-        // happened to lack a class the real one provides (guava-gwt's Truth
-        // GWT-emulation jar has no `Truth.class` at all, unlike
-        // guava-testlib/guava-tests' real `truth` jar), every reference to
-        // that class from the *other* modules' files resolved as
-        // permanently unresolved, with no way to tell it apart from a
-        // genuine missing dependency.
-        let mut seen: FxHashSet<String> = FxHashSet::default();
-
-        // Both shapes are read: a pooled model references `jar_pool` by index,
-        // an older or non-Gradle one carries its jars inline. Chaining them
-        // means neither backend needs to know which the other produced.
-        for module in &config.modules {
-            let mut pooled = Vec::with_capacity(module.dependency_refs.len());
-            for r in &module.dependency_refs {
-                match config.jar_pool.get(r.index) {
-                    Some(dep) => pooled.push(dep),
-                    None => unresolved.push(UnresolvedArchive::MissingPoolEntry {
-                        module: module.id.clone(),
-                        index: r.index,
-                    }),
-                }
-            }
-            for dep in module.dependencies.iter().chain(pooled) {
-                if seen.contains(dep.path.as_str()) {
-                    continue;
-                }
-                seen.insert(dep.path.clone());
-
-                let jar_path = PathBuf::from(&dep.path);
-                if jar_path.exists() {
-                    match compute_jar_hash(&jar_path) {
-                        Ok(hash) => {
-                            let source_path = dep.source_path.as_ref().map(PathBuf::from);
-                            jars.push(ResolvedJar {
-                                path: jar_path,
-                                hash,
-                                source_path,
-                            });
-                        }
-                        Err(e) => unresolved.push(UnresolvedArchive::Unreadable {
-                            path: jar_path,
-                            reason: e.to_string(),
-                        }),
-                    }
-                } else {
-                    unresolved.push(UnresolvedArchive::NotFound { path: jar_path });
-                }
-            }
-        }
-
-        // The class directories of compilers whose sources Vlie doesn't
-        // analyze, such as ajc's, which Java code reads as classes
-        // (REQ-9993).
-        for module in &config.modules {
-            for compilation in module.effective_compilations() {
-                for output in compilation
-                    .other_outputs
-                    .iter()
-                    .filter(|o| !o.analyzed_from_source())
-                {
-                    let path = PathBuf::from(&output.path);
-                    if !path.is_dir() || !seen.insert(output.path.clone()) {
-                        continue;
-                    }
-                    if let Ok(hash) = compute_jar_hash(&path) {
-                        jars.push(ResolvedJar {
-                            path,
-                            hash,
-                            source_path: None,
-                        });
-                    }
-                }
-            }
-        }
-
-        jars.sort_by(|a, b| a.path.cmp(&b.path));
-        ResolvedClasspath { jars, unresolved }
-    }
-}
-
-impl Default for DepResolver {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// The classpath a [`ProjectConfig`](crate::sync::ProjectConfig) names.
 ///
 /// Reads each dependency archive the model names, computes its hash, and
@@ -211,7 +102,93 @@ impl Default for DepResolver {
 /// populating the Salsa `ClasspathInput`, beside every archive it couldn't
 /// resolve, for the caller to report.
 pub fn resolve_classpath(config: &crate::sync::ProjectConfig) -> ResolvedClasspath {
-    DepResolver::new().find_all_jars(config)
+    let mut jars = Vec::new();
+    let mut unresolved = Vec::new();
+    // Dedup by resolved *path*, not by GAV id: two modules can declare the
+    // same `group:artifact:version` id but resolve to genuinely different
+    // jars — a platform/classifier variant (e.g. a `-gwt`-classified
+    // artifact one module depends on for GWT-compatible emulation) is a
+    // distinct file from the plain jar another module depends on, even
+    // though Gradle/Maven report the same coordinate for both. Deduping
+    // by id alone let whichever module was processed first silently
+    // shadow every other module's jar for that id — if the first jar
+    // happened to lack a class the real one provides (guava-gwt's Truth
+    // GWT-emulation jar has no `Truth.class` at all, unlike
+    // guava-testlib/guava-tests' real `truth` jar), every reference to
+    // that class from the *other* modules' files resolved as
+    // permanently unresolved, with no way to tell it apart from a
+    // genuine missing dependency.
+    let mut seen: FxHashSet<String> = FxHashSet::default();
+
+    // Both shapes are read: a pooled model references `jar_pool` by index,
+    // an older or non-Gradle one carries its jars inline. Chaining them
+    // means neither backend needs to know which the other produced.
+    for module in &config.modules {
+        let mut pooled = Vec::with_capacity(module.dependency_refs.len());
+        for r in &module.dependency_refs {
+            match config.jar_pool.get(r.index) {
+                Some(dep) => pooled.push(dep),
+                None => unresolved.push(UnresolvedArchive::MissingPoolEntry {
+                    module: module.id.clone(),
+                    index: r.index,
+                }),
+            }
+        }
+        for dep in module.dependencies.iter().chain(pooled) {
+            if seen.contains(dep.path.as_str()) {
+                continue;
+            }
+            seen.insert(dep.path.clone());
+
+            let jar_path = PathBuf::from(&dep.path);
+            if jar_path.exists() {
+                match compute_jar_hash(&jar_path) {
+                    Ok(hash) => {
+                        let source_path = dep.source_path.as_ref().map(PathBuf::from);
+                        jars.push(ResolvedJar {
+                            path: jar_path,
+                            hash,
+                            source_path,
+                        });
+                    }
+                    Err(e) => unresolved.push(UnresolvedArchive::Unreadable {
+                        path: jar_path,
+                        reason: e.to_string(),
+                    }),
+                }
+            } else {
+                unresolved.push(UnresolvedArchive::NotFound { path: jar_path });
+            }
+        }
+    }
+
+    // The class directories of compilers whose sources Vlie doesn't
+    // analyze, such as ajc's, which Java code reads as classes
+    // (REQ-9993).
+    for module in &config.modules {
+        for compilation in module.effective_compilations() {
+            for output in compilation
+                .other_outputs
+                .iter()
+                .filter(|o| !o.analyzed_from_source())
+            {
+                let path = PathBuf::from(&output.path);
+                if !path.is_dir() || !seen.insert(output.path.clone()) {
+                    continue;
+                }
+                if let Ok(hash) = compute_jar_hash(&path) {
+                    jars.push(ResolvedJar {
+                        path,
+                        hash,
+                        source_path: None,
+                    });
+                }
+            }
+        }
+    }
+
+    jars.sort_by(|a, b| a.path.cmp(&b.path));
+    ResolvedClasspath { jars, unresolved }
 }
 
 #[cfg(test)]
@@ -416,16 +393,23 @@ mod tests {
 
     use std::path::PathBuf;
 
-    use crate::resolve::{DepResolver, ResolveError, ResolvedJar, compute_jar_hash};
+    use crate::resolve::{ResolveError, ResolvedJar, compute_jar_hash};
 
-    /// REQ-3126: an archive's key is its content, never its timestamp: a
-    /// rewrite of the same bytes at another time keeps the key, and other
-    /// bytes of the same length with the same time change it.
+    /// REQ-3126: a JAR's key is its central directory, which names each
+    /// entry's size and CRC-32, never a timestamp: a rewrite of the same
+    /// entries at another time keeps the key, and an entry of the same length
+    /// with other bytes changes it.
     #[test]
     fn jar_hash_follows_content_and_not_timestamps() {
+        use std::io::Write;
         let tmp = tempfile::TempDir::new().unwrap();
         let jar = tmp.path().join("lib.jar");
-        let set_time = |secs: u64| {
+        let write = |content: &[u8], secs: u64| {
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
+            zip.start_file("p/A.class", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(content).unwrap();
+            zip.finish().unwrap();
             std::fs::File::options()
                 .write(true)
                 .open(&jar)
@@ -433,14 +417,11 @@ mod tests {
                 .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
                 .unwrap();
         };
-        std::fs::write(&jar, b"first archive").unwrap();
-        set_time(1_000_000);
+        write(b"first archive", 1_000_000);
         let first = compute_jar_hash(&jar).unwrap();
-        std::fs::write(&jar, b"first archive").unwrap();
-        set_time(2_000_000);
+        write(b"first archive", 2_000_000);
         assert_eq!(compute_jar_hash(&jar).unwrap(), first);
-        std::fs::write(&jar, b"other archive").unwrap();
-        set_time(1_000_000);
+        write(b"other archive", 1_000_000);
         assert_ne!(compute_jar_hash(&jar).unwrap(), first);
     }
 
@@ -549,8 +530,7 @@ mod tests {
             ],
         };
 
-        let resolver = DepResolver::new();
-        let jars = resolver.find_all_jars(&config).jars;
+        let jars = resolve_classpath(&config).jars;
         let paths: Vec<_> = jars.iter().map(|j| j.path.clone()).collect();
         assert!(
             paths.contains(&gwt_jar) && paths.contains(&real_jar),
@@ -560,8 +540,8 @@ mod tests {
 
     #[test]
     fn resolve_error_display() {
-        let err = ResolveError::JdkNotFound;
-        assert_eq!(err.to_string(), "JDK not found");
+        let err = ResolveError::HashError("bad".to_string());
+        assert_eq!(err.to_string(), "failed to compute hash: bad");
     }
 
     #[test]

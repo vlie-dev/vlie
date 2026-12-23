@@ -439,7 +439,9 @@ fn import_candidates_follow_the_files_compilation() {
     let jars: std::sync::Arc<[vlie_salsa::JarEntry]> =
         std::sync::Arc::from(vec![vlie_salsa::JarEntry::new(
             jar.clone(),
-            *vlie_common::ContentHash::of_file(&jar).unwrap().as_bytes(),
+            *vlie_common::ContentHash::of_archive(&jar)
+                .unwrap()
+                .as_bytes(),
         )]);
     let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
     db.db_mut().set_classpath(classpath);

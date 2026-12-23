@@ -62,7 +62,6 @@ The Kotlin metadata decoder MUST choose how to interpret `d1` by the container k
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/resolve.rs, crates/vlie-stubs/src/queries.rs]
 - tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs, crates/vlie-stubs/tests/it/jimage.rs]
 
 `KotlinClassInfo.kind` MUST keep its default value for every metadata container whose `k` is not 1, because the class kind answers a different question than the container kind.
@@ -123,6 +122,7 @@ For an archive declaring `Multi-Release: true` in its main manifest section, stu
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-stubs/src/jar.rs, crates/vlie-stubs/src/queries.rs]
 
 A stub's origin MUST record the selected multi-release entry path, so diagnostics and navigation can name the class version used.
 
@@ -132,7 +132,6 @@ A stub's origin MUST record the selected multi-release entry path, so diagnostic
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/queries.rs]
 - tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
 
 Each stub cache write MUST become visible atomically, so a crash never leaves a partially written stub in place.
@@ -154,6 +153,7 @@ When the stub cache's recorded format version is missing or differs from the cur
 - revised: 2026-12-19
 - verification: judgement
 - verifier: person
+- tests: [crates/vlie-stubs/src/queries.rs]
 
 Stub cache writes MUST happen outside Salsa queries, so that `lookup_class_stub` stays pure.
 
@@ -262,6 +262,7 @@ Vlie MUST NOT ship prebuilt stub bundles for third-party libraries; stubs come f
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-stubs/src/queries.rs]
 
 Stub loading MUST parse a `.class` file only when a lookup first needs it, because most dependencies are never touched in a given session.
 
@@ -271,6 +272,7 @@ Stub loading MUST parse a `.class` file only when a lookup first needs it, becau
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-project/src/resolve.rs, crates/vlie-common/src/file_id/mod.rs]
 
 The stub cache MUST key cached `ClassStub` values on the archive's content hash, not on file timestamps.
 
