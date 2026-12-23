@@ -103,7 +103,9 @@ use crate::jdk_modules::ModuleDescriptor;
 // 61: `KotlinClassInfo` records that a class's metadata did not decode
 //     (`metadata_undecoded`), so its missing facts are not read as empty.
 // 62: an archive index holds the source sets of a composite metadata archive.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 62;
+// 63: a method without `MethodParameters` takes its parameter names from the
+//     class file's `LocalVariableTable`.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 63;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so
@@ -417,7 +419,7 @@ mod tests {
                 DECL_INDEX_FORMAT_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (62, 58, 16_231_448_645_261_843_771)
+            (63, 58, 16_231_448_645_261_843_771)
         );
     }
 

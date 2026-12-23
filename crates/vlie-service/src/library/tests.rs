@@ -89,6 +89,24 @@ fn a_rendered_java_stub_locates_its_members() {
     assert_eq!(&doc.text[focus], "Box");
 }
 
+/// A rendered stub names a parameter the class file names, and `argN` for
+/// one it leaves nameless, which a declaration needs to parse.
+#[test]
+fn a_rendered_stub_keeps_the_parameter_names_a_class_file_gives() {
+    let mut put = method(
+        "put",
+        vec![TypeRef::simple("java.lang.String"), TypeRef::simple("int")],
+        None,
+    );
+    put.signature.param_names = Box::new([Some("key".into()), None]);
+    let class = stub("p.Box", vec![put]);
+    let text = render_java(&class, &[]);
+    assert!(
+        text.contains("public void put(String key, int arg1) {}"),
+        "{text}"
+    );
+}
+
 /// A Kotlin class renders as Kotlin, its property once and without its
 /// accessors, and the property is located by name.
 #[test]

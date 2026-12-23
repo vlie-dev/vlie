@@ -2,7 +2,7 @@
 id: SPC-0300
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-1345,
@@ -24,6 +24,7 @@ states:
     REQ-8774,
     REQ-8775,
     REQ-8776,
+    REQ-8706,
     REQ-9836,
     REQ-9934,
     REQ-9314,
@@ -226,7 +227,7 @@ Completion boosts symbols frequently used in the workspace without collecting ex
 - For clients without that capability, `textDocument/completion` computes `import_transaction` eagerly and drops any candidate whose transaction fails.
 - Deferring `additionalTextEdits` to `completionItem/resolve` avoids computing `import_transaction` eagerly for thousands of unimported candidates, which would dominate the 50 ms completion budget.
 - **Snippets and documentation**:
-- Each item replaces the `replace` range via `TextEdit`. When the client advertises `snippetSupport`, `method_snippet` emits one named tab stop per parameter plus a trailing `$0` (`name(${1:param1}, ${2:param2})$0` or `name`), satisfying `REQ-8776`.
+- Each item replaces the `replace` range via `TextEdit`. When the client advertises `snippetSupport`, `method_snippet` emits one named tab stop per parameter plus a trailing `$0` (`name(${1:param1}, ${2:param2})$0` or `name`), satisfying `REQ-8776`. A tab stop reads the parameter's name, and a parameter no name is known for reads its type (`Gauge.builder(${1:String}, ${2:T}, ${3:ToDoubleFunction<T>})`), never `argN` (`REQ-8706`). A library member's names come from the class file, else from the attached source archive, as `SPC-0310` describes.
 - `completionItem/resolve` renders documentation lazily from `ResolveData`: by `SymbolId` for types and members (valid across document edits), or by declaration offset for locals only when the document's content hash still matches.
 - **Capability downgrading**: both `textDocument/completion` and `completionItem/resolve` pass through `CapabilityFilter::apply`.
 

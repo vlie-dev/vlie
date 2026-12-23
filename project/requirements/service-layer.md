@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: service-layer
-revised: 2026-12-19
+revised: 2026-12-23
 ---
 
 # Service Layer requirements
@@ -279,7 +279,7 @@ Completion SHOULD rank candidates by locality, compatibility with the expected t
 - verification: behavioural
 - tests: [crates/vlie-service/src/completion.rs]
 
-A method completion SHOULD insert a snippet with a tab stop per parameter.
+A method completion SHOULD insert a snippet with a tab stop per parameter, which shows the parameter's name where one is known and its type where none is.
 
 ## REQ-8777
 
@@ -311,3 +311,13 @@ When a generic method's type arguments can be inferred, signature help SHOULD sh
 In a Kotlin call, signature help MUST mark as active the parameter a named argument names, and the last function-typed parameter when the cursor is in a trailing lambda, and label a parameter with a default value as `name: Type = …`.
 
 A Kotlin call passes arguments by name and outside the parentheses, so counting commas marks the wrong parameter in `f(b = 1, a = 2)` and none in `f(1) { … }`, and a user who can't see a default can't tell which arguments may be left out.
+
+## REQ-8706
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [crates/vlie-service/src/completion.rs, crates/vlie-service/src/library/tests.rs]
+
+A library method's or constructor's parameter names, shown by completion, signature help and hover, MUST come from the class file's `MethodParameters` or debug information where it has them, else from the declaration in the class's attached source archive, and where neither names a parameter it MUST show the parameter's type, never a synthesized `argN`.

@@ -2,7 +2,7 @@
 id: SPC-0310
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-1365,
@@ -18,6 +18,7 @@ states:
     REQ-8768,
     REQ-8769,
     REQ-8777,
+    REQ-8706,
     REQ-8778,
     REQ-9878,
     REQ-9945,
@@ -127,6 +128,7 @@ Unrecognized block tags (such as `@sample`, `@property`, `@constructor`, `@suppr
 - Returns every overload rather than only the best match or a top-N subset, because LSP supports `activeSignature` cycling and hiding non-matching overloads fails when the user intends another overload. Overload list ordering is unspecified (declaration order, not ranked by match score). Rendering every overload per keystroke trades extra work on heavily overloaded methods (such as `String.valueOf` or AssertJ `assertThat`) for full overload navigation; this design holds unless profiling shows overload rendering exceeding the 50 ms signature-help latency budget (`REQ-1366`) or target editors drop `activeSignature` navigation.
 - Selects the resolved overload if it accepts `last_argument`. Otherwise it prefers an exact argument count or a compatible variadic signature, then the first overload that accepts `last_argument`, then index `0` (`REQ-1369`).
 - **Kotlin named arguments**: after choosing `active_signature`, `argument_name` checks whether the active `KT_VALUE_ARG` begins with `IDENT =`; if so, `active_parameter` switches to the matching parameter index on the active signature (`REQ-8777`).
+- **Library parameter names (`REQ-8706`)**: `hover::parameters` names a library member's parameters from its stub (`MethodParameters`, else the `LocalVariableTable`, `SPC-0730`). When the stub names none, it reads them from the class's attached source archive (`library::source_parameter_names`): the archive the build model names, else a `-sources.jar` beside the jar, else the JDK's `src.zip`. A salsa query parses the class's source document once and pairs each stub member with the source method or constructor of its name and arity, by parameter types' simple names where several overloads share both (a type parameter matches any type). A member no source declaration matches keeps no names, and a parameter without a name renders as its type: its type, never `argN`.
 - **LSP encoding (`crates/vlie-lsp/src/assist.rs`)**:
 - Renders each overload as `<name>(<params>)` using `Type name` in Java and `name: Type` in Kotlin, with documentation from the corresponding method or constructor. The resolved parameter modifiers or bytecode vararg flag determine `Signature.variadic`.
 - Emits parameter labels as `(start, end)` offsets in the negotiated encoding (`Utf8`, `Utf16`, or `Utf32`) when `labelOffsetSupport` is negotiated, or substrings otherwise.

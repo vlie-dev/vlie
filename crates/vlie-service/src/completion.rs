@@ -1050,7 +1050,7 @@ fn member_item<'db>(
                 .iter()
                 .map(|(name, ty)| param_text(name.as_deref(), ty, kotlin))
                 .collect();
-            let snippet = method_snippet(found.name.as_str(), &params);
+            let snippet = method_snippet(found.name.as_str(), &params, kotlin);
             let kind = if decl.is_kotlin_file_facade(db) {
                 CompletionKind::Function
             } else {
@@ -1103,16 +1103,17 @@ fn member_item<'db>(
     })
 }
 
-/// `name(${1:a}, ${2:b})$0`, or `name()` with no parameters.
-fn method_snippet(name: &str, params: &[(Option<String>, TypeRef)]) -> String {
+/// `name(${1:a}, ${2:b})$0`, or `name()` with no parameters. A parameter
+/// no name is known for shows its type, which says more than a number.
+fn method_snippet(name: &str, params: &[(Option<String>, TypeRef)], kotlin: bool) -> String {
     if params.is_empty() {
         return format!("{name}()");
     }
     let stops: Vec<String> = params
         .iter()
         .enumerate()
-        .map(|(i, (param, _))| {
-            let placeholder = param.clone().unwrap_or_else(|| format!("arg{i}"));
+        .map(|(i, (param, ty))| {
+            let placeholder = param.clone().unwrap_or_else(|| type_ref_text(ty, kotlin));
             format!(
                 "${{{}:{}}}",
                 i + 1,
@@ -2373,6 +2374,128 @@ mod tests {
         assert_eq!(put.snippet.as_deref(), Some("put(${1:n}, ${2:m})$0"));
         let rank = |name: &str| names.iter().position(|n| *n == name).unwrap();
         assert!(rank("put") < rank("inherited"), "{names:?}");
+    }
+
+    /// A class file `p/Box` declaring `void put(String, int)` and
+    /// `<T> void take(Supplier, Object)`, with no `MethodParameters` and no
+    /// debug information.
+    fn nameless_box_class() -> Vec<u8> {
+        let utf8 = |s: &str| {
+            let mut e = vec![1];
+            e.extend((s.len() as u16).to_be_bytes());
+            e.extend(s.as_bytes());
+            e
+        };
+        let pool = [
+            utf8("p/Box"),
+            vec![7, 0, 1],
+            utf8("java/lang/Object"),
+            vec![7, 0, 3],
+            utf8("put"),
+            utf8("(Ljava/lang/String;I)V"),
+            utf8("take"),
+            utf8("(Ljava/util/function/Supplier;Ljava/lang/Object;)V"),
+            utf8("take"),
+            utf8("(Ljava/lang/String;Ljava/lang/Object;)V"),
+        ];
+        let mut out = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 69];
+        out.extend((pool.len() as u16 + 1).to_be_bytes());
+        for entry in &pool {
+            out.extend(entry);
+        }
+        out.extend(0x0421u16.to_be_bytes());
+        out.extend([0, 2, 0, 4, 0, 0, 0, 0, 0, 3]);
+        for (name, descriptor) in [(5u16, 6u16), (7, 8), (9, 10)] {
+            out.extend(0x0401u16.to_be_bytes());
+            out.extend(name.to_be_bytes());
+            out.extend(descriptor.to_be_bytes());
+            out.extend([0, 0]);
+        }
+        out.extend([0, 0]);
+        out
+    }
+
+    /// The completion of `box.` in a file importing `p.Box` from a jar of
+    /// `nameless_box_class`, beside a `-sources.jar` holding `source` when
+    /// one is given.
+    fn nameless_box_completion(source: Option<&str>) -> Completions {
+        use std::io::Write as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let jar = dir.path().join("box.jar");
+        let options = zip::write::SimpleFileOptions::default();
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
+        zip.start_file("p/Box.class", options).unwrap();
+        zip.write_all(&nameless_box_class()).unwrap();
+        zip.finish().unwrap();
+        if let Some(source) = source {
+            let sources = dir.path().join("box-sources.jar");
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(sources).unwrap());
+            zip.start_file("p/Box.java", options).unwrap();
+            zip.write_all(source.as_bytes()).unwrap();
+            zip.finish().unwrap();
+        }
+        let text = "import p.Box;\nclass User { void f(Box box) { box. } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let entry = vlie_salsa::JarEntry::new(jar, [7u8; 16]);
+        let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry].into());
+        db.db_mut().set_classpath(classpath);
+        completion(db.db(), file, end_of(text, "box."))
+    }
+
+    fn snippet_of<'a>(found: &'a Completions, label: &str) -> Vec<&'a str> {
+        found
+            .items
+            .iter()
+            .filter(|i| i.label == label)
+            .filter_map(|i| i.snippet.as_deref())
+            .collect()
+    }
+
+    /// REQ-8776: a library method no class file or source archive names the
+    /// parameters of shows each parameter's type, not `argN`.
+    #[test]
+    fn a_library_method_without_parameter_names_shows_types() {
+        let found = nameless_box_completion(None);
+        assert_eq!(snippet_of(&found, "put"), ["put(${1:String}, ${2:int})$0"]);
+        let take = snippet_of(&found, "take");
+        assert!(
+            take.contains(&"take(${1:Supplier}, ${2:Object})$0"),
+            "{take:?}"
+        );
+        let detail = found.items.iter().find(|i| i.label == "put").unwrap();
+        assert_eq!(detail.detail.as_deref(), Some("void (String, int)"));
+    }
+
+    /// REQ-8776: the source archive beside a library jar names the
+    /// parameters its class file leaves out, each overload by its own types.
+    #[test]
+    fn a_library_method_takes_its_parameter_names_from_the_source_archive() {
+        let found = nameless_box_completion(Some(
+            "package p;\n\
+             public abstract class Box {\n\
+                 public abstract void put(String key, int count);\n\
+                 public abstract void take(java.util.function.Supplier<String> supplier, Object other);\n\
+                 public abstract void take(String text, Object value);\n\
+             }\n",
+        ));
+        assert_eq!(snippet_of(&found, "put"), ["put(${1:key}, ${2:count})$0"]);
+        let mut take = snippet_of(&found, "take");
+        take.sort_unstable();
+        assert_eq!(
+            take,
+            [
+                "take(${1:supplier}, ${2:other})$0",
+                "take(${1:text}, ${2:value})$0"
+            ]
+        );
+        let detail = found.items.iter().find(|i| i.label == "put").unwrap();
+        assert_eq!(
+            detail.detail.as_deref(),
+            Some("void (String key, int count)")
+        );
     }
 
     /// RES-1077 F5: a qualified nested type is a type, not a value, so the

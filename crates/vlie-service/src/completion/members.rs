@@ -366,7 +366,7 @@ fn local_or_anon_member_item<'db>(
                 .iter()
                 .map(|(name, ty)| param_text(name.as_deref(), ty, kotlin))
                 .collect();
-            let snippet = method_snippet(f.name.as_str(), &params);
+            let snippet = method_snippet(f.name.as_str(), &params, kotlin);
             let returns = f.return_type.as_ref().map(|t| type_ref_text(t, kotlin));
             let detail = match returns {
                 Some(r) if kotlin => format!("({}): {r}", shown.join(", ")),

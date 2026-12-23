@@ -2,7 +2,7 @@
 id: SPC-0730
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-23
 states:
   [
     REQ-3100,
@@ -14,6 +14,7 @@ states:
     REQ-3106,
     REQ-3122,
     REQ-3123,
+    REQ-8705,
     REQ-8662,
     REQ-8663,
     REQ-8664,
@@ -52,7 +53,7 @@ This specification defines `vlie-stubs`'s representation of a compiled class (`C
 | Kotlin metadata `.klib`           | `<component>/manifest` `unique_name` and every `linkdata/package_*/*.knm` or `linkdata/root_package/*.knm` `ProtoBuf.PackageFragment`, with the klib extensions (`klib.rs`)                                                                                                                                                                                                            |
 | Composite metadata archive        | `META-INF/kotlin-project-structure-metadata.json` variants and source sets (`kotlin_project_structure.rs`), and each `<source set>/<component>/` klib component (`klib.rs`)                                                                                                                                                                                                            |
 
-Stubs carry declaration facts only (`REQ-3100`), with two narrow bytecode-inspection exceptions used for javac parity: `class_parser::constant_name` inspects a two-instruction `ldc` + `areturn` body on `String getName` for javac `Plugin` discovery, and `proprietary.rs` reads `ldc` string pairs from `com.sun.tools.javac.resources.ct.getContents` in `lib/modules`.
+Stubs carry declaration facts only (`REQ-3100`), with three narrow bytecode-inspection exceptions: the parameter names of `LocalVariableTable` (below) and two used for javac parity: `class_parser::constant_name` inspects a two-instruction `ldc` + `areturn` body on `String getName` for javac `Plugin` discovery, and `proprietary.rs` reads `ldc` string pairs from `com.sun.tools.javac.resources.ct.getContents` in `lib/modules`.
 
 `vlie-stubs::jimage` is owned directly in Vlie with no external jimage crate and no JVM `jrt-fs.jar`. It reads jimage 1.0 and 1.1 headers and tables in either little-endian or big-endian byte order, caches the sorted index per `(path, len, mtime)` in a process-global mutex map, and excludes preview-flagged locations (`ATTRIBUTE_PREVIEW_FLAGS` bits `0x2 | 0x4`) as well as `/<module>/META-INF/preview/` entries from both listing and lookup (`REQ-6036, REQ-6037`).
 
@@ -72,7 +73,7 @@ flowchart LR
 
 ### `ClassStub` and `MemberStub` model
 
-`crates/vlie-stubs/src/class_stub.rs` defines the serialized stub model (persisted in `vlie-store`'s `stubs` table via `rkyv`, `CACHE_FORMAT_VERSION = 62`):
+`crates/vlie-stubs/src/class_stub.rs` defines the serialized stub model (persisted in `vlie-store`'s `stubs` table via `rkyv`, `CACHE_FORMAT_VERSION = 63`):
 
 | Type                  | Key fields and variants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -112,6 +113,7 @@ Design invariants for the stub model:
 
 - **Attribute resilience (`REQ-8662`):** Unknown attributes are tolerated by ignoring them in the attribute match loop. Two `cafebabe` strictness workarounds match javac's `ClassReader`: reserved `MethodParameters` access-flag bits (present in JDK `ct.sym`) are masked before re-parsing, and invalid modified UTF-8 bytes in `CONSTANT_Utf8` entries are replaced with `?` while setting `read_notes.invalid_utf8 = true` so Java 21- compilations read leniently and Java 22+ rejects the class.
 - `MethodParameters` supplies optional names in signature order. The reader drops synthetic and mandated slots if doing so aligns the list with a shorter signature. It discards an unalignable list.
+- **Debug parameter names (`REQ-8705`):** a method with no usable `MethodParameters` takes its names from the `LocalVariableTable` of its `Code` attribute (`debug_parameter_names`). Each descriptor parameter is the entry live from instruction 0 in the parameter's slot, counted from 1 after `this` for an instance method, with a `long` or `double` taking two slots. The names are kept only when they align with the signature's parameters, and a method with no body, no table or no parameter entry keeps none.
 - **Version-agnostic caching and use-time rejection:** `parse_class_from_bytes` records `read_notes.major` and `read_notes.minor` without making a version verdict, so the stub cache (`Table::Stubs`) stores a single stub per class file regardless of which compiling JDK reads it. At use time, `ReadNotes::version_rejected` compares against the compiling JDK feature version `N`: versions `< (45, 3)`, `> N + 45`, or `(N + 45, 0xFFFF)` are rejected, `(N + 45, minor != 0xFFFF)` is accepted with `J33048`, and `major == 0` (`ct.sym` synthetic stubs) skips version rejection.
 - **Interface method readability check:** `ClassStub::unreadable` also checks javac `ClassReader.readMethod`'s rule rejecting interface class files older than major version `52.0` that contain a non-abstract, non-`<clinit>` method (`default` or `static`), sharing one reader between classpath uses (`J06009`) and annotation-processor-generated class roots (`J33047`).
 - **Generic signatures (`REQ-8663`):** `crates/vlie-stubs/src/signature.rs` parses JVM `Signature` attributes (JVMS 4.7.9.1) for classes, methods, and fields, preserving bounded/multi-bounded type parameters, `TypeRef::TypeVariable`, `?` / `? extends` / `? super` wildcards, array dimensions, generic `throws` clauses (overriding erased `Exceptions`), and enclosing class type arguments on inner-class suffixes (`Lp/Outer<TT;>.Inner<TU;>;`). Descriptors serve as the fallback when no `Signature` attribute is present.

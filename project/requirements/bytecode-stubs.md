@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: bytecode-stubs
-revised: 2026-12-20
+revised: 2026-12-23
 ---
 
 # Bytecode Stubs requirements
@@ -14,7 +14,7 @@ revised: 2026-12-20
 - verification: static
 - tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs, crates/vlie-stubs/tests/it/jimage.rs]
 
-Bytecode stub extraction MUST NOT extract method bodies, bytecode instructions, stack maps, or debug tables until a diagnostic needs control-flow facts from dependencies.
+Bytecode stub extraction MUST NOT extract method bodies, bytecode instructions, stack maps, or debug tables until a diagnostic needs control-flow facts from dependencies, except the parameter names a method's `LocalVariableTable` gives (`REQ-8705`).
 
 ## REQ-3101
 
@@ -322,3 +322,13 @@ A per-archive index SHOULD be reused by every project on the machine that depend
 - verification: behavioural
 
 The number of CPU-bound analysis threads `vlie check` runs MUST NOT exceed the configured `jobs` value.
+
+## REQ-8705
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [crates/vlie-stubs/src/class_parser.rs]
+
+A method's stub MUST name its parameters from the class file's `MethodParameters` attribute and, where a method has none, from the `LocalVariableTable` of its `Code` attribute, which a class compiled with `-g` and without `-parameters` carries.

@@ -1063,20 +1063,42 @@ pub(crate) fn parameters<'db>(
     }
     let decl = type_decl(db, view, member.owner);
     let names = decl.member_param_names(member.index);
+    // A class file without `MethodParameters` or debug information names
+    // none of its parameters; the class's source archive, where one is
+    // attached, does.
+    let from_source = if names.iter().any(Option::is_some) {
+        None
+    } else {
+        source_parameter_names(db, view, member)
+    };
     decl.member_param_type_refs(db, member.index)
         .into_vec()
         .into_iter()
         .enumerate()
         .map(|(i, ty)| {
-            (
-                names
+            let name = match &from_source {
+                Some(source) => source.get(i).map(ToString::to_string),
+                None => names
                     .get(i)
                     .and_then(Option::as_ref)
                     .map(ToString::to_string),
-                ty,
-            )
+            };
+            (name, ty)
         })
         .collect()
+}
+
+/// The names a library method's or constructor's source gives its
+/// parameters, `None` where the class has no source archive or the source
+/// has no declaration for the member.
+fn source_parameter_names(
+    db: &dyn Db,
+    view: ClassViewKey<'_>,
+    member: MemberId<'_>,
+) -> Option<Arc<[smol_str::SmolStr]>> {
+    let copy = vlie_def::class_copy_in(db, view, member.owner)?;
+    let names = crate::library::source_parameter_names(db, copy.jar_index, &copy.class_path)?;
+    names.get(member.index as usize)?.clone()
 }
 
 /// A source method's, constructor's or Kotlin top-level function's
