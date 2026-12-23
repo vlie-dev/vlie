@@ -2,7 +2,7 @@
 id: SPC-0180
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-1170,
@@ -139,7 +139,7 @@ Theme 27 also includes version-sensitive warnings and preview-API checks registe
 | `K27011` | `MultiDollarInterpolationBelowMinVersion` | Kotlin < 2.2, no `-Xmulti-dollar-interpolation` | `INTERPOLATION_PREFIX` (`$$"..."`, REQ-6863)                                                                 |
 
 - **Stable-release gating and `K27006`**: Every Kotlin gate fires by default against the construct's stable release (REQ-7220, REQ-7221), and admits it earlier only under the compilation's explicit opt-in. For `K27006`, `KT_CONTEXT_RECEIVER_LIST` covers both unnamed context receivers (`context(Type)`, experimental since 1.6.20 and never stabilized, admitted under `-Xcontext-receivers`) and named context parameters (`context(name: Type)`, stable in 2.4 and admitted earlier under `-Xcontext-parameters`), so 2.4 is the default threshold.
-- **Name-based destructuring**: Name-based destructuring (`val (name = a) = ...`, Kotlin 2.5) is ungated while `KotlinVersion::LATEST` is 2.4.
+- **Name-based destructuring**: The full form `(val x = y) = ...` and the bracket form `val [x, y] = ...` (`LanguageFeature::NameBasedDestructuring`, since Kotlin 2.5) are ungated while `KotlinVersion::LATEST` is 2.4. The short form `val (name = a) = ...` has no stable version and is also ungated.
 
 ### Version conditions on other checks
 

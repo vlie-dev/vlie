@@ -63,10 +63,12 @@
 //! source file's item list for a top-level one — so
 //! [`NestedTypeAliasVersionCheck`] scopes on that parent kind. Left the
 //! `-Xnested-type-aliases` opt-in and became Stable in Kotlin 2.3.
-//! `NameBasedDestructuring` (`val (name = a) = ...`, sinceVersion 2.5) is a
+//! `NameBasedDestructuring` (the full form `(val x = y) = ...` and the bracket
+//! form `val [x, y] = ...`, sinceVersion 2.5; the short form `val (name = a)` has
+//! no stable version) is a
 //! deliberately *not*-yet-implemented gate: 2.5 exceeds this codebase's own
 //! [`KotlinVersion::LATEST`] (2.4), so it would fire unconditionally under
-//! every default-target fixture — including `tests/pipeline/kotlin/02-statements/DestructuringFor.kt`,
+//! every default-target fixture using the syntax — including `tests/pipeline/kotlin/02-statements/DestructuringFor.kt`,
 //! a fixture that specifically demonstrates the syntax parsing validly. Revisit
 //! once `LATEST` reaches 2.5.
 //!
