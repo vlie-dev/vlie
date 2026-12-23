@@ -225,7 +225,7 @@ Every analysis pass driver MUST traverse its IR without native call recursion, s
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-infer/src/refinements.rs]
+- tests: [crates/vlie-infer/src/refinements.rs, crates/vlie-cfg/src/builder.rs]
 
 The internal traversal of the `inference`, `file_import_map` and `cfg` model builders MUST use an explicit worklist rather than native call recursion.
 
