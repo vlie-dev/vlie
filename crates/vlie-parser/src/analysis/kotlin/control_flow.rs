@@ -296,8 +296,6 @@ impl SyntaxCheck for ReturnOutsideFunction {
 
 #[cfg(test)]
 mod tests {
-    use vlie_common::DiagnosticKind;
-
     use super::*;
 
     fn check_kotlin(source: &str, check: impl SyntaxCheck + 'static) -> Vec<Diagnostic> {
