@@ -517,12 +517,15 @@ struct ModelRun {
 }
 
 /// The reactor's modules, in reactor order, from the one Maven run at `root`
-/// that reads the model (REQ-9518): `help:effective-pom`, then
-/// `dependency:list`, which writes each module's dependencies with their
-/// scope and file beside it, then, with `generate`, every plugin execution
-/// bound up to `process-test-sources` without javac (REQ-9511). Maven runs
-/// every task one module at a time, so a phase that fails on a parent skips
-/// the reads of every module below it, and those modules write no list.
+/// that reads the model (REQ-9518): `help:effective-pom`, then, with
+/// `generate`, every plugin execution bound up to `process-test-sources`
+/// without javac (REQ-9511), then `dependency:tree` and `dependency:list`,
+/// which write each module's dependency tree and then its dependencies with
+/// their scope and file to one report. The tree resolves no archive, so it is
+/// written for a module whose list fails on an unbuilt reactor sibling. Maven
+/// runs every task one module at a time, so a phase that fails on a parent
+/// skips the reads of every module below it, and those modules write no
+/// report.
 ///
 /// # Errors
 ///
@@ -555,7 +558,11 @@ fn model_run(
         ]);
     }
     args.extend([
+        "dependency:tree".to_string(),
+        "-Dscope=test".to_string(),
+        "-DoutputType=text".to_string(),
         "dependency:list".to_string(),
+        "-DappendOutput=true".to_string(),
         "-DincludeScope=test".to_string(),
         "-DoutputAbsoluteArtifactFilename=true".to_string(),
         format!("-DoutputFile={DEPENDENCY_LIST}"),

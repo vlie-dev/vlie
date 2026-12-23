@@ -213,7 +213,8 @@ fn every_maven_run_is_offline_under_offline() {
 
 /// REQ-9518, a module the model run writes no dependency list
 /// for, as when a plugin fails on its parent, gets both classpaths from
-/// its dependency tree, read in one more run that starts no phase.
+/// its dependency tree, which the model run wrote, resolved in one more run
+/// that starts no phase.
 #[cfg(unix)]
 #[test]
 fn a_module_the_model_run_missed_gets_its_classpaths_from_its_tree() {
@@ -237,14 +238,31 @@ fn a_module_the_model_run_missed_gets_its_classpaths_from_its_tree() {
     .unwrap();
     std::fs::write(
         root.join("mvnw"),
-        "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\necho \"$@\" >> \"$here/calls.log\"\n\
-         case \"$*\" in\n\
-         *dependency:tree*) mkdir -p child/.vlie; printf \
-         'x:child:jar:1\\n+- org.a:lib:jar:1.0:compile\\n\\\\- org.b:check:jar:2.0:test\\n' \
-         > child/.vlie/tree-test.txt; exit 0;;\n\
-         *help:evaluate*) echo \"$here/repository\"; exit 0;;\n\
-         *help:effective-pom*) mkdir -p .vlie; cp effective-pom.fixture .vlie/effective-pom.xml; exit 0;;\n\
-         esac\nexit 0\n",
+        r#"#!/bin/sh
+here="$(dirname "$0")"
+echo "$@" >> "$here/calls.log"
+case "$*" in
+  *help:effective-pom*)
+    mkdir -p .vlie child/.vlie
+    cp effective-pom.fixture .vlie/effective-pom.xml
+    # The tree is written, the list is not.
+    printf 'x:child:jar:1\n+- org.a:lib:jar:1.0:compile\n\\- org.b:check:jar:2.0:test\n' \
+      > child/.vlie/dependencies.txt
+    exit 0;;
+  *fallback-reactor*)
+    cd .vlie/fallback-reactor || exit 1
+    for d in m*; do
+      case "$(tr -d '\n' < "$d/pom.xml")" in
+        *'<artifactId>lib</artifactId>'*)
+          echo "org.a:lib:jar:1.0:compile:$here/repository/org/a/lib/1.0/lib-1.0.jar" > "$d/deps.txt";;
+        *'<artifactId>check</artifactId>'*)
+          echo "org.b:check:jar:2.0:test:$here/repository/org/b/check/2.0/check-2.0.jar" > "$d/deps.txt";;
+      esac
+    done
+    exit 0;;
+esac
+exit 0
+"#,
     )
     .unwrap();
     std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -274,20 +292,16 @@ fn a_module_the_model_run_missed_gets_its_classpaths_from_its_tree() {
         calls(&dir)
     );
     assert_eq!(archives("test"), [lib, check], "{}", calls(&dir));
-    let tree_runs: Vec<String> = calls(&dir)
-        .lines()
-        .filter(|l| l.contains("dependency:tree"))
-        .map(str::to_string)
-        .collect();
-    assert_eq!(tree_runs.len(), 1, "{}", calls(&dir));
+    // The model run reads the tree, and one more run resolves it.
+    let log = calls(&dir);
+    assert_eq!(log.lines().count(), 2, "{log}");
+    let model = log.lines().next().unwrap();
+    assert!(model.contains("dependency:tree"), "{log}");
+    assert!(!model.contains("build-classpath"), "{log}");
     assert!(
-        !tree_runs[0].contains("dependency:go-offline"),
-        "{tree_runs:?}"
+        log.lines().nth(1).unwrap().contains("help:evaluate"),
+        "{log}"
     );
-    assert!(!tree_runs[0].contains("test-compile"), "{tree_runs:?}");
-    for goal in ["build-classpath", "help:evaluate"] {
-        assert!(!tree_runs[0].contains(goal), "{tree_runs:?}");
-    }
 }
 
 /// REQ-9518, an archive that names a Java module keeps its own

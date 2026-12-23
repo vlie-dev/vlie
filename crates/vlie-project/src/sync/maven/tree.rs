@@ -4,15 +4,12 @@
 //! Maven `dependency:tree` classpath recovery and repository XML helpers.
 
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::super::{SyncError, SyncOptions};
-use super::NO_BUILD_CACHE;
 use super::ant::is_classpath_artifact_type;
 use super::pom::{MavenRepository, PomDependency, ReactorProject};
-use super::toolchain::LocalRepository;
 
 /// Full coordinate identity `(group, artifact, normalized_classifier, version)`
 /// extracted from Maven resolution error diagnostics.
@@ -128,76 +125,66 @@ pub(super) fn dependency_list(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Each requested module's classpath artifacts as `dependency:tree` reports them.
-type TreeClasspaths = Vec<Option<Vec<TreeArtifact>>>;
+/// One module's report from the model run, which writes `dependency:tree`
+/// and then appends `dependency:list` to the same file. The tree needs no
+/// resolution, so it is there for a module whose list is not.
+pub(super) struct ModuleReport {
+    pub(super) tree: Option<Vec<TreeArtifact>>,
+    pub(super) list: Option<Vec<(String, String)>>,
+}
 
-/// One lifecycle-less `dependency:tree` run over the requested modules and
-/// the modules they need. It runs no resolution goal, so an unbuilt reactor
-/// sibling can't abort it and every module gets its tree.
-pub(super) fn tree_classpaths(
-    root: &Path,
-    reactor: &[ReactorProject],
-    modules: &[usize],
-    repository: &LocalRepository,
-    options: &SyncOptions,
-) -> Result<TreeClasspaths, SyncError> {
-    const FILE: &str = ".vlie/tree-test.txt";
-    let clear = || {
-        for project in reactor {
-            std::fs::remove_file(project.dir.join(FILE)).ok();
-        }
+/// Split a module's report into its tree and its list.
+pub(super) fn module_report(text: &str) -> ModuleReport {
+    let lines: Vec<&str> = text.lines().collect();
+    // A tree starts at its root, `group:artifact:packaging:version`, the one
+    // line of the report with no whitespace.
+    let root = lines.iter().position(|l| {
+        !l.is_empty()
+            && !l.contains(char::is_whitespace)
+            && (3..=4).contains(&l.matches(':').count())
+    });
+    let Some(root) = root else {
+        return ModuleReport {
+            tree: None,
+            list: Some(dependency_list(text)),
+        };
     };
-    let dirs: Vec<String> = modules
+    let end = lines[root..]
         .iter()
-        .map(|&i| {
-            reactor[i]
-                .dir
-                .strip_prefix(root)
-                .map_or_else(|_| ".".into(), |p| p.to_string_lossy().into_owned())
-        })
+        .position(|l| l.trim().is_empty() || l.starts_with("The following"))
+        .map_or(lines.len(), |at| root + at);
+    let tree = tree_artifacts(&lines[root..end].join("\n"))
+        .into_iter()
+        .filter(|a| is_classpath_artifact_type(&a.kind))
         .collect();
-    clear();
-    let args = [
-        "dependency:tree".to_string(),
-        "-pl".to_string(),
-        dirs.join(","),
-        "-am".to_string(),
-        "-Dscope=test".to_string(),
-        "-DoutputType=text".to_string(),
-        format!("-DoutputFile={FILE}"),
-        NO_BUILD_CACHE.to_string(),
-        "-fn".to_string(),
-        "-q".to_string(),
-    ];
-    let output = super::best_effort(super::maven_run(
-        &mut std::process::Command::new(repository.mvn),
-        &args,
-        root,
-        options,
-    ))?;
-    if options.verbose
-        && let Some(output) = &output
-        && !output.status.success()
-    {
-        tracing::warn!(
-            stderr = %String::from_utf8_lossy(&output.stderr),
-            "Maven dependency:tree failed for some modules"
-        );
+    let list = lines[end..]
+        .iter()
+        .any(|l| l.starts_with("The following"))
+        .then(|| dependency_list(&lines[end..].join("\n")));
+    ModuleReport {
+        tree: Some(tree),
+        list,
     }
-    let parsed = modules
+}
+
+/// The external dependencies a module's tree names, each at the exact version
+/// and classifier the tree resolved and with its transitives excluded, so
+/// resolving them fetches precisely the archives the tree lists.
+pub(super) fn tree_dependencies(artifacts: &[TreeArtifact]) -> Vec<PomDependency> {
+    artifacts
         .iter()
-        .map(|&i| {
-            let text = std::fs::read_to_string(reactor[i].dir.join(FILE)).ok()?;
-            Some(
-                tree_artifacts(&text)
-                    .into_iter()
-                    .filter(|a| is_classpath_artifact_type(&a.kind))
-                    .collect(),
-            )
+        .map(|a| PomDependency {
+            group: a.group.clone(),
+            artifact: a.artifact.clone(),
+            version: a.version.clone(),
+            kind: a.kind.clone(),
+            classifier: a.classifier.clone(),
+            scope: a.scope.clone(),
+            optional: false,
+            system_path: None,
+            exclusions: vec![("*".to_string(), "*".to_string())],
         })
-        .collect();
-    clear();
-    Ok(parsed)
+        .collect()
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -208,26 +195,6 @@ pub(super) struct TreeArtifact {
     pub(super) classifier: Option<String>,
     pub(super) version: String,
     pub(super) scope: String,
-}
-
-impl TreeArtifact {
-    pub(super) fn path_in(&self, repository: &Path) -> PathBuf {
-        let extension = artifact_extension(&self.kind);
-        let classifier = match (&self.classifier, self.kind.as_str()) {
-            (Some(c), _) => format!("-{c}"),
-            (None, "test-jar") => "-tests".to_string(),
-            (None, _) => String::new(),
-        };
-        let mut path = repository.to_path_buf();
-        path.extend(self.group.split('.'));
-        path.push(&self.artifact);
-        path.push(&self.version);
-        path.push(format!(
-            "{}-{}{classifier}.{extension}",
-            self.artifact, self.version
-        ));
-        path
-    }
 }
 
 pub(super) fn tree_artifacts(text: &str) -> Vec<TreeArtifact> {
@@ -474,26 +441,45 @@ mod tests {
     }
 
     #[test]
-    fn a_dependency_tree_lists_repository_paths_and_excludes_pom() {
-        let text = "org.e:osgi:jar:1-SNAPSHOT\n\
-                    +- org.example:bom:pom:1.0:compile\n\
-                    +- junit:junit:jar:4.13.2:test\n\
-                    +- org.e:core:test-jar:tests:1-SNAPSHOT:test (optional)\n\
-                    \\- org.osgi:framework:bundle:1.8.0:compile\n";
-        let repository = Path::new("/m2");
-        let paths: Vec<String> = tree_artifacts(text)
-            .into_iter()
-            .filter(|a| is_classpath_artifact_type(&a.kind))
-            .map(|a| a.path_in(repository).to_string_lossy().into_owned())
-            .collect();
+    fn a_model_run_report_holds_the_tree_then_the_list() {
+        let both = "x:app:jar:1\n+- g:a:jar:1:compile\n\\- g:b:pom:1:compile\n\
+                    \nThe following files have been resolved:\n   g:a:jar:1:compile:/m2/a-1.jar\n";
+        let report = module_report(both);
+        let tree = report.tree.unwrap();
+        assert_eq!(tree.len(), 1);
+        assert_eq!(tree[0].artifact, "a");
         assert_eq!(
-            paths,
-            [
-                "/m2/junit/junit/4.13.2/junit-4.13.2.jar",
-                "/m2/org/e/core/1-SNAPSHOT/core-1-SNAPSHOT-tests.jar",
-                "/m2/org/osgi/framework/1.8.0/framework-1.8.0.jar",
-            ]
+            report.list.unwrap(),
+            [("compile".to_string(), "/m2/a-1.jar".to_string())]
         );
+
+        // `dependency:list` failed after the tree was written.
+        let tree_only = module_report("x:app:jar:1\n\\- g:a:jar:1:compile\n");
+        assert_eq!(tree_only.tree.unwrap().len(), 1);
+        assert!(tree_only.list.is_none());
+
+        // No tree at all: the whole report is a list.
+        let list_only = module_report(
+            "\nThe following files have been resolved:\n   g:a:jar:1:compile:/m2/a-1.jar\n",
+        );
+        assert!(list_only.tree.is_none());
+        assert_eq!(list_only.list.unwrap().len(), 1);
+    }
+
+    #[test]
+    fn tree_dependencies_pin_exact_versions_without_transitives() {
+        let artifacts = tree_artifacts("x:app:jar:1\n\\- g:a:test-jar:tests:2:test\n");
+        let deps = tree_dependencies(&artifacts);
+        assert_eq!(deps.len(), 1);
+        assert_eq!(
+            (
+                deps[0].version.as_str(),
+                deps[0].classifier.as_deref(),
+                deps[0].scope.as_str()
+            ),
+            ("2", Some("tests"), "test")
+        );
+        assert_eq!(deps[0].exclusions, [("*".to_string(), "*".to_string())]);
     }
 
     #[test]

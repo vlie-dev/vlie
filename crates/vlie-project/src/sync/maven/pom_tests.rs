@@ -516,29 +516,37 @@ fn a_plugin_level_dependency_filter_narrows_the_classpath_report() {
     assert_eq!(filtered, [true, false]);
 }
 
-/// REQ-9796: a dependency tree's artifacts, in its order, map to their
-/// local repository paths, a classifier and a `test-jar` included.
+/// REQ-9796: a dependency tree's artifacts, in its order, keep their kind,
+/// classifier, version and scope, which fix their archives.
 #[test]
-fn a_dependency_tree_lists_repository_paths() {
+fn a_dependency_tree_lists_its_artifacts() {
     let text = "org.e:osgi:jar:1-SNAPSHOT\n\
                 +- junit:junit:jar:4.13.2:test\n\
                 |  \\- org.hamcrest:hamcrest-core:jar:1.3:test\n\
                 +- org.e:webapp:war:1-SNAPSHOT:test\n\
                 +- org.e:core:test-jar:tests:1-SNAPSHOT:test (optional)\n\
                 \\- org.osgi:framework:bundle:1.8.0:compile\n";
-    let repository = Path::new("/m2");
-    let paths: Vec<String> = tree_artifacts(text)
+    let parsed = tree_artifacts(text);
+    let artifacts: Vec<(&str, &str, Option<&str>, &str, &str)> = parsed
         .iter()
-        .map(|a| a.path_in(repository).to_string_lossy().into_owned())
+        .map(|a| {
+            (
+                a.artifact.as_str(),
+                a.kind.as_str(),
+                a.classifier.as_deref(),
+                a.version.as_str(),
+                a.scope.as_str(),
+            )
+        })
         .collect();
     assert_eq!(
-        paths,
+        artifacts,
         [
-            "/m2/junit/junit/4.13.2/junit-4.13.2.jar",
-            "/m2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar",
-            "/m2/org/e/webapp/1-SNAPSHOT/webapp-1-SNAPSHOT.war",
-            "/m2/org/e/core/1-SNAPSHOT/core-1-SNAPSHOT-tests.jar",
-            "/m2/org/osgi/framework/1.8.0/framework-1.8.0.jar",
+            ("junit", "jar", None, "4.13.2", "test"),
+            ("hamcrest-core", "jar", None, "1.3", "test"),
+            ("webapp", "war", None, "1-SNAPSHOT", "test"),
+            ("core", "test-jar", Some("tests"), "1-SNAPSHOT", "test"),
+            ("framework", "bundle", None, "1.8.0", "compile"),
         ]
     );
 }

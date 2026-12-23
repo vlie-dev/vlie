@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Maven classpath recovery (`dependency:list`, `dependency:tree`, and single-run
-//! per-coordinate effective-POM synthetic reactor fallback).
+//! Maven classpath recovery: each module's report from the model run
+//! (`dependency:tree`, `dependency:list`) and, for the modules it leaves
+//! without a classpath, one per-coordinate synthetic reactor resolve run.
 
 use std::path::Path;
 use std::process::Command;
@@ -10,10 +11,10 @@ use std::process::Command;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::super::{SyncError, SyncOptions};
-use super::effective::{ModuleClasspath, effective_pom_classpaths};
-use super::pom::ReactorProject;
+use super::effective::effective_pom_classpaths;
+use super::pom::{PomDependency, ReactorProject};
 use super::toolchain::LocalRepository;
-use super::tree::{dependency_list, tree_classpaths};
+use super::tree::{module_report, tree_dependencies};
 use super::{DEPENDENCY_LIST, NO_BUILD_CACHE, VERIFICATION_SKIPS, best_effort, maven_run};
 
 /// One classpath per reactor module, in reactor order; `None` for a module
@@ -28,8 +29,9 @@ pub(super) struct RecoveredClasspaths {
     pub(super) unresolved: Vec<Vec<String>>,
 }
 
-/// Recover each reactor module's compile and test classpaths within the
-/// single lifecycle-less recovery run budget (`REQ-9518`, `REQ-9796`).
+/// Recover each reactor module's compile and test classpaths from the model
+/// run's reports and at most one more lifecycle-less run (`REQ-9518`,
+/// `REQ-9796`).
 pub(super) fn reactor_classpaths(
     mvn: &Path,
     root: &Path,
@@ -38,15 +40,17 @@ pub(super) fn reactor_classpaths(
     repository: &LocalRepository,
     options: &SyncOptions,
 ) -> Result<RecoveredClasspaths, SyncError> {
-    let mut lists: Vec<Option<Vec<(String, String)>>> = reactor
+    let (mut lists, trees): (Vec<_>, Vec<_>) = reactor
         .iter()
         .map(|project| {
             let path = project.dir.join(DEPENDENCY_LIST);
-            let text = std::fs::read_to_string(&path).ok()?;
+            let report = std::fs::read_to_string(&path)
+                .ok()
+                .map(|text| module_report(&text));
             std::fs::remove_file(&path).ok();
-            Some(dependency_list(&text))
+            report.map_or((None, None), |r| (r.list, r.tree))
         })
-        .collect();
+        .unzip();
     let mut unresolved: Vec<Vec<String>> = vec![Vec::new(); reactor.len()];
 
     let missed_indices: Vec<usize> = lists
@@ -80,45 +84,25 @@ pub(super) fn reactor_classpaths(
         .collect();
 
     if !needs_recovery.is_empty() {
-        let use_tree = needs_recovery
+        // A module with a tree resolves the archives it names, at its tree's
+        // versions; the rest resolve what they declare. The one run covers
+        // every such module and evaluates the local repository.
+        let exact: FxHashMap<usize, Vec<PomDependency>> = needs_recovery
             .iter()
-            .any(|&i| reactor[i].classpath_report_filtered)
-            || needs_recovery
-                .iter()
-                .all(|&i| reactor[i].dependencies.is_empty());
-        let trees = if use_tree {
-            tree_classpaths(root, reactor, &needs_recovery, repository, options)?
-        } else {
-            needs_recovery.iter().map(|_| None).collect()
-        };
-        // The transitive resolve covers every module with dependencies: it
-        // downloads what the tree only names and classpaths the modules the
-        // tree run missed. Reactor siblings stay module edges.
+            .filter_map(|&i| Some((i, tree_dependencies(trees[i].as_ref()?))))
+            .collect();
         let resolve: Vec<usize> = needs_recovery
             .iter()
             .copied()
-            .filter(|&i| !reactor[i].dependencies.is_empty())
+            .filter(|i| exact.contains_key(i) || !reactor[*i].dependencies.is_empty())
             .collect();
-        let recovered = effective_pom_classpaths(root, reactor, &resolve, repository)?;
-        let mut resolved: FxHashMap<usize, ModuleClasspath> =
-            resolve.into_iter().zip(recovered).collect();
-        for (&index, tree) in needs_recovery.iter().zip(trees) {
-            if let Some(artifacts) = tree {
-                // The repository is known from the resolve run's evaluation;
-                // a tree naming no archive needs none.
-                lists[index] = Some(
-                    artifacts
-                        .into_iter()
-                        .map(|a| {
-                            let path = a.path_in(repository.path()).to_string_lossy().into_owned();
-                            (a.scope, path)
-                        })
-                        .collect(),
-                );
-            } else if let Some(result) = resolved.remove(&index) {
+        let recovered = effective_pom_classpaths(root, reactor, &resolve, &exact, repository)?;
+        for (index, result) in resolve.into_iter().zip(recovered) {
+            // A list Maven wrote is replaced only by a proven classpath.
+            if (lists[index].is_none() || result.proven) && result.entries.is_some() {
                 lists[index] = result.entries;
-                unresolved[index] = result.unresolved;
             }
+            unresolved[index] = result.unresolved;
         }
     }
 

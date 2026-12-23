@@ -7,11 +7,12 @@ use super::lifecycle_tests::calls;
 use super::toolchain::JarArtifact;
 use super::*;
 
-/// A filtered POM uses the original project's tree, which names its archives
-/// without resolving them, without losing the list of a failed module.
+/// A filtered POM uses the original project's tree, which the model run
+/// wrote and one resolve run fetches, without losing the list of a failed
+/// module.
 #[cfg(unix)]
 #[test]
-fn one_tree_run_names_external_jars_and_keeps_filtered_lists() {
+fn the_resolve_run_fetches_a_trees_jars_and_filtered_lists_survive() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -31,21 +32,33 @@ fn one_tree_run_names_external_jars_and_keeps_filtered_lists() {
     )
     .unwrap();
     let canon = root.canonicalize().unwrap();
+    let resolved_missing = canon
+        .join("repository/org/eclipse/sisu/org.eclipse.sisu.plexus")
+        .join("0.9.0/org.eclipse.sisu.plexus-0.9.0.jar");
     std::fs::write(
         root.join("mvnw"),
         format!(
             "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\necho \"$@\" >> \"$here/calls.log\"\n\
              case \"$*\" in\n\
-             *dependency:tree*)\n\
-               mkdir -p b/.vlie\n\
+             *fallback-reactor*)\n\
+               cd .vlie/fallback-reactor || exit 1\n\
+               for d in m*; do\n\
+                 case \"$(tr -d '\\n' < \"$d/pom.xml\")\" in\n\
+                   *'<artifactId>present</artifactId>'*)\n\
+                     echo 'org.existing:present:jar:1.0:compile:{present}' > \"$d/deps.txt\";;\n\
+                   *'<artifactId>org.eclipse.sisu.plexus</artifactId>'*)\n\
+                     mkdir -p \"$(dirname '{resolved}')\"; printf jar > '{resolved}'\n\
+                     echo 'org.eclipse.sisu:org.eclipse.sisu.plexus:jar:0.9.0:compile:{resolved}' \
+                       > \"$d/deps.txt\";;\n\
+                 esac\n\
+               done\n\
+               exit 0;;\n\
+             *help:effective-pom*)\n\
+               mkdir -p .vlie a/.vlie b/.vlie\n\
                printf 'x:b:jar:1\\n+- x:a:executable-war:1:test\\n\
                    +- org.existing:present:jar:1.0:compile\\n\\\\- \
                    org.eclipse.sisu:org.eclipse.sisu.plexus:eclipse-plugin:0.9.0:compile\\n' \
-                   > b/.vlie/tree-test.txt\n\
-               exit 0;;\n\
-             *help:evaluate*) printf '%s' '{repo}'; exit 0;;\n\
-             *help:effective-pom*)\n\
-               mkdir -p .vlie a/.vlie\n\
+                   > b/.vlie/dependencies.txt\n\
                printf 'The following files have been resolved:\
                    \\n   org.existing:present:jar:1.0:compile:{present}\\n' \
                    > a/.vlie/dependencies.txt\n\
@@ -85,7 +98,7 @@ fn one_tree_run_names_external_jars_and_keeps_filtered_lists() {
 EOF\n\
                exit 1;;\n\
              esac\nexit 0\n",
-            repo = canon.join("repository").display(),
+            resolved = resolved_missing.display(),
             present = canon
                 .join("repository/org/existing/present/1.0/present-1.0.jar")
                 .display(),
@@ -151,7 +164,10 @@ EOF\n\
         )),
         "executable-war must be excluded: {b_test:?}"
     );
-    assert_eq!(log.lines().count(), 3, "{log}");
+    // The resolve run fetched the archive the tree names.
+    assert!(resolved_missing.is_file(), "{log}");
+    assert_eq!(log.lines().count(), 2, "{log}");
+    assert!(log.lines().next().unwrap().contains("dependency:tree"));
     assert!(!log.contains("build-classpath"), "{log}");
     assert!(!log.contains("resolve-external.xml"));
 }
@@ -449,9 +465,10 @@ exit 1
     assert!(failed.compile[2].as_ref().unwrap()[0].ends_with("unknown-1-SNAPSHOT.jar"));
 }
 
-/// A module downstream of an unbuilt reactor sibling gets no tree, and still
-/// gets the transitive jars of its external dependencies: the tree run holds
-/// no resolution goal, and the one resolve run covers every module.
+/// A module past an unbuilt reactor sibling gets no tree, and still gets the
+/// transitive jars of its external dependencies: the model run holds no
+/// resolution goal, and the one resolve run covers every module. A sync takes
+/// those two runs.
 #[cfg(unix)]
 #[test]
 fn a_module_past_an_unbuilt_sibling_keeps_its_transitive_jars() {
@@ -459,52 +476,131 @@ fn a_module_past_an_unbuilt_sibling_keeps_its_transitive_jars() {
 
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    let xml = format!(
-        "<projects>\
-         <project><groupId>r</groupId><artifactId>core</artifactId><version>1-SNAPSHOT</version>\
-           <build><directory>{root}/core/target</directory><plugins>\
-             <plugin><artifactId>maven-dependency-plugin</artifactId><configuration>\
-               <includeArtifactIds>only-one</includeArtifactIds></configuration></plugin>\
-           </plugins></build>\
-           <dependencies><dependency><groupId>g</groupId><artifactId>util</artifactId>\
-             <version>1</version></dependency></dependencies></project>\
-         <project><groupId>r</groupId><artifactId>app</artifactId><version>1-SNAPSHOT</version>\
-           <build><directory>{root}/app/target</directory></build><dependencies>\
-             <dependency><groupId>r</groupId><artifactId>core</artifactId>\
-               <version>1-SNAPSHOT</version></dependency>\
-             <dependency><groupId>com.google.inject</groupId><artifactId>guice</artifactId>\
-               <version>7.0.0</version></dependency>\
-           </dependencies></project></projects>",
-        root = root.display()
-    );
-    let reactor = parse_reactor(&xml);
-    assert!(reactor[0].classpath_report_filtered);
-    let mvn = root.join("mvnw");
     std::fs::write(
-        &mvn,
+        root.join("pom.xml"),
+        "<project><modules><module>core</module><module>app</module></modules></project>",
+    )
+    .unwrap();
+    let module = |name: &str, dependencies: &str| {
+        std::fs::create_dir_all(root.join(name).join("src/main/java")).unwrap();
+        format!(
+            "<project><groupId>r</groupId><artifactId>{name}</artifactId>\
+             <version>1-SNAPSHOT</version><build><directory>{root}/{name}/target</directory>\
+             <sourceDirectory>{root}/{name}/src/main/java</sourceDirectory><plugins>\
+             <plugin><artifactId>maven-compiler-plugin</artifactId><executions><execution>\
+             <id>default-compile</id><goals><goal>compile</goal></goals></execution>\
+             </executions></plugin></plugins></build><dependencies>{dependencies}</dependencies></project>",
+            root = root.display()
+        )
+    };
+    let util = "<dependency><groupId>g</groupId><artifactId>util</artifactId>\
+                <version>1</version></dependency>";
+    let sibling_and_guice = "<dependency><groupId>r</groupId><artifactId>core</artifactId>\
+         <version>1-SNAPSHOT</version></dependency>\
+         <dependency><groupId>com.google.inject</groupId><artifactId>guice</artifactId>\
+         <version>7.0.0</version></dependency>";
+    std::fs::write(
+        root.join("effective-pom.fixture"),
+        format!(
+            "<projects>{}{}</projects>",
+            module("core", util),
+            module("app", sibling_and_guice)
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("mvnw"),
         r#"#!/bin/sh
 echo "$*" >> calls.log
 case "$*" in
-  *dependency:tree*)
-    case "$*" in *build-classpath*|*help:evaluate*) exit 1;; esac
-    # `app` sits past the unbuilt sibling: only `core` gets a tree.
-    mkdir -p core/.vlie
-    printf 'r:core:jar:1-SNAPSHOT\n\\- g:util:jar:1:compile\n' > core/.vlie/tree-test.txt
+  *help:effective-pom*)
+    mkdir -p .vlie core/.vlie
+    cp effective-pom.fixture .vlie/effective-pom.xml
+    # `app` sits past the unbuilt sibling: only `core` gets a tree, and
+    # neither gets a list.
+    printf 'r:core:jar:1-SNAPSHOT\n\\- g:util:jar:1:compile\n' > core/.vlie/dependencies.txt
     exit 1;;
+  *fallback-reactor*)
+    echo "$PWD/repository" > .vlie/local-repository.txt
+    cd .vlie/fallback-reactor || exit 1
+    for d in m*; do
+      case "$(tr -d '\n' < "$d/pom.xml")" in
+        *'<artifactId>guice</artifactId>'*)
+          printf '%s\n%s\n' \
+            'com.google.inject:guice:jar:7.0.0:compile:/m2/guice-7.0.0.jar' \
+            'jakarta.inject:jakarta.inject-api:jar:2.0.1:compile:/m2/jakarta.inject-api-2.0.1.jar' \
+            > "$d/deps.txt" ;;
+        *) echo 'g:util:jar:1:compile:/m2/util-1.jar' > "$d/deps.txt" ;;
+      esac
+    done
+    exit 0;;
 esac
-echo "$PWD/repository" > .vlie/local-repository.txt
-cd .vlie/fallback-reactor || exit 1
-for d in m*; do
-    case "$(tr -d '\n' < "$d/pom.xml")" in
-      *'<artifactId>guice</artifactId>'*)
-        printf '%s\n%s\n' \
-          'com.google.inject:guice:jar:7.0.0:compile:/m2/guice-7.0.0.jar' \
-          'jakarta.inject:jakarta.inject-api:jar:2.0.1:compile:/m2/jakarta.inject-api-2.0.1.jar' \
-          > "$d/deps.txt" ;;
-      *) echo 'g:util:jar:1:compile:/m2/util-1.jar' > "$d/deps.txt" ;;
-    esac
-done
+exit 0
 "#,
+    )
+    .unwrap();
+    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let project = sync_maven(&root, &SyncOptions::new(root.clone())).unwrap();
+
+    let main_archives = |id: &str| -> Vec<String> {
+        let module = project.modules.iter().find(|m| m.id == id).unwrap();
+        let main = module
+            .compilations
+            .iter()
+            .find(|c| c.name == "main")
+            .unwrap();
+        main.classpath
+            .iter()
+            .filter_map(|item| match item {
+                ClasspathItem::Archive { index } => Some(project.jar_pool[*index].path.clone()),
+                ClasspathItem::Compilation { .. } => None,
+            })
+            .collect()
+    };
+    let log = calls(&dir);
+    let app = main_archives(":app");
+    assert!(
+        app.contains(&"/m2/jakarta.inject-api-2.0.1.jar".to_string()),
+        "{app:?}\n{log}"
+    );
+    assert!(app.contains(&"/m2/guice-7.0.0.jar".to_string()), "{app:?}");
+    assert_eq!(main_archives(":core"), ["/m2/util-1.jar"], "{log}");
+    assert_eq!(log.lines().count(), 2, "{log}");
+    let model = log.lines().next().unwrap();
+    assert!(model.contains("dependency:tree"), "{log}");
+    assert!(!model.contains("build-classpath"), "{log}");
+    assert!(
+        log.lines().nth(1).unwrap().contains("help:evaluate"),
+        "{log}"
+    );
+}
+
+/// A list Maven wrote for a filtered module survives a resolve run that
+/// proves nothing: it fails to start, or resolves no coordinate.
+#[cfg(unix)]
+#[test]
+fn a_filtered_list_survives_a_resolve_run_that_proves_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let xml = format!(
+        "<projects><project><groupId>r</groupId><artifactId>app</artifactId>\
+         <version>1</version><build><directory>{}/app/target</directory><plugins>\
+         <plugin><artifactId>maven-dependency-plugin</artifactId><configuration>\
+         <includeArtifactIds>only-one</includeArtifactIds></configuration></plugin>\
+         </plugins></build><dependencies><dependency><groupId>g</groupId>\
+         <artifactId>a</artifactId><version>1</version></dependency></dependencies>\
+         </project></projects>",
+        root.display()
+    );
+    let reactor = parse_reactor(&xml);
+    assert!(reactor[0].classpath_report_filtered);
+    std::fs::create_dir_all(root.join("app/.vlie")).unwrap();
+    let mvn = root.join("mvnw");
+    std::fs::write(
+        &mvn,
+        "#!/bin/sh\necho \"$PWD/repository\" > .vlie/local-repository.txt\nexit 1\n",
     )
     .unwrap();
     std::fs::set_permissions(&mvn, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -516,20 +612,27 @@ done
         options: &options,
         path: &cell,
     };
+    let write_list = || {
+        std::fs::write(
+            root.join("app/.vlie/dependencies.txt"),
+            "The following files have been resolved:\n   g:only-one:jar:1:compile:/m2/only-one.jar\n",
+        )
+        .unwrap();
+    };
+    write_list();
     let recovered = reactor_classpaths(&mvn, &root, &reactor, false, &repo, &options).unwrap();
-
-    let app = recovered.compile[1].as_deref().unwrap();
-    assert!(
-        app.contains(&"/m2/jakarta.inject-api-2.0.1.jar".to_string()),
-        "{app:?}"
+    assert_eq!(
+        recovered.compile[0].as_deref().unwrap(),
+        ["/m2/only-one.jar"]
     );
-    assert!(app.contains(&"/m2/util-1.jar".to_string()), "{app:?}");
-    let log = calls(&dir);
-    assert_eq!(log.lines().count(), 2, "{log}");
-    assert!(log.lines().next().unwrap().contains("dependency:tree"));
-    assert!(log.lines().nth(1).unwrap().contains("dependency:list"));
-    assert!(log.contains("help:evaluate"), "{log}");
-    assert!(!log.contains("build-classpath"), "{log}");
+
+    std::fs::remove_file(&mvn).unwrap();
+    write_list();
+    let recovered = reactor_classpaths(&mvn, &root, &reactor, false, &repo, &options).unwrap();
+    assert_eq!(
+        recovered.compile[0].as_deref().unwrap(),
+        ["/m2/only-one.jar"]
+    );
 }
 
 #[cfg(unix)]
