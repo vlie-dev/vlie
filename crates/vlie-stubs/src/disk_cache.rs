@@ -105,7 +105,9 @@ use crate::jdk_modules::ModuleDescriptor;
 // 62: an archive index holds the source sets of a composite metadata archive.
 // 63: a method without `MethodParameters` takes its parameter names from the
 //     class file's `LocalVariableTable`.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 63;
+// 64: an interface's default methods are marked `is_default`, and a class
+//     stub records its `SourceFile` attribute.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 64;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so
@@ -419,7 +421,7 @@ mod tests {
                 DECL_INDEX_FORMAT_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (63, 58, 16_231_448_645_261_843_771)
+            (64, 58, 16_231_448_645_261_843_771)
         );
     }
 

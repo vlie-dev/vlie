@@ -566,3 +566,21 @@ fn kotlin_name(name: &str) -> String {
         other => other.replace('$', "."),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::render_java;
+
+    /// javac's `--release 17` output for an interface with a default, a
+    /// static, a private and an abstract method (`vlie-stubs` fixture).
+    const INTERFACE: &[u8] = include_bytes!("../../../vlie-stubs/tests/fixtures/iface/I.class");
+
+    #[test]
+    fn a_bytecode_default_method_renders_default() {
+        let stub = vlie_stubs::parse_class_from_bytes(INTERFACE).unwrap();
+        let text = render_java(&stub, &[]);
+        assert!(text.contains("default void m() {}"), "{text}");
+        assert!(!text.contains("default void a("), "{text}");
+        assert!(!text.contains("default void s("), "{text}");
+    }
+}
