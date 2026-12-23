@@ -177,8 +177,10 @@ pub trait Db: salsa::Database {
 /// `file` ([`diagnostic_level`]), which only a descriptor whose level depends
 /// on a language feature reads from `file`'s versions.
 ///
-/// The configuration decides first: a code or category it turns off is off,
-/// and a code `[lint.rules]` names is on whatever the build says. Otherwise a
+/// The configuration decides first: a `[lint.rules]` entry decides its code
+/// whatever the build says, a level turning it on and `"off"` turning it off;
+/// a category the configuration turns off then turns off its remaining codes.
+/// Otherwise a
 /// javac lint warning is on where javac's `Lint` for the compilation enables
 /// its category, built from the compilation's `-Xlint` options, its release
 /// and its preview setting as javac builds it; a warning javac reports only

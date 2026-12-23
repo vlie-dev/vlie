@@ -246,6 +246,33 @@ mod tests {
         }
     }
 
+    /// A `[lint.rules]` level re-enables one code in a theme that
+    /// `[lint.categories]` turns off, and the check still runs.
+    #[test]
+    fn diagnostics_config_rule_entry_outranks_disabled_category() {
+        let db = VlieDatabase::new();
+        let kind = DiagnosticKind::KNullableTypeMultiple;
+        let base = kind.default_severity();
+        let mut config = Config::default();
+        config
+            .lint
+            .categories
+            .insert(Category::Nullability, RuleSetting::Off);
+        let off = diagnostics_config(&db, &config, None);
+        assert!(!off.runs(&db, kind, base, Default::default, || true));
+
+        config.lint.rules.insert(
+            kind.code().to_string(),
+            RuleSetting::Severity(Severity::Warning),
+        );
+        let on = diagnostics_config(&db, &config, None);
+        assert_eq!(
+            on.resolve_severity(&db, kind, base),
+            Some(Severity::Warning)
+        );
+        assert!(on.runs(&db, kind, base, Default::default, || true));
+    }
+
     #[test]
     fn diagnostics_config_applies_global_tier() {
         let db = VlieDatabase::new();

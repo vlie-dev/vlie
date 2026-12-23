@@ -52,6 +52,7 @@ When `.vlie.toml` contains an unknown table or key, configuration loading MUST a
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-workspace/src/config.rs]
 
 For a configurable diagnostic, severity resolution MUST apply the most specific configured level: a `[lint.rules]` entry for its code, else a `[lint.categories]` entry for its category, else `[lint].severity` and `[lint].enabled`, else the code's own default.
 
