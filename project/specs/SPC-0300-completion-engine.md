@@ -39,6 +39,7 @@ states:
     REQ-9332,
     REQ-9334,
     REQ-9338,
+    REQ-9340,
   ]
 ---
 
@@ -164,6 +165,22 @@ The band is added to the candidate's score, so the group decides the order whate
 A keyword carries base score `0` and gains its group's band, so a keyword the typed prefix starts leads the list, one at an empty prefix ranks with the members (below the locals, ordered with them by the expected type), and one that only matches by scattered letters ranks with the remote types.
 
 At a statement start (`statement_start`), matching `JAVA_STATEMENT_KEYWORDS` or `KOTLIN_STATEMENT_KEYWORDS` are partitioned ahead of the `LIMIT = 100` cap without boosting their score and then re-sorted among the remaining `LIMIT - required.len` items so classpath types cannot push them out (`REQ-9318`).
+
+### Postfix templates
+
+After `.` on a Kotlin value expression (`Members` with `statics == Some(false)`; not `?.`, not a type name, not Java), completion offers seven `CompletionKind::Snippet` items after the members (`REQ-9340`). Each replaces the receiver expression through the typed prefix, which `CompletionItem::replace` records, rather than the prefix alone, and the receiver's text is the expression written before the dot on the same line.
+
+| Label    | Offered for                                | Snippet                                |
+| -------- | ------------------------------------------ | -------------------------------------- |
+| `let`    | any expression                             | `expr.let { $0 }`                      |
+| `also`   | any expression                             | `expr.also { $0 }`                     |
+| `apply`  | any expression                             | `expr.apply { $0 }`                    |
+| `if`     | a `kotlin.Boolean` that is not nullable    | `if (expr) {` newline, `$0`, `}`       |
+| `for`    | a non-nullable array, `Iterable` or `Sequence` | `for (${1:item} in expr) {` newline, `$0`, `}` |
+| `val`    | any expression                             | `val ${1:name} = expr$0`               |
+| `return` | any expression                             | `return expr$0`                        |
+
+The receiver text escapes `\`, `$` and `}` as snippet text. A client without snippet support receives the same text with no tab stops in `insert`. The typed prefix keeps the templates `name_score` matches. The items score from `-1000` downward, below every member score, join the statement-keyword reservation so the `LIMIT` cut keeps them, and are skipped by `inline_suggestion`, because inline text replaces only the typed prefix. The receiver's nullability comes from its inferred type; a receiver with no inferred type counts as non-null.
 
 ### Expected type and scoring
 

@@ -43,6 +43,7 @@ fn kind(kind: CompletionKind) -> CompletionItemKind {
         CompletionKind::EnumMember => CompletionItemKind::EnumMember,
         CompletionKind::Module => CompletionItemKind::Module,
         CompletionKind::Keyword => CompletionItemKind::Keyword,
+        CompletionKind::Snippet => CompletionItemKind::Snippet,
     }
 }
 
@@ -193,7 +194,7 @@ pub fn register(router: &mut Router<ServerState>) {
                             InsertTextFormat::PlainText
                         }),
                         text_edit: Some(CompletionItemTextEdit::TextEdit(TextEdit {
-                            range: replace,
+                            range: item.replace.map_or(replace, |range| text.range(range)),
                             new_text,
                         })),
                         additional_text_edits: import,
@@ -606,6 +607,45 @@ mod tests {
             json!(ErrorCode::INVALID_PARAMS.0),
             "{language}"
         );
+    }
+
+    /// REQ-9340: a postfix template's text edit replaces the expression, the
+    /// dot and the typed prefix, not only the prefix, and inline completion
+    /// never suggests one.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_postfix_template_replaces_the_expression_before_the_dot() {
+        let mut wire = Wire::serve(|_| {});
+        wire.initialize_full(json!({})).await;
+        let text = "fun f(flag: Boolean) {\n    flag.re\n}\n";
+        open(&mut wire, "file:///comp/P.kt", "kotlin", text).await;
+        wire.wait_for_usage_collection().await;
+        let params = json!({"textDocument": {"uri": "file:///comp/P.kt"}, "position": after(text, "flag.re")});
+
+        wire.send_request(1, "textDocument/completion", params.clone())
+            .await;
+        let answer = wire.response(1).await;
+        let items = answer["result"]["items"].as_array().expect("an item list");
+        let template = items
+            .iter()
+            .find(|item| item["label"] == "return")
+            .unwrap_or_else(|| panic!("no return template: {answer}"));
+        assert_eq!(template["kind"], json!(15), "{template}");
+        let edit = &template["textEdit"];
+        assert_eq!(edit["range"]["start"], at(text, "flag.re"), "{edit}");
+        assert_eq!(edit["range"]["end"], after(text, "flag.re"), "{edit}");
+        assert!(
+            edit["newText"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("return flag"))
+        );
+
+        let mut inline = params;
+        inline["context"] = json!({"triggerKind": 1});
+        wire.send_request(2, "textDocument/inlineCompletion", inline)
+            .await;
+        let inline = wire.response(2).await;
+        let suggested = inline["result"][0]["insertText"].as_str();
+        assert!(suggested.is_none_or(|t| !t.contains("flag")), "{inline}");
     }
 
     /// REQ-1355: two spellings of one document's URI, `file:///` and

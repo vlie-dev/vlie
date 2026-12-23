@@ -321,3 +321,13 @@ A Kotlin call passes arguments by name and outside the parentheses, so counting 
 - tests: [crates/vlie-service/src/completion.rs, crates/vlie-service/src/signature.rs, crates/vlie-service/src/hover.rs, crates/vlie-service/src/library/tests.rs]
 
 A library method's or constructor's parameter names, shown by completion, signature help and hover, MUST come from the class file's `MethodParameters` or debug information where it has them, else from the declaration in the class's attached source archive, and where neither names a parameter it MUST show the parameter's type, never a synthesized `argN`.
+
+## REQ-9340
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [crates/vlie-service/src/completion/postfix.rs, crates/vlie-lsp/src/completion.rs]
+
+After `.` on a Kotlin expression, completion MUST offer the postfix templates `let`, `also`, `apply`, `if`, `for`, `val` and `return` after every real member, where accepting one replaces the expression, the dot and the typed prefix with the template text as a snippet. `if` MUST be offered only for a `Boolean` expression and `for` only for an iterable one, and neither for a nullable expression.

@@ -38,6 +38,7 @@ use crate::symbol::SymbolId;
 
 mod cursor;
 mod members;
+mod postfix;
 mod receiver;
 mod syntax;
 mod unlowered;
@@ -73,6 +74,8 @@ pub enum CompletionKind {
     Module,
     /// A keyword.
     Keyword,
+    /// A template that rewrites the expression before the cursor.
+    Snippet,
 }
 
 /// One completion candidate.
@@ -100,6 +103,10 @@ pub struct CompletionItem {
     /// The type or member the candidate names, for its usage counts and its
     /// lazy documentation (ADR-0455).
     pub symbol: Option<SymbolId>,
+    /// The range the item replaces where it isn't the list's, for a postfix
+    /// template that rewrites the expression before the typed prefix
+    /// (REQ-9340).
+    pub replace: Option<TextRange>,
     /// The rank, higher first.
     pub score: i32,
 }
@@ -232,7 +239,9 @@ pub fn inline_suggestion(found: Completions) -> Option<InlineSuggestion> {
     if found.replace.is_empty() {
         return None;
     }
-    let mut ranked = found.items.into_iter();
+    // A template rewrites more than the typed prefix, which inline text
+    // can't.
+    let mut ranked = found.items.into_iter().filter(|i| i.replace.is_none());
     let first = ranked.next()?;
     if ranked
         .next()
@@ -402,7 +411,34 @@ pub fn completion(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completion
     // cap cuts (REQ-9318), in their rank among the rest.
     let start =
         matches!(context, Context::Name) && statement_start(before.as_ref(), replace.start());
-    let (required, ranked) = rank_candidates(gathered, start, kotlin);
+    let (mut required, ranked) = rank_candidates(gathered, start, kotlin);
+    // The postfix templates rank after every member, and stay whatever the
+    // cap cuts (REQ-9340).
+    if let (
+        Context::Members {
+            owner,
+            statics: false,
+        },
+        Some(dot),
+    ) = (&context, before.as_ref())
+        && kotlin
+        && dot.text() == "."
+        && let Some(receiver) = receiver_before(dot)
+    {
+        let subject = postfix::Subject {
+            owner: *owner,
+            nullable: receiver::receiver_admits_null(db, file, &receiver),
+        };
+        required.extend(postfix::items(
+            &site.access,
+            source,
+            dot,
+            &receiver,
+            &subject,
+            replace.end(),
+            |label| name_score(label, &prefix, &lowered).is_some(),
+        ));
+    }
     let room = LIMIT - required.len();
     let annotations = matches!(context, Context::Annotation);
     // A classpath type the file can't name, or after `@` one that isn't an
@@ -1099,6 +1135,7 @@ fn member_item<'db>(
             .any(|a| a.simple_name_is("Deprecated")),
         target,
         symbol: id,
+        replace: None,
         score: 0,
     })
 }
@@ -1234,6 +1271,7 @@ fn types(
                 key: type_key(&symbol_package, &fqn),
                 archive: None,
             }),
+            replace: None,
             score,
         });
     }
@@ -1261,6 +1299,7 @@ fn types(
             deprecated: false,
             target: None,
             symbol: SymbolId::of_classpath_name(db, fqn),
+            replace: None,
             score,
         });
     }
@@ -1407,6 +1446,7 @@ fn simple_item(label: String, kind: CompletionKind) -> CompletionItem {
         deprecated: false,
         target: None,
         symbol: None,
+        replace: None,
         score: 0,
     }
 }
@@ -1640,6 +1680,7 @@ fn locals<'db>(
             deprecated: false,
             target: def_target(db, &symbol),
             symbol: None,
+            replace: None,
             score: 50 + expected::type_match(&site.access, ty, site.expected),
         });
     }

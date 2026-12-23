@@ -438,6 +438,7 @@ fn local_or_anon_member_item<'db>(
             deprecated,
             target: def_target(db, &symbol),
             symbol: SymbolId::of(db, &symbol),
+            replace: None,
             score: 0,
         },
         visibility,
