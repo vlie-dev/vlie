@@ -17,11 +17,12 @@ use self::report::{
     language_label, print_report, write_json_report,
 };
 use self::structural::panic_to_string;
-use self::unit::check_unit;
+use self::unit::{CheckedUnit, check_unit};
 use super::check_common::{
     CACHE_BASE, CorpusProject, SourceUnit, collect_files, extract_project, resolve_scan_dir,
 };
 
+mod failures;
 mod hir;
 pub(crate) mod javac;
 pub(crate) mod report;
@@ -34,16 +35,24 @@ pub(crate) const REPORT_SCHEMA_VERSION: u32 = 3;
 const ALLOWLIST_PATH: &str = "tests/corpus-allowlist.json";
 pub(crate) const JAVAC_MANIFEST_PATH: &str = "tests/corpus-javac-manifest.json";
 
-pub(crate) fn check(path: Option<&Path>, json_out: &Path) -> Result<()> {
+pub(crate) fn check(path: Option<&Path>, json_out: &Path, failures_dir: &Path) -> Result<()> {
     let allowlist = Allowlist::load(Path::new(ALLOWLIST_PATH))?;
     let javac = JavacManifest::load(Path::new(JAVAC_MANIFEST_PATH))?;
-    check_in(Path::new(CACHE_BASE), path, json_out, &allowlist, &javac)
+    check_in(
+        Path::new(CACHE_BASE),
+        path,
+        json_out,
+        failures_dir,
+        &allowlist,
+        &javac,
+    )
 }
 
 fn check_in(
     cache_base: &Path,
     path: Option<&Path>,
     json_out: &Path,
+    failures_dir: &Path,
     allowlist: &Allowlist,
     javac: &JavacVerdicts,
 ) -> Result<()> {
@@ -100,7 +109,7 @@ fn check_in(
             .par_iter()
             .map(|p| {
                 let project = extract_project(p, &cache_base);
-                let result = check_project(project, allowlist, javac);
+                let result = check_project(project, allowlist, javac, Some(failures_dir));
                 let n = done2.fetch_add(1, Ordering::Relaxed) + 1;
                 if n.is_multiple_of(100) || n == total {
                     eprintln!("  [{n}/{total}]");
@@ -251,6 +260,7 @@ fn check_project(
     project: CorpusProject,
     allowlist: &Allowlist,
     javac: &JavacVerdicts,
+    failures_dir: Option<&Path>,
 ) -> ProjectReport {
     if let Some(reason) = project.skipped_reason.clone() {
         return ProjectReport {
@@ -275,12 +285,21 @@ fn check_project(
         hir.diagnostics.into_iter().collect();
 
     let mut unit_reports: Vec<UnitReport> = Vec::with_capacity(project.units.len());
+    let mut reconstructed: FxHashMap<String, String> = FxHashMap::default();
     let mut unit_panics: Vec<FilePanic> = Vec::new();
     for unit in &project.units {
         match isolate_unit(&project, unit, || {
             check_unit(&project, unit, allowlist, &hir_diag_map)
         }) {
-            Ok(report) => unit_reports.push(report),
+            Ok(CheckedUnit {
+                report,
+                reconstructed: text,
+            }) => {
+                if let Some(text) = text {
+                    reconstructed.insert(report.name.clone(), text);
+                }
+                unit_reports.push(report);
+            }
             Err(panic) => unit_panics.push(panic),
         }
     }
@@ -305,6 +324,12 @@ fn check_project(
     }
 
     let javac = compare_with_javac(&project, &unit_reports, allowlist, javac);
+
+    // Save after the HIR failures are attached, so the artifacts cover every
+    // failure `totals.failed_units` counts.
+    if let Some(dir) = failures_dir {
+        failures::save_all(dir, &project, &unit_reports, &reconstructed);
+    }
 
     ProjectReport {
         path: project.path,
@@ -359,8 +384,8 @@ fn compare_with_javac(
 fn isolate_unit(
     project: &CorpusProject,
     unit: &SourceUnit,
-    checks: impl FnOnce() -> UnitReport + UnwindSafe,
-) -> Result<UnitReport, FilePanic> {
+    checks: impl FnOnce() -> CheckedUnit + UnwindSafe,
+) -> Result<CheckedUnit, FilePanic> {
     catch_unwind(checks).map_err(|payload| FilePanic {
         path: project.path.clone(),
         unit: unit.name.clone(),
@@ -466,8 +491,33 @@ mod tests {
         assert_eq!(panic.stage, "unit");
         assert!(panic.reason.contains("parser blew up"), "{}", panic.reason);
 
-        let report = isolate_unit(&project, &unit, || unit_report("A.java")).unwrap();
-        assert_eq!(report.name, "A.java");
+        let checked = isolate_unit(&project, &unit, || CheckedUnit {
+            report: unit_report("A.java"),
+            reconstructed: None,
+        })
+        .unwrap();
+        assert_eq!(checked.report.name, "A.java");
+    }
+
+    #[test]
+    fn a_passing_project_writes_no_failure_artifacts() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("failures");
+        let (project, unit) = project_and_unit(Language::Java, "class A { void m() {} }");
+        let project = CorpusProject {
+            units: vec![unit],
+            ..project
+        };
+        let report = check_project(
+            project,
+            &Allowlist::default(),
+            &JavacVerdicts::default(),
+            Some(&target),
+        );
+        assert_eq!(report.units.len(), 1);
+        assert!(report.units[0].roundtrip_failure.is_none());
+        assert!(report.units[0].structural_failures.is_empty());
+        assert!(!target.exists());
     }
 
     #[test]
@@ -570,7 +620,7 @@ mod tests {
 
     fn javac_outcome(source: &str, javac: &JavacVerdicts, allowlist: &Allowlist) -> JavacOutcome {
         let dir = tempfile::tempdir().unwrap();
-        let report = check_project(write_java(&dir, source), allowlist, javac);
+        let report = check_project(write_java(&dir, source), allowlist, javac, None);
         report.javac.expect("a whole Java file is compared").outcome
     }
 
@@ -643,7 +693,12 @@ mod tests {
             "// FILE: A.java\nclass A {}\n// FILE: B.java\nclass B {}\n",
         );
         assert!(project.whole_java_file().is_none());
-        let report = check_project(project, &Allowlist::default(), &JavacVerdicts::default());
+        let report = check_project(
+            project,
+            &Allowlist::default(),
+            &JavacVerdicts::default(),
+            None,
+        );
         assert!(report.javac.is_none());
     }
 

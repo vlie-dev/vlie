@@ -176,7 +176,7 @@ fn manifest_sources(current: &[UpstreamSource]) -> Vec<ManifestSource> {
         .iter()
         .map(|source| ManifestSource {
             repo: source.repo.to_string(),
-            git_ref: source.git_ref.to_string(),
+            git_ref: source.pin.name().to_string(),
         })
         .collect()
 }
@@ -323,7 +323,7 @@ mod tests {
         let raw = serde_json::to_string(&ok).unwrap();
         assert!(JavacManifest::parse(&raw, &current).is_ok());
 
-        let stale = raw.replace(current[0].git_ref, "0000000");
+        let stale = raw.replace(current[0].pin.name(), "0000000");
         let err = JavacManifest::parse(&stale, &current).unwrap_err();
         assert!(
             err.to_string().contains("different upstream sources"),

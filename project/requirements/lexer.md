@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: lexer
-revised: 2026-12-20
+revised: 2026-12-23
 ---
 
 # Lexer requirements
@@ -325,10 +325,11 @@ The Kotlin lexer MUST treat a backslash inside a raw string as a literal charact
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: evaluation
+- tests: [crates/vlie-parser/tests/it/parser_properties.rs, crates/vlie-corpus/src/corpus/check/unit.rs]
 
-The Kotlin lexer MUST produce a matching token stream for every file of the Kotlin compiler corpus.
+The Kotlin lexer and parser MUST keep every token of every file of the Kotlin compiler corpus in the syntax tree, so the tree's text equals the source and `corpus check` reports no round-trip failure.
 
 ## REQ-8017
 

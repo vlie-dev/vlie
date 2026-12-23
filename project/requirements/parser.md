@@ -997,10 +997,11 @@ The Kotlin parser MUST parse `get` and `set` as property accessors after a prope
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/corpus/mod.rs]
 
-The source corpus download MUST pin the Kotlin compiler test data to a tag or commit, so a repeated download leaves it unchanged.
+The source corpus download MUST pin the Kotlin compiler test data to an immutable release tag or commit, so a repeated download leaves it unchanged.
 
 ## REQ-8122
 

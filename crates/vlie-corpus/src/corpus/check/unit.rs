@@ -15,24 +15,35 @@ use super::report::{
 use super::structural::{check_contiguity, check_hierarchy, check_monotonicity, find_first_diff};
 use crate::corpus::check_common::{CorpusProject, SourceUnit};
 
+/// A unit's report with the text its tree reconstructs.
+#[derive(Debug)]
+pub(super) struct CheckedUnit {
+    pub(super) report: UnitReport,
+    /// Kept only when the round trip failed, for the failure artifacts.
+    pub(super) reconstructed: Option<String>,
+}
+
 pub(super) fn check_unit(
     project: &CorpusProject,
     unit: &SourceUnit,
     allowlist: &Allowlist,
     hir_diag_map: &FxHashMap<String, Vec<DiagnosticRecord>>,
-) -> UnitReport {
+) -> CheckedUnit {
     let Some(parsed) = parse_unit(unit) else {
-        return UnitReport {
-            name: unit.name.clone(),
-            language: language_label(unit.language),
-            diagnostics: Vec::new(),
-            diagnostics_suppressed: 0,
-            first_parse_error: None,
-            parse_errors_allowlisted: false,
-            error_nodes: 0,
-            roundtrip_failure: None,
-            structural_failures: Vec::new(),
-            skipped_reason: Some(format!("unsupported language: {:?}", unit.language)),
+        return CheckedUnit {
+            report: UnitReport {
+                name: unit.name.clone(),
+                language: language_label(unit.language),
+                diagnostics: Vec::new(),
+                diagnostics_suppressed: 0,
+                first_parse_error: None,
+                parse_errors_allowlisted: false,
+                error_nodes: 0,
+                roundtrip_failure: None,
+                structural_failures: Vec::new(),
+                skipped_reason: Some(format!("unsupported language: {:?}", unit.language)),
+            },
+            reconstructed: None,
         };
     };
 
@@ -64,17 +75,20 @@ pub(super) fn check_unit(
         listed,
     ));
 
-    UnitReport {
-        name: unit.name.clone(),
-        language: language_label(unit.language),
-        diagnostics,
-        diagnostics_suppressed,
-        first_parse_error,
-        parse_errors_allowlisted,
-        error_nodes: parsed.error_nodes,
-        roundtrip_failure: parsed.roundtrip_failure,
-        structural_failures,
-        skipped_reason: None,
+    CheckedUnit {
+        report: UnitReport {
+            name: unit.name.clone(),
+            language: language_label(unit.language),
+            diagnostics,
+            diagnostics_suppressed,
+            first_parse_error,
+            parse_errors_allowlisted,
+            error_nodes: parsed.error_nodes,
+            roundtrip_failure: parsed.roundtrip_failure,
+            structural_failures,
+            skipped_reason: None,
+        },
+        reconstructed: parsed.reconstructed,
     }
 }
 
@@ -108,6 +122,8 @@ struct ParsedUnit {
     /// `ERROR` nodes in the tree.
     error_nodes: usize,
     roundtrip_failure: Option<String>,
+    /// The text the tree reconstructs, kept only when it differs from the source.
+    reconstructed: Option<String>,
     structural_failures: Vec<String>,
 }
 
@@ -162,6 +178,7 @@ fn check_parse<T: AstNode>(unit: &SourceUnit, parse: &Parse<T>) -> ParsedUnit {
             .map(|byte| format!("first diff at byte {byte}"))
             .unwrap_or_else(|| "content differs".to_string())
     });
+    let reconstructed = roundtrip_failure.is_some().then_some(reconstructed);
 
     let mut structural_failures: Vec<String> = Vec::new();
     check_contiguity(&root, &mut structural_failures);
@@ -177,6 +194,7 @@ fn check_parse<T: AstNode>(unit: &SourceUnit, parse: &Parse<T>) -> ParsedUnit {
         diagnostics,
         error_nodes,
         roundtrip_failure,
+        reconstructed,
         structural_failures,
     }
 }
@@ -218,7 +236,7 @@ pub(super) mod tests {
         unit: &SourceUnit,
         allowlist: &Allowlist,
     ) -> UnitReport {
-        check_unit(project, unit, allowlist, &FxHashMap::default())
+        check_unit(project, unit, allowlist, &FxHashMap::default()).report
     }
 
     #[test]
@@ -236,6 +254,7 @@ pub(super) mod tests {
             project,
             &Allowlist::default(),
             &super::super::javac::JavacVerdicts::default(),
+            None,
         );
         assert_eq!(report.units.len(), 2);
         assert!(
@@ -251,6 +270,31 @@ pub(super) mod tests {
                 .any(|d| d.code == "K20002")
         );
         assert_eq!(report.hir_functions, 3);
+    }
+
+    #[test]
+    fn a_tree_that_loses_text_is_a_round_trip_failure_with_its_reconstruction() {
+        let (_, unit) = project_and_unit(Language::Kotlin, "fun a() {}\nfun b() {}");
+        // Parse a prefix of the source, as a lexer that dropped a token would.
+        let parse = vlie_parser::parse_kotlin("fun a() {}\nfun b(", vlie_parser::ParseMode::Full);
+        let parsed = check_parse(&unit, &parse);
+        assert_eq!(
+            parsed.roundtrip_failure.as_deref(),
+            Some("first diff at byte 17")
+        );
+        assert_eq!(parsed.reconstructed.as_deref(), Some("fun a() {}\nfun b("));
+    }
+
+    #[test]
+    fn a_tree_that_keeps_every_byte_round_trips_for_each_language() {
+        for (language, source) in [
+            (Language::Kotlin, "fun a(x: Int) = x >> 2 // end\n"),
+            (Language::Java, "class A { int x = 1 >> 2; /* c */ }"),
+        ] {
+            let (project, unit) = project_and_unit(language, source);
+            let report = run(&project, &unit, &Allowlist::default());
+            assert_eq!(report.roundtrip_failure, None, "{language:?}");
+        }
     }
 
     #[test]
