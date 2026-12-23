@@ -15,6 +15,11 @@ use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_salsa::{Db, SourceFile};
 
+mod organize;
+
+pub use organize::organized_text;
+use organize::removable_imports;
+
 use crate::formatting::{FormatOptions, ImportLayout};
 use crate::importable;
 use crate::imports::{ImportBlock, declares_top_level};
@@ -598,7 +603,7 @@ impl FixProvider for OrganizeImports {
         layout: &dyn Fn() -> ImportLayout,
     ) -> Vec<(String, FixData)> {
         let block = ImportBlock::of(db, file);
-        let remove = unused_imports(shown);
+        let remove = removable_imports(shown);
         // An organized block offers nothing, because an editor runs this on
         // every save.
         match block.organize(file.content(db), &indices(&block, &remove), layout()) {

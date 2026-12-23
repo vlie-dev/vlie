@@ -9,15 +9,17 @@
 //! `.gitignore`), filters by `--changed-since <REF>` when requested, and runs
 //! per-file formatting outside Salsa (`SPC-0110`) through `vlie-formatter`.
 
+mod options;
+mod organize;
+
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+pub(crate) use options::{options_for, options_or_default};
 use rustc_hash::FxHashSet;
 use vlie_common::Language;
-use vlie_formatter::FormatOptions;
-use vlie_formatter::imports::ImportLayout;
-use vlie_project::{ConfigError, FormatConfigs, FormatOverrides, FormatSection, FormatSettings};
+use vlie_project::{ConfigError, FormatConfigs};
 use vlie_salsa::VlieDatabase;
 use vlie_vfs::{FileLanguage, Vfs};
 
@@ -30,6 +32,10 @@ pub struct FmtOptions {
     pub check: bool,
     /// Print unified diffs of changes to stdout without modifying files on disk.
     pub diff: bool,
+    /// Organize each file's imports before formatting it: remove the
+    /// duplicate imports, in Java the unused ones too, and order the rest
+    /// (`REQ-9931`).
+    pub organize_imports: bool,
     /// Bypass the format cache (`REQ-8216`). `vlie fmt` keeps no cache, so
     /// every run formats every target and the flag changes nothing.
     pub no_cache: bool,
@@ -121,7 +127,8 @@ pub fn run_fmt<R: std::io::Read>(
     let mut db = VlieDatabase::new();
     let mut vfs = Vfs::new();
     let mut warnings = Vec::new();
-    let mut targets = discover_targets(&raw_paths, &mut db, &mut vfs, &mut warnings)?;
+    let mut roots = Vec::new();
+    let mut targets = discover_targets(&raw_paths, &mut db, &mut vfs, &mut warnings, &mut roots)?;
 
     if let Some(git_ref) = &options.changed_since {
         let base_dir = first_directory(&raw_paths);
@@ -130,6 +137,10 @@ pub fn run_fmt<R: std::io::Read>(
             let canon = path.canonicalize().unwrap_or_else(|_| path.clone());
             changed.contains(&canon)
         });
+    }
+
+    if options.organize_imports {
+        warnings.extend(organize::prepare(&mut db, &roots));
     }
 
     let configs = FormatConfigs::default();
@@ -151,8 +162,14 @@ pub fn run_fmt<R: std::io::Read>(
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
-        let printed =
-            vlie_formatter::format_source_at(file_name, &content.text, language, &fmt_opts)?;
+        let organized = if options.organize_imports {
+            let file = organize::analyzed_file(&mut db, &mut vfs, &path, language, &content.text);
+            organize::organized_text(&db, file, &fmt_opts)
+        } else {
+            None
+        };
+        let source = organized.as_deref().unwrap_or(&content.text);
+        let printed = vlie_formatter::format_source_at(file_name, source, language, &fmt_opts)?;
         if printed.code == content.text {
             continue;
         }
@@ -180,48 +197,6 @@ pub fn run_fmt<R: std::io::Read>(
         0
     };
     Ok(outcome)
-}
-
-/// Resolves the formatter options of a file from its nearest `.vlie.toml`
-/// and `.editorconfig`, as the language server does (`REQ-8872`).
-pub(crate) fn options_for(
-    configs: &FormatConfigs,
-    path: &Path,
-    language: Language,
-) -> Result<FormatOptions, FmtError> {
-    let settings = configs
-        .resolve(language, path, FormatOverrides::default())
-        .map_err(FmtError::Config)?;
-    Ok(options_of(settings))
-}
-
-/// The formatter options of a file for output that isn't a formatting run,
-/// such as the quick fixes of `vlie check`. A malformed `.vlie.toml` is
-/// logged and its format settings are ignored for that file, as in the
-/// language server, so a check still reports.
-pub(crate) fn options_or_default(
-    configs: &FormatConfigs,
-    path: &Path,
-    language: Language,
-) -> FormatOptions {
-    options_for(configs, path, language).unwrap_or_else(|error| {
-        tracing::warn!(%error, "laying out fixes without the malformed .vlie.toml");
-        let settings = FormatSection::default().resolve(language, path, FormatOverrides::default());
-        options_of(settings)
-    })
-}
-
-/// The formatter options a file's resolved settings give.
-fn options_of(settings: FormatSettings) -> FormatOptions {
-    FormatOptions::new(
-        settings.indent_style,
-        settings.indent_width,
-        settings.line_width,
-    )
-    .with_imports(ImportLayout::new(
-        settings.static_imports,
-        settings.alias_imports,
-    ))
 }
 
 fn run_stdin<R: std::io::Read>(
@@ -254,6 +229,11 @@ fn run_stdin<R: std::io::Read>(
             ));
         }
     };
+    if options.organize_imports {
+        return Err(FmtError::Usage(
+            "--organize-imports cannot be combined with --stdin".to_owned(),
+        ));
+    }
     let mut input = String::new();
     reader
         .read_to_string(&mut input)
@@ -327,6 +307,7 @@ fn discover_targets(
     db: &mut VlieDatabase,
     vfs: &mut Vfs,
     warnings: &mut Vec<String>,
+    roots: &mut Vec<PathBuf>,
 ) -> Result<Vec<(PathBuf, Language)>, FmtError> {
     let mut seen = FxHashSet::default();
     let mut directories = FxHashSet::default();
@@ -348,6 +329,7 @@ fn discover_targets(
             if directories.insert(dir.to_path_buf()) {
                 let root = owning_project(dir).unwrap_or(&fallback);
                 if projects.insert(root.to_path_buf()) {
+                    roots.push(root.to_path_buf());
                     let report = vlie_workspace::bootstrap_workspace(db, vfs, root);
                     tracing::debug!(files = report.files_indexed.len(), root = %root.display(),
                         "populated the workspace before formatting");
@@ -581,7 +563,14 @@ mod tests {
         };
         let mut db = VlieDatabase::new();
         let mut vfs = Vfs::new();
-        let targets = discover_targets(&opts.paths, &mut db, &mut vfs, &mut Vec::new()).unwrap();
+        let targets = discover_targets(
+            &opts.paths,
+            &mut db,
+            &mut vfs,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        )
+        .unwrap();
         assert_eq!(targets, [(file.clone(), Language::Java)]);
         let id = vfs.lookup(&sibling).unwrap();
         assert!(db.workspace().unwrap().files(&db).contains(&id));

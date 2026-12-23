@@ -97,6 +97,9 @@ records the build system in a note, and an existing file is never overwritten.
 `[format]` table of `.vlie.toml`, with `[format.java]` and `[format.kotlin]` for one
 language (`.kts` scripts follow Kotlin), or in `.editorconfig`; `.vlie.toml` wins. See
 the [configuration reference](project/specs/SPC-0770-vlie-toml-configuration.md).
+`vlie fmt --organize-imports` also organizes each file's imports before formatting it:
+it removes duplicate imports (and, in Java, unused ones) and orders the rest, and
+`--check` and `--diff` report both changes.
 To format a buffer from an editor or hook, pipe it through
 `vlie fmt --stdin --stdin-filepath path/to/File.java`: the settings of that path apply, and
 the file need not exist.
