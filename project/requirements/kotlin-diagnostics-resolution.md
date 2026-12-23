@@ -135,7 +135,7 @@ When a named Kotlin import resolves to a loadable classpath class whose immediat
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityComponentN.kt, tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityHasNext.kt, tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityIterator.kt]
+- tests: [tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityComponentN.kt, tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityHasNext.kt, tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityIterator.kt, tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityIteratorInScript.kt, tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityHasNextInScript.kt]
 
 When a Kotlin delegate, for-loop, or destructuring convention function resolves to two or more arity-applicable members in the receiver's member closure, the type inference MUST report K06015 ConventionCallAmbiguity.
 

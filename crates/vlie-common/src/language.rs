@@ -26,6 +26,11 @@ impl Language {
         }
     }
 
+    /// A Kotlin source file: a `.kt` file or a `.kts` script.
+    pub fn is_kotlin(self) -> bool {
+        matches!(self, Self::Kotlin | Self::KotlinScript)
+    }
+
     pub fn is_string_template_language(self) -> bool {
         matches!(self, Self::Kotlin | Self::KotlinScript | Self::Groovy)
     }

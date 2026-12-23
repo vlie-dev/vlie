@@ -1,0 +1,23 @@
+## Source
+// ===== file: loop.kts =====
+interface HasIntHasNext {
+    operator fun hasNext(): Boolean
+    operator fun next(): Int
+}
+interface HasStringHasNext {
+    operator fun hasNext(): Boolean
+}
+interface BothHasNext : HasIntHasNext, HasStringHasNext
+
+interface HasUniqueIterator {
+    operator fun iterator(): BothHasNext
+}
+
+fun use(x: HasUniqueIterator) {
+    for (i in x) { //~ K06015 script-hasnext
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K06015    KConventionCallAmbiguity             Method 'hasNext()' is ambiguous for this expression. Disambiguate the receiver type, or remove the conflicting extension.  16:15..16:16  "x"

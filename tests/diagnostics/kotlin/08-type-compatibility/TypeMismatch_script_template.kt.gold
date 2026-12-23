@@ -1,0 +1,9 @@
+## Source
+// ===== file: shout.kts =====
+fun shout() {
+    val c: Char = "x${1}" //~ K08001 script-template
+}
+
+## Diagnostics
+  (count: 1)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Char', actual 'String'. Convert the value, or change the declared type.  3:19..3:26    ""x${1}""

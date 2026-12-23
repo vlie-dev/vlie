@@ -468,7 +468,7 @@ fn check_incompatible_enum_comparison<'db>(
     lhs: &InferTy<'db>,
     rhs: &InferTy<'db>,
 ) {
-    if !matches!(ctx.fim().language, vlie_common::Language::Kotlin) {
+    if !ctx.fim().language.is_kotlin() {
         return;
     }
     let (InferTy::Resolved(a), InferTy::Resolved(b)) = (lhs, rhs) else {
