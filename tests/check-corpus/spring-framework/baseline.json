@@ -5232,11 +5232,6 @@
     },
     {
       "file": "spring-core/src/test/kotlin/org/springframework/core/CoroutinesUtilsTests.kt",
-      "line": 335,
-      "code": "K06005"
-    },
-    {
-      "file": "spring-core/src/test/kotlin/org/springframework/core/CoroutinesUtilsTests.kt",
       "line": 383,
       "code": "K06004"
     },
@@ -9467,11 +9462,6 @@
     },
     {
       "file": "spring-tx/src/test/kotlin/org/springframework/transaction/reactive/TransactionalOperatorExtensionsTests.kt",
-      "line": 112,
-      "code": "K06005"
-    },
-    {
-      "file": "spring-tx/src/test/kotlin/org/springframework/transaction/reactive/TransactionalOperatorExtensionsTests.kt",
       "line": 118,
       "code": "K06008"
     },
@@ -9479,11 +9469,6 @@
       "file": "spring-tx/src/test/kotlin/org/springframework/transaction/reactive/TransactionalOperatorExtensionsTests.kt",
       "line": 119,
       "code": "K06008"
-    },
-    {
-      "file": "spring-tx/src/test/kotlin/org/springframework/transaction/reactive/TransactionalOperatorExtensionsTests.kt",
-      "line": 130,
-      "code": "K06005"
     },
     {
       "file": "spring-tx/src/test/kotlin/org/springframework/transaction/reactive/TransactionalOperatorExtensionsTests.kt",
@@ -14863,11 +14848,6 @@
     {
       "file": "spring-webflux/src/test/kotlin/org/springframework/web/reactive/function/client/WebClientExtensionsTests.kt",
       "line": 126,
-      "code": "K06005"
-    },
-    {
-      "file": "spring-webflux/src/test/kotlin/org/springframework/web/reactive/function/client/WebClientExtensionsTests.kt",
-      "line": 126,
       "code": "K06008"
     },
     {
@@ -14939,11 +14919,6 @@
       "file": "spring-webflux/src/test/kotlin/org/springframework/web/reactive/function/client/WebClientExtensionsTests.kt",
       "line": 152,
       "code": "K06004"
-    },
-    {
-      "file": "spring-webflux/src/test/kotlin/org/springframework/web/reactive/function/client/WebClientExtensionsTests.kt",
-      "line": 152,
-      "code": "K06005"
     },
     {
       "file": "spring-webflux/src/test/kotlin/org/springframework/web/reactive/function/client/WebClientExtensionsTests.kt",
