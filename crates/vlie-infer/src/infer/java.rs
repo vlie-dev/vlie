@@ -20,7 +20,7 @@ use super::{
     Constraint, Incorporation, InferVar, InferencePolicy, InferenceSession, Rel, Resolution,
     StepSet,
 };
-use crate::subtype_checker::{SubtypeChecker, promote_by_declared_variance};
+use crate::subtype_checker::{SubtypeChecker, promote_by_declared_variance, variance_owner};
 
 /// JLS §18 inference policy.
 pub(crate) struct JavaPolicy;
@@ -788,8 +788,9 @@ fn java_glb<'db>(
 }
 
 /// Which language's reduction rules apply. The structure of §18.2 reduction is
-/// shared; the languages differ only in compatibility and in how a ground pair
-/// is decided.
+/// shared; the languages differ only in compatibility, in how a ground pair is
+/// decided, and in whether a class's declaration-site variance relaxes its
+/// type-argument containment.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Lang {
     /// JLS §18.2: compatibility boxes; ground checks ignore nullability.
@@ -1009,8 +1010,22 @@ pub(crate) fn reduce_with<'db>(
             && la.len() == ra.len()
             && vlie_def::same_mapped_type(db, sess.view.target_platform(db), *lb, *rb) =>
         {
+            // `MutableList<Dog> <: List<α>` reduces at `List<out E>`'s
+            // parameter, the class the subtype checker's comparison reads.
+            let owner = variance_owner(db, sess.view.target_platform(db), *lb, *rb);
             la.iter().zip(ra.iter()).enumerate().all(|(i, (l, r))| {
-                reduce_type_argument(policy, db, sess, (*lb, i), l, r, c.rel, c.source, out)
+                reduce_type_argument(
+                    policy,
+                    lang,
+                    db,
+                    sess,
+                    (owner, i),
+                    l,
+                    r,
+                    c.rel,
+                    c.source,
+                    out,
+                )
             })
         }
         (TypeKind::Applied { base: lb, .. }, TypeKind::Applied { base: rb, .. })
@@ -1066,7 +1081,7 @@ pub(crate) fn reduce_with<'db>(
             // `Outer<A>.Inner<X>` against `Outer<B>.Inner<Y>` relates both
             // levels: the inner class's own arguments and the enclosing type's.
             la.iter().zip(ra.iter()).enumerate().all(|(i, (l, r))| {
-                reduce_type_argument(policy, db, sess, (*lb, i), l, r, c.rel, c.source, out)
+                reduce_type_argument(policy, lang, db, sess, (*lb, i), l, r, c.rel, c.source, out)
             }) && match (lo, ro) {
                 (Some(lo), Some(ro)) => policy.reduce(
                     db,
@@ -1241,24 +1256,28 @@ pub(crate) fn reduce_with<'db>(
 }
 
 /// §18.2.3 containment for the arguments at one position of two
-/// parameterizations of the same class: `l <= r` under subtyping, `l = r` under
-/// equality. Only reached when a variable is involved — ground pairs are
-/// decided whole. `param` is the class and index of the type parameter the
-/// two arguments stand for.
+/// parameterizations of the same class, or of a JVM mapped-type pair: `l <= r`
+/// under subtyping, `l = r` under equality. Only reached when a variable is
+/// involved — ground pairs are decided whole. `param` is the class and index of
+/// the type parameter the two arguments stand for; for a mapped pair, the
+/// class [`variance_owner`] names.
 ///
-/// Under subtyping a bare argument first takes the parameter's
+/// In Kotlin, a bare argument under subtyping first takes the parameter's
 /// declaration-site variance, as the subtype checker's nominal comparison
 /// does: with `class Producer<out T>`, `Producer<Cat> <: Producer<α>` gives
 /// `Cat <: α`, and with `class Consumer<in T>`, `Consumer<Animal> <:
 /// Consumer<α>` gives `α <: Animal`. Under equality, and for an invariant
-/// parameter, a bare pair stays an equality, so Java, whose type parameters
-/// are all invariant, reduces as JLS 18.2.3 states.
+/// parameter, a bare pair stays an equality. Java has no declaration-site
+/// variance — javac reads a Kotlin `Producer<out T>` as an invariant
+/// `Producer<T>` — so a Java bare pair is an equality whatever the class
+/// declares, as JLS 18.2.3 states.
 #[expect(
     clippy::too_many_arguments,
     reason = "parameters not yet grouped; #865"
 )]
 fn reduce_type_argument<'db>(
     policy: &dyn InferencePolicy<'db>,
+    lang: Lang,
     db: &'db dyn Db,
     sess: &InferenceSession<'db>,
     param: (vlie_salsa::TypeId<'db>, usize),
@@ -1270,7 +1289,9 @@ fn reduce_type_argument<'db>(
 ) -> bool {
     use TypeArg::{Contravariant, Covariant, Invariant, Star};
     let promoted;
-    let (l, r) = if rel == Rel::Subtype && (matches!(l, Invariant(_)) || matches!(r, Invariant(_)))
+    let (l, r) = if lang == Lang::Kotlin
+        && rel == Rel::Subtype
+        && (matches!(l, Invariant(_)) || matches!(r, Invariant(_)))
     {
         let declared = vlie_hir::class_type_params(db, sess.view, param.0)
             .get(param.1)
@@ -2174,12 +2195,12 @@ mod tests {
             .expect("the class is declared in the workspace")
     }
 
-    fn generic_of<'db>(db: &'db dyn Db, base: TypeId<'db>, arg: Type<'db>) -> Type<'db> {
+    fn generic_of<'db>(db: &'db dyn Db, base: TypeId<'db>, arg: TypeArg<'db>) -> Type<'db> {
         Type::new(
             db,
             TypeKind::Applied {
                 base,
-                args: Box::new([TypeArg::Invariant(arg)]),
+                args: Box::new([arg]),
                 outer: None,
             },
             vlie_types::Nullability::NotNull,
@@ -2197,11 +2218,29 @@ mod tests {
         var_on_left: bool,
         rel: Rel,
     ) -> Vec<(super::super::BoundKind, Type<'db>)> {
+        reduce_against(
+            db,
+            policy,
+            (class, class, TypeArg::Invariant(arg)),
+            var_on_left,
+            rel,
+        )
+    }
+
+    /// The bounds `var_class<α>` against `arg_class<arg>` reduces to, the
+    /// variable's side on the left when `var_on_left`, under `policy`.
+    fn reduce_against<'db>(
+        db: &'db dyn Db,
+        policy: &dyn InferencePolicy<'db>,
+        (var_class, arg_class, arg): (TypeId<'db>, TypeId<'db>, TypeArg<'db>),
+        var_on_left: bool,
+        rel: Rel,
+    ) -> Vec<(super::super::BoundKind, Type<'db>)> {
         let mut sess = InferenceSession::new(vlie_def::ClassViewKey::POOL);
         let a = sess.new_var(InferVarFlavour::Invocation);
         let (var_side, arg_side) = (
-            generic_of(db, class, sess.var_type(db, a)),
-            generic_of(db, class, arg),
+            generic_of(db, var_class, TypeArg::Invariant(sess.var_type(db, a))),
+            generic_of(db, arg_class, arg),
         );
         let (lhs, rhs) = if var_on_left {
             (var_side, arg_side)
@@ -2300,6 +2339,116 @@ mod tests {
     }
 
     #[test]
+    fn java_reduces_a_kotlin_declared_variance_argument_to_an_equality() {
+        // Java has no declaration-site variance: javac reads `Producer<out T>`
+        // and `Consumer<in T>` as invariant, so a Java call over them keeps
+        // JLS 18.2.3's `α = Cat` under subtyping.
+        use super::super::BoundKind::Equal;
+        let mut db = TestDb::new();
+        variance_classes(&mut db);
+        let db = db.db();
+        let cat = raw(db, class(db, "Cat"));
+        for name in ["Producer", "Consumer"] {
+            for var_on_left in [false, true] {
+                assert_eq!(
+                    reduce_pair(
+                        db,
+                        &JavaPolicy,
+                        class(db, name),
+                        cat,
+                        var_on_left,
+                        Rel::Subtype
+                    ),
+                    [(Equal, cat)],
+                    "{name}, variable on the left: {var_on_left}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_use_site_or_star_projection_meets_a_promoted_parameter_as_written() {
+        // `Producer<out Cat>` is the same type as `Producer<Cat>` under
+        // `out T`, so it also gives `Cat <: α`; `Producer<*>` against
+        // `Producer<α>` needs capture to say anything and records nothing.
+        use super::super::BoundKind::Lower;
+        use super::super::kotlin::KotlinPolicy;
+        let mut db = TestDb::new();
+        variance_classes(&mut db);
+        let db = db.db();
+        let (producer, cat) = (class(db, "Producer"), raw(db, class(db, "Cat")));
+        assert_eq!(
+            reduce_against(
+                db,
+                &KotlinPolicy,
+                (producer, producer, TypeArg::Covariant(cat)),
+                false,
+                Rel::Subtype
+            ),
+            [(Lower, cat)]
+        );
+        assert_eq!(
+            reduce_against(
+                db,
+                &KotlinPolicy,
+                (producer, producer, TypeArg::Star),
+                false,
+                Rel::Subtype
+            ),
+            []
+        );
+    }
+
+    #[test]
+    fn a_mapped_pair_reduces_at_the_kotlin_class_variance() {
+        // `kotlin.collections.List<out E>`, read from the standard library's
+        // metadata, governs `MutableList<Dog> <: List<α>` and a Java
+        // `java.util.List<Dog> <: List<α>`: both give `Dog <: α`. A Kotlin
+        // `List<α>` against a Java `java.util.List<Cat>` keeps the read-only
+        // list's `out E`, and against an invariant `MutableList<Cat>` it is
+        // an equality.
+        use super::super::BoundKind::{Equal, Lower, Upper};
+        use super::super::kotlin::KotlinPolicy;
+        let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+            vlie_common::testing::lacks("the Kotlin standard library jar", false);
+            return;
+        };
+        let mut db = TestDb::new();
+        db.add_kotlin("class Dog");
+        let jars: std::sync::Arc<[vlie_salsa::JarEntry]> =
+            std::sync::Arc::from([vlie_salsa::JarEntry::new(stdlib, [0; 16])].as_slice());
+        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(classpath);
+        db.seal_workspace();
+        let db = db.db();
+        let collection = |name| {
+            vlie_def::classpath_type_id(db, "kotlin.collections", name)
+                .expect("the standard library declares the collection")
+        };
+        let (list, mutable) = (collection("List"), collection("MutableList"));
+        let java_list = TypeId::new(
+            db,
+            DeclOrigin::Error,
+            FqName::from_segments("java.util", &["List"]),
+        );
+        let dog = raw(db, class(db, "Dog"));
+        let bare = TypeArg::Invariant(dog);
+        let reduce = |var_class, arg_class, var_on_left| {
+            reduce_against(
+                db,
+                &KotlinPolicy,
+                (var_class, arg_class, bare.clone()),
+                var_on_left,
+                Rel::Subtype,
+            )
+        };
+        assert_eq!(reduce(list, mutable, false), [(Lower, dog)]);
+        assert_eq!(reduce(list, java_list, false), [(Lower, dog)]);
+        assert_eq!(reduce(list, java_list, true), [(Upper, dog)]);
+        assert_eq!(reduce(mutable, list, false), [(Equal, dog)]);
+    }
+
+    #[test]
     fn declared_variance_solves_two_parameterizations_to_their_common_bound() {
         // `Producer<Cat>` and `Producer<Dog>` for one `Producer<α>` solve to
         // `α = Animal`, and `Consumer<Animal>` and `Consumer<Cat>` for one
@@ -2318,13 +2467,17 @@ mod tests {
         for (generic, args, solved) in cases {
             let mut sess = InferenceSession::new(vlie_def::ClassViewKey::POOL);
             let a = sess.new_var(InferVarFlavour::Invocation);
-            let target = generic_of(db, class(db, generic), sess.var_type(db, a));
+            let target = generic_of(
+                db,
+                class(db, generic),
+                TypeArg::Invariant(sess.var_type(db, a)),
+            );
             for (arg, i) in args.into_iter().zip(0u16..) {
                 assert!(sess.add_constraint(
                     db,
                     &KotlinPolicy,
                     Constraint {
-                        lhs: generic_of(db, class(db, generic), ty(arg)),
+                        lhs: generic_of(db, class(db, generic), TypeArg::Invariant(ty(arg))),
                         rhs: target,
                         rel: Rel::Subtype,
                         source: BoundSource::Argument(i),

@@ -767,6 +767,31 @@ fn value_callee_type<'db>(
     }
 }
 
+/// Whether `candidate` is a value that a call with an explicit receiver can't
+/// invoke: one of a function type taking no receiver, or of a type with no
+/// `invoke` at all. A value of unknown type might take it, so it is no such
+/// value.
+fn value_cannot_take_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    candidate: &ResolvedName<'db>,
+) -> bool {
+    match value_callee_type(ctx, candidate) {
+        Some(InferTy::Resolved(t)) => match t.kind(ctx.db) {
+            TypeKind::Function { receiver, .. } => receiver.is_none(),
+            TypeKind::Error => false,
+            _ => value_not_invokable(ctx, expr_id, &InferTy::Resolved(t)),
+        },
+        Some(
+            literal @ (InferTy::IntLiteral
+            | InferTy::LongLiteral
+            | InferTy::FloatLiteral
+            | InferTy::DoubleLiteral),
+        ) => value_not_invokable(ctx, expr_id, &literal),
+        _ => false,
+    }
+}
+
 /// K06007: the call `expr_id` invokes the value `name`, whose type `callee_ty`
 /// has no way to be invoked.
 fn report_function_expected<'db>(
@@ -2125,6 +2150,33 @@ fn infer_call<'db>(
             &crate::InferredSupertypes,
         )
     };
+    // A value is the callee of a Kotlin call with an explicit receiver only
+    // through an extension-function type (`val f: String.() -> Int` for
+    // `"s".f()`). A value that can't take the receiver neither answers the
+    // call nor hides the functions of the name further out: `xs.first()`
+    // beside a parameter `first: Int` is the standard library's extension, as
+    // kotlinc resolves it.
+    if kotlin_caller
+        && receiver.is_some()
+        && package_functions.is_empty()
+        && !candidates.is_empty()
+        && candidates
+            .iter()
+            .all(|candidate| value_cannot_take_receiver(ctx, expr_id, candidate))
+    {
+        let callable = vlie_resolve::resolve_callable_in_body(
+            ctx.db,
+            ctx.fim(),
+            ctx.func,
+            &ctx.bwsm,
+            scope,
+            method_name,
+            &crate::InferredSupertypes,
+        );
+        if !callable.is_empty() {
+            candidates = callable;
+        }
+    }
     let mut implicit_extension = None;
     if kotlin_caller {
         match &receiver_ty {

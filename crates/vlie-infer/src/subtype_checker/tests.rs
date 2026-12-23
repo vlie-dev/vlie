@@ -1822,3 +1822,52 @@ fn nominal_subtyping_follows_declared_variance() {
         assert!(chk.is_subtype(of(invariant, "Cat"), of(invariant, "Cat")));
     }
 }
+
+#[test]
+fn a_mapped_pair_compares_arguments_at_the_kotlin_class_variance() {
+    // `kotlin.collections.List<out E>`, read from the standard library's
+    // metadata, makes a `MutableList<Cat>` and a Java `java.util.List<Cat>`
+    // each a `List<Animal>`, and a Kotlin `List<Cat>` an argument for a
+    // Java `java.util.List<Animal>`. The invariant `MutableList<E>` relates
+    // its parameterizations only when their arguments are equal.
+    let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+        vlie_common::testing::lacks("the Kotlin standard library jar", false);
+        return;
+    };
+    let mut db = new_db();
+    db.add_kotlin("open class Animal\nclass Cat : Animal()");
+    let jars: std::sync::Arc<[vlie_salsa::JarEntry]> =
+        std::sync::Arc::from([vlie_salsa::JarEntry::new(stdlib, [0; 16])].as_slice());
+    let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
+    db.db_mut().set_classpath(classpath);
+    db.seal_workspace();
+    let db = db.db();
+    let index = vlie_def::workspace_type_index(db);
+    let class = |name| {
+        index
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("the class is declared in the workspace")
+    };
+    let collection = |name| {
+        vlie_def::classpath_type_id(db, "kotlin.collections", name)
+            .expect("the standard library declares the collection")
+    };
+    let (list, mutable) = (collection("List"), collection("MutableList"));
+    let java_list = make_type_id(db, "java.util", "List");
+    let of = |generic, arg| {
+        applied_ty(
+            db,
+            generic,
+            &[TypeArg::Invariant(applied_ty(db, class(arg), &[]))],
+        )
+    };
+    let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
+    assert!(chk.is_subtype(of(mutable, "Cat"), of(list, "Animal")));
+    assert!(chk.is_subtype(of(java_list, "Cat"), of(list, "Animal")));
+    assert!(chk.is_subtype(of(list, "Cat"), of(java_list, "Animal")));
+    assert!(!chk.is_subtype(of(mutable, "Animal"), of(list, "Cat")));
+    assert!(!chk.is_subtype(of(mutable, "Cat"), of(mutable, "Animal")));
+    assert!(!chk.is_subtype(of(list, "Cat"), of(mutable, "Animal")));
+}
