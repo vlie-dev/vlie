@@ -22,6 +22,7 @@ While a file has an editor overlay, the VFS MUST ignore disk events for the over
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-vfs/tests/vfs.rs, crates/vlie-workspace/tests/changes.rs]
 
 Every byte of an interned source file MUST appear in exactly one VFS entry.
 
@@ -31,6 +32,7 @@ Every byte of an interned source file MUST appear in exactly one VFS entry.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-vfs/tests/vfs.rs, crates/vlie-workspace/tests/changes.rs]
 
 Two paths that canonicalize to the same file, including two symlinks to one file, MUST map to one `FileId`.
 
