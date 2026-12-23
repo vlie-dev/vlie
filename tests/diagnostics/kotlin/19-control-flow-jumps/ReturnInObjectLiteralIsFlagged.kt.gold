@@ -1,0 +1,9 @@
+## Source
+val o = object {
+    init { return }
+//         ^^^^^^ K19003
+}
+
+## Diagnostics
+  (count: 1)
+K19003    KReturnOutsideFunction               A 'return' must be inside a function, property accessor, or anonymous function. Remove it, or wrap the code in a function.  2:12..2:18    "return"

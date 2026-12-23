@@ -1,0 +1,10 @@
+## Source
+fun f(x: Int): Int = when (x) {
+    else -> 2
+//  ^^^^^^^^^ K22003
+    1 -> 1
+}
+
+## Diagnostics
+  (count: 1)
+K22003    KElseBranchNotLast                   An 'else' branch must appear last in a 'when'. Move it to the end, or remove the entries that follow it.  2:5..2:14     "else -> 2"

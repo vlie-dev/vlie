@@ -1,0 +1,14 @@
+## Source
+fun f() {
+    loop@ while (true) {
+        loop@ while (true) {
+//      ^^^^ K19008
+            break@loop
+        }
+        break@loop
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K19008    KDuplicateLabel                      duplicate label                                     3:9..3:13     "loop"

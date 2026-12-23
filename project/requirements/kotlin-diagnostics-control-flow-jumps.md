@@ -12,7 +12,7 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/19-control-flow-jumps, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/19-control-flow-jumps/BreakOutsideLoopIsFlagged.kt, tests/diagnostics/kotlin/19-control-flow-jumps/BreakInLocalFunctionInsideLoopIsFlagged.kt, tests/diagnostics/kotlin/19-control-flow-jumps/BreakInLocalClassInsideLoopIsFlagged.kt, crates/vlie-testsuite/tests/diagnostics.rs]
 
 When an unlabeled Kotlin break has no enclosing loop within its function or lambda, the syntax analysis MUST report K19001 BreakOutsideLoop.
 
@@ -22,7 +22,7 @@ When an unlabeled Kotlin break has no enclosing loop within its function or lamb
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/19-control-flow-jumps, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/19-control-flow-jumps/ContinueOutsideLoopIsFlagged.kt, tests/diagnostics/kotlin/19-control-flow-jumps/ContinueInLocalFunctionInsideLoopIsFlagged.kt, tests/diagnostics/kotlin/19-control-flow-jumps/ContinueInObjectLiteralInsideLoopIsFlagged.kt, crates/vlie-testsuite/tests/diagnostics.rs]
 
 When an unlabeled Kotlin continue has no enclosing loop within its function or lambda, the syntax analysis MUST report K19002 ContinueOutsideLoop.
 
@@ -32,6 +32,7 @@ When an unlabeled Kotlin continue has no enclosing loop within its function or l
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/19-control-flow-jumps/ReturnOutsideFunctionIsFlagged.kt, tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInObjectDeclarationIsFlagged.kt, tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInObjectLiteralIsFlagged.kt, crates/vlie-testsuite/tests/diagnostics.rs]
 
 When an unlabeled Kotlin return is not inside a function, anonymous function, property accessor, or secondary constructor, the syntax analysis MUST report K19003 ReturnOutsideFunction.
 
@@ -69,6 +70,7 @@ When a labeled Kotlin return binds to an explicit label on a loop, the syntax an
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/19-control-flow-jumps/MultipleLabelsIsFlagged.kt, crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a single Kotlin statement carries more than one label, the syntax analysis MUST report K19007 MultipleLabelsForbidden.
 
@@ -108,6 +110,6 @@ When a Kotlin `continue` inside a lambda or anonymous-function argument reaches 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/19-control-flow-jumps, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/19-control-flow-jumps/DuplicateLabelWarningDoesNotSuppressErrors.kt, tests/diagnostics/kotlin/19-control-flow-jumps/NestedSameNameLabelWithBreakWarnsAtInnerDefinition.kt, crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin label reuses a name already bound by an enclosing labeled construct, the syntax analysis MUST report the warning K19008 DuplicateLabel at the inner label.
