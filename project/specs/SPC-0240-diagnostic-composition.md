@@ -76,6 +76,8 @@ flowchart TD
  FILTER --> FINISH["finish: check_enabled, suppressions, Java 1-Error-per-position, stable sort by (start, end)"]
 ```
 
+The caller decides which files reach composition: only files a `DiagnosticScope` (`vlie_service::diagnostics`, `SPC-0220`) admits, as open, explicitly requested, or closed with a prior report, are composed, and `syntax_diagnostics` is never computed for any other file.
+
 `all_diagnostics(db, file)` runs as a pure tracked Salsa query over the per-file stage outputs:
 
 1. **Source-path guard**: A file read only from a build module's source path is compiled by no compilation and returns an empty slice.

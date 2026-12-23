@@ -3957,6 +3957,7 @@ name = "vlie-parser"
 version = "0.0.1"
 dependencies = [
  "expect-test",
+ "parking_lot 0.13.0",
  "proptest",
  "rowan",
  "salsa",

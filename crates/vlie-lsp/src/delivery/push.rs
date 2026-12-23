@@ -10,6 +10,7 @@ use gen_lsp_types::{PublishDiagnosticsNotification, PublishDiagnosticsParams, Ur
 use rustc_hash::FxHashSet;
 use vlie_common::FileId;
 use vlie_salsa::VlieDatabase;
+use vlie_service::diagnostics::DiagnosticScope;
 
 use crate::diagnostics::{FileReport, compilation_reports, resume_cancellation};
 use crate::executor::{Reruns, on_each_job, on_job, spawn_job};
@@ -50,6 +51,7 @@ struct ComputedReport {
 }
 
 pub(super) fn publish(state: &mut ServerState, scope: Publish) {
+    let admitted = DiagnosticScope::new().with_open(state.open.values().map(|doc| doc.file));
     let mut targets: Vec<_> = state
         .open
         .iter()
@@ -58,11 +60,14 @@ pub(super) fn publish(state: &mut ServerState, scope: Publish) {
             Publish::Opened(file) | Publish::WillSave(file) => doc.file == *file,
             Publish::Selected(files) => files.contains(&doc.file),
         })
-        .map(|(path, doc)| Target {
-            file: doc.file,
-            views: state.vfs.ids_of(doc.file),
-            uri: uri::from_path(path),
-            version: Some(doc.version),
+        .filter_map(|(path, doc)| {
+            Some(Target {
+                file: doc.file,
+                views: state.vfs.ids_of(doc.file),
+                uri: uri::from_path(path),
+                version: Some(doc.version),
+                demand: admitted.demand(doc.file)?,
+            })
         })
         .collect();
     let active = state.delivery.last_active;
@@ -144,6 +149,10 @@ fn take_batch(queue: &mut VecDeque<FileId>) -> impl Iterator<Item = FileId> + '_
 }
 
 fn tick(state: &mut ServerState) {
+    // A closed file is rechecked only while it holds a report (REQ-8804).
+    let admitted = DiagnosticScope::new()
+        .with_open(state.open.values().map(|doc| doc.file))
+        .with_reported(state.delivery.prior_diagnostics.keys().copied());
     let targets: Vec<_> = take_batch(&mut state.delivery.closed)
         .filter_map(|file| {
             let uri = state.delivery.prior_diagnostics.get(&file)?.clone();
@@ -152,6 +161,7 @@ fn tick(state: &mut ServerState) {
                 views: state.vfs.ids_of(file),
                 uri,
                 version: None,
+                demand: admitted.demand(file)?,
             })
         })
         .collect();

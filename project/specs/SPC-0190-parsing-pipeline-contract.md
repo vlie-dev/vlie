@@ -55,7 +55,7 @@ In `Diet` mode, Kotlin `inline fun` bodies remain parsed in full, as do Java `st
 
 ### Salsa query boundary
 
-`crates/vlie-parser/src/queries.rs` (detailed in `SPC-0470`) exposes the pipeline to the rest of the workspace through `ParseResult` (`Arc<GreenNode>` plus `Arc<[Diagnostic]>`) and seven tracked queries: `diet_cst`, `full_cst`, `expanded_cst`, `lexer_diagnostics`, `parser_diagnostics`, `syntax_check_diagnostics`, and `syntax_diagnostics`. `SyntaxNode` values are never stored across Salsa query boundaries.
+`crates/vlie-parser/src/queries.rs` (detailed in `SPC-0470`) exposes the pipeline to the rest of the workspace through `ParseResult` (`Arc<GreenNode>` plus `Arc<[Diagnostic]>`) and eight tracked queries: `diet_cst`, `full_cst`, `expanded_cst`, `lexer_diagnostics`, `parser_diagnostics`, `full_parser_diagnostics`, `syntax_check_diagnostics`, and `syntax_diagnostics`. Full-CST diagnostics (`syntax_check_diagnostics`, `syntax_diagnostics`) are computed only for files a `DiagnosticScope` (`vlie-service`, `SPC-0220`) admits. `SyntaxNode` values are never stored across Salsa query boundaries.
 
 ## Behaviour
 

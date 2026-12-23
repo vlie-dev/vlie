@@ -2,7 +2,7 @@
 id: SPC-0470
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-1830,
@@ -27,13 +27,13 @@ states:
 
 | Aspect         | Current state                                                                                                                                                                                                                                                 |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — all 7 Salsa parse and syntax-diagnostic queries, `edit_open_document` incremental reparse, LRU scaling, `JavacStage` tagging, and caller-side open-file gating                                                                              |
+| Implementation | **Implemented** — all 8 Salsa parse and syntax-diagnostic queries, `edit_open_document` incremental reparse, LRU scaling, `JavacStage` tagging, and caller-side open-file gating                                                                              |
 | Owning crates  | `vlie-parser` (`crates/vlie-parser/src/queries.rs`, `src/counters.rs`), `vlie-common` (`memo_capacity`)                                                                                                                                                       |
 | Related specs  | `SPC-0110` (database), `SPC-0170` (subtree reparse), `SPC-0175` (persistent store), `SPC-0200` (pipeline), `SPC-0220` (service layer), `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0450` (TreeSink and lossless CST), `SPC-0480` (CST validator) |
 
 ## Scope
 
-`crates/vlie-parser/src/queries.rs` owns the Salsa-tracked parse queries, the `ParseResult` value type, the open-document incremental edit bridge, memo-capacity tuning, and the four Phase 0 syntax-diagnostic queries. Tree structure belongs to `SPC-0450`, CST validation rules belong to `SPC-0480`, and body-level reparse mechanics belong to `SPC-0430` and `SPC-0170`.
+`crates/vlie-parser/src/queries.rs` owns the Salsa-tracked parse queries, the `ParseResult` value type, the open-document incremental edit bridge, memo-capacity tuning, and the five Phase 0 syntax-diagnostic queries. Tree structure belongs to `SPC-0450`, CST validation rules belong to `SPC-0480`, and body-level reparse mechanics belong to `SPC-0430` and `SPC-0170`.
 
 ## Boundary
 
@@ -94,25 +94,27 @@ On the next query evaluation:
 
 ### Diagnostic queries
 
-All four diagnostic queries are Salsa-tracked with default `lru = 128`, scaled by `max(128, 8 * threads) * max(scale, 1)`:
+All five diagnostic queries are Salsa-tracked with default `lru = 128`, scaled by `max(128, 8 * threads) * max(scale, 1)`:
 
-| Query                      | Phase      | Inputs                                                             | Notes                                              |
-| -------------------------- | ---------- | ------------------------------------------------------------------ | -------------------------------------------------- |
-| `lexer_diagnostics`        | Lex        | Independent re-lex + `file.undecodable`                            | `J00NNN` / `K00NNN`; safe for background indexing  |
-| `parser_diagnostics`       | Parse      | `diet_cst`                                                         | Diet parse errors, including `J02016` and `K02024` |
-| `syntax_check_diagnostics` | Validation | `full_cst`, `TargetVersions`, `check_enabled`                      | Theme-scoped structural rules (`SPC-0480`)         |
-| `syntax_diagnostics`       | Aggregate  | `lexer_diagnostics`, `full_cst` errors, `syntax_check_diagnostics` | All Phase 0 diagnostics, sorted, never truncated   |
+| Query                      | Phase      | Inputs                                                                     | Notes                                              |
+| -------------------------- | ---------- | -------------------------------------------------------------------------- | -------------------------------------------------- |
+| `lexer_diagnostics`        | Lex        | Independent re-lex + `file.undecodable`                                    | `J00NNN` / `K00NNN`; safe for background indexing  |
+| `parser_diagnostics`       | Parse      | `diet_cst`                                                                 | Diet parse errors, including `J02016` and `K02024` |
+| `full_parser_diagnostics`  | Parse      | `full_cst` errors                                                          | Errors-only projection; body-level parser errors   |
+| `syntax_check_diagnostics` | Validation | `full_cst`, `TargetVersions`, `check_enabled`                              | Theme-scoped structural rules (`SPC-0480`)         |
+| `syntax_diagnostics`       | Aggregate  | `lexer_diagnostics`, `full_parser_diagnostics`, `syntax_check_diagnostics` | All Phase 0 diagnostics, sorted, never truncated   |
 
-- **`lexer_diagnostics` (`queries.rs:107-152`)**: re-lexes source text independently of `diet_cst` and `full_cst` (`counters.rs:3-4`). For Java files with undecodable byte sequences (`file.undecodable`), it prepends `J00033` (`IllegalCharForEncoding`) at each `U+FFFD` offset (`REQ-4074`) and suppresses `Error`-severity lexer findings at those same offsets (`REQ-4076`).
-- **`parser_diagnostics` (`queries.rs:161-164`)** returns `diet_cst(db, file).errors` and is safe for background indexing. It includes declaration errors such as a named Kotlin function missing its required body (`K02024`, `REQ-5674`). Syntax errors inside skipped bodies require `syntax_diagnostics`, which reads the full parse for open and explicitly requested files.
-- **`syntax_check_diagnostics` (`queries.rs:176-199`)**: runs `builtin_syntax_checks(language)` over `full_cst` with `ParentMap`, resolved `TargetVersions`, and `vlie_salsa::check_enabled` gating (`REQ-3915`).
-- **`syntax_diagnostics` (`queries.rs:220-277`)**: combines `lexer_diagnostics`, `full_cst(db, file).errors` directly (ensuring body-level syntax errors surface for open files — `REQ-1839`, `REQ-9884`), and `syntax_check_diagnostics`. During aggregation it:
+- **`lexer_diagnostics`**: re-lexes source text independently of `diet_cst` and `full_cst` (`counters.rs:3-4`). For Java files with undecodable byte sequences (`file.undecodable`), it prepends `J00033` (`IllegalCharForEncoding`) at each `U+FFFD` offset (`REQ-4074`) and suppresses `Error`-severity lexer findings at those same offsets (`REQ-4076`).
+- **`parser_diagnostics`** returns `diet_cst(db, file).errors` and is safe for background indexing. It includes declaration errors such as a named Kotlin function missing its required body (`K02024`, `REQ-5674`). Syntax errors inside skipped bodies require `syntax_diagnostics`, which reads the full parse for open and explicitly requested files.
+- **`full_parser_diagnostics`** returns `full_cst(db, file).errors`, including body-level parser errors (`REQ-1839`, `REQ-9884`). It exists so the aggregate depends on the errors alone: an edit that changes the tree but yields equal errors backdates this query's value. It is for open and explicitly requested files only.
+- **`syntax_check_diagnostics`**: runs `builtin_syntax_checks(language)` over `full_cst` with `ParentMap`, resolved `TargetVersions`, and `vlie_salsa::check_enabled` gating (`REQ-3915`).
+- **`syntax_diagnostics`**: combines `lexer_diagnostics`, `full_parser_diagnostics` (ensuring body-level syntax errors surface for open files — `REQ-1839`, `REQ-9884`), and `syntax_check_diagnostics`. During aggregation it:
 - Rewrites `JExtraneousSemicolon` to `JExtraneousSemicolonBeforeImport` when target Java `< JavaVersion::V21` (if enabled in config).
 - Filters `KNullableTypeMultiple` (`K12012`) against `vlie_salsa::check_enabled` (`REQ-3915`) so `full_cst` stays configuration-independent.
 - Stamps any Java diagnostic without an explicit stage with `JavacStage::{Lexer, Syntax, Attribution}`.
 - Sorts by `(range.start, code)` (`REQ-1835`) and retains every diagnostic without truncation (`REQ-1273`).
-- Reads `full_cst(db, file)` directly rather than an errors-only projection query, so any edit that changes `ParseResult`'s `Arc<rowan::GreenNode>` re-executes `syntax_diagnostics` even when all three diagnostic streams are unchanged (`REQ-8153`, `REQ-1830`).
-- **Caller-side open-file gating and consumer contract (`REQ-1837`, `REQ-1838`)**: Diagnostics live outside `vlie-service` (`SPC-0220`), and neither `syntax_check_diagnostics` nor `syntax_diagnostics` checks an open-file set inside Salsa. Instead, callers enforce open-file and explicit-request gating outside the parse queries: `vlie-lsp` tracks open documents in `ServerState.open` (`crates/vlie-lsp/src/server.rs`) and restricts push diagnostics (`crates/vlie-lsp/src/delivery.rs`) to open files, while pull requests (`textDocument/diagnostic`, `workspace/diagnostic`), code actions, and CLI commands (`vlie check`) evaluate only explicitly requested files. Consumers wanting only Phase 0 syntax feedback call `syntax_diagnostics` directly, whereas `vlie check` and `vlie-lsp` consume `all_diagnostics` (`SPC-0200`) for unified cross-stage aggregation and suppression. Unopened files receive no full-CST structural diagnostics unless explicitly requested.
+- Reads the parse only through `full_parser_diagnostics`, never `full_cst` itself, so it depends on three values: the lexer findings, the parser errors, and the validator findings. An edit that leaves all three equal leaves the memoized result reused without re-execution (`REQ-8153`, `REQ-1830`). The configuration and target-version inputs it reads when rewriting `JExtraneousSemicolon` or gating `KNullableTypeMultiple` still re-run it when they change.
+- **Caller-side open-file gating and consumer contract (`REQ-1837`, `REQ-1838`)**: Diagnostics live outside `vlie-service` (`SPC-0220`), and neither `syntax_check_diagnostics` nor `syntax_diagnostics` checks an open-file set inside Salsa. Instead, callers enforce open-file and explicit-request gating outside the parse queries: `vlie-lsp` tracks open documents in `ServerState.open` (`crates/vlie-lsp/src/server.rs`) and publishes push diagnostics (`crates/vlie-lsp/src/delivery.rs`) for open files, plus the closed files that still hold a nonempty report an edit elsewhere can change (`REQ-8804`, `SPC-0262`), whose recheck runs the validator on them, while pull requests (`textDocument/diagnostic`, `workspace/diagnostic`), code actions, and CLI commands (`vlie check`) evaluate only explicitly requested files. Consumers wanting only Phase 0 syntax feedback call `syntax_diagnostics` directly, whereas `vlie check` and `vlie-lsp` consume `all_diagnostics` (`SPC-0200`) for unified cross-stage aggregation and suppression. Every `vlie-lsp` diagnostic target carries a `vlie_service::diagnostics::Demand` (`Open`, `Requested`, or `PriorReport`) from a `DiagnosticScope`, and `vlie_service::diagnostics::compute_file_diagnostics` answers only the lexer and diet-parse findings, never calling the full-CST queries, for a file the scope does not admit (`SPC-0220`). Unopened files receive no full-CST structural diagnostics unless explicitly requested. Background indexing, including workspace scans, persisted-index loads, and usage collection, never runs either query, so `vlie_parser::counters::SYNTAX_CHECK_FILES` stays zero until a file is opened or requested.
 
 ## Failure paths
 

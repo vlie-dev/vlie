@@ -324,8 +324,14 @@ The `full_cst` query MUST retain at most `max(64, 4 * workers) * max(scale, 1)` 
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests:
+  [
+  crates/vlie-parser/src/queries.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-service/src/diagnostics.rs,
+  ]
 
 `syntax_diagnostics` MUST run only for open or explicitly requested files, never for every file during background indexing.
 
@@ -333,8 +339,14 @@ The `full_cst` query MUST retain at most `max(64, 4 * workers) * max(scale, 1)` 
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests:
+  [
+  crates/vlie-parser/src/queries.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-service/src/diagnostics.rs,
+  ]
 
 `syntax_check_diagnostics` MUST run only for open or explicitly requested files.
 
@@ -1233,8 +1245,9 @@ CST validator diagnostics MUST use the service-layer diagnostic shape of file, r
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-parser/src/queries.rs]
 
 When `lexer_diagnostics`, the `full_cst` parse errors, and `syntax_check_diagnostics` return unchanged values, the Salsa cache MUST reuse the previous `syntax_diagnostics` result.
 
