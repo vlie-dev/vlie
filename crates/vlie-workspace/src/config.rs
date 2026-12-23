@@ -82,11 +82,19 @@ pub fn diagnostics_config<D: Db>(
         disabled_categories,
         severity_overrides,
         category_overrides,
-        config.lint.enabled.unwrap_or(true),
+        config
+            .lint
+            .enabled
+            .unwrap_or(vlie_common::config_defaults::LINT_ENABLED),
         config.lint.severity,
         min_severity,
     )
-    .lint_generated(config.lint.generated.unwrap_or(false))
+    .lint_generated(
+        config
+            .lint
+            .generated
+            .unwrap_or(vlie_common::config_defaults::LINT_GENERATED),
+    )
     .new(db)
 }
 

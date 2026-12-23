@@ -65,11 +65,10 @@ fn every_flag_combination_parses_with_its_values() {
                     kotlin.then_some(KotlinVersion::LATEST)
                 );
                 let text = std::fs::read_to_string(dir.path().join(".vlie.toml")).unwrap();
-                assert_eq!(
-                    build_system.is_some_and(|b| text.contains(&format!("## Build system: {b}"))),
-                    build_system.is_some(),
-                    "{args:?}"
-                );
+                match build_system {
+                    Some(b) => assert!(text.contains(&format!("## Build system: {b}")), "{args:?}"),
+                    None => assert!(!text.contains("## Build system:"), "{args:?}"),
+                }
             }
         }
     }
@@ -98,4 +97,44 @@ fn invalid_build_system_is_a_usage_error() {
 
     assert_eq!(out.status.code(), Some(2));
     assert!(!dir.path().join(".vlie.toml").exists());
+}
+
+#[test]
+fn success_prints_the_created_line() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let out = init(dir.path(), &[]);
+
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "Created .vlie.toml\n");
+}
+
+#[test]
+fn quiet_prints_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let out = init(dir.path(), &["--quiet"]);
+
+    assert_eq!(out.status.code(), Some(0));
+    assert!(out.stdout.is_empty() && out.stderr.is_empty());
+    assert!(dir.path().join(".vlie.toml").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn unwritable_directory_exits_2() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+    // A superuser writes anywhere, so there is nothing to check for one.
+    let probe = dir.path().join("probe");
+    let writable = std::fs::write(&probe, "").is_ok();
+
+    let out = init(dir.path(), &[]);
+
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    if !writable {
+        assert_eq!(out.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("cannot write .vlie.toml"));
+    }
 }

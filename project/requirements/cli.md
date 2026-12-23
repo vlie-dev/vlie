@@ -830,10 +830,9 @@ The machine-readable output formats MUST keep a stable schema so downstream cons
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [src/init.rs, tests/it/init_cli.rs]
 
 `vlie init` MUST write a commented default `.vlie.toml` in the current directory.
-
-- tests: [src/init.rs, tests/it/init_cli.rs]
 
 ## REQ-8863
 

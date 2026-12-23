@@ -470,7 +470,7 @@ where
 
 /// The diet tree memo's default capacity, matching its `lru` attribute, and
 /// what `[analysis] diet_trees` overrides.
-const DIET_CAPACITY: usize = 1024;
+const DIET_CAPACITY: usize = vlie_common::config_defaults::DIET_TREES;
 
 /// Keep at most `trees` diet trees in memory, or every tree when `trees` is
 /// `0`, as `[analysis] diet_trees` asks.

@@ -8,6 +8,7 @@
 //! diagnostic kind enums for every pipeline stage.
 
 pub mod alloc_stats;
+pub mod config_defaults;
 pub mod counters;
 pub mod depth;
 mod diagnostics;

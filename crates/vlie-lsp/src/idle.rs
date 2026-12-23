@@ -42,7 +42,7 @@ const STRUCT_CEILING: usize = 250_000;
 /// Memos past which a quiet server rebuilds its database.
 const MEMO_CEILING: usize = 100_000;
 /// Headroom above the 100,000-file cold indexing peak measured in SPC-0830.
-const DEFAULT_MEMORY_MIB: usize = 4096;
+const DEFAULT_MEMORY_MIB: usize = vlie_common::config_defaults::MEMORY_LIMIT_MIB;
 
 /// Where reclamation stands in the current quiet period.
 pub(crate) struct Idle {
@@ -183,7 +183,7 @@ fn is_activity(method: &str) -> bool {
 fn budget(memo_scale: Option<usize>) -> MemoBudget {
     MemoBudget::Restore {
         threads: std::thread::available_parallelism().map_or(1, usize::from),
-        scale: memo_scale.unwrap_or(1),
+        scale: memo_scale.unwrap_or(vlie_common::config_defaults::MEMO_SCALE),
     }
 }
 

@@ -87,8 +87,8 @@ diagnostics. See the [CLI specification](project/specs/SPC-0750-cli-command-surf
 for options and exit codes.
 
 Run `vlie init` to write a commented default `.vlie.toml` in the current directory;
-`--build-system gradle|maven`, `--java-version <N>` and `--kotlin` set the values they
-name, and an existing file is never overwritten.
+`--java-version <N>` and `--kotlin` set those values, `--build-system gradle|maven`
+records the build system in a note, and an existing file is never overwritten.
 
 `vlie fmt` and the editor format each file with the same settings. Set them in the
 `[format]` table of `.vlie.toml`, with `[format.java]` and `[format.kotlin]` for one

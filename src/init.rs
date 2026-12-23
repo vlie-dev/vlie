@@ -14,32 +14,16 @@ use std::fs::OpenOptions;
 use std::io::{self, Write as _};
 use std::path::Path;
 
+use vlie_project::BuildSystemOverride;
 use vlie_project::config::CONFIG_FILE_NAME;
 
 /// The template: every documented table and key, commented out at its default.
 const TEMPLATE: &str = include_str!("init_template.toml");
 
-/// The build system `--build-system` names. It selects no `.vlie.toml` key;
-/// the file records it in a note beside the sync command that uses it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InitBuildSystem {
-    Gradle,
-    Maven,
-}
-
-impl InitBuildSystem {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Gradle => "gradle",
-            Self::Maven => "maven",
-        }
-    }
-}
-
 /// What the flags of `vlie init` select.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct InitOptions {
-    pub build_system: Option<InitBuildSystem>,
+    pub build_system: Option<BuildSystemOverride>,
     pub java_version: Option<u8>,
     /// Sets `[project].kotlin_version` to the latest supported release.
     pub kotlin: bool,
@@ -50,7 +34,10 @@ pub struct InitOptions {
 pub fn render(options: InitOptions) -> String {
     let mut out = String::with_capacity(TEMPLATE.len() + 128);
     if let Some(build_system) = options.build_system {
-        let name = build_system.name();
+        let name = match build_system {
+            BuildSystemOverride::Gradle => "gradle",
+            BuildSystemOverride::Maven => "maven",
+        };
         let _ = writeln!(
             out,
             "## Build system: {name} (vlie sync --build-system {name})."
@@ -78,8 +65,13 @@ pub fn render(options: InitOptions) -> String {
     out
 }
 
-/// Writes `.vlie.toml` in `dir`, failing with [`io::ErrorKind::AlreadyExists`]
-/// and leaving the file as it was when one exists.
+/// Writes `.vlie.toml` in `dir`.
+///
+/// # Errors
+///
+/// Fails with [`io::ErrorKind::AlreadyExists`], leaving the file as it was,
+/// when `dir` holds a `.vlie.toml`, and with the underlying I/O error when
+/// `dir` is missing or unwritable or the write fails.
 pub fn write(dir: &Path, options: InitOptions) -> io::Result<()> {
     let mut file = OpenOptions::new()
         .write(true)
@@ -91,9 +83,12 @@ pub fn write(dir: &Path, options: InitOptions) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vlie_common::{JavaVersion, KotlinVersion, Language};
-    use vlie_project::config::{self, Config};
-    use vlie_project::{FormatOverrides, FormatSettings};
+    use vlie_common::config_defaults as defaults;
+    use vlie_common::{JavaVersion, KotlinVersion};
+    use vlie_project::config::{
+        self, AnalysisSection, Config, ExtensionsSection, LintSection, ProjectSection,
+    };
+    use vlie_project::{FormatOverrides, FormatSection, FormatSettings};
 
     fn parse_text(text: &str) -> Config {
         config::parse(text, Path::new(CONFIG_FILE_NAME)).expect("the template parses")
@@ -116,42 +111,84 @@ mod tests {
         );
     }
 
+    /// The layout keys one table holds, every one at its default.
+    fn layout_defaults(static_imports: bool, alias_imports: bool) -> FormatOverrides {
+        let d = FormatSettings::default();
+        FormatOverrides {
+            indent_style: Some(d.indent_style),
+            indent_width: Some(d.indent_width),
+            line_width: Some(d.line_width),
+            static_imports: static_imports.then_some(d.static_imports),
+            alias_imports: alias_imports.then_some(d.alias_imports),
+        }
+    }
+
     #[test]
     fn template_defaults_match_the_resolver_defaults() {
-        let config = parse_text(&uncommented());
-
-        assert_eq!(config.project.java_version, Some(JavaVersion::LATEST));
-        assert_eq!(config.project.kotlin_version, Some(KotlinVersion::LATEST));
-        assert_eq!(config.lint.enabled, Some(true));
-        assert_eq!(config.lint.generated, Some(false));
-        assert_eq!(config.lint.severity, None);
-        assert_eq!(config.analysis.jobs, Some(0));
-        assert_eq!(config.analysis.memo_scale, Some(1));
-        assert_eq!(config.analysis.diet_trees, Some(1024));
-        assert_eq!(config.analysis.memory_limit, Some(4096));
-        assert!(config.extensions.enable.is_empty() && config.extensions.disable.is_empty());
-        assert_eq!(config.format.use_editorconfig, Some(true));
-
-        // `use_editorconfig = false` keeps a stray `.editorconfig` out of the
-        // comparison; every layout key is set, so each one is checked.
-        let mut format = config.format.clone();
-        format.use_editorconfig = Some(false);
-        for language in [Language::Java, Language::Kotlin] {
-            let settings =
-                format.resolve(language, Path::new("Main.java"), FormatOverrides::default());
-            assert_eq!(settings, FormatSettings::default(), "{language:?}");
-            let layered = config.format.overrides_for(language);
-            assert!(layered.indent_style.is_some() && layered.indent_width.is_some());
-            assert!(layered.line_width.is_some());
+        let text = uncommented();
+        // A missing list key parses as an empty list, so check the text.
+        for key in [
+            "enable = []",
+            "disable = []",
+            "[lint.categories]",
+            "[lint.rules]",
+        ] {
+            assert!(text.lines().any(|line| line == key), "{key}");
         }
-        assert!(config.format.java.static_imports.is_some());
-        assert!(config.format.kotlin.alias_imports.is_some());
+        // No `..`: a new key fails to compile until this test and the
+        // template cover it.
+        let Config {
+            project:
+                ProjectSection {
+                    java_version,
+                    kotlin_version,
+                },
+            lint:
+                LintSection {
+                    enabled,
+                    generated,
+                    severity,
+                    categories,
+                    rules,
+                },
+            analysis:
+                AnalysisSection {
+                    jobs,
+                    memo_scale,
+                    diet_trees,
+                    memory_limit,
+                },
+            extensions: ExtensionsSection { enable, disable },
+            format:
+                FormatSection {
+                    use_editorconfig,
+                    shared,
+                    java,
+                    kotlin,
+                },
+        } = parse_text(&text);
+
+        assert_eq!(java_version, Some(JavaVersion::LATEST));
+        assert_eq!(kotlin_version, Some(KotlinVersion::LATEST));
+        assert_eq!(enabled, Some(defaults::LINT_ENABLED));
+        assert_eq!(generated, Some(defaults::LINT_GENERATED));
+        assert_eq!(severity, None);
+        assert!(categories.is_empty() && rules.is_empty());
+        assert_eq!(jobs, Some(defaults::ANALYSIS_JOBS));
+        assert_eq!(memo_scale, Some(defaults::MEMO_SCALE));
+        assert_eq!(diet_trees, Some(defaults::DIET_TREES));
+        assert_eq!(memory_limit, Some(defaults::MEMORY_LIMIT_MIB));
+        assert!(enable.is_empty() && disable.is_empty());
+        assert_eq!(use_editorconfig, Some(true));
+        assert_eq!(shared, layout_defaults(true, true));
+        assert_eq!(java, layout_defaults(true, false));
+        assert_eq!(kotlin, layout_defaults(false, true));
     }
 
     #[test]
     fn flags_select_values() {
         let options = InitOptions {
-            build_system: Some(InitBuildSystem::Maven),
+            build_system: Some(BuildSystemOverride::Maven),
             java_version: Some(21),
             kotlin: true,
         };

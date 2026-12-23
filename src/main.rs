@@ -88,8 +88,8 @@ enum Commands {
     /// Write a commented default .vlie.toml in the current directory.
     Init {
         /// Record the build system in the file: gradle | maven.
-        #[arg(long, value_parser = parse_init_build_system)]
-        build_system: Option<vlie::init::InitBuildSystem>,
+        #[arg(long, value_parser = parse_build_system)]
+        build_system: Option<vlie_project::BuildSystemOverride>,
 
         /// Set [project] java_version to N.
         #[arg(long, value_name = "N")]
@@ -539,14 +539,6 @@ fn parse_build_system(value: &str) -> Result<vlie_project::BuildSystemOverride, 
     match value {
         "gradle" => Ok(vlie_project::BuildSystemOverride::Gradle),
         "maven" => Ok(vlie_project::BuildSystemOverride::Maven),
-        _ => Err("expected 'gradle' or 'maven'"),
-    }
-}
-
-fn parse_init_build_system(value: &str) -> Result<vlie::init::InitBuildSystem, &'static str> {
-    match value {
-        "gradle" => Ok(vlie::init::InitBuildSystem::Gradle),
-        "maven" => Ok(vlie::init::InitBuildSystem::Maven),
         _ => Err("expected 'gradle' or 'maven'"),
     }
 }

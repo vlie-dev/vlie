@@ -626,7 +626,12 @@ fn load(
     // 16 threads at the default scale every query keeps its declared size, so
     // nothing is set, and past 16 threads or with `memo_scale` above 1 the
     // caps widen (`vlie_common::MemoBudget` records the measurement behind it).
-    let (threads, scale) = (jobs.threads(), analysis_settings.memo_scale.unwrap_or(1));
+    let (threads, scale) = (
+        jobs.threads(),
+        analysis_settings
+            .memo_scale
+            .unwrap_or(vlie_common::config_defaults::MEMO_SCALE),
+    );
     let memo_budget = vlie_common::MemoBudget::Pool { threads, scale };
     size_memos(&mut db, memo_budget, analysis_settings.diet_trees);
 

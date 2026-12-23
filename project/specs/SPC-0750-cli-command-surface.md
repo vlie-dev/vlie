@@ -67,10 +67,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                  |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Implemented** — core subcommands (`check`, `fmt`, `sync`, `trust`, `lsp`, `version`, hidden `bench`) and the eight-platform release pipeline.                                                                                                                                                                                        |
-| Owning modules | Root `vlie` package (`src/main.rs`, `src/project_cli.rs`, `src/lib.rs`, `src/fmt.rs`, `src/output.rs`, `src/agent.rs`, `src/bench.rs`), `vlie-formatter`, `vlie-common` (`depth.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Implemented** — core subcommands (`check`, `fmt`, `sync`, `init`, `trust`, `lsp`, `version`, hidden `bench`) and the eight-platform release pipeline.                                                                                                                                                                                                                         |
+| Owning modules | Root `vlie` package (`src/main.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/lib.rs`, `src/fmt.rs`, `src/output.rs`, `src/agent.rs`, `src/bench.rs`), `vlie-formatter`, `vlie-common` (`depth.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
 
 ## Scope
 
@@ -95,7 +95,7 @@ The binary installs `mimalloc` wrapped in a lightweight atomic allocation counte
 | `vlie check`   | Analyze a project's source files and report diagnostics                                                                                                                       |
 | `vlie fmt`     | Format Java and Kotlin source files (files, directories, globs, stdin) with the `[format]` settings of the nearest `.vlie.toml` and `.editorconfig` of each file (`SPC-0770`) |
 | `vlie sync`    | Extract Gradle or Maven project model into `.vlie/project.json`                                                                                                               |
-| `vlie init`    | Write a commented default `.vlie.toml` in the current directory (`REQ-8862`) |
+| `vlie init`    | Write a commented default `.vlie.toml` in the current directory (`REQ-8862`)                                                                                                  |
 | `vlie trust`   | List or revoke trusted workspaces in the per-user trust list                                                                                                                  |
 | `vlie lsp`     | Serve LSP over stdio, or emit editor settings JSON Schema                                                                                                                     |
 | `vlie version` | Print `vlie <version>` (or JSON with `--json` / `--format json`)                                                                                                              |
@@ -106,14 +106,14 @@ The binary installs `mimalloc` wrapped in a lightweight atomic allocation counte
 
 Global options on `Cli` are accepted before or after any subcommand (`vlie --help` prints at most 1,200 characters per `REQ-0721`):
 
-| Option              | Short | Default | Current behavior                                                                                                                                          |
-| ------------------- | ----- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--format <FORMAT>` | `-f`  | `text`  | Select output format: `text`, `compact`, `json`, `sarif`, or `agent` (`OutputFormat` in `src/output.rs`); also enables JSON output for `vlie version`.    |
-| `--config <PATH>`   |       | auto    | Explicit `.vlie.toml` path; when omitted, `vlie check` searches upward from `PROJECT_DIR`.                                                                |
-| `--quiet`           | `-q`  | off     | Suppress non-error progress, timing, worker-count, and summary lines on stderr in `check` and `sync` while keeping errors on stderr. Conflicts with `-v`. |
-| `--verbose`         | `-v`  | off     | Show verbose status or build-system output (used by `vlie sync`). Conflicts with `-q`.                                                                    |
-| `--help`            | `-h`  | —       | Print help and exit `0`.                                                                                                                                  |
-| `--version`         | `-V`  | —       | Print `vlie <version>` and exit `0` (`REQ-9962`).                                                                                                         |
+| Option              | Short | Default | Current behavior                                                                                                                                                                                                 |
+| ------------------- | ----- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--format <FORMAT>` | `-f`  | `text`  | Select output format: `text`, `compact`, `json`, `sarif`, or `agent` (`OutputFormat` in `src/output.rs`); also enables JSON output for `vlie version`.                                                           |
+| `--config <PATH>`   |       | auto    | Explicit `.vlie.toml` path; when omitted, `vlie check` searches upward from `PROJECT_DIR`.                                                                                                                       |
+| `--quiet`           | `-q`  | off     | Suppress non-error progress, timing, worker-count, and summary lines on stderr in `check` and `sync` while keeping errors on stderr, and the `Created .vlie.toml` line of `init` on stdout. Conflicts with `-v`. |
+| `--verbose`         | `-v`  | off     | Show verbose status or build-system output (used by `vlie sync`). Conflicts with `-q`.                                                                                                                           |
+| `--help`            | `-h`  | —       | Print help and exit `0`.                                                                                                                                                                                         |
+| `--version`         | `-V`  | —       | Print `vlie <version>` and exit `0` (`REQ-9962`).                                                                                                                                                                |
 
 ANSI color in `vlie check` is selected when `std::io::stdout().is_terminal()` is true and `--output` is not set.
 
@@ -204,13 +204,13 @@ A sync whose model records a failed build (`failed_builds`) writes the model and
 
 ### `vlie init [OPTIONS]`
 
-`vlie init` writes `.vlie.toml` in the current directory (`REQ-8862`, `SPC-0770`) and prints `Created .vlie.toml` on stdout, nothing under `--quiet`. The file is the checked-in template `src/init_template.toml`: every table and key `SPC-0770` documents appears commented out at its default (a line beginning `# `; notes begin `## `), so removing the `# ` from every such line sets each default explicitly. Unit tests parse the template with `vlie_project::config::parse` and compare it with `Config::default()` and with the defaults `FormatSettings::default()` and the version constants report.
+`vlie init` writes `.vlie.toml` in the current directory (`REQ-8862`, `SPC-0770`) and prints `Created .vlie.toml` on stdout, nothing under `--quiet`. The file is the checked-in template `src/init_template.toml`: every table `SPC-0770` documents, and every key of it with a default, appears commented out at that default (a line beginning `# `; notes begin `## `), including the empty `[lint.categories]` and `[lint.rules]` tables. `[lint].severity` has no default, so it appears only in a note. Removing the `# ` from every such line sets each default explicitly. A unit test parses that uncommented template with `vlie_project::config::parse` and compares each table, including `[format]`, `[format.java]` and `[format.kotlin]` separately, with `FormatSettings::default()` and the `vlie_common::config_defaults` constants the resolvers apply, so a changed default or an added key fails it.
 
-| Option                        | Effect                                                                                                                              |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Option                         | Effect                                                                                                                               |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `--build-system gradle\|maven` | Adds a note naming the build system and its `vlie sync --build-system` option; sets no key. Any other value is a `clap` usage error. |
-| `--java-version <N>`          | Sets `[project].java_version = N` (`0`–`255`).                                                                                      |
-| `--kotlin`                    | Sets `[project].kotlin_version` to the latest supported release.                                                                    |
+| `--java-version <N>`           | Sets `[project].java_version = N` (`0`–`255`).                                                                                       |
+| `--kotlin`                     | Sets `[project].kotlin_version` to the latest supported release.                                                                     |
 
 `vlie init` creates the file only when none exists: an existing `.vlie.toml` in the current directory is left untouched and the command exits `2`, as it does when the file cannot be written.
 

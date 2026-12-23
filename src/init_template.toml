@@ -1,7 +1,8 @@
 ## .vlie.toml: Vlie configuration for this project.
 ##
 ## Every setting below is commented out at its default. Remove the leading
-## "# " from a line to change it. Lines that start with "##" are notes.
+## "# " from a line to change it, and from the [table] line above it too, or
+## the key lands in the wrong table. Lines that start with "##" are notes.
 ## Every key is optional, and the nearest .vlie.toml wins.
 
 ## Default language targets. A version a build tool reports for a module
@@ -13,15 +14,18 @@
 ## Diagnostic severities. A value is "error", "warning", "information" or
 ## "hint"; [lint.categories] and [lint.rules] also accept "off".
 ##
-## Set [lint] severity to give every configurable diagnostic one severity.
-## Map a category slug or a diagnostic code to a severity in the subtables:
-##   [lint.categories]
-##   <category-slug> = "off"
-##   [lint.rules]
-##   J50001 = "warning"
+## "severity" gives every configurable diagnostic one severity. It is unset
+## by default, so it appears only here:
+##   severity = "warning"
+## [lint.categories] maps a category slug, and [lint.rules] a diagnostic code
+## such as J50001, to a severity. Both are empty by default.
 # [lint]
 # enabled = true
 # generated = false
+
+# [lint.categories]
+
+# [lint.rules]
 
 ## Analysis resources. 0 for jobs detects the worker count; 0 for diet_trees
 ## keeps every tree; 0 for memory_limit turns the check off (MiB).
