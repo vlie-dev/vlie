@@ -1,0 +1,23 @@
+## Source
+//! enable: J43003
+//! verdict: javac 25.0.5 accept h=788918e8114f74bd
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+class OptionalOfCollection {
+    Optional<List<String>> list; //~ J43003 optional-of-container
+    Optional<String[]> array() { return Optional.empty(); } //~ J43003 optional-of-container
+    Optional<Map<String, Integer>> map() { return Optional.empty(); } //~ J43003 optional-of-container
+
+    Object created() {
+        return Optional.<List<String>>empty(); //~ J43003 optional-of-container
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J43003    OptionalOfCollection                 An 'Optional' of collection adds a second way to say nothing, because the collection can be empty. Drop the 'Optional'.  8:14..8:26    "List<String>"
+J43003    OptionalOfCollection                 An 'Optional' of array adds a second way to say nothing, because the array can be empty. Drop the 'Optional'.  9:14..9:22    "String[]"
+J43003    OptionalOfCollection                 An 'Optional' of map adds a second way to say nothing, because the map can be empty. Drop the 'Optional'.  10:14..10:34  "Map<String, Integer>"
+J43003    OptionalOfCollection                 An 'Optional' of collection adds a second way to say nothing, because the collection can be empty. Drop the 'Optional'.  13:26..13:38  "List<String>"

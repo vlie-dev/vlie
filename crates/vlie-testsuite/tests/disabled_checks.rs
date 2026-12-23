@@ -22,6 +22,29 @@ use vlie_common::counters::check_executions;
 use vlie_common::{DiagnosticKind, JavaVersion, Language, Severity, TargetVersions};
 use vlie_salsa::{DiagnosticsConfig, LanguageVersions, TestDb};
 
+/// The `java.util` types the declared-type advice reads, declared here so the
+/// result doesn't depend on the JDK a machine has.
+const OPTIONAL: (&str, Language, &str) = (
+    "java/util/Optional.java",
+    Language::Java,
+    "package java.util;\n\npublic class Optional<T> {}\n",
+);
+const COLLECTION: (&str, Language, &str) = (
+    "java/util/Collection.java",
+    Language::Java,
+    "package java.util;\n\npublic interface Collection<E> {}\n",
+);
+const LIST: (&str, Language, &str) = (
+    "java/util/List.java",
+    Language::Java,
+    "package java.util;\n\npublic interface List<E> extends Collection<E> {}\n",
+);
+const ARRAY_LIST: (&str, Language, &str) = (
+    "java/util/ArrayList.java",
+    Language::Java,
+    "package java.util;\n\npublic class ArrayList<E> implements List<E> {}\n",
+);
+
 /// Files, as `(path, language, text)`, that run the check for `kind`.
 fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static str)] {
     match kind {
@@ -79,6 +102,61 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
             Language::Java,
             "package test;\n\nclass Dead {\n    int f() {\n        int x = 1;\n        x = 2;\n        return x;\n    }\n}\n",
         )],
+        DiagnosticKind::OptionalAsFieldOrParameterType => &[
+            OPTIONAL,
+            (
+                "test/Advice.java",
+                Language::Java,
+                "package test;\n\nimport java.util.Optional;\n\nclass Advice {\n    Optional<String> name;\n}\n",
+            ),
+        ],
+        DiagnosticKind::ReturnsNullInsteadOfEmpty => &[
+            COLLECTION,
+            LIST,
+            (
+                "test/Advice.java",
+                Language::Java,
+                "package test;\n\nimport java.util.List;\n\nclass Advice {\n    List<String> names() {\n        return null;\n    }\n}\n",
+            ),
+        ],
+        DiagnosticKind::OptionalOfCollection => &[
+            OPTIONAL,
+            COLLECTION,
+            LIST,
+            (
+                "test/Advice.java",
+                Language::Java,
+                "package test;\n\nimport java.util.List;\nimport java.util.Optional;\n\nclass Advice {\n    Optional<List<String>> names;\n}\n",
+            ),
+        ],
+        DiagnosticKind::NestedOptionalType => &[
+            OPTIONAL,
+            (
+                "test/Advice.java",
+                Language::Java,
+                "package test;\n\nimport java.util.Optional;\n\nclass Advice {\n    Optional<Optional<String>> name;\n}\n",
+            ),
+        ],
+        DiagnosticKind::OptionalAsCollectionElement => &[
+            OPTIONAL,
+            COLLECTION,
+            LIST,
+            (
+                "test/Advice.java",
+                Language::Java,
+                "package test;\n\nimport java.util.List;\nimport java.util.Optional;\n\nclass Advice {\n    List<Optional<String>> names;\n}\n",
+            ),
+        ],
+        DiagnosticKind::MutableStaticFinalCollection => &[
+            COLLECTION,
+            LIST,
+            ARRAY_LIST,
+            (
+                "test/Advice.java",
+                Language::Java,
+                "package test;\n\nimport java.util.ArrayList;\nimport java.util.List;\n\nclass Advice {\n    static final List<String> NAMES = new ArrayList<>();\n}\n",
+            ),
+        ],
         DiagnosticKind::KUnusedVariable => &[(
             "test/unused.kt",
             Language::Kotlin,

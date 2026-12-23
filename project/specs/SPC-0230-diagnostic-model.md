@@ -99,7 +99,7 @@ Each table entry specifies, in this order:
 - Optional level (`level = Error | Warning | Information | Hint`, default `Error`), or a feature-gated level `level = Warning => Error @ "Feature"`, which becomes `LevelRule::Gated { feature, before, after }` (`level_rule`, default `LevelRule::Fixed(Severity::Error)`).
 - Optional `tag = Unnecessary | Deprecated` (`tag`, default `None`).
 - Optional `lint = "<category-or-flag>"` (`javac_lint`, default `None`), naming the `javac` lint category (such as `"unchecked"`, `"deprecation"`, `"always"`, or a compiler flag like `"-Xdoclint"` or `"-XDfind=diamond"`), followed by `mandatory` (`mandatory_javac_warning`, default `false`) for a warning `javac` reports as mandatory, which `-nowarn` leaves in place: the `deprecation`, `removal`, `unchecked`, and `preview` categories and `J30003` (`sun.proprietary`).
-- Optional `default = off` (`enabled_by_default`, default `true`) for a diagnostic reported only once a build option or the configuration turns it on: every `javac` warning whose lint category `javac` 25 keeps off with no `-Xlint` option, every option-gated diagnostic (`-Xdoclint`, `-XD*`), the preview-only warnings `J27022` and `J33052`, every `kotlinc` warning reported only under `-Wextra` (`K29001`–`K29004`), and the liveness advice `J50002` and `J50003`.
+- Optional `default = off` (`enabled_by_default`, default `true`) for a diagnostic reported only once a build option or the configuration turns it on: every `javac` warning whose lint category `javac` 25 keeps off with no `-Xlint` option, every option-gated diagnostic (`-Xdoclint`, `-XD*`), the preview-only warnings `J27022` and `J33052`, every `kotlinc` warning reported only under `-Wextra` (`K29001`–`K29004`), the liveness advice `J50002` and `J50003`, and the declared-type advice `J43001`–`J43006`.
 - Optional `doclint = "syntax" | "missing"` (`doclint_group`, default `None`) for a diagnostic `javac` reports only under `-Xdoclint`: `syntax` for the 18 comment-parser errors `J28001`–`J28018` and `missing` for the warnings `J28019`–`J28022`.
 - Optional `stage = Lexer | Parser | Syntax | Attribution | Flow | Modules` (`javac_stage`, default `None`), overriding the default `javac` stage implied by the emitting query.
 
@@ -125,10 +125,10 @@ Additional metadata is derived statically in `crates/vlie-common/src/diagnostics
 
 Default-level coverage across the descriptor table, which `default_levels_cover_the_recorded_pairs` in `crates/vlie-common/src/diagnostics/tests.rs` records exactly:
 
-| Language | `Error`   | `Warning` | `Information`             | `Hint` |
-| -------- | --------- | --------- | ------------------------- | ------ |
-| Java     | Populated | Populated | 1 (`J50001 UnusedImport`) | None   |
-| Kotlin   | Populated | Populated | None                      | None   |
+| Language | `Error`   | `Warning` | `Information`             | `Hint`                                    |
+| -------- | --------- | --------- | ------------------------- | ----------------------------------------- |
+| Java     | Populated | Populated | 1 (`J50001 UnusedImport`) | 1 (`J43006 MutableStaticFinalCollection`) |
+| Kotlin   | Populated | Populated | None                      | None                                      |
 
 ### Ranges, related locations, and tags
 

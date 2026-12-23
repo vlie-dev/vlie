@@ -1,0 +1,19 @@
+## Source
+//! enable: J43005
+//! verdict: javac 25.0.5 accept h=b0b3ab78a850d9a4
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+class OptionalAsCollectionElement {
+    List<Optional<String>> list; //~ J43005 optional-collection-element
+    Map<String, Optional<Integer>> values; //~ J43005 optional-collection-element
+    Set<Optional<String>> set() { return null; } //~ J43005 optional-collection-element
+}
+
+## Diagnostics
+  (count: 3)
+J43005    OptionalAsCollectionElement          'Optional' is a type argument of 'List', where filtering absent values or a missing key expresses absence. Store the contained type.  9:10..9:26    "Optional<String>"
+J43005    OptionalAsCollectionElement          'Optional' is a type argument of 'Map', where filtering absent values or a missing key expresses absence. Store the contained type.  10:17..10:34  "Optional<Integer>"
+J43005    OptionalAsCollectionElement          'Optional' is a type argument of 'Set', where filtering absent values or a missing key expresses absence. Store the contained type.  11:9..11:25   "Optional<String>"

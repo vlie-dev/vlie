@@ -17,6 +17,7 @@ mod class_kind;
 mod compatibility;
 pub(crate) mod construction;
 mod context;
+mod declared_types;
 pub(crate) mod deprecation;
 mod doc_comment;
 mod exceptions;
@@ -157,6 +158,7 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(redundant::PotentialLambdaCheck),
             Box::new(unused_imports::UnusedImportCheck),
             Box::new(doc_comment::MissingDocumentationCheck),
+            Box::new(declared_types::DeclaredTypeAdviceCheck),
         ]
     })
 }

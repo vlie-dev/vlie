@@ -2076,6 +2076,22 @@ diagnostics! {
     /// A write to a local variable whose value no read observes (SPC-1850,
     /// REQ-8583).
     DeadStore = "J50003" => vlie_only, "The value assigned to '{0}' here is never read: every path overwrites it or leaves its scope first. Remove the assignment.", level = Warning, tag = Unnecessary, default = off;
+    /// A field or parameter declared `Optional`, which is meant as a return
+    /// type only (SPC-1843, REQ-8962).
+    OptionalAsFieldOrParameterType = "J43001" => vlie_only, "This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.", level = Warning, default = off;
+    /// A method returning an array, collection or map that returns `null`
+    /// (SPC-1843, REQ-8963).
+    ReturnsNullInsteadOfEmpty = "J43002" => vlie_only, "Returning null here makes callers of this {0}-returning method check for it. Return an empty {0} instead.", level = Warning, default = off;
+    /// An `Optional` of an array, collection or map (SPC-1843, REQ-8964).
+    OptionalOfCollection = "J43003" => vlie_only, "An 'Optional' of {0} adds a second way to say nothing, because the {0} can be empty. Drop the 'Optional'.", level = Warning, default = off;
+    /// An `Optional` of an `Optional` (SPC-1843, REQ-8965).
+    NestedOptionalType = "J43004" => vlie_only, "This 'Optional' holds another 'Optional', which is hard to reason about. Flatten it to one 'Optional'.", level = Warning, default = off;
+    /// An `Optional` as the element, key or value type of a collection or map
+    /// (SPC-1843, REQ-8966).
+    OptionalAsCollectionElement = "J43005" => vlie_only, "'Optional' is a type argument of '{0}', where filtering absent values or a missing key expresses absence. Store the contained type.", level = Warning, default = off;
+    /// A `static final` collection field initialized with a mutable
+    /// collection nothing in the file mutates (SPC-1843, REQ-8967).
+    MutableStaticFinalCollection = "J43006" => vlie_only, "The collection in '{0}' is never mutated in this file. Wrap it as unmodifiable, or build it with an immutable factory.", level = Hint, default = off;
     /// A method reference's method throws a checked exception its function type doesn't declare.
     MethodReferenceThrowsIncompatible = "J23007" => javac["incompatible.thrown.types.in.mref"], "The method this reference names throws '{0}', which the function type's 'throws' doesn't allow. Catch it in a lambda, or target an interface that declares it.", stage = Flow;
     /// Two alternatives of a multi-catch where one is a subclass of the other.
