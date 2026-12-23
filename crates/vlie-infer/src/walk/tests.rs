@@ -5232,3 +5232,36 @@ fn a_delegate_without_get_value_reports_the_missing_function_of_its_scope() {
         ]
     );
 }
+
+/// A string template in a `.kts` script types as `kotlin.String`, as in a
+/// `.kt` file, not as `java.lang.String`.
+#[test]
+fn kotlin_script_string_template_types_as_kotlin_string() {
+    for (path, language) in [
+        ("/w/p/T.kt", vlie_salsa::Language::Kotlin),
+        ("/w/p/T.kts", vlie_salsa::Language::KotlinScript),
+    ] {
+        let mut db = TestDb::new();
+        let (sf, _) = db.add_file_at(path, "fun f() { val s = \"a${1}\" }", language);
+        db.seal_workspace();
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let bwsm = vlie_hir::function_body(db.db(), func);
+        let result = crate::inference(db.db(), func);
+        let ty = bwsm
+            .body
+            .exprs
+            .iter()
+            .find(|(_, e)| matches!(e, vlie_hir::Expr::StringConcat(_)))
+            .and_then(|(id, _)| result.expr_types.get(id))
+            .expect("the template has a recorded type");
+        let TypeKind::Applied { base, .. } = ty.kind(db.db()) else {
+            panic!("{path}: template is not a class type");
+        };
+        assert_eq!(base.fqn(db.db()).display(), "kotlin.String", "{path}");
+    }
+}

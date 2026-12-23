@@ -1199,7 +1199,7 @@ pub(super) fn post_expr<'db>(
         Expr::StringConcat(_) => {
             // A Kotlin string template types as `kotlin.String` so it matches a
             // Kotlin `String` declaration; Java concatenation is `java.lang.String`.
-            let ty = if matches!(ctx.fim().language, vlie_common::Language::Kotlin) {
+            let ty = if ctx.fim().language.is_kotlin() {
                 super::entry::kotlin_builtin_type(ctx.db, "String")
                     .unwrap_or_else(|| string_type(ctx.db, ctx.view))
             } else {
@@ -1986,7 +1986,7 @@ fn infer_literal<'db>(ctx: &InferenceContext<'db>, kind: &LiteralKind) -> InferT
     // corresponding literals to the same builtin so a valid `val s: String = "x"`
     // does not read as a mismatch. Integer and float literals stay flexible
     // (`IntLiteral`/`FloatLiteral`) so they adapt to the expected numeric type.
-    if matches!(ctx.fim().language, vlie_common::Language::Kotlin) {
+    if ctx.fim().language.is_kotlin() {
         match kind {
             LiteralKind::String(_) => {
                 if let Some(t) = super::entry::kotlin_builtin_type(ctx.db, "String") {

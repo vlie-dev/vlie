@@ -2017,7 +2017,7 @@ fn infer_call<'db>(
             // K06015: the for-loop's `iterator`/`hasNext`/`next` convention
             // facet. Resolve all three together at the iterable so each
             // ambiguity has one source location.
-            if ctx.fim().language == vlie_common::Language::Kotlin {
+            if ctx.fim().language.is_kotlin() {
                 super::convention::check_for_loop_convention_ambiguity(ctx, r, rt);
             }
         } else if is_synthetic_component_call(ctx, expr_id, method_name, args) {

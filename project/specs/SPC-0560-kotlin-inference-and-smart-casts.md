@@ -142,6 +142,7 @@ pub(crate) enum Narrowing<'db> {
 - `IsType(T)` selects a subtype or forms an intersection. `IsNotType(T)` records exclusion while preserving the effective type, including any positive narrowing. It cannot trigger a stability diagnostic by itself.
 - A branch of a Kotlin `when` with a subject that is a local or a property narrows the subject by its condition: `is T`, `null`, or a literal or string template, which proves it non-null. When a branch has no guard, its failed conditions narrow the branches after it. Several conditions of one branch prove only that the subject is non-null, when each of them does.
 - A comparison with null establishes `NotNull` on the unequal path, and in Kotlin `==` with a literal or a string template establishes it on the equal path. After a successful `x!!`, both the expression and subsequent reads of the target are non-null (`REQ-2251`). `NotNull` strips nullable and platform nullability.
+- A Kotlin string literal and a string template type as `kotlin.String` in a `.kt` file and in a `.kts` script alike; Java string concatenation types as `java.lang.String`.
 - Simple and compound assignments and prefix and postfix increments and decrements clear every fact for the resolved target after operand evaluation (`REQ-2252`). The capture scan follows HIR enter and exit events and marks mutable locals written across lambda or local function boundaries (`K17005`, `K17006`).
 
 #### Joins and divergence
