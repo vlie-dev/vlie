@@ -154,6 +154,10 @@ pub(crate) struct ProjectArtifact {
     /// `path: error`; their modules' dependencies are missing.
     #[serde(default)]
     pub(crate) failed_builds: Vec<String>,
+    /// The builds that succeeded but could not resolve every dependency, as
+    /// `path: report`, one line per module.
+    #[serde(default)]
+    pub(crate) unresolved_builds: Vec<String>,
 }
 
 /// Added or fixed errors a report lists by location before it counts the
@@ -315,6 +319,7 @@ pub(crate) mod tests {
                     signal: None,
                     sync_error: None,
                     failed_builds: Vec::new(),
+                    unresolved_builds: Vec::new(),
                 })
                 .collect(),
         }

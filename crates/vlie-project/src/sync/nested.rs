@@ -199,6 +199,7 @@ pub(super) fn merge_nested_builds(
                         .take(super::tool::ERROR_LINES)
                         .collect::<Vec<_>>()
                         .join("\n"),
+                    unresolved_only: false,
                 });
             }
         }

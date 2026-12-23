@@ -247,11 +247,7 @@ pub(super) fn check_one(
     } else {
         artifact::SyncStatus::Unsynced
     };
-    let failed_builds: Vec<String> = model
-        .iter()
-        .flat_map(|config| &config.failed_builds)
-        .map(|build| format!("{}: {}", build.path, build.error))
-        .collect();
+    let incomplete = IncompleteBuilds::of(model.as_ref());
 
     // Check the whole downloaded project, not a scoped subdirectory — a
     // same-module sibling package (`com.google.common.base` imported from
@@ -319,7 +315,7 @@ pub(super) fn check_one(
                 started,
                 &run,
                 cache_hit,
-                &failed_builds,
+                &incomplete,
                 prepared,
             ),
         });
@@ -354,7 +350,7 @@ pub(super) fn check_one(
             started,
             &run,
             cache_hit,
-            &failed_builds,
+            &incomplete,
             prepared,
         );
         let _ = writeln!(
@@ -409,7 +405,7 @@ pub(super) fn check_one(
             started,
             &run,
             cache_hit,
-            &failed_builds,
+            &incomplete,
             prepared,
         );
         apply_stats(&mut artifact, &stats, run.lines, diagnostics.len(), 0);
@@ -542,7 +538,7 @@ pub(super) fn check_one(
         started,
         &run,
         cache_hit,
-        &failed_builds,
+        &incomplete,
         prepared,
     );
     apply_stats(
@@ -579,6 +575,28 @@ fn staleness(baseline: &Baseline, current: Option<&Environment>) -> Option<Strin
         .map(str::to_owned)
 }
 
+/// The builds a model is incomplete in, each as `path: error`.
+#[derive(Default)]
+struct IncompleteBuilds {
+    failed: Vec<String>,
+    unresolved: Vec<String>,
+}
+
+impl IncompleteBuilds {
+    fn of(model: Option<&vlie_project::ProjectConfig>) -> Self {
+        let mut builds = Self::default();
+        for build in model.iter().flat_map(|config| &config.failed_builds) {
+            let list = if build.unresolved_only {
+                &mut builds.unresolved
+            } else {
+                &mut builds.failed
+            };
+            list.push(format!("{}: {}", build.path, build.error));
+        }
+        builds
+    }
+}
+
 /// A project artifact with everything known before the diagnostics are counted.
 fn blank_artifact(
     name: &str,
@@ -586,7 +604,7 @@ fn blank_artifact(
     started: std::time::Instant,
     run: &CheckRun,
     cache_hit: bool,
-    failed_builds: &[String],
+    incomplete: &IncompleteBuilds,
     prepared: &Preparation<'_>,
 ) -> artifact::ProjectArtifact {
     artifact::ProjectArtifact {
@@ -618,7 +636,8 @@ fn blank_artifact(
         exit_code: run.signal.is_none().then_some(run.exit_code),
         signal: run.signal,
         sync_error: prepared.sync_error.map(str::to_owned),
-        failed_builds: failed_builds.to_vec(),
+        failed_builds: incomplete.failed.clone(),
+        unresolved_builds: incomplete.unresolved.clone(),
     }
 }
 
@@ -642,6 +661,22 @@ fn apply_stats(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A build that failed is listed apart from one that only left
+    /// dependencies unresolved.
+    #[test]
+    fn incomplete_builds_are_split_by_kind() {
+        let model = serde_json::from_str(
+            r#"{"version": 2, "modules": [], "failed_builds": [
+              {"path": "app", "error": "boom"},
+              {"path": ".", "error": "module :a: 1", "unresolved_only": true}]}"#,
+        )
+        .unwrap();
+        let builds = IncompleteBuilds::of(Some(&model));
+        assert_eq!(builds.failed, ["app: boom"]);
+        assert_eq!(builds.unresolved, [".: module :a: 1"]);
+        assert!(IncompleteBuilds::of(None).failed.is_empty());
+    }
 
     /// REQ-3751: a corpus check answers from the model the serial
     /// preparation left, so the checks that run at once start no build.

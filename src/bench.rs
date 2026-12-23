@@ -156,6 +156,10 @@ fn measure_timings(project_dir: &Path) -> WorkspaceRun {
 
     let started = Instant::now();
     let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, project_dir);
+    if let Some(warning) = &report.model_warning {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), "warning: {warning}");
+    }
     let files = sources(&db, &report.files_indexed);
     // The store makes every run after the first a hot start (ADR-0434): an
     // unchanged file's item tree comes from it, and its text isn't parsed.

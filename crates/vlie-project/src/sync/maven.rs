@@ -137,6 +137,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
         project.failed_builds.push(FailedBuild {
             path: ".".into(),
             error,
+            unresolved_only: false,
         });
     }
     reactor.retain(|project| project.dir.starts_with(root));
@@ -323,6 +324,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
             project.failed_builds.push(FailedBuild {
                 path: module.path.clone().unwrap_or_else(|| ".".into()),
                 error: "Maven did not resolve the module's classpath".into(),
+                unresolved_only: false,
             });
         }
         let mut compilations = module.effective_compilations();

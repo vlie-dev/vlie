@@ -22,7 +22,7 @@ use std::{fs, io::Write};
 use anyhow::{Context, Result, bail};
 use rustc_hash::FxHashMap;
 use serde::Serialize;
-use vlie_project::{ClasspathItem, CompilationConfig, ModuleConfig, ProjectConfig};
+use vlie_project::{ClasspathItem, CompilationConfig, FailedBuild, ModuleConfig, ProjectConfig};
 
 use super::keymap::KeyMap;
 use super::parse::{ToolDiagnostic, parse_javac_line, parse_vlie_line};
@@ -1269,6 +1269,9 @@ pub(crate) struct ProjectReport {
     /// The nested builds whose own build failed upstream, so the sync kept
     /// no model of them, by path, with their error (REQ-7067).
     pub(crate) failed_builds: BTreeMap<String, String>,
+    /// The builds that synced without every dependency, by path, with the
+    /// report naming them, one line per module (REQ-8661).
+    pub(crate) unresolved_builds: BTreeMap<String, String>,
     /// The runs that ran the build's Lombok (ADR-0616).
     pub(crate) lombok_runs: Vec<String>,
     /// The Vlie-only lines in files of those runs that use Lombok, which
@@ -1436,14 +1439,20 @@ pub(crate) fn run(
                 }
             }
             compiler.extend(captured_processor_diagnostics(&project, &files));
-            for (failed, error) in config
-                .failed_builds
-                .iter()
-                .map(|b| (&b.path, b.error.lines().next().unwrap_or("")))
-            {
-                eprintln!(
-                    "{name}: the build in {failed} failed upstream, so its files compare with nothing: {error}"
-                );
+            for failed in &config.failed_builds {
+                let path = &failed.path;
+                if failed.unresolved_only {
+                    for line in failed.error.lines() {
+                        eprintln!(
+                            "{name}: the build in {path} left dependencies unresolved: {line}"
+                        );
+                    }
+                } else {
+                    let error = failed.error.lines().next().unwrap_or("");
+                    eprintln!(
+                        "{name}: the build in {path} failed upstream, so its files compare with nothing: {error}"
+                    );
+                }
             }
             for (run, lines) in &failed_runs {
                 eprintln!(
@@ -1516,6 +1525,7 @@ pub(crate) fn run(
                 s.position_vlie_only,
                 lombok_vlie_only_lines,
             );
+            let (failed_builds, unresolved_builds) = split_builds(&config.failed_builds);
             let result = ProjectReport {
                 project: name.clone(),
                 setting: setting.name(),
@@ -1524,11 +1534,8 @@ pub(crate) fn run(
                 failed_runs,
                 moved_levels,
                 platforms,
-                failed_builds: config
-                    .failed_builds
-                    .iter()
-                    .map(|b| (b.path.clone(), b.error.clone()))
-                    .collect(),
+                failed_builds,
+                unresolved_builds,
                 lombok_runs,
                 lombok_vlie_only_lines,
                 report,
@@ -1543,11 +1550,39 @@ pub(crate) fn run(
     Ok(())
 }
 
+/// The errors of the builds that failed and of those that only left
+/// dependencies unresolved, each by the build's path.
+fn split_builds(builds: &[FailedBuild]) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
+    let of = |unresolved_only: bool| {
+        builds
+            .iter()
+            .filter(|b| b.unresolved_only == unresolved_only)
+            .map(|b| (b.path.clone(), b.error.clone()))
+            .collect()
+    };
+    (of(false), of(true))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const JAVAC_25: Levels = Levels { min: 8, max: 25 };
+
+    #[test]
+    fn failed_and_unresolved_builds_are_reported_apart() {
+        let model = project(
+            r#"{"version": 2, "modules": [], "failed_builds": [
+              {"path": "app", "error": "boom"},
+              {"path": ".", "error": "module :a: 1", "unresolved_only": true}]}"#,
+        );
+        let (failed, unresolved) = split_builds(&model.failed_builds);
+        assert_eq!(failed, BTreeMap::from([("app".into(), "boom".into())]));
+        assert_eq!(
+            unresolved,
+            BTreeMap::from([(".".into(), "module :a: 1".into())])
+        );
+    }
 
     fn project(json: &str) -> ProjectConfig {
         serde_json::from_str(json).unwrap()

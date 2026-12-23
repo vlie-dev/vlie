@@ -88,7 +88,7 @@ impl Status {
             Self::Regressed
         } else if project.sync == SyncStatus::Unsynced {
             Self::Unsynced
-        } else if !project.failed_builds.is_empty() {
+        } else if !project.failed_builds.is_empty() || !project.unresolved_builds.is_empty() {
             Self::PartialSync
         } else if project.baseline_stale.is_some() {
             Self::StaleBaseline
@@ -421,10 +421,14 @@ fn table(md: &mut String, rows: &[&Row<'_>]) {
             let _ = writeln!(md, "| {name} | {} | | | | | | |", row.status.label());
             continue;
         };
-        let sync = match (a.sync, a.failed_builds.len()) {
-            (SyncStatus::Unsynced, _) => "none".to_string(),
-            (SyncStatus::Synced, 0) => "synced".to_string(),
-            (SyncStatus::Synced, n) => format!("{n} build(s) failed"),
+        let sync = match (a.sync, a.failed_builds.len(), a.unresolved_builds.len()) {
+            (SyncStatus::Unsynced, ..) => "none".to_string(),
+            (SyncStatus::Synced, 0, 0) => "synced".to_string(),
+            (SyncStatus::Synced, 0, n) => format!("{n} build(s) with unresolved dependencies"),
+            (SyncStatus::Synced, n, 0) => format!("{n} build(s) failed"),
+            (SyncStatus::Synced, n, m) => {
+                format!("{n} build(s) failed, {m} with unresolved dependencies")
+            }
         };
         let baseline = if a.has_baseline {
             a.baseline.to_string()
@@ -498,7 +502,7 @@ fn details(md: &mut String, row: &Row<'_>) {
     if !a.failed_builds.is_empty() {
         let _ = writeln!(
             md,
-            "{} nested build(s) failed to sync, so their modules lack dependencies:\n",
+            "{} build(s) failed to sync, so their modules lack dependencies:\n",
             a.failed_builds.len()
         );
         for build in &a.failed_builds {
@@ -513,6 +517,17 @@ fn details(md: &mut String, row: &Row<'_>) {
             "The project's baseline is stale: {why}. Fixed errors are not compared; an error \
              the baseline doesn't name still fails.\n"
         );
+    }
+    if !a.unresolved_builds.is_empty() {
+        let _ = writeln!(
+            md,
+            "{} build(s) left dependencies unresolved, so their modules lack them:\n",
+            a.unresolved_builds.len()
+        );
+        for line in a.unresolved_builds.iter().flat_map(|build| build.lines()) {
+            let _ = writeln!(md, "- {}", code(line));
+        }
+        let _ = writeln!(md);
     }
     if !a.has_baseline && a.counted > 0 {
         let _ = writeln!(
@@ -704,6 +719,43 @@ mod tests {
         assert_eq!(exit_status(&rows[1..]), 1);
         assert_eq!(exit_status(&rows[2..]), 1);
         assert_eq!(exit_status(&rows[3..]), 0);
+    }
+
+    /// A project with unresolved dependencies is partly synced, and its row
+    /// and section say which builds failed and which only left them.
+    #[test]
+    fn unresolved_and_failed_builds_are_reported_apart() {
+        let names = ["hikaricp", "cglib"];
+        let mut measured = run("aaa", &names.map(|n| (n, 0))).projects;
+        measured[0].unresolved_builds = vec![".: module :a: 1\nmodule :b: 1".to_string()];
+        measured[1].failed_builds = vec!["sub: error".to_string()];
+        measured[1].unresolved_builds = vec![".: module :c: 1".to_string()];
+        let expected: Vec<&Project> = names.into_iter().map(project).collect();
+        let rows = rows(&expected, &measured);
+        assert!(rows.iter().all(|r| r.status == Status::PartialSync));
+
+        let mut md = String::new();
+        table(&mut md, &rows.iter().collect::<Vec<_>>());
+        assert!(
+            md.contains("| 1 build(s) with unresolved dependencies |"),
+            "{md}"
+        );
+        assert!(
+            md.contains("| 1 build(s) failed, 1 with unresolved dependencies |"),
+            "{md}"
+        );
+
+        let mut md = String::new();
+        for row in &rows {
+            details(&mut md, row);
+        }
+        assert_eq!(md.matches("failed to sync").count(), 1, "{md}");
+        assert_eq!(
+            md.matches("left dependencies unresolved").count(),
+            2,
+            "{md}"
+        );
+        assert!(md.contains("- `module :b: 1`"), "{md}");
     }
 
     /// The latest run of a project wins, and the merged run keeps the

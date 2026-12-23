@@ -1,0 +1,596 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the init script reports when resolution leaves something out
+//! (REQ-8661, REQ-1129), run by a real Gradle: each test needs `gradle` on
+//! `PATH`.
+//!
+//! The report has one line per module, so independent scenarios are the
+//! subprojects of a shared build and cost one sync between them.
+
+use std::path::{Path, PathBuf};
+
+use vlie_common::testing::lacks;
+
+use super::super::config::{ClasspathItem, ProjectConfig};
+use super::*;
+
+/// Writes `files` into a new temporary build and syncs it, or `None` without
+/// a `gradle` to run.
+fn sync_build(files: &[(&str, &str)]) -> Option<(tempfile::TempDir, PathBuf, ProjectConfig)> {
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+        return None;
+    }
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    for (path, text) in files {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let mut options = SyncOptions::new(root.clone());
+    options.offline = true;
+    // A temporary build is trusted for this run, so buildSrc and included
+    // builds sync too.
+    options = options.with_trust_policy(crate::TrustPolicy::ClientTrusted);
+    let config = sync_gradle(&root, &options).unwrap();
+    Some((tmp, root, config))
+}
+
+/// The only report of an incomplete model, which is for unresolved
+/// dependencies of the build at `path`.
+fn report<'a>(config: &'a ProjectConfig, path: &str) -> &'a str {
+    assert_eq!(config.failed_builds.len(), 1, "{:?}", config.failed_builds);
+    let failed = &config.failed_builds[0];
+    assert_eq!(failed.path, path);
+    assert!(failed.unresolved_only, "{failed:?}");
+    &failed.error
+}
+
+fn has_jar(config: &ProjectConfig, jar: &Path) -> bool {
+    config.jar_pool.iter().any(|a| Path::new(&a.path) == jar)
+}
+
+/// The files of the module `group:lib:version` in the repository `repo`.
+fn published(group: &str, version: &str) -> [(String, String); 2] {
+    let dir = format!("repo/{group}/lib/{version}/lib-{version}");
+    let pom = format!(
+        "<project><modelVersion>4.0.0</modelVersion><groupId>{group}</groupId>\
+         <artifactId>lib</artifactId><version>{version}</version></project>"
+    );
+    [
+        (format!("{dir}.pom"), pom),
+        (format!("{dir}.jar"), String::new()),
+    ]
+}
+
+/// A missing file dependency, beside an output not built yet.
+const MISSING: &str = "plugins { id 'java' }\n\
+             dependencies { implementation files('libs/a.jar', 'libs/gone.jar', \
+             'build/libs/later.jar') }\n";
+
+/// A failed artifact transform.
+const TRANSFORM: &str = "import org.gradle.api.artifacts.transform.*\n\
+             plugins { id 'java' }\n\
+             abstract class Boom implements TransformAction<TransformParameters.None> {\n\
+               void transform(TransformOutputs outputs) { \
+             throw new GradleException('boom') }\n\
+             }\n\
+             def type = Attribute.of('artifactType', String)\n\
+             configurations.compileClasspath.attributes.attribute(type, 'boomed')\n\
+             dependencies {\n\
+               registerTransform(Boom) { from.attribute(type, 'jar'); \
+             to.attribute(type, 'boomed') }\n\
+               implementation files('libs/a.jar')\n\
+             }\n";
+
+/// A configuration that fails as a whole.
+const REFUSED: &str = "plugins { id 'java' }\n\
+             configurations.compileClasspath.incoming.beforeResolve {\n\
+               throw new GradleException('refused')\n\
+             }\n";
+
+/// Each source set's processor configuration.
+const PROCESSORS: &str = "plugins { id 'java' }\n\
+             repositories { maven { url = uri('no-repository') } }\n\
+             dependencies {\n\
+               annotationProcessor files('libs/gone.jar')\n\
+               testAnnotationProcessor 'org.missing:p:1'\n\
+             }\n";
+
+/// A compile classpath that is not the source set's configuration.
+const CUSTOM: &str = "plugins { id 'java' }\n\
+             repositories { maven { url = uri('no-repository') } }\n\
+             configurations { special }\n\
+             dependencies { special 'org.missing:lib:1.0'\n\
+               special files('libs/a.jar', 'libs/gone.jar') }\n\
+             compileJava.classpath = configurations.special\n";
+
+/// A compile argument that throws.
+const ARGUMENT: &str = "plugins { id 'java' }\n\
+             compileJava.options.compilerArgs.add(new Object() {\n\
+               String toString() { throw new GradleException('boom') }\n\
+             })\n";
+
+/// An unresolvable annotation processor beside one that resolves.
+const PROCESSOR: &str = "plugins { id 'java' }\n\
+             dependencies { annotationProcessor files('libs/p.jar')\n\
+             annotationProcessor 'org.missing:processor:1.0' }\n";
+
+/// A jar written outside the build directory.
+const OUTSIDE_LIB: &str = "plugins { id 'java' }\njar.destinationDirectory = file('dist')\n";
+
+/// A consumer of `OUTSIDE_LIB` that asks for its jar.
+const OUTSIDE_APP: &str = "plugins { id 'java' }\n\
+             dependencies { implementation project(':outside-lib') }\n\
+             configurations.compileClasspath.attributes.attribute(\
+             LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, \
+             objects.named(LibraryElements, LibraryElements.JAR))\n";
+
+/// A project without sources that lacks a dependency.
+const AGGREGATOR: &str =
+    "plugins { id 'java' }\ndependencies { implementation 'org.missing:lib:1.0' }\n";
+
+/// An unresolved coordinate inside one whose transform fails.
+const COORDINATE: &str = "import org.gradle.api.artifacts.transform.*\n\
+             plugins { id 'java' }\n\
+             abstract class Boom implements TransformAction<TransformParameters.None> {\n\
+               void transform(TransformOutputs outputs) { throw new GradleException('boom') }\n\
+             }\n\
+             def type = Attribute.of('artifactType', String)\n\
+             configurations.compileClasspath.attributes.attribute(type, 'boomed')\n\
+             repositories { maven { url = uri('repo') } }\n\
+             dependencies {\n\
+               registerTransform(Boom) { from.attribute(type, 'jar'); to.attribute(type, 'boomed') }\n\
+               implementation 'sub:lib:10', 'b:lib:1'\n\
+             }\n";
+
+/// Dependencies with and without a sources JAR.
+const ATTACHMENTS: &str = "plugins { id 'java' }\n\
+             repositories { maven { url = uri('repo') } }\n\
+             dependencies { implementation 'with:lib:1', 'bare:lib:1', 'org.missing:lib:1.0' }\n";
+
+/// A Kotlin Multiplatform module, which has no `java` source sets.
+const KMP: &str = "configurations { jvmMainCompileClasspath }\n\
+             repositories { maven { url = uri('no-repository') } }\n\
+             dependencies {\n\
+               jvmMainCompileClasspath 'org.missing:lib:1.0'\n\
+               jvmMainCompileClasspath files('libs/a.jar', 'libs/gone.jar')\n\
+             }\n\
+             def main = new Expando(name: 'jvmMain', dependsOn: [],\n\
+               kotlin: new Expando(srcDirs: [file('src/jvmMain/kotlin')]))\n\
+             extensions.add('kotlin',\n\
+               new Expando(kotlinPluginVersion: '1.9.25', sourceSets: [main]))\n";
+
+/// An Android module missing files of a compile task and of the fallback.
+const ANDROID: &str = "def set = { n -> new Expando(name: n,\n\
+               java: new Expando(srcDirs: [file(\"src/$n/java\")])) }\n\
+             extensions.add('android',\n\
+               new Expando(sourceSets: [set('main'), set('test')], bootClasspath: []))\n\
+             configurations { debugUnitTestCompileClasspath }\n\
+             dependencies { debugUnitTestCompileClasspath files('libs/fallback-gone.jar') }\n\
+             tasks.register('compileDebugJavaWithJavac') {\n\
+               ext.classpath = files('libs/task-gone.jar')\n\
+             }\n";
+
+/// An Android variant not named `debug` whose classpaths throw.
+const FLAVORED: &str = "def set = { n -> new Expando(name: n,\n\
+               java: new Expando(srcDirs: [file(\"src/$n/java\")])) }\n\
+             def broken = new Expando(get: { throw new GradleException('unresolved') })\n\
+             def variant = new Expando(name: 'freeDebug', javaCompileProvider: broken,\n\
+               unitTestVariant: new Expando(javaCompileProvider: broken))\n\
+             class Android { List sourceSets; List applicationVariants; List bootClasspath = [] }\n\
+             extensions.add('android', new Android(sourceSets: [set('main'), set('test')],\n\
+               applicationVariants: [variant]))\n\
+             repositories { maven { url = uri('no-repository') } }\n\
+             configurations { freeDebugCompileClasspath }\n\
+             dependencies { freeDebugCompileClasspath 'org.missing:lib:1.0' }\n";
+
+/// A compiler plugin and a source set that fail.
+const KOTLIN_FAILURES: &str = "configurations { kotlinCompilerPluginClasspathJvmMain }\n\
+             repositories { maven { url = uri('no-repository') } }\n\
+             dependencies { kotlinCompilerPluginClasspathJvmMain 'org.missing:plugin:1.0' }\n\
+             def main = new Expando(name: 'jvmMain', dependsOn: [],\n\
+               kotlin: new Expando(srcDirs: [file('src/jvmMain/kotlin')]))\n\
+             class Broken { String getName() { 'jvmTest' }\n\
+               Object getKotlin() { throw new IllegalStateException('boom') } }\n\
+             extensions.add('kotlin', new Expando(kotlinPluginVersion: '1.9.25',\n\
+               sourceSets: [main, new Broken()]))\n";
+
+const SOURCE: &str = "package p; class A {}\n";
+const TEST_SOURCE: &str = "package p; class ATest {}\n";
+
+/// A subproject of a shared build: its name, build script and other files.
+type Module<'a> = (&'a str, String, Vec<(String, String)>);
+
+fn module<'a>(name: &'a str, build: &str, files: &[(&str, &str)]) -> Module<'a> {
+    let files = files
+        .iter()
+        .map(|(path, text)| (path.to_string(), text.to_string()))
+        .collect();
+    (name, build.to_string(), files)
+}
+
+/// Syncs one build of `modules`.
+fn sync_modules(modules: &[Module<'_>]) -> Option<(tempfile::TempDir, PathBuf, ProjectConfig)> {
+    let mut settings = "rootProject.name = 'p'\n".to_string();
+    let mut files = Vec::new();
+    for (name, build, own) in modules {
+        settings.push_str(&format!("include '{name}'\n"));
+        files.push((format!("{name}/build.gradle"), build.clone()));
+        for (path, text) in own {
+            files.push((format!("{name}/{path}"), text.clone()));
+        }
+    }
+    files.push(("settings.gradle".to_string(), settings));
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect();
+    sync_build(&files)
+}
+
+/// The report's line for the module `id`, when it has one.
+fn line_of<'a>(report: &'a str, id: &str) -> Option<&'a str> {
+    let start = format!("module {id}: ");
+    report.lines().find(|line| line.starts_with(&start))
+}
+
+fn line<'a>(report: &'a str, id: &str) -> &'a str {
+    line_of(report, id).unwrap_or_else(|| panic!("no line for {id}: {report}"))
+}
+
+/// The archive names of the classpath of the `main` compilation of the module
+/// `id`, empty when it takes the module's resolved dependencies.
+fn classpath_names(config: &ProjectConfig, id: &str) -> Vec<String> {
+    let module = config.modules.iter().find(|m| m.id == id).unwrap();
+    let compilation = module
+        .compilations
+        .iter()
+        .find(|c| c.name == "main")
+        .unwrap();
+    compilation
+        .classpath
+        .iter()
+        .filter_map(|item| match item {
+            ClasspathItem::Archive { index } => {
+                Path::new(&config.jar_pool[*index].path).file_name()
+            }
+            ClasspathItem::Compilation { .. } => None,
+        })
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect()
+}
+
+/// A Java build with one unresolvable module and `classpath` as its compile
+/// classpath.
+fn classpath_module<'a>(name: &'a str, classpath: &str) -> Module<'a> {
+    let build = format!(
+        "plugins {{ id 'java' }}\n\
+         repositories {{ maven {{ url = uri('no-repository') }} }}\n\
+         dependencies {{ implementation 'org.missing:lib:1.0'\n\
+           implementation files('libs/a.jar', 'libs/drop.jar') }}\n\
+         compileJava.classpath = {classpath}\n",
+    );
+    module(
+        name,
+        &build,
+        &[
+            ("libs/a.jar", ""),
+            ("libs/drop.jar", ""),
+            ("libs/x.jar", ""),
+            ("src/main/java/p/A.java", SOURCE),
+        ],
+    )
+}
+
+/// Each filtered, subtracted or callable classpath, and the archives that stay.
+const WRAPPED: [(&str, &str, &[&str]); 4] = [
+    (
+        "wrapped-filter",
+        "configurations.compileClasspath.filter { it.name != 'drop.jar' } \
+             + files('libs/x.jar')",
+        &["a.jar", "x.jar"],
+    ),
+    (
+        "wrapped-minus",
+        "configurations.compileClasspath.minus(files('libs/drop.jar'))",
+        &["a.jar"],
+    ),
+    (
+        "wrapped-nested",
+        "files('libs/x.jar') + configurations.compileClasspath\
+             .minus(files('libs/drop.jar')).filter { true }",
+        &["x.jar", "a.jar"],
+    ),
+    (
+        "wrapped-callable",
+        "files({ configurations.compileClasspath }, 'libs/x.jar')",
+        &["a.jar", "drop.jar", "x.jar"],
+    ),
+];
+
+/// What each Java module loses is one line of the report, and what nothing
+/// compiles against or a sibling has yet to build is none.
+#[test]
+fn java_modules_report_what_they_lack() {
+    let [sub_pom, sub_jar] = published("sub", "10");
+    let [with_pom, with_jar] = published("with", "1");
+    let [bare_pom, bare_jar] = published("bare", "1");
+    let sources = "repo/with/lib/1/lib-1-sources.jar";
+    let main = ("src/main/java/p/A.java", SOURCE);
+    let test = ("src/test/java/p/ATest.java", TEST_SOURCE);
+    let mut modules = vec![
+        module("healthy", "plugins { id 'java' }\n", &[main]),
+        module("missing", MISSING, &[("libs/a.jar", ""), main]),
+        module("transform", TRANSFORM, &[("libs/a.jar", ""), main]),
+        module("refused", REFUSED, &[main]),
+        module("processor", PROCESSOR, &[("libs/p.jar", ""), main]),
+        module("processors", PROCESSORS, &[main, test]),
+        module("custom", CUSTOM, &[("libs/a.jar", ""), main]),
+        module("argument", ARGUMENT, &[main]),
+        module(
+            "outside-lib",
+            OUTSIDE_LIB,
+            &[("src/main/java/q/B.java", "package q; public class B {}\n")],
+        ),
+        module("outside-app", OUTSIDE_APP, &[main]),
+        module("aggregator", AGGREGATOR, &[]),
+        module(
+            "coordinate",
+            COORDINATE,
+            &[(&sub_pom.0, &sub_pom.1), (&sub_jar.0, &sub_jar.1), main],
+        ),
+        module(
+            "attachments",
+            ATTACHMENTS,
+            &[
+                (&with_pom.0, &with_pom.1),
+                (&with_jar.0, &with_jar.1),
+                (sources, ""),
+                (&bare_pom.0, &bare_pom.1),
+                (&bare_jar.0, &bare_jar.1),
+                main,
+            ],
+        ),
+        classpath_module(
+            "unreadable",
+            "files({ configurations.compileClasspath.files }, 'libs/x.jar')",
+        ),
+    ];
+    for (name, classpath, _) in WRAPPED {
+        modules.push(classpath_module(name, classpath));
+    }
+    let Some((_tmp, root, config)) = sync_modules(&modules) else {
+        return;
+    };
+    let report = report(&config, ".");
+    for complete in ["healthy", "outside-lib", "outside-app", "aggregator"] {
+        assert_eq!(line_of(report, &format!(":{complete}")), None, "{report}");
+    }
+    assert_eq!(report.lines().count(), modules.len() - 4, "{report}");
+    assert_missing_and_failed(&config, &root, report);
+    assert_processors(&config, &root, report);
+    assert_classpaths(&config, &root, report);
+
+    let coordinate = line(report, ":coordinate");
+    assert!(coordinate.contains("b:lib:1 (main"), "{coordinate}");
+    assert!(coordinate.contains("sub:lib:10"), "{coordinate}");
+
+    // A dependency without a sources JAR, or one that doesn't resolve, leaves
+    // the others their source attachments.
+    let attached = config.jar_pool.iter().find(|a| a.id == "with:lib:1");
+    assert_eq!(
+        attached.and_then(|a| a.source_path.as_deref().map(Path::new)),
+        Some(root.join("attachments").join(sources).as_path()),
+        "{:?}",
+        config.jar_pool
+    );
+}
+
+fn assert_missing_and_failed(config: &ProjectConfig, root: &Path, report: &str) {
+    // A missing file is reported, and an output not built yet is not.
+    let missing = line(report, ":missing");
+    let gone = root.join("missing/libs/gone.jar");
+    assert!(
+        missing.starts_with("module :missing: 1 unresolved or skipped dependency: "),
+        "{missing}"
+    );
+    assert!(
+        missing.contains(&format!("missing file {}", gone.display())),
+        "{missing}"
+    );
+    assert!(!missing.contains("later.jar"), "{missing}");
+    assert!(has_jar(config, &root.join("missing/libs/a.jar")));
+
+    let transform = line(report, ":transform");
+    assert!(transform.contains("a.jar"), "{transform}");
+    assert!(transform.contains("(main"), "{transform}");
+
+    // However many Gradle APIs hit it, a failed configuration is one entry.
+    let refused = line(report, ":refused");
+    assert!(
+        refused.starts_with("module :refused: 1 unresolved or skipped dependency: "),
+        "{refused}"
+    );
+    assert!(
+        refused.contains("compileClasspath resolution (main"),
+        "{refused}"
+    );
+
+    let argument = line(report, ":argument");
+    assert!(
+        argument.contains("compileJava resolution (main"),
+        "{argument}"
+    );
+}
+
+fn assert_processors(config: &ProjectConfig, root: &Path, report: &str) {
+    // An unresolvable processor costs its module that processor only.
+    let processor = line(report, ":processor");
+    assert!(
+        processor.starts_with("module :processor: 1 "),
+        "{processor}"
+    );
+    assert!(
+        processor.contains("org.missing:processor:1.0 (annotationProcessor"),
+        "{processor}"
+    );
+    let module = config
+        .modules
+        .iter()
+        .find(|m| m.id == ":processor")
+        .unwrap();
+    let args = module.compilations[0].java_compiler_args.as_ref().unwrap();
+    let jar = root.join("processor/libs/p.jar");
+    assert!(
+        args.iter().any(|a| Path::new(a) == jar),
+        "the processor path lost p.jar: {args:?}"
+    );
+
+    let processors = line(report, ":processors");
+    assert!(
+        processors.contains("org.missing:p:1 (testAnnotationProcessor"),
+        "{processors}"
+    );
+    assert!(
+        processors.contains("gone.jar (annotationProcessor"),
+        "{processors}"
+    );
+}
+
+fn assert_classpaths(config: &ProjectConfig, root: &Path, report: &str) {
+    // A replaced classpath reports what it lacks and keeps what it has.
+    let custom = line(report, ":custom");
+    assert!(custom.contains("org.missing:lib:1.0 (main"), "{custom}");
+    assert!(custom.contains("gone.jar (main"), "{custom}");
+    assert!(has_jar(config, &root.join("custom/libs/a.jar")), "{custom}");
+
+    // A wrapped part keeps what resolves under it.
+    for (name, classpath, expected) in WRAPPED {
+        let id = format!(":{name}");
+        let wrapped = line(report, &id);
+        assert!(wrapped.contains("org.missing:lib:1.0 (main"), "{wrapped}");
+        assert!(!wrapped.contains("unreadable"), "{wrapped}");
+        assert_eq!(classpath_names(config, &id), expected, "{classpath}");
+    }
+
+    // A part that can't be read is named, and the compilation takes the
+    // module's resolved dependencies in place of what is left of it.
+    let unreadable = line(report, ":unreadable");
+    assert!(
+        unreadable.contains("unreadable classpath part "),
+        "{unreadable}"
+    );
+    assert!(classpath_names(config, ":unreadable").is_empty());
+    assert!(
+        has_jar(config, &root.join("unreadable/libs/a.jar")),
+        "{unreadable}"
+    );
+}
+
+/// Kotlin Multiplatform and Android modules report what they lack.
+#[test]
+fn kotlin_and_android_modules_report_what_they_lack() {
+    let main = ("src/main/java/p/A.java", SOURCE);
+    let test = ("src/test/java/p/ATest.java", TEST_SOURCE);
+    let kotlin = ("src/jvmMain/kotlin/A.kt", "class A\n");
+    let Some((_tmp, root, config)) = sync_modules(&[
+        module("kmp", KMP, &[("libs/a.jar", ""), kotlin]),
+        module("android", ANDROID, &[main, test]),
+        module("flavored", FLAVORED, &[main, test]),
+        module("plugin", KOTLIN_FAILURES, &[kotlin]),
+    ]) else {
+        return;
+    };
+    let report = report(&config, ".");
+
+    let kmp = line(report, ":kmp");
+    assert!(kmp.contains("org.missing:lib:1.0 (jvmMain"), "{kmp}");
+    assert!(kmp.contains("gone.jar (jvmMain)"), "{kmp}");
+    assert!(has_jar(&config, &root.join("kmp/libs/a.jar")), "{kmp}");
+
+    let android = line(report, ":android");
+    assert!(android.contains("task-gone.jar (main)"), "{android}");
+    assert!(android.contains("fallback-gone.jar (test)"), "{android}");
+
+    // A flavored variant's classpath is read from its own configurations, and
+    // is reported when none of them exists.
+    let flavored = line(report, ":flavored");
+    assert!(flavored.contains("org.missing:lib:1.0 (main"), "{flavored}");
+    assert!(
+        flavored.contains("test classpath resolution (test"),
+        "{flavored}"
+    );
+
+    let plugin = line(report, ":plugin");
+    assert!(
+        plugin.contains("org.missing:plugin:1.0 (jvmMain"),
+        "{plugin}"
+    );
+    assert!(
+        plugin.contains("Kotlin source set resolution (jvmTest"),
+        "{plugin}"
+    );
+}
+
+/// `buildSrc` reports under its own path, a dependency on an included build
+/// that isn't built is named as that, and a build that fails on deprecation
+/// warnings, as Elasticsearch's does, is not recorded as failed for what
+/// Vlie's own tasks do.
+#[test]
+fn build_src_and_an_included_build_report_what_they_lack() {
+    let Some((_tmp, _root, config)) = sync_build(&[
+        (
+            "settings.gradle",
+            "rootProject.name = 'p'\nincludeBuild('lib')\n",
+        ),
+        ("gradle.properties", "org.gradle.warning.mode=fail\n"),
+        (
+            "build.gradle",
+            "plugins { id 'java' }\ndependencies { implementation 'org.example:lib:1.0' }\n",
+        ),
+        ("src/main/java/p/A.java", SOURCE),
+        ("lib/settings.gradle", "rootProject.name = 'lib'\n"),
+        (
+            "lib/build.gradle",
+            "plugins { id 'java-library' }\ngroup = 'org.example'\nversion = '1.0'\n",
+        ),
+        (
+            "lib/src/main/java/q/B.java",
+            "package q; public class B {}\n",
+        ),
+        (
+            "buildSrc/build.gradle",
+            "plugins { id 'java' }\n\
+             repositories { maven { url = uri('no-repository') } }\n\
+             dependencies { testImplementation 'org.missing:lib:1.0' }\n",
+        ),
+        ("buildSrc/src/main/java/p/B.java", "package p; class B {}\n"),
+        ("buildSrc/src/test/java/p/BTest.java", TEST_SOURCE),
+    ]) else {
+        return;
+    };
+    assert!(
+        config.failed_builds.iter().all(|f| f.unresolved_only),
+        "{:?}",
+        config.failed_builds
+    );
+    let of = |path: &str| {
+        let failed = config.failed_builds.iter().find(|f| f.path == path);
+        &failed
+            .unwrap_or_else(|| panic!("{:?}", config.failed_builds))
+            .error
+    };
+    assert_eq!(config.failed_builds.len(), 2, "{:?}", config.failed_builds);
+    assert!(
+        of(".").contains("unbuilt output of included build lib: "),
+        "{}",
+        of(".")
+    );
+    assert!(
+        of("buildSrc").contains("org.missing:lib:1.0 (test"),
+        "{}",
+        of("buildSrc")
+    );
+}

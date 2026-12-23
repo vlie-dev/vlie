@@ -293,7 +293,7 @@ Vlie MUST ship a thin client executable (`vlie`) and a multiplexed per-user daem
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-project/src/resolve.rs, crates/vlie-workspace/src/bootstrap.rs, crates/vlie-bench/src/bench/edit.rs, src/lib.rs, tests/it/smoke.rs]
+- tests: [crates/vlie-project/src/resolve.rs, crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/gradle/failure_tests.rs, crates/vlie-project/src/sync/gradle/resolution_tests.rs, tests/it/sync_cli.rs, crates/vlie-workspace/src/bootstrap.rs, crates/vlie-bench/src/bench/edit.rs, src/lib.rs, tests/it/smoke.rs]
 
 When a dependency is missing or cannot be resolved, `vlie sync` and every command that reads the synced model, such as `vlie check`, MUST report it where its user reads warnings rather than silently drop it.
 

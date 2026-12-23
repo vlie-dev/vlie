@@ -420,3 +420,56 @@ fn a_rejected_model_is_not_recovered_by_the_next_sync() {
     sync_gradle_on(&root, &options, &no_jvms()).unwrap();
     assert_eq!(model_runs(&root), 2);
 }
+
+/// A model whose module `:app` the init script reports unresolved
+/// dependencies for, as its `failed_builds` entry for the root says.
+fn model_with_unresolved() -> String {
+    let mut config: ProjectConfig = serde_json::from_str(&model(&[])).unwrap();
+    config.failed_builds.push(FailedBuild {
+        path: ".".into(),
+        error: "module :app: 1 unresolved or skipped dependency: org.missing:lib:1.0 (main)".into(),
+        unresolved_only: true,
+    });
+    serde_json::to_string(&config).unwrap()
+}
+
+/// REQ-8661, REQ-1129: a Gradle that exits successfully with a model that
+/// names unresolved dependencies leaves the model incomplete, with the
+/// module's report as the root build's one entry.
+#[cfg(unix)]
+#[test]
+fn unresolved_dependencies_in_a_successful_run_make_the_model_incomplete() {
+    let (_tmp, root) = build(&writes(&model_with_unresolved()));
+    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    assert!(!synced.is_complete());
+    assert_eq!(synced.modules.len(), 1);
+    assert_eq!(synced.failed_builds.len(), 1, "{:?}", synced.failed_builds);
+    assert_eq!(synced.failed_builds[0].path, ".");
+    assert!(synced.failed_builds[0].unresolved_only);
+    assert!(
+        synced.failed_builds[0]
+            .error
+            .contains("org.missing:lib:1.0")
+    );
+}
+
+/// REQ-8698, REQ-8661: a run that fails after writing a model with
+/// unresolved dependencies keeps both causes in the root build's one entry.
+#[cfg(unix)]
+#[test]
+fn a_failed_run_and_unresolved_dependencies_share_the_root_entry() {
+    let (_tmp, root) = build(&format!(
+        "{}\necho '* What went wrong:' >&2\necho 'a task failed' >&2\nexit 1",
+        writes(&model_with_unresolved())
+    ));
+    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    assert_eq!(synced.failed_builds.len(), 1, "{:?}", synced.failed_builds);
+    assert!(!synced.failed_builds[0].unresolved_only);
+    let error = &synced.failed_builds[0].error;
+    assert!(error.contains("a task failed"), "{error}");
+    assert!(error.contains("org.missing:lib:1.0"), "{error}");
+    assert!(
+        error.find("a task failed") < error.find("org.missing"),
+        "{error}"
+    );
+}

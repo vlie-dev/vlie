@@ -426,6 +426,7 @@ fn run_sync(
                             "Could not resolve {}",
                             module.unresolved_dependencies.join(", ")
                         ),
+                        unresolved_only: false,
                     });
                 }
             }

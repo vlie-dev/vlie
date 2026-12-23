@@ -176,13 +176,7 @@ fn extract_model(
     drop_javac_operands(&mut raw);
     pin_legacy_source_platform(&mut raw, java_home, &jvms.installed);
     if let Some(error) = failure {
-        raw.failed_builds.insert(
-            0,
-            FailedBuild {
-                path: ".".into(),
-                error,
-            },
-        );
+        record_root_failure(&mut raw, error);
     }
     // The raw output is removed only once the model is written, which is
     // what makes its presence mean "an earlier sync didn't finish", which
@@ -191,6 +185,31 @@ fn extract_model(
         config: raw,
         raw_output: Some(output_path),
     })
+}
+
+/// Records why the root build did not finish in `raw`'s entry for it. The
+/// init script's own entry, which names what lenient resolution left out,
+/// is the same build's, so both causes share one entry: the exit or
+/// interruption first, then the unresolved dependencies.
+fn record_root_failure(raw: &mut ProjectConfig, error: String) {
+    match raw
+        .failed_builds
+        .iter_mut()
+        .find(|failed| failed.path == ".")
+    {
+        Some(root) => {
+            root.error = format!("{error}\n{}", root.error);
+            root.unresolved_only = false;
+        }
+        None => raw.failed_builds.insert(
+            0,
+            FailedBuild {
+                path: ".".into(),
+                error,
+                unresolved_only: false,
+            },
+        ),
+    }
 }
 
 /// The model an interrupted earlier run left at `output_path`, which the
@@ -241,6 +260,32 @@ struct ModelRun {
     failure: Option<String>,
 }
 
+/// Advertises every installed JDK to Gradle's toolchain resolution, so a
+/// build asking for another Java version than `JAVA_HOME`'s gets one that is
+/// already installed rather than a download, which fails without a configured
+/// repository. The paths only add candidates to Gradle's own detection.
+///
+/// A release from [`GradleRelease::TOOLCHAIN_PATHS_AS_SYSTEM_PROPERTY`] takes
+/// them as a system property: it deprecates the project property, which fails
+/// a build running with `org.gradle.warning.mode=fail`. Older releases, and
+/// one of unknown version, read the project property only.
+fn toolchain_paths_arg(release: Option<GradleRelease>, installed: &[PathBuf]) -> Option<PathBuf> {
+    if installed.is_empty() {
+        return None;
+    }
+    let joined = installed
+        .iter()
+        .map(|p| p.display().to_string())
+        .collect::<Vec<_>>()
+        .join(",");
+    let flag = if release.is_some_and(|r| r >= GradleRelease::TOOLCHAIN_PATHS_AS_SYSTEM_PROPERTY) {
+        "-D"
+    } else {
+        "-P"
+    };
+    Some(format!("{flag}org.gradle.java.installations.paths={joined}").into())
+}
+
 /// Run the build's source generators and then the model task, on a JVM the
 /// build's Gradle runs on, and read the model it writes to `output_path`.
 ///
@@ -269,23 +314,7 @@ fn run_model(
         args.push("--info".into());
     }
 
-    // Advertise every locally installed JDK to Gradle's toolchain resolution
-    // so a project whose build requests a Java language version other than
-    // the one active in `JAVA_HOME` (a newer toolchain than this repo's own
-    // pinned version, most commonly) is satisfied from an already-installed
-    // JDK instead of Gradle attempting — and, without a configured
-    // auto-provisioning download repository, failing outright — to fetch one
-    // itself. `org.gradle.java.installations.paths` only *adds* candidates;
-    // Gradle's own auto-detection (system JDKs, `JAVA_HOME`) still applies.
-    if !jvms.installed.is_empty() {
-        let joined = jvms
-            .installed
-            .iter()
-            .map(|p| p.display().to_string())
-            .collect::<Vec<_>>()
-            .join(",");
-        args.push(format!("-Porg.gradle.java.installations.paths={joined}").into());
-    }
+    args.extend(toolchain_paths_arg(release, &jvms.installed));
 
     // The JVM Gradle runs on must be one it can run on, which only a
     // failure says: a build whose settings plugins need a newer JVM than
@@ -504,6 +533,11 @@ fn model_task_options(release: Option<GradleRelease>) -> Vec<PathBuf> {
         // whole class of error — correctness matters far more than speed
         // here.
         "--no-parallel".into(),
+        // The model task resolves inside its task action, which Gradle
+        // deprecates for artifact transforms, so a build's own
+        // `org.gradle.warning.mode=fail` would fail Vlie's extraction, as
+        // elasticsearch's did. The policy is for the build's tasks.
+        "-Dorg.gradle.warning.mode=summary".into(),
         // Isolated Projects forbids exactly what a whole-build model query is:
         // reaching every project from one task. The init script walks
         // `rootProject.allprojects` and reads each project's source sets,
@@ -551,6 +585,10 @@ impl GradleRelease {
 
     /// The first release with a configuration cache.
     const CONFIGURATION_CACHE: Self = Self::new(6, 6);
+
+    /// The first release that reads the toolchain installation paths from a
+    /// system property.
+    const TOOLCHAIN_PATHS_AS_SYSTEM_PROPERTY: Self = Self::new(9, 2);
 
     const fn new(major: u32, minor: u32) -> Self {
         Self { major, minor }
@@ -1301,6 +1339,9 @@ fn wrapper_in(dir: &Path) -> Result<Option<PathBuf>, SyncError> {
 mod failure_tests;
 
 #[cfg(test)]
+mod resolution_tests;
+
+#[cfg(test)]
 mod tests {
     use super::super::config::{
         ClasspathItem, CompilationConfig, DependencyConfig, DependencyRef, ModuleConfig,
@@ -1607,6 +1648,111 @@ mod tests {
             )],
         );
         assert_eq!(demo.depends_on, ["testFixtures"]);
+    }
+
+    /// REQ-8661, REQ-1129: a dependency Gradle cannot resolve is reported once
+    /// for its module, naming the coordinate and the source sets it affects,
+    /// while the module's other dependencies and the healthy modules keep
+    /// theirs, and the model is incomplete. A build that resolves everything
+    /// reports nothing.
+    ///
+    /// Runs the real init script, so it needs `gradle` on `PATH`.
+    #[test]
+    fn an_unresolvable_dependency_is_reported_once_per_module_and_the_rest_resolves() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(
+            "settings.gradle",
+            "rootProject.name = 'p'\ninclude 'healthy', 'broken'\n",
+        );
+        for name in ["healthy", "broken"] {
+            write(
+                &format!("{name}/src/main/java/p/A.java"),
+                "package p; class A {}\n",
+            );
+            write(
+                &format!("{name}/src/test/java/p/ATest.java"),
+                "package p; class ATest {}\n",
+            );
+            write(&format!("{name}/libs/a.jar"), "");
+        }
+        let build = |extra: &str| {
+            format!(
+                "plugins {{ id 'java' }}\nrepositories {{ maven {{ url = uri('{}') }} }}\n\
+                 dependencies {{ implementation files('libs/a.jar')\n{extra} }}\n",
+                root.join("no-repository").display()
+            )
+        };
+        write("healthy/build.gradle", &build(""));
+        write(
+            "broken/build.gradle",
+            &build(
+                "implementation 'org.missing:lib:1.0'\ntestImplementation 'org.missing:other:2.0'",
+            ),
+        );
+
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let config = sync_gradle(&root, &options).unwrap();
+
+        assert!(!config.is_complete());
+        assert_eq!(config.failed_builds.len(), 1, "{:?}", config.failed_builds);
+        let report = &config.failed_builds[0];
+        assert_eq!(report.path, ".");
+        let lines: Vec<&str> = report.error.lines().collect();
+        assert_eq!(lines.len(), 1, "one warning per module: {lines:?}");
+        assert!(lines[0].starts_with("module :broken:"), "{}", lines[0]);
+        assert_eq!(
+            lines[0].matches("org.missing:lib:1.0 (").count(),
+            1,
+            "{}",
+            lines[0]
+        );
+        assert!(
+            lines[0].contains("org.missing:lib:1.0 (main, test"),
+            "{}",
+            lines[0]
+        );
+        assert!(
+            lines[0].contains("org.missing:other:2.0 (test"),
+            "{}",
+            lines[0]
+        );
+
+        let jar = root.join("healthy/libs/a.jar");
+        for id in [":healthy", ":broken"] {
+            let module = config.modules.iter().find(|m| m.id == id).unwrap();
+            let main = module
+                .effective_compilations()
+                .into_iter()
+                .find(|c| c.name == "main")
+                .unwrap();
+            let jar = if id == ":healthy" {
+                jar.clone()
+            } else {
+                root.join("broken/libs/a.jar")
+            };
+            assert!(
+                module.compilation_archives(&config, &main).contains(&jar),
+                "{id} lost {}",
+                jar.display()
+            );
+        }
+        let broken = config.modules.iter().find(|m| m.id == ":broken").unwrap();
+        let test = broken
+            .compilations
+            .iter()
+            .find(|c| c.name == "test")
+            .unwrap();
+        assert_eq!(test.depends_on, ["main"], "{test:?}");
     }
 
     /// A compile task whose classpath the build sets, as caffeine compiles
@@ -3671,10 +3817,28 @@ exit 1
         assert_eq!(jdk_feature_version(dir.path()), None);
     }
 
-    /// than the one on `JAVA_HOME` had no way to be satisfied from an
-    /// already-installed JDK, so Gradle either failed outright (no
-    /// auto-provisioning download repository configured) or tried to fetch
-    /// one over the network.
+    /// Gradle reads the paths of installed JDKs from a system property since
+    /// 9.2, and from a project property before.
+    #[test]
+    fn toolchain_paths_are_a_system_property_where_gradle_reads_one() {
+        let installed = [PathBuf::from("/a"), PathBuf::from("/b")];
+        for (release, flag) in [
+            (None, "-P"),
+            (Some(GradleRelease::new(9, 1)), "-P"),
+            (Some(GradleRelease::new(9, 2)), "-D"),
+            (Some(GradleRelease::new(10, 0)), "-D"),
+        ] {
+            assert_eq!(
+                toolchain_paths_arg(release, &installed),
+                Some(format!("{flag}org.gradle.java.installations.paths=/a,/b").into()),
+            );
+        }
+        assert_eq!(toolchain_paths_arg(None, &[]), None);
+    }
+
+    /// A JDK mise installed is found: without it, a build asking for a toolchain
+    /// other than the one on `JAVA_HOME` could not be satisfied from an
+    /// installed JDK, so Gradle failed or tried to download one.
     #[test]
     fn discover_java_installations_finds_a_mise_managed_jdk() {
         let tmp = tempfile::TempDir::new().unwrap();

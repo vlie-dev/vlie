@@ -48,6 +48,8 @@ pub struct FmtOutcome {
     pub files_checked: usize,
     /// Files whose formatted text differed from input.
     pub files_changed: Vec<PathBuf>,
+    /// What the loaded project models lack, to emit on stderr (REQ-8661).
+    pub warnings: Vec<String>,
     /// Text to emit on stdout (formatted stdin output or unified diffs).
     pub stdout: String,
     /// Process exit code (`0` = clean/formatted, `1` = `--check` unformatted).
@@ -109,7 +111,8 @@ pub fn run_fmt<R: std::io::Read>(
 
     let mut db = VlieDatabase::new();
     let mut vfs = Vfs::new();
-    let mut targets = discover_targets(&raw_paths, &mut db, &mut vfs)?;
+    let mut warnings = Vec::new();
+    let mut targets = discover_targets(&raw_paths, &mut db, &mut vfs, &mut warnings)?;
 
     if let Some(git_ref) = &options.changed_since {
         let base_dir = first_directory(&raw_paths);
@@ -123,6 +126,7 @@ pub fn run_fmt<R: std::io::Read>(
     let configs = FormatConfigs::default();
     let mut outcome = FmtOutcome {
         files_checked: targets.len(),
+        warnings,
         ..FmtOutcome::default()
     };
     let cwd = std::env::current_dir().ok();
@@ -264,6 +268,7 @@ fn run_stdin<R: std::io::Read>(
         } else {
             Vec::new()
         },
+        warnings: Vec::new(),
         stdout,
         exit_code: if options.check && changed { 1 } else { 0 },
     })
@@ -293,6 +298,7 @@ fn discover_targets(
     raw_paths: &[PathBuf],
     db: &mut VlieDatabase,
     vfs: &mut Vfs,
+    warnings: &mut Vec<String>,
 ) -> Result<Vec<(PathBuf, Language)>, FmtError> {
     let mut seen = FxHashSet::default();
     let mut directories = FxHashSet::default();
@@ -317,6 +323,7 @@ fn discover_targets(
                     let report = vlie_workspace::bootstrap_workspace(db, vfs, root);
                     tracing::debug!(files = report.files_indexed.len(), root = %root.display(),
                         "populated the workspace before formatting");
+                    warnings.extend(report.model_warning);
                 }
             }
             if seen.insert(canonical) {
@@ -546,7 +553,7 @@ mod tests {
         };
         let mut db = VlieDatabase::new();
         let mut vfs = Vfs::new();
-        let targets = discover_targets(&opts.paths, &mut db, &mut vfs).unwrap();
+        let targets = discover_targets(&opts.paths, &mut db, &mut vfs, &mut Vec::new()).unwrap();
         assert_eq!(targets, [(file.clone(), Language::Java)]);
         let id = vfs.lookup(&sibling).unwrap();
         assert!(db.workspace().unwrap().files(&db).contains(&id));
@@ -560,6 +567,29 @@ mod tests {
                 .files_changed
                 .is_empty()
         );
+    }
+
+    /// REQ-8661: formatting over an incomplete model says what it lacks.
+    #[test]
+    fn an_incomplete_model_is_returned_as_a_warning() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        std::fs::create_dir(root.join(".vlie")).unwrap();
+        std::fs::write(
+            root.join(".vlie/project.json"),
+            r#"{"version":2,"modules":[],"failed_builds":[{"path":".",
+                "error":"module :app: 1 unresolved","unresolved_only":true}]}"#,
+        )
+        .unwrap();
+        let file = root.join("A.java");
+        std::fs::write(&file, "class A {}\n").unwrap();
+        let options = FmtOptions {
+            paths: vec![file],
+            ..FmtOptions::default()
+        };
+        let outcome = run_fmt(&options, std::io::empty()).unwrap();
+        assert_eq!(outcome.warnings.len(), 1, "{:?}", outcome.warnings);
+        assert!(outcome.warnings[0].contains("module :app: 1 unresolved"));
     }
 
     #[test]

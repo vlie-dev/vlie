@@ -54,7 +54,8 @@ pub(crate) fn trust(revoke: Option<PathBuf>) -> i32 {
 /// Check, before `vlie check` answers, that the model of `project_dir`
 /// matches its build files, syncing a trusted workspace whose files changed
 /// unless `no_sync` (REQ-0678). A sync that ran, failed or was answered from
-/// the record of a failure is stated on standard error; a refusal exits 2
+/// the record of a failure is stated on standard error, as is what an
+/// incomplete model lacks, even under `quiet` (REQ-8661); a refusal exits 2
 /// (REQ-0757).
 pub(crate) fn ensure_model_current(
     project_dir: &Path,
@@ -91,6 +92,13 @@ pub(crate) fn ensure_model_current(
         }
     }
     Ok(outcome)
+}
+
+/// State on standard error what keeps `config` from being complete.
+pub(crate) fn report_incomplete(config: &vlie_project::ProjectConfig) {
+    if let Some(report) = config.incomplete_report() {
+        eprintln!("{report}");
+    }
 }
 
 /// The trailing sentence on `vlie check`'s `Cold run ...` summary line stating

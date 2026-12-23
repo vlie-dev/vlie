@@ -489,3 +489,56 @@ fn a_checks_automatic_sync_keeps_capture_off() {
     let captured = std::fs::read_to_string(root.join(".vlie/captured.json")).unwrap();
     assert!(captured.contains(r#""disabled": true"#), "{captured}");
 }
+
+/// REQ-8661, REQ-1129: a build that exits 0 with a model naming unresolved
+/// dependencies writes the model, exits 0, and reports it incomplete with
+/// the module's dependencies, even under `--quiet`.
+#[cfg(unix)]
+#[test]
+fn unresolved_dependencies_are_reported_even_when_quiet() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::write(root.join("settings.gradle"), "").unwrap();
+    let model = concat!(
+        r#"{"version": 2, "build_system": "gradle", "#,
+        r#""modules": [{"id": ":app", "path": "app", "source_roots": []}], "#,
+        r#""failed_builds": [{"path": ".", "error": "module :app: 1 unresolved or skipped "#,
+        r#"dependency: org.missing:lib:1.0 (main)", "unresolved_only": true}]}"#,
+    );
+    let wrapper = root.join("gradlew");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
+             mkdir -p .vlie && printf '%s' '{model}' > .vlie/sync-output.json\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    for args in [&[][..], &["--quiet"][..]] {
+        let output = sync(root, args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{args:?}: {stderr}");
+        assert!(root.join(".vlie/project.json").exists(), "{stderr}");
+        assert!(!stderr.contains("Success!"), "{args:?}: {stderr}");
+        assert_eq!(stderr.matches("org.missing:lib:1.0").count(), 1, "{stderr}");
+        assert!(stderr.contains("module :app"), "{stderr}");
+        assert!(stderr.contains("left dependencies unresolved"), "{stderr}");
+        assert!(!stderr.contains("failed:"), "{stderr}");
+    }
+
+    // A later check of that model says what it lacks.
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--no-sync", "--quiet"])
+        .arg(root)
+        .output()
+        .expect("failed to run vlie binary");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("the synced model is incomplete"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("org.missing:lib:1.0"), "{stderr}");
+}

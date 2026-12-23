@@ -1726,3 +1726,25 @@ fn fmt_stdin_uses_the_working_directory_settings() {
         "fun f() {\n   println(1)\n}\n"
     );
 }
+
+/// REQ-1128: `vlie sync` of a directory with no Maven or Gradle build exits
+/// 2 with a message saying so, and writes no model.
+#[test]
+fn sync_without_a_build() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config = tempfile::TempDir::new().unwrap();
+    let output = Command::new(crate::vlie_bin())
+        .env("XDG_CONFIG_HOME", config.path())
+        .args(["sync", "--trust", "--project-dir"])
+        .arg(tmp.path())
+        .output()
+        .expect("failed to run vlie binary");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("no Maven or Gradle build found"),
+        "{stderr}"
+    );
+    assert!(!tmp.path().join(".vlie/project.json").exists(), "{stderr}");
+}
