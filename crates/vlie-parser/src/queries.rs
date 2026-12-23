@@ -5,7 +5,8 @@
 //!
 //! Provides [`ParseResult`], [`diet_cst`], [`full_cst`], [`expanded_cst`],
 //! and the diagnostic phase queries [`lexer_diagnostics`], [`parser_diagnostics`],
-//! [`syntax_check_diagnostics`], and [`syntax_diagnostics`].
+//! [`full_parser_diagnostics`], [`syntax_check_diagnostics`], and
+//! [`syntax_diagnostics`].
 //!
 //! See `project/specs/SPC-0470-parse-queries.md` for
 //! the phase boundaries this module implements.
@@ -166,6 +167,18 @@ pub fn parser_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
     diet_cst(db, file).errors
 }
 
+/// Parser-emitted diagnostics for a file, read from the full parse.
+///
+/// An errors-only projection over [`full_cst`]: the diagnostics compare equal
+/// across edits that change the tree but not the errors, so Salsa backdates
+/// the value and [`syntax_diagnostics`] doesn't re-run (REQ-8153). Unlike
+/// [`parser_diagnostics`] it includes body-level parser errors, so it is for
+/// open or explicitly requested files only.
+#[salsa::tracked(lru = 128, returns(clone))]
+pub fn full_parser_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
+    full_cst(db, file).errors
+}
+
 /// Built-in syntax analysis diagnostics for a file.
 ///
 /// Runs the per-language built-in [`SyntaxCheck`](crate::analysis::SyntaxCheck)
@@ -206,9 +219,11 @@ pub fn syntax_check_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnosti
 /// Combines [`lexer_diagnostics`], full-parse-based parser diagnostics, and
 /// [`syntax_check_diagnostics`], then sorts them, keeping every one
 /// (REQ-1273). Unlike [`parser_diagnostics`], the parser diagnostics here
-/// come from [`full_cst`] so body-level parser errors are included — this
-/// query is for open/requested files only, which already pay for a full
-/// parse.
+/// come from the full parse, through [`full_parser_diagnostics`], so
+/// body-level parser errors are included — this query is for open/requested
+/// files only, which already pay for a full parse. It reads the parse only
+/// through that projection, so an edit that leaves the three diagnostic
+/// streams unchanged leaves this result reused (REQ-8153).
 ///
 /// The parser finds a redundant nullable marker (`T??`, K12012) while it
 /// builds the tree, which has to happen whatever the configuration says, so
@@ -236,10 +251,10 @@ pub fn syntax_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
             .iter()
             .map(|d| staged(d.clone(), JavacStage::Lexer)),
     );
-    let parse = full_cst(db, file);
+    let parser_errors = full_parser_diagnostics(db, file);
     let mut redundant_nullable = None;
     let mut java_version = None;
-    for error in parse.errors.iter() {
+    for error in parser_errors.iter() {
         // A semicolon before an import is an error from Java 21 and a
         // warning below it (JLS 7.3), and the parse can't know the release.
         if error.kind == DiagnosticKind::JExtraneousSemicolon
@@ -475,6 +490,7 @@ pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
     };
     lexer_diagnostics::set_lru_capacity(db, others);
     parser_diagnostics::set_lru_capacity(db, others);
+    full_parser_diagnostics::set_lru_capacity(db, others);
     syntax_check_diagnostics::set_lru_capacity(db, others);
     syntax_diagnostics::set_lru_capacity(db, others);
 }
@@ -482,6 +498,7 @@ pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use salsa::Setter as _;
     use std::sync::Arc;
     use vlie_common::ContentHash;
     use vlie_salsa::{AvailabilityLevel, Language, SourceFile, VlieDatabase};
@@ -793,6 +810,93 @@ mod tests {
         let mut sorted = diagnostics.to_vec();
         sorted.sort_by_key(|d| (d.range.start(), d.code()));
         assert_eq!(*diagnostics, *sorted);
+    }
+
+    /// The queries a log names, in execution order.
+    fn executed(logs: &Arc<parking_lot::Mutex<Option<Vec<String>>>>, query: &str) -> usize {
+        let needle = format!("{query}(");
+        logs.lock()
+            .as_ref()
+            .map(|events| events.iter().filter(|e| e.contains(&needle)).count())
+            .unwrap_or(0)
+    }
+
+    /// REQ-8153: an edit that changes the tree and leaves the lexer, parser
+    /// and validator findings as they were reuses the aggregate.
+    #[test]
+    fn syntax_diagnostics_is_reused_when_its_inputs_are_unchanged() {
+        for (language, name, source) in [
+            (
+                Language::Java,
+                "Reuse.java",
+                "class A { void f() { int x = 1; } }\n",
+            ),
+            (
+                Language::Kotlin,
+                "Reuse.kt",
+                "class A { fun f() { val x = 1 } }\n",
+            ),
+        ] {
+            let logs = Arc::new(parking_lot::Mutex::new(None));
+            let mut db = VlieDatabase::with_logs(logs.clone());
+            db.set_availability(AvailabilityLevel::FullyParsed);
+            let sf = insert_file(&mut db, 40, source, language);
+            let before = syntax_diagnostics(&db, sf);
+            assert!(before.is_empty(), "{name}: {before:?}");
+
+            // A trailing comment changes the tree and no finding.
+            let edited: Arc<str> = Arc::from(format!("{source}// edited\n"));
+            sf.set_content(&mut db).to(edited.clone());
+            sf.set_content_hash(&mut db).to(ContentHash::of(&edited));
+            *logs.lock() = Some(Vec::new());
+            let after = syntax_diagnostics(&db, sf);
+            assert_eq!(*after, *before, "{name}");
+            assert!(executed(&logs, "full_cst") > 0, "{name}: the edit reparsed");
+            assert_eq!(executed(&logs, "full_parser_diagnostics"), 1, "{name}");
+            assert_eq!(executed(&logs, "syntax_check_diagnostics"), 1, "{name}");
+            assert_eq!(
+                executed(&logs, "syntax_diagnostics"),
+                0,
+                "{name}: unchanged inputs must leave the aggregate reused"
+            );
+        }
+    }
+
+    /// An edit that changes a finding re-runs the aggregate.
+    #[test]
+    fn syntax_diagnostics_reruns_when_a_parser_error_changes() {
+        let logs = Arc::new(parking_lot::Mutex::new(None));
+        let mut db = VlieDatabase::with_logs(logs.clone());
+        db.set_availability(AvailabilityLevel::FullyParsed);
+        let sf = insert_java(&mut db, 41, "class A { void f() { } }\n");
+        assert!(syntax_diagnostics(&db, sf).is_empty());
+
+        let edited: Arc<str> = Arc::from("class A { void f() { ( } }\n");
+        sf.set_content(&mut db).to(edited.clone());
+        sf.set_content_hash(&mut db).to(ContentHash::of(&edited));
+        *logs.lock() = Some(Vec::new());
+        assert!(!syntax_diagnostics(&db, sf).is_empty());
+        assert_eq!(executed(&logs, "syntax_diagnostics"), 1);
+    }
+
+    /// REQ-1837, REQ-1838: the queries background indexing runs never run
+    /// the validator or its aggregate; only a request for them does.
+    #[test]
+    fn indexing_queries_never_run_the_syntax_validator() {
+        let logs = Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
+        let mut db = VlieDatabase::with_logs(logs.clone());
+        db.set_availability(AvailabilityLevel::FullyParsed);
+        let sf = insert_java(&mut db, 42, "class A { void f(int... a, int b) { } }\n");
+        let _ = lexer_diagnostics(&db, sf);
+        let _ = parser_diagnostics(&db, sf);
+        let _ = diet_cst(&db, sf);
+        assert_eq!(executed(&logs, "syntax_check_diagnostics"), 0);
+        assert_eq!(executed(&logs, "syntax_diagnostics"), 0);
+        assert_eq!(executed(&logs, "full_cst"), 0);
+
+        assert!(!syntax_diagnostics(&db, sf).is_empty());
+        assert_eq!(executed(&logs, "syntax_check_diagnostics"), 1);
+        assert_eq!(executed(&logs, "syntax_diagnostics"), 1);
     }
 
     #[test]

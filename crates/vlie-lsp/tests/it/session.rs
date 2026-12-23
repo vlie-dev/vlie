@@ -976,6 +976,62 @@ async fn warm_restart_reuses_disk_creations_and_renames() {
     }
 }
 
+fn syntax_check_files() -> u64 {
+    vlie_parser::counters::snapshot()
+        .iter()
+        .filter(|c| c.name == "syntax_check_files")
+        .map(|c| c.value)
+        .sum()
+}
+
+/// REQ-1837, REQ-1838: indexing a workspace, and collecting its usages,
+/// never runs the syntax validator on a file nobody opened; opening one
+/// does.
+#[tokio::test]
+async fn background_indexing_never_runs_the_syntax_validator() {
+    if !in_restart_child("background_indexing_never_runs_the_syntax_validator") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    // A varargs parameter that is not last, which the validator reports.
+    let text = "class A { void f(int... a, int b) { } }\n";
+    for name in ["A.java", "B.java", "C.java"] {
+        std::fs::write(root.join(name), text).unwrap();
+    }
+    std::fs::write(root.join("K.kt"), "class K { fun f(x: String??) {} }\n").unwrap();
+    assert_eq!(syntax_check_files(), 0);
+    let (mut client, server) = start();
+    let params = json!({
+        "processId": null, "rootUri": vlie_lsp::uri::from_path(&root).0, "capabilities": {}
+    });
+    client.request(1, "initialize", params).await;
+    client.notify("initialized", json!({})).await;
+    usages_collected(&mut client).await;
+    assert_eq!(
+        syntax_check_files(),
+        0,
+        "indexing ran the validator on closed files"
+    );
+
+    let uri = vlie_lsp::uri::from_path(&root.join("A.java")).0;
+    let document = json!({"uri": uri, "languageId": "java", "version": 1, "text": text});
+    client
+        .notify("textDocument/didOpen", json!({"textDocument": document}))
+        .await;
+    let published = client.notification("textDocument/publishDiagnostics").await;
+    assert_eq!(published["params"]["uri"], json!(uri));
+    assert_eq!(
+        syntax_check_files(),
+        1,
+        "only the opened file runs the validator"
+    );
+    let response = client.request(2, "shutdown", Value::Null).await;
+    assert!(response.get("error").is_none(), "{response}");
+    client.notify("exit", Value::Null).await;
+    assert_eq!(server.await.unwrap(), 0);
+}
+
 #[tokio::test]
 async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
     if !in_restart_child("warm_restart_reuses_closed_files_and_flushes_saved_edits") {
