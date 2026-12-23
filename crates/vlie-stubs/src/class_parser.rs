@@ -110,6 +110,13 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
         .flatten();
     stub.is_anonymous = is_anonymous(&class_file);
     stub.modality = modality;
+    stub.source_file = class_file
+        .attributes
+        .iter()
+        .find_map(|attr| match &attr.data {
+            cafebabe::attributes::AttributeData::SourceFile(name) => Some(name.to_string()),
+            _ => None,
+        });
     stub.deprecation = deprecation(&class_file.attributes);
     stub.value_based = value_based(&class_file.attributes);
     stub.documented = documented(&class_file.attributes);
@@ -673,6 +680,9 @@ fn parse_members(class_file: &ClassFile, stub: &mut ClassStub, inner_outer_fqn: 
     }
 
     let owner_enum = class_file.access_flags.contains(ClassAccessFlags::ENUM);
+    let owner_interface = class_file
+        .access_flags
+        .contains(ClassAccessFlags::INTERFACE);
     let owner_local = is_directly_or_indirectly_local(class_file);
     let (nullability_default, params_nonnull) =
         crate::nullability::class_defaults(&class_file.attributes);
@@ -680,7 +690,8 @@ fn parse_members(class_file: &ClassFile, stub: &mut ClassStub, inner_outer_fqn: 
         stub.nullability_default = nullability_default;
     }
     for method in &class_file.methods {
-        if let Some(mut member) = parse_method(method, inner_outer_fqn, &stub.fqn) {
+        if let Some(mut member) = parse_method(method, inner_outer_fqn, &stub.fqn, owner_interface)
+        {
             let index = stub.members.len() as u32;
             if safe_varargs(&method.attributes) {
                 stub.safe_varargs_members.push(index);
@@ -1456,6 +1467,7 @@ fn parse_method(
     method: &MethodInfo,
     inner_outer_fqn: Option<&str>,
     owner: &str,
+    owner_is_interface: bool,
 ) -> Option<MemberStub> {
     // A bridge method (JVM Spec §4.6, `ACC_BRIDGE`) is a compiler-synthesized
     // forwarder emitted for a covariant-return override — extremely common
@@ -1507,7 +1519,14 @@ fn parse_method(
 
         let kind = MemberKind::Method {
             is_static: method.access_flags.contains(MethodAccessFlags::STATIC),
-            is_default: false,
+            // JVM Spec 4.6: an interface method that is not abstract, static
+            // or private is a default method.
+            is_default: owner_is_interface
+                && !method.access_flags.intersects(
+                    MethodAccessFlags::ABSTRACT
+                        | MethodAccessFlags::STATIC
+                        | MethodAccessFlags::PRIVATE,
+                ),
             is_vararg: method.access_flags.contains(MethodAccessFlags::VARARGS),
         };
 
@@ -1953,6 +1972,59 @@ mod tests {
         std::fs::read(&path).unwrap()
     }
 
+    /// `tests/fixtures/iface` holds javac 25's `--release 17` output for
+    /// ```java
+    /// public interface I {
+    ///     default void m() {}
+    ///     static void s() {}
+    ///     private void p() {}
+    ///     void a();
+    /// }
+    /// class Other {}
+    /// ```
+    /// compiled from `I.java`.
+    fn iface_fixture(name: &str) -> Vec<u8> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/iface")
+            .join(format!("{name}.class"));
+        std::fs::read(&path).unwrap()
+    }
+
+    #[test]
+    fn only_a_non_abstract_non_static_non_private_interface_method_is_default() {
+        let stub = parse_class_from_bytes(&iface_fixture("I")).unwrap();
+        let is_default = |name: &str| {
+            stub.members.iter().find_map(|m| match m.kind {
+                MemberKind::Method { is_default, .. } if m.name == name => Some(is_default),
+                _ => None,
+            })
+        };
+        assert_eq!(is_default("m"), Some(true));
+        assert_eq!(is_default("s"), Some(false));
+        assert_eq!(is_default("p"), Some(false));
+        assert_eq!(is_default("a"), Some(false));
+    }
+
+    #[test]
+    fn a_class_method_is_never_default() {
+        let stub = parse_class_from_bytes(&class_bytes(61, 0x0021, 0x0001, None, &[])).unwrap();
+        let method = stub.members.iter().find(|m| m.name == "test").unwrap();
+        assert!(matches!(
+            method.kind,
+            MemberKind::Method {
+                is_default: false,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn source_file_is_read_from_the_attribute() {
+        let stub = parse_class_from_bytes(&iface_fixture("Other")).unwrap();
+        assert_eq!(stub.fqn.as_str(), "Other");
+        assert_eq!(stub.source_file.as_deref(), Some("I.java"));
+    }
+
     /// The fixtures in `tests/fixtures/nullability` are javac 25's output,
     /// with `--release 17`, for these classes, compiled against local
     /// declarations of the annotations they use (JSpecify `@Nullable` a
@@ -2083,7 +2155,7 @@ mod tests {
                 );
             }
         }
-        let member = parse_method(ctor, Some("Outer"), "Outer$Plain").unwrap();
+        let member = parse_method(ctor, Some("Outer"), "Outer$Plain", false).unwrap();
         let shape = MethodShape::of(ctor, &member, false, false);
         assert_eq!(shape.arity, 2);
         assert_eq!(shape.descriptor_arity, 3);
@@ -2312,7 +2384,13 @@ mod tests {
             &[("this$0", 1), ("size", 2)],
         );
         let class_file = cafebabe::parse_class(&bytes).unwrap();
-        let member = parse_method(&class_file.methods[0], Some("p.Outer"), "p.Outer$Box").unwrap();
+        let member = parse_method(
+            &class_file.methods[0],
+            Some("p.Outer"),
+            "p.Outer$Box",
+            false,
+        )
+        .unwrap();
         assert_eq!(member.signature.param_types.len(), 1);
         assert_eq!(
             member.signature.param_names.as_ref(),
