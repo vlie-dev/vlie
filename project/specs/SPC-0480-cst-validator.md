@@ -18,6 +18,8 @@ states:
     REQ-1912,
     REQ-1950,
     REQ-5516,
+    REQ-5518,
+    REQ-5519,
     REQ-7605,
     REQ-8146,
     REQ-8147,
@@ -34,11 +36,11 @@ states:
 
 ## Status
 
-| Aspect         | Current state                                                                                                                                                                                                                                             |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — single-pass `SyntaxCheck` runner, `SyntaxContext`, 53 built-in Java checks (including `StructureCheck`, `ControlFlowCheck` with `REQ-8171`, and 9 version-gate checks), and 65 built-in Kotlin checks (including 9 version-gate checks) |
-| Owning crate   | `vlie-parser` (`crates/vlie-parser/src/analysis/mod.rs`, `analysis/java/`, `analysis/kotlin/`)                                                                                                                                                            |
-| Related specs  | `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0470` (parse queries), `SPC-0180` (target language versions), `SPC-0240` (diagnostic composition), `SPC-1000` (Java diagnostics catalog), `SPC-1500` (Kotlin diagnostics catalog)                |
+| Aspect         | Current state                                                                                                                                                                                                                                                    |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — single-pass `SyntaxCheck` runner, `SyntaxContext`, 53 built-in Java checks (including `StructureCheck`, `ControlFlowCheck` with `REQ-8171`, and 9 version-gate checks), and 64 built-in Kotlin checks (including 9 version and feature checks) |
+| Owning crate   | `vlie-parser` (`crates/vlie-parser/src/analysis/mod.rs`, `analysis/java/`, `analysis/kotlin/`)                                                                                                                                                                   |
+| Related specs  | `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0470` (parse queries), `SPC-0180` (target language versions), `SPC-0240` (diagnostic composition), `SPC-1000` (Java diagnostics catalog), `SPC-1500` (Kotlin diagnostics catalog)                       |
 
 ## Scope
 
@@ -139,9 +141,11 @@ Note: orphaned `catch`/`finally`/`else`/`case`/`default` and not-a-statement exp
 
 - **Modifiers and declarations**: `ModifierListCheck` (`K02009`–`K02011`), `PropertyDeclCheck` (`K02012`–`K02017`, `K02019`), `GetterWithExplicitParameters` (`K02018`), `FunDeclCheck` (`K02020`–`K02022`), `MultipleVarargParameters` (`K02023`), `ReifiedWithoutInline` (`K09001`), `VarianceOnTypeParameter`, `LocalVariableWithTypeParameters`, `DefaultValueInOverride`, `ValOrVarOnParameter`, `InlineParameterModifierWithoutInline`.
 - **Classes, objects, enums, data/value/annotation/fun interfaces** (23 checks in `class_object`): `MultipleCompanionObjects` (`K14001`), `ObjectDeclCheck` (`K14002`), `InitBlockContextCheck` (`K24001`), `ClassDeclCheck` (`K14003`, `K14004`), `ConstructorInObjectOrInterface`, `DataClassInvalidParameter`, `DataClassOwnMemberConflict`, the four `FunInterface*` checks, `TypeParametersInEnum`, `TypeParametersInObject`, `AnnotationClassMember`, `AnnotationClassSupertype`, `LocalAnnotationClass`, `LocalValueClass`, `InnerValueClass`, the three `ValueClass*` checks, `NonPrivateOrProtectedConstructorInSealed`, `NonPrivateConstructorInEnum`, `DelegationSuperCallInEnumConstructor`, `SupertypeInitializedWithoutPrimaryConstructor`, `EnumEntryConstructorArityMismatch`.
-- **Control flow, labels, `when`, literals, and syntax shape**: `ControlFlowCheck` (`K19001`–`K19003`; labeled jumps skip control-flow checks `REQ-1950`), `DuplicateLabel` (`K19008`, `Severity::Warning`), `LoopLabelTarget` (`K19004` for undefined `break@`/`continue@`; undefined `return@` falls to resolution `K06002`), `ReturnLabelTarget` (`K19006` for a `return@` to a label on a loop, a call or another expression that is no function), `when::*` (6 checks: `MultipleElseBranches` `K22002`, `ElseBranchNotLast` `K22003`, `DestructuringInWhenSubject`, `EmptyWhenExpression`, `NoElseInWhen`, `WhenStructureError`), `IntegerOverflow` (`K00016`; signed literals against `Long.MAX_VALUE`, unsigned ones against `ULong.MAX_VALUE`, `REQ-5516`), `FloatRangeCheck` (`K00018`, `K00019`; `kt_float_range` in `analysis/kotlin/literals.rs` reads every literal, an `f` one included, as `f64` and checks `is_infinite` and `is_subnormal`), and 7 `syntax_shape::*` checks (`SuperIsNotAnExpression`, `AssignmentInExpressionContext`, `WrappedLhsInAssignment`, `VariableExpected`, `InvalidIfAsExpression`, `MultipleLabelsForbidden`, `ReturnInFunctionWithExpressionBody`).
+- **Control flow, labels, `when`, literals, and syntax shape**: `ControlFlowCheck` (`K19001`–`K19003`; labeled jumps skip control-flow checks `REQ-1950`), `DuplicateLabel` (`K19008`, `Severity::Warning`), `LoopLabelTarget` (`K19004` for undefined `break@`/`continue@`; undefined `return@` falls to resolution `K06002`), `ReturnLabelTarget` (`K19006` for a `return@` to a label on a loop, a call or another expression that is no function), `when::*` (6 checks: `MultipleElseBranches` `K22002`, `ElseBranchNotLast` `K22003`, `DestructuringInWhenSubject`, `EmptyWhenExpression`, `NoElseInWhen`, `WhenStructureError`), `IntegerOverflow` (`K00016`; signed literals against `Long.MAX_VALUE`, unsigned ones against `ULong.MAX_VALUE`, `REQ-5516`), and 7 `syntax_shape::*` checks (`SuperIsNotAnExpression`, `AssignmentInExpressionContext`, `WrappedLhsInAssignment`, `VariableExpected`, `InvalidIfAsExpression`, `MultipleLabelsForbidden`, `ReturnInFunctionWithExpressionBody`).
 - **Version gates (8 checks in `version_gates.rs`)**: `ClassModifierVersionCheck` (`K27001`–`K27003`), `DataObjectVersionCheck` (`K27004`), `WhenGuardVersionCheck` (`K27005`), `ContextReceiverVersionCheck` (`K27006`), `DefinitelyNonNullTypeVersionCheck` (`K27007`), `RangeUntilOperatorVersionCheck` (`K27008`), `NestedTypeAliasVersionCheck` (`K27009`), and `JvmAnnotationInInterfaceCompanionVersionCheck` (`K27012`).
 - **Feature gates (`feature_gates.rs`)**: `FeatureGateCheck` walks one table of language features (`K27010`, `K27011`, `K27014`–`K27017`).
+
+Kotlin literal analysis leaves valid floating-point tokens unchanged, including literals that round to infinity or zero and representable subnormals (`REQ-5518`, `REQ-5519`).
 
 ### Testing
 

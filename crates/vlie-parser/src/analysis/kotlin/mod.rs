@@ -217,7 +217,6 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                 kind_scoped_check(when::NoElseInWhen, &[SyntaxKind::KT_WHEN_EXPR]),
                 kind_scoped_check(when::WhenStructureError, &[SyntaxKind::KT_WHEN_EXPR]),
                 kind_scoped_check(literals::IntegerOverflow, &[SyntaxKind::KT_LITERAL_EXPR]),
-                kind_scoped_check(literals::FloatRangeCheck, &[SyntaxKind::KT_LITERAL_EXPR]),
                 kind_scoped_check(
                     version_gates::ClassModifierVersionCheck,
                     &[SyntaxKind::KT_CLASS_DECL],
