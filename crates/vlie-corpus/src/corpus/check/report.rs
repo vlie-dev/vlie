@@ -208,6 +208,17 @@ impl Allowlist {
             .collect()
     }
 
+    /// The `match` of the entry that withholds diagnostics of this project and
+    /// unit, as an exact path or `prefix:<prefix>`.
+    pub(crate) fn matching_entry(
+        &self,
+        project_path: &str,
+        unit_name: Option<&str>,
+    ) -> Option<String> {
+        self.find_entry(project_path, unit_name)
+            .map(|entry| entry.match_.describe())
+    }
+
     fn find_entry(&self, project_path: &str, unit_name: Option<&str>) -> Option<&AllowEntry> {
         let norm = project_path.replace('\\', "/");
         // Exact entries take precedence over prefix entries.
@@ -285,6 +296,8 @@ pub(crate) struct UnitReport {
     pub(crate) first_parse_error: Option<u32>,
     /// Every lexer and parser error is withheld by an allowlist entry.
     pub(crate) parse_errors_allowlisted: bool,
+    /// `ERROR` nodes in the unit's tree.
+    pub(crate) error_nodes: usize,
     pub(crate) roundtrip_failure: Option<String>,
     pub(crate) structural_failures: Vec<String>,
     pub(crate) skipped_reason: Option<String>,
@@ -449,6 +462,11 @@ pub(crate) fn print_report(report: &CorpusReport) {
     }
 
     print_javac_outcomes(report, JavacOutcome::FalsePositive, "javac false positives");
+    print_javac_outcomes(
+        report,
+        JavacOutcome::AllowlistedFalsePositive,
+        "javac false positives listed in the allowlist",
+    );
 
     // Print first 25 failed units
     let mut shown_failures = 0;
@@ -530,11 +548,15 @@ fn print_javac_outcomes(report: &CorpusReport, outcome: JavacOutcome, label: &st
     println!("\n{label}:");
     for (project, javac) in hits.iter().take(25) {
         println!(
-            "  {} vlie@{:?} javac@{:?} {}",
+            "  {} vlie@{:?} javac@{:?} {}{}",
             project.path,
             javac.vlie_position,
             javac.javac_position,
-            javac.javac_key.as_deref().unwrap_or("-")
+            javac.javac_key.as_deref().unwrap_or("-"),
+            javac
+                .allowlist_entry
+                .as_deref()
+                .map_or_else(String::new, |entry| format!(" [allowlist: {entry}]"))
         );
     }
     if hits.len() > 25 {

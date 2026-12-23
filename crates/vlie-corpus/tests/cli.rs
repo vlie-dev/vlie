@@ -159,6 +159,26 @@ fn corpus_check_fails_without_the_javac_manifest() {
     assert!(stderr.contains("javac manifest"), "{stderr}");
 }
 
+/// REQ-8078: `corpus dump` without a downloaded Java corpus fails with the
+/// command that fetches it, and writes no manifest.
+#[test]
+fn corpus_dump_fails_without_the_java_cache() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let out = tmp.path().join("manifest.json");
+
+    let output = Command::new(vlie_corpus_bin())
+        .current_dir(tmp.path())
+        .args(["corpus", "dump", "--out"])
+        .arg(&out)
+        .output()
+        .expect("failed to run vlie-corpus binary");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("corpus download java"), "{stderr}");
+    assert!(!out.exists());
+}
+
 /// Writes a minimal `corpus-report.json` of units `a`, `b`, and `c` plus any
 /// other `failing` name; the `failing` units fail round-trip and the rest pass.
 fn write_report(dir: &std::path::Path, name: &str, failing: &[&str]) -> std::path::PathBuf {

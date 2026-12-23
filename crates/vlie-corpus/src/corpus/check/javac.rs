@@ -87,6 +87,9 @@ pub(crate) struct JavacComparison {
     pub(crate) javac_position: Option<u32>,
     /// The `javac` diagnostic key when `javac` rejects the file.
     pub(crate) javac_key: Option<String>,
+    /// The allowlist `match` that lists the file, for an
+    /// [`JavacOutcome::AllowlistedFalsePositive`].
+    pub(crate) allowlist_entry: Option<String>,
 }
 
 /// What Vlie's parser concluded about one file.
@@ -203,6 +206,7 @@ impl JavacVerdicts {
             vlie_position: vlie.first_error,
             javac_position: javac.and_then(|r| r.position),
             javac_key: javac.map(|r| r.key.clone()),
+            allowlist_entry: None,
         })
     }
 }

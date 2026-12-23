@@ -88,7 +88,14 @@ public final class JavacParseManifest {
                 null,
                 null,
                 diagnostics,
-                List.of("--release", Integer.toString(release), "--enable-preview", "-proc:none", "-Xlint:none"),
+                List.of(
+                        "--release", Integer.toString(release),
+                        "--enable-preview",
+                        "-proc:none",
+                        "-Xlint:none",
+                        // javac stops reporting at 100 errors by default, which would
+                        // record every later broken file of a batch as accepted.
+                        "-Xmaxerrs", Integer.toString(Integer.MAX_VALUE)),
                 null,
                 sources);
         task.parse();

@@ -142,7 +142,12 @@ pub(crate) fn parse_statement(p: &mut Parser) {
                 parse_local_var_decl(p);
             } else if looks_like_local_var(p) {
                 parse_local_var_decl(p);
-            } else if expressions::is_expr_start(p.current()) {
+            } else if expressions::is_expr_start(p.current())
+                || is_primitive_type_kw(p.current())
+                || p.at(SyntaxKind::VOID_KW)
+            {
+                // A primitive type that `looks_like_local_var` rejected, or
+                // `void`, starts a class literal such as `int[].class.getName()`.
                 parse_expr_stmt(p);
             } else if p.at(SyntaxKind::LT) && types::try_type_arguments(p) {
                 // Explicit type arguments: `<T>super(...)` or `<T>this(...)` constructor call.
@@ -261,12 +266,16 @@ fn looks_like_yield_stmt(p: &Parser) -> bool {
         return parenthesized_yield_value(p);
     }
 
+    // `yield ++x;` yields a pre-increment, while `yield++;` increments a
+    // variable named `yield`: only a `;` after the operator decides.
+    if matches!(p.nth(1), SyntaxKind::PLUS_PLUS | SyntaxKind::MINUS_MINUS) {
+        return p.nth(2) != SyntaxKind::SEMICOLON;
+    }
+
     !matches!(
         p.nth(1),
         SyntaxKind::DOT
             | SyntaxKind::L_BRACKET
-            | SyntaxKind::PLUS_PLUS
-            | SyntaxKind::MINUS_MINUS
             | SyntaxKind::EQ
             | SyntaxKind::PLUS_EQ
             | SyntaxKind::MINUS_EQ

@@ -101,6 +101,14 @@ pub(crate) fn looks_like_local_type_decl(p: &mut Parser) -> bool {
     }
 }
 
+/// Skips `[]` pairs.
+fn skip_empty_dimensions(p: &mut Parser) {
+    while p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET {
+        p.bump();
+        p.bump();
+    }
+}
+
 /// Heuristic: does the current position look like a local variable declaration?
 /// - `Ident<...> Ident` → generic type + name → local var
 /// - `Ident[] Ident` → array type + name → local var
@@ -120,7 +128,14 @@ pub(crate) fn looks_like_local_var(p: &mut Parser) -> bool {
     }
     // Primitive type keyword — but not if followed by `.` (e.g. `int.class = null`)
     if is_primitive_type_kw(p.current()) && p.nth(1) != SyntaxKind::DOT {
-        return true;
+        // `int[].class.getName();` is an expression: array dimensions that
+        // end in `.` name a class literal, not a declared type.
+        let cp = p.checkpoint();
+        p.bump();
+        skip_empty_dimensions(p);
+        let class_literal = p.at(SyntaxKind::DOT);
+        p.rollback(cp);
+        return !class_literal;
     }
     // IDENT followed by another IDENT → type name
     if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::IDENT {
@@ -154,12 +169,18 @@ pub(crate) fn looks_like_local_var(p: &mut Parser) -> bool {
         }
         p.rollback(cp);
     }
-    // IDENT followed by `[]` then IDENT → array type
+    // IDENT followed by `[]` → array type, unless the dimensions end in `.`:
+    // `Integer[].class.toString();` is an expression.
     if p.at(SyntaxKind::IDENT)
         && p.nth(1) == SyntaxKind::L_BRACKET
         && p.nth(2) == SyntaxKind::R_BRACKET
     {
-        return true;
+        let cp = p.checkpoint();
+        p.bump();
+        skip_empty_dimensions(p);
+        let class_literal = p.at(SyntaxKind::DOT);
+        p.rollback(cp);
+        return !class_literal;
     }
     // IDENT followed by `@` (annotated array dims: `Object @A [] name`)
     if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::AT {
@@ -215,10 +236,13 @@ pub(crate) fn looks_like_local_var(p: &mut Parser) -> bool {
             }
         }
         // After qualified name: if next is IDENT, it's type + name
-        let result = p.at(SyntaxKind::IDENT)
-            || p.at(SyntaxKind::LT)
-            || (p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET)
-            || p.at(SyntaxKind::AT);
+        let result = if p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET {
+            // `java.lang.String[].class.getName();` is a class literal.
+            skip_empty_dimensions(p);
+            !p.at(SyntaxKind::DOT)
+        } else {
+            p.at(SyntaxKind::IDENT) || p.at(SyntaxKind::LT) || p.at(SyntaxKind::AT)
+        };
         p.rollback(cp);
         return result;
     }

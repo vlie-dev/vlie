@@ -159,7 +159,8 @@ fn scan_scope(cache_base: &Path, scan_dir: &Path) -> String {
     scope
 }
 
-/// Fails on every broken invariant (`REQ-3700`); diagnostics never fail (`REQ-3701`).
+/// Fails on every broken invariant (`REQ-3700`) and on a parse error in a Java
+/// file `javac` accepts (`REQ-8078`); other diagnostics never fail (`REQ-3701`).
 fn ensure_no_failures(totals: &ReportTotals) -> Result<()> {
     if totals.panics > 0
         || totals.failed_units > 0
@@ -303,7 +304,7 @@ fn check_project(
         }
     }
 
-    let javac = compare_with_javac(&project, &unit_reports, javac);
+    let javac = compare_with_javac(&project, &unit_reports, allowlist, javac);
 
     ProjectReport {
         path: project.path,
@@ -327,6 +328,7 @@ fn check_project(
 fn compare_with_javac(
     project: &CorpusProject,
     reports: &[UnitReport],
+    allowlist: &Allowlist,
     javac: &JavacVerdicts,
 ) -> Option<javac::JavacComparison> {
     let unit = project.whole_java_file()?;
@@ -336,13 +338,17 @@ fn compare_with_javac(
     if report.name != unit.name || report.skipped_reason.is_some() {
         return None;
     }
-    javac.compare(
+    let mut comparison = javac.compare(
         &project.path,
         VlieVerdict {
             first_error: report.first_parse_error,
             allowlisted: report.parse_errors_allowlisted,
         },
-    )
+    )?;
+    if comparison.outcome == JavacOutcome::AllowlistedFalsePositive {
+        comparison.allowlist_entry = allowlist.matching_entry(&project.path, Some(&unit.name));
+    }
+    Some(comparison)
 }
 
 /// Runs one unit's checks so that a panic fails only that unit (`REQ-3700`).
@@ -379,6 +385,7 @@ mod tests {
             diagnostics_suppressed: 0,
             first_parse_error: None,
             parse_errors_allowlisted: false,
+            error_nodes: 0,
             roundtrip_failure: None,
             structural_failures: Vec::new(),
             skipped_reason: None,
@@ -657,6 +664,7 @@ mod tests {
                 vlie_position: None,
                 javac_position: None,
                 javac_key: None,
+                allowlist_entry: None,
             });
             accumulate_totals(&mut totals, &report);
         }
@@ -673,6 +681,7 @@ mod tests {
                 vlie_position: None,
                 javac_position: None,
                 javac_key: None,
+                allowlist_entry: None,
             });
             accumulate_totals(&mut totals, &report);
             assert_eq!(ensure_no_failures(&totals).is_err(), fails, "{outcome:?}");
