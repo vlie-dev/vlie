@@ -67,8 +67,13 @@ pub fn install_dir(version: &str, platform: &str) -> String {
 
 /// The server binary's path inside the working directory.
 pub fn binary_path(version: &str, platform: &str) -> String {
+    binary_path_in(&install_dir(version, platform), platform)
+}
+
+/// The server binary's path inside an unpacked archive directory.
+pub fn binary_path_in(dir: &str, platform: &str) -> String {
     let name = if is_zip(platform) { "vlie.exe" } else { "vlie" };
-    format!("{}/{name}", install_dir(version, platform))
+    format!("{dir}/{name}")
 }
 
 #[cfg(test)]

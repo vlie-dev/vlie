@@ -29,19 +29,24 @@ The extension is a thin client: it finds and starts the server and forwards sett
 
 - `extension.toml` declares the `vlie` language server for the `Java` and `Kotlin` languages, with language ids `java` and `kotlin`, and two grammars whose `repository` and `commit` are those of `grammars/tree-sitter/pins.toml`.
 - `languages/java/config.toml` selects `.java` files and `languages/kotlin/config.toml` selects `.kt` and `.kts` files. Each holds only the grammar name, suffixes, comment markers and brackets.
-- `src/release.rs` holds the release archive naming, free of the Zed API so unit tests cover it, and `src/lib.rs` implements the Zed extension traits.
+- `src/release.rs` holds the release archive naming, `src/resolve.rs` the release-then-`PATH` lookup behind a `Host` trait, and `src/settings.rs` the command and the forwarded settings. None of them use the Zed API directly, so unit tests run them against fakes. `src/lib.rs` implements the Zed extension traits and the `Host` over Zed.
 
 ## Starting the server
 
-`language_server_command` resolves the binary in the order of `SPC-0880`:
+The server is found in the order of `SPC-0880`:
 
-1. **Configured path**: Zed's `lsp.vlie.binary.path`. `lsp.vlie.binary.arguments` replaces the default argument `lsp`, and `lsp.vlie.binary.env` is added to the worktree's shell environment.
-2. **Exact-version release**: the archive `vlie-<version>-<platform>` (`.zip` for Windows, `.tar.gz` otherwise) of the GitHub release tagged `v<version>` for the extension's own version, never the latest release. It unpacks into `vlie-<version>-<platform>/` in the extension's working directory, and a binary already there is used with no network access.
-3. **`PATH`**: `vlie` as the worktree's `which` finds it.
+- **Configured path** (first): Zed's `lsp.vlie.binary.path`. Zed resolves it itself and never calls the extension, so the process starts with only the user's `lsp.vlie.binary.arguments` and `lsp.vlie.binary.env`. The user sets `arguments` to `["lsp"]` with the path, or Zed runs a bare `vlie`.
+
+When the path is unset, `language_server_command` resolves the rest:
+
+- **Exact-version release** (second): the archive `vlie-<version>-<platform>` (`.zip` for Windows, `.tar.gz` otherwise) of the GitHub release tagged `v<version>` for the extension's own version, never the latest release. It unpacks into `vlie-<version>-<platform>/` in the extension's working directory, and a binary already there is used with no network access. The archive unpacks into a staging directory `vlie-<version>-<platform>.partial/` first, the binary is made executable there, and the directory is renamed into place only then, so a download that stops part way leaves no binary to reuse. A failed attempt removes its staging directory, and the next start downloads again.
+- **`PATH`** (third): `vlie` as the worktree's `which` finds it. The extension does not check its version and gives no warning when its major or minor version differs from the extension's, because the extension API cannot run a binary.
 
 The platform comes from `zed::current_platform()`, which in remote development reports the remote host, so a remote host gets its own archive. The platform names are `darwin-{x64,arm64}`, `linux-{x64,arm64}-musl`, and `win32-{x64,arm64}`. Linux hosts get the statically linked `musl` build because the sandbox cannot detect the host's libc. A 32-bit x86 host has no archive.
 
-The download needs the user's `download_file` capability (`granted_extension_capabilities`). Zed refuses the download without it, and the extension treats that refusal, a missing release or asset, and a network failure alike: the step is skipped, the installation status is cleared, and resolution continues with `PATH`. When no step yields a binary, the extension returns an error that names the unset path setting, the release version with the reason its step was skipped, `PATH`, and the release page.
+The command's arguments are `lsp.vlie.binary.arguments`, else `lsp`, and its environment is the worktree's shell environment with `lsp.vlie.binary.env` over it. The downloaded archive is not checked against its published `.sha256` file, because Zed unpacks it without handing it to the extension, so the download relies on HTTPS and the exact release tag.
+
+The download needs the user's `download_file` capability (`granted_extension_capabilities`). Zed refuses the download without it, and the extension treats that refusal, a missing release or asset, and a network failure alike: the step is skipped, the installation status is cleared, and resolution continues with `PATH`. When no step yields a binary, the extension returns an error that names the release version with the reason its step was skipped, `PATH`, the release page, and the `lsp.vlie.binary.path` and `lsp.vlie.binary.arguments` settings.
 
 ## Settings
 
@@ -50,10 +55,10 @@ The download needs the user's `download_file` capability (`granted_extension_cap
 
 ## CI
 
-`.github/workflows/zed.yml` runs on changes to the extension, the grammar pins, the shared tool pins and the workflow, selected by `.github/workflows/ci.yml`. It checks formatting, Clippy with `-D warnings` for `wasm32-wasip2`, the crate's unit tests, the tests of `tools/check-zed.py`, and a release build to `wasm32-wasip2` with `RUSTFLAGS=-D warnings`. `tools/check-zed.py` fails when a grammar's `repository` or `commit` in `extension.toml` differs from `pins.toml`, when the two name different grammars, or when the version in `extension.toml` or `Cargo.toml` differs from the workspace's server version. `mise run //zed:ci` runs the same stages locally.
+`.github/workflows/zed.yml` runs on changes to `editors/zed/`, `grammars/tree-sitter/`, `tools/check-zed.py`, the root `mise.toml`, `Cargo.toml` and `rust-toolchain.toml`, this specification, `SPC-0880`, and `.github/workflows/{ci,zed,release}.yml`, selected by `.github/workflows/ci.yml`. It checks formatting, Clippy with `-D warnings` for `wasm32-wasip2`, the crate's unit tests, the tests of `tools/check-zed.py`, and a release build to `wasm32-wasip2` with `RUSTFLAGS=-D warnings`. `tools/check-zed.py` fails when a grammar's `repository` or `commit` in `extension.toml` differs from `pins.toml`, when the two name different grammars, or when the version in `extension.toml`, `Cargo.toml` or `Cargo.lock` differs from the workspace's server version. `mise run //zed:ci` runs the same stages locally.
 
 ## Failure paths
 
 - No binary found: `language_server_command` returns the error above and Zed reports it for the server.
-- Download refused or failed: the extension continues to `PATH` and reports a failure only if `PATH` has no `vlie`.
+- Download refused or failed: the extension removes the staging directory, continues to `PATH`, and reports a failure only if `PATH` has no `vlie`.
 - Unreadable `lsp.vlie` settings: the extension behaves as if none were set.

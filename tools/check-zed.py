@@ -8,8 +8,8 @@
 
 Fails when a grammar's `repository` or `commit` in `editors/zed/extension.toml`
 differs from `grammars/tree-sitter/pins.toml`, when the pins and the extension
-name different grammars, or when the extension's version in `extension.toml` or
-`Cargo.toml` differs from the server's workspace version.
+name different grammars, or when the extension's version in `extension.toml`,
+`Cargo.toml` or `Cargo.lock` differs from the server's workspace version.
 """
 
 import argparse
@@ -44,10 +44,14 @@ def problems(root):
                         f"extension.toml but {pins[name][key]!r} in pins.toml"
                     )
 
+    lock = load(zed / "Cargo.lock")["package"]
+    locked = next((p["version"] for p in lock if p["name"] == "vlie-zed"), None)
+
     server = load(root / "Cargo.toml")["workspace"]["package"]["version"]
     versions = {
         "editors/zed/extension.toml": extension.get("version"),
         "editors/zed/Cargo.toml": load(zed / "Cargo.toml")["package"]["version"],
+        "editors/zed/Cargo.lock": locked,
     }
     for path, version in versions.items():
         if version != server:

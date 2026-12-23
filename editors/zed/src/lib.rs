@@ -7,6 +7,8 @@
 //! `lsp.vlie` settings, and holds no analysis of its own.
 
 mod release;
+mod resolve;
+mod settings;
 
 use std::fs;
 
@@ -25,63 +27,52 @@ const SERVER_NAME: &str = "vlie";
 
 struct VlieExtension;
 
-impl VlieExtension {
-    /// The path of the `v<version>` release binary, downloading it when it is
-    /// not cached. `Err` carries why the step was skipped.
-    fn release_binary(&self, id: &LanguageServerId) -> Result<String> {
-        let (os, arch) = zed::current_platform();
-        let platform = release::platform_name(os.into(), arch.into())?;
-        let binary = release::binary_path(VERSION, platform);
-        if fs::metadata(&binary).is_ok_and(|metadata| metadata.is_file()) {
-            return Ok(binary);
-        }
+/// Zed and the extension's working directory, as the resolver sees them.
+struct ZedHost<'a> {
+    id: &'a LanguageServerId,
+    worktree: &'a Worktree,
+}
 
-        zed::set_language_server_installation_status(
-            id,
-            &LanguageServerInstallationStatus::Downloading,
-        );
-        let file_type = if release::is_zip(platform) {
+impl resolve::Host for ZedHost<'_> {
+    fn is_file(&self, path: &str) -> bool {
+        fs::metadata(path).is_ok_and(|metadata| metadata.is_file())
+    }
+
+    fn download(&mut self, url: &str, dir: &str, zip: bool) -> Result<(), String> {
+        let file_type = if zip {
             DownloadedFileType::Zip
         } else {
             DownloadedFileType::GzipTar
         };
-        // Zed refuses the download unless the user granted `download_file`.
-        // That refusal and a network failure end this step alike, and the
-        // lookup goes on to `PATH`.
-        let downloaded = zed::download_file(
-            &release::archive_url(VERSION, platform),
-            &release::install_dir(VERSION, platform),
-            file_type,
-        )
-        .and_then(|()| zed::make_file_executable(&binary));
-        zed::set_language_server_installation_status(id, &LanguageServerInstallationStatus::None);
-        downloaded.map(|()| binary)
+        zed::download_file(url, dir, file_type)
     }
-}
 
-/// The server's command from the three places of the binary resolution order:
-/// the configured path, the exact-version release, then `PATH`.
-fn resolve_binary(
-    extension: &VlieExtension,
-    id: &LanguageServerId,
-    configured: Option<&str>,
-    worktree: &Worktree,
-) -> Result<String> {
-    if let Some(path) = configured {
-        return Ok(path.to_string());
+    fn make_executable(&mut self, path: &str) -> Result<(), String> {
+        zed::make_file_executable(path)
     }
-    let skipped = match extension.release_binary(id) {
-        Ok(path) => return Ok(path),
-        Err(reason) => reason,
-    };
-    worktree.which("vlie").ok_or_else(|| {
-        format!(
-            "Vlie's server was not found. Searched the `lsp.vlie.binary.path` setting (unset), \
-             the v{VERSION} release ({skipped}) and `vlie` on PATH. Install it from \
-             https://github.com/{}/releases/tag/v{VERSION}.",
-            release::REPOSITORY
-        )
-    })
+
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), String> {
+        fs::rename(from, to).map_err(|error| format!("moving {from} to {to}: {error}"))
+    }
+
+    fn remove_dir_all(&mut self, path: &str) {
+        // A missing directory is the usual case, and a leftover one is
+        // replaced by the next download.
+        let _ = fs::remove_dir_all(path);
+    }
+
+    fn which(&self, name: &str) -> Option<String> {
+        self.worktree.which(name)
+    }
+
+    fn set_downloading(&mut self, downloading: bool) {
+        let status = if downloading {
+            LanguageServerInstallationStatus::Downloading
+        } else {
+            LanguageServerInstallationStatus::None
+        };
+        zed::set_language_server_installation_status(self.id, &status);
+    }
 }
 
 impl zed::Extension for VlieExtension {
@@ -89,26 +80,20 @@ impl zed::Extension for VlieExtension {
         Self
     }
 
+    /// Zed asks for the command only when `lsp.vlie.binary.path` is unset: with
+    /// a path it runs that binary itself, with `lsp.vlie.binary.arguments`.
     fn language_server_command(
         &mut self,
         id: &LanguageServerId,
         worktree: &Worktree,
     ) -> Result<Command> {
+        let (os, arch) = zed::current_platform();
+        let platform = release::platform_name(os.into(), arch.into());
+        let program = resolve::resolve(&mut ZedHost { id, worktree }, VERSION, platform)?;
         let binary = LspSettings::for_worktree(SERVER_NAME, worktree)
             .ok()
             .and_then(|settings| settings.binary);
-        let configured = binary.as_ref().and_then(|binary| binary.path.as_deref());
-        let command = resolve_binary(self, id, configured, worktree)?;
-
-        let args = binary
-            .as_ref()
-            .and_then(|binary| binary.arguments.clone())
-            .unwrap_or_else(|| vec!["lsp".to_string()]);
-        let mut env = worktree.shell_env();
-        if let Some(overrides) = binary.and_then(|binary| binary.env) {
-            env.extend(overrides);
-        }
-        Ok(Command { command, args, env })
+        Ok(settings::command(program, binary, worktree.shell_env()))
     }
 
     fn language_server_initialization_options(
@@ -116,11 +101,8 @@ impl zed::Extension for VlieExtension {
         _id: &LanguageServerId,
         worktree: &Worktree,
     ) -> Result<Option<Value>> {
-        // `lsp.vlie.initialization_options` passes through as is, so a user
-        // sets `telemetry` and `trusted` there.
-        Ok(LspSettings::for_worktree(SERVER_NAME, worktree)
-            .ok()
-            .and_then(|settings| settings.initialization_options))
+        let user = LspSettings::for_worktree(SERVER_NAME, worktree).ok();
+        Ok(settings::initialization_options(user))
     }
 
     fn language_server_workspace_configuration(
@@ -128,11 +110,8 @@ impl zed::Extension for VlieExtension {
         _id: &LanguageServerId,
         worktree: &Worktree,
     ) -> Result<Option<Value>> {
-        // `lsp.vlie.settings` holds the `vlie` section the server asks for in
-        // `workspace/configuration`, as `{ "vlie": { "sync": "automatic" } }`.
-        Ok(LspSettings::for_worktree(SERVER_NAME, worktree)
-            .ok()
-            .and_then(|settings| settings.settings))
+        let user = LspSettings::for_worktree(SERVER_NAME, worktree).ok();
+        Ok(settings::workspace_configuration(user))
     }
 }
 

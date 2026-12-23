@@ -19,6 +19,7 @@ FILES = [
     "grammars/tree-sitter/pins.toml",
     "editors/zed/extension.toml",
     "editors/zed/Cargo.toml",
+    "editors/zed/Cargo.lock",
 ]
 
 
@@ -72,6 +73,18 @@ class CheckZed(unittest.TestCase):
         self.edit(scratch, "editors/zed/Cargo.toml", 'version = "0.0.1"', 'version = "0.0.3"')
         found = check_zed.problems(scratch)
         self.assertEqual(len(found), 2)
+
+    def test_a_stale_lockfile_fails(self):
+        scratch = self.copy()
+        self.edit(
+            scratch,
+            "editors/zed/Cargo.lock",
+            'name = "vlie-zed"\nversion = "0.0.1"',
+            'name = "vlie-zed"\nversion = "0.0.0"',
+        )
+        found = check_zed.problems(scratch)
+        self.assertEqual(len(found), 1)
+        self.assertIn("Cargo.lock", found[0])
 
 
 if __name__ == "__main__":
