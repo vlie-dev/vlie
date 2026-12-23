@@ -61,6 +61,8 @@ It is a child of `SPC-0500`. General Kotlin-to-Java source projection (`vlie_def
   - `kotlin.collections`: the read-only and mutable `Iterable`, `Collection`, `List`, `Set`, `Map`, `Iterator` and `ListIterator`. `kotlin.sequences`: `Sequence`.
   - `kotlin.Function0` to `Function22` and `kotlin.coroutines.SuspendFunction0` to `SuspendFunction22`. A completion doesn't offer these.
 
+Kotlin numeric value types are nominal classes. Each of `Byte`, `Short`, `Int`, `Long`, `Float`, and `Double` has `Comparable` of itself as a supertype, including in the classpath-less fallback. `vlie-infer::kotlin_view::value_type` constructs these Kotlin class types in the Kotlin view and JVM primitives in the Java view.
+
 ### Decoding `.kotlin_builtins`
 
 `parse_builtins_classes` (`crates/vlie-stubs/src/kotlin_builtins.rs`) strips the big-endian `BinaryVersion` header and decodes a `ProtoBuf.PackageFragment`. A metadata `.klib`'s `.knm` files hold the same messages without the header. Malformed input degrades to an empty vector without panicking, and a class that doesn't decode is left out alone.
