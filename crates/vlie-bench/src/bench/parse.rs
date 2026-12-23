@@ -2,17 +2,49 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `cargo xtask bench parse`: parser throughput over a source corpus, with no
-//! analysis around it.
+//! analysis around it. `--mode compare` times the full and the diet parse of the
+//! same in-memory files in alternating, paired iterations.
 
 use std::fs;
+use std::hint::black_box;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
-use clap::Args;
+use clap::{Args, ValueEnum};
 use walkdir::WalkDir;
 
 use vlie_parser::{ParseMode, parse_java, parse_kotlin};
+
+/// Which parse mode `bench parse` times.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+enum BenchMode {
+    /// Full parse of every file.
+    #[default]
+    Full,
+    /// Diet parse of every file: bodies become stubs.
+    Diet,
+    /// Both modes on the same files, in alternating paired iterations, with the
+    /// diet-over-full speedup.
+    Compare,
+}
+
+impl BenchMode {
+    fn parse_modes(self) -> &'static [ParseMode] {
+        match self {
+            Self::Full => &[ParseMode::Full],
+            Self::Diet => &[ParseMode::Diet],
+            Self::Compare => &[ParseMode::Full, ParseMode::Diet],
+        }
+    }
+}
+
+fn mode_label(mode: ParseMode) -> &'static str {
+    match mode {
+        ParseMode::Full => "full",
+        ParseMode::Diet => "diet",
+    }
+}
 
 #[derive(Args)]
 pub(crate) struct ParseArgs {
@@ -27,6 +59,10 @@ pub(crate) struct ParseArgs {
 
     #[arg(long, default_value = "5")]
     warmup: usize,
+
+    /// Parse mode to time: `full`, `diet`, or `compare` (both, paired).
+    #[arg(long, value_enum, default_value_t)]
+    mode: BenchMode,
 }
 
 enum Language {
@@ -64,17 +100,11 @@ impl Language {
         }
     }
 
-    fn parse_all(&self, sources: &SourceFiles) {
-        match self {
-            Self::Kotlin => {
-                for (_, src) in &sources.entries {
-                    let _ = parse_kotlin(src, ParseMode::Full);
-                }
-            }
-            Self::Java => {
-                for (_, src) in &sources.entries {
-                    let _ = parse_java(src, ParseMode::Full);
-                }
+    fn parse_all(&self, sources: &SourceFiles, mode: ParseMode) {
+        for (_, src) in &sources.entries {
+            match self {
+                Self::Kotlin => drop(black_box(parse_kotlin(black_box(src), mode))),
+                Self::Java => drop(black_box(parse_java(black_box(src), mode))),
             }
         }
     }
@@ -152,30 +182,49 @@ fn print_iteration(label: &str, i: usize, elapsed: Duration, total_mb: f64, file
     );
 }
 
-fn run_warmup(sources: &SourceFiles, language: &Language, count: usize) {
-    let total_mb = sources.total_mb();
-    let file_count = sources.len();
-    for i in 0..count {
-        let start = Instant::now();
-        language.parse_all(sources);
-        let elapsed = start.elapsed();
-        print_iteration("warmup", i + 1, elapsed, total_mb, file_count);
-    }
+/// Times one pass of `mode` over every file.
+fn time_pass(sources: &SourceFiles, language: &Language, mode: ParseMode) -> Duration {
+    let start = Instant::now();
+    language.parse_all(sources, mode);
+    start.elapsed()
 }
 
-fn run_measured(sources: &SourceFiles, language: &Language, count: usize) -> Vec<Duration> {
+/// The modes of iteration `i`, in the order they run: a compare run swaps the order on
+/// every other iteration, so neither mode always runs first on a warm or cold cache.
+fn pass_order(modes: &[ParseMode], i: usize) -> Vec<ParseMode> {
+    let mut order = modes.to_vec();
+    if i % 2 == 1 {
+        order.reverse();
+    }
+    order
+}
+
+/// Runs `count` passes of every mode, printing each, and returns the durations per mode
+/// in `modes` order.
+fn run_passes(
+    sources: &SourceFiles,
+    language: &Language,
+    modes: &[ParseMode],
+    count: usize,
+    label: &str,
+) -> Vec<Vec<Duration>> {
     let total_mb = sources.total_mb();
     let file_count = sources.len();
-    let mut durations = Vec::with_capacity(count);
-
+    let mut durations = vec![Vec::with_capacity(count); modes.len()];
     for i in 0..count {
-        let start = Instant::now();
-        language.parse_all(sources);
-        let elapsed = start.elapsed();
-        print_iteration("iter", i + 1, elapsed, total_mb, file_count);
-        durations.push(elapsed);
+        for mode in pass_order(modes, i) {
+            let elapsed = time_pass(sources, language, mode);
+            let tag = if modes.len() > 1 {
+                format!("{label} [{}]", mode_label(mode))
+            } else {
+                label.to_owned()
+            };
+            print_iteration(&tag, i + 1, elapsed, total_mb, file_count);
+            if let Some(slot) = modes.iter().position(|m| *m == mode) {
+                durations[slot].push(elapsed);
+            }
+        }
     }
-
     durations
 }
 
@@ -197,11 +246,14 @@ fn compute_stats(
     }
 }
 
-fn print_summary(stats: &BenchStats) {
+fn print_summary(stats: &BenchStats, total_bytes: u64) {
     let median_secs = stats.median.as_secs_f64();
     println!("\n--- Summary (vlie {} parser) ---", stats.parser_name);
     println!("  Files:      {}", stats.file_count);
-    println!("  Total size: {:.2} MB", stats.total_mb);
+    println!(
+        "  Total size: {:.2} MB ({total_bytes} bytes)",
+        stats.total_mb
+    );
     println!("  Best:       {:.1} ms", stats.best.as_secs_f64() * 1000.0);
     println!("  Median:     {:.1} ms", median_secs * 1000.0);
     println!(
@@ -211,7 +263,30 @@ fn print_summary(stats: &BenchStats) {
     );
 }
 
+/// How many times faster `diet` is than `full`, by median: above 1.0 the diet parse wins.
+fn diet_speedup(full: &BenchStats, diet: &BenchStats) -> f64 {
+    full.median.as_secs_f64() / diet.median.as_secs_f64()
+}
+
+fn print_comparison(full: &BenchStats, diet: &BenchStats) {
+    println!("\n--- Comparison (median, diet vs full) ---");
+    println!(
+        "  full: {:.1} ms  ({:.1} MB/s)",
+        full.median.as_secs_f64() * 1000.0,
+        full.total_mb / full.median.as_secs_f64()
+    );
+    println!(
+        "  diet: {:.1} ms  ({:.1} MB/s)",
+        diet.median.as_secs_f64() * 1000.0,
+        diet.total_mb / diet.median.as_secs_f64()
+    );
+    println!("  full / diet: {:.2}x", diet_speedup(full, diet));
+}
+
 pub(crate) fn run(args: ParseArgs) -> Result<()> {
+    if args.iterations == 0 {
+        bail!("--iterations must be at least 1");
+    }
     let language = Language::from_name(&args.lang)?;
 
     let corpus_dir = args
@@ -221,26 +296,37 @@ pub(crate) fn run(args: ParseArgs) -> Result<()> {
     println!("Loading files from: {}", corpus_dir.display());
     let sources = SourceFiles::load(&corpus_dir, language.extensions());
     println!(
-        "Loaded {} files ({:.2} MB) into memory.",
+        "Loaded {} files ({:.2} MB, {} bytes) into memory.",
         sources.len(),
-        sources.total_mb()
+        sources.total_mb(),
+        sources.total_bytes
     );
 
     if sources.len() == 0 {
         bail!("no source files found in {}", corpus_dir.display());
     }
 
+    let modes = args.mode.parse_modes();
     println!(
-        "Running {} warmup + {} measured iterations...\n",
-        args.warmup, args.iterations
+        "Running {} warmup + {} measured iterations ({:?})...\n",
+        args.warmup, args.iterations, args.mode
     );
 
-    run_warmup(&sources, &language, args.warmup);
+    run_passes(&sources, &language, modes, args.warmup, "warmup");
     println!();
 
-    let mut durations = run_measured(&sources, &language, args.iterations);
-    let stats = compute_stats(&mut durations, &sources, language.display_name());
-    print_summary(&stats);
+    let mut durations = run_passes(&sources, &language, modes, args.iterations, "iter");
+    let stats: Vec<BenchStats> = durations
+        .iter_mut()
+        .map(|d| compute_stats(d, &sources, language.display_name()))
+        .collect();
+    for (mode, stats) in modes.iter().zip(&stats) {
+        println!("\n[{} parse]", mode_label(*mode));
+        print_summary(stats, sources.total_bytes);
+    }
+    if let [full, diet] = stats.as_slice() {
+        print_comparison(full, diet);
+    }
 
     Ok(())
 }
@@ -326,5 +412,67 @@ mod tests {
             total_bytes: 5,
         };
         assert!((sf.total_mb() - 4.768e-6).abs() < 1e-8);
+    }
+
+    fn stats(median_ms: u64) -> BenchStats {
+        BenchStats {
+            median: Duration::from_millis(median_ms),
+            best: Duration::from_millis(median_ms),
+            total_mb: 1.0,
+            file_count: 1,
+            parser_name: "test".into(),
+        }
+    }
+
+    #[test]
+    fn mode_defaults_to_full_and_expands_to_parse_modes() {
+        assert_eq!(BenchMode::default(), BenchMode::Full);
+        assert_eq!(BenchMode::Full.parse_modes(), [ParseMode::Full]);
+        assert_eq!(BenchMode::Diet.parse_modes(), [ParseMode::Diet]);
+        assert_eq!(
+            BenchMode::Compare.parse_modes(),
+            [ParseMode::Full, ParseMode::Diet]
+        );
+        assert_eq!(mode_label(ParseMode::Full), "full");
+        assert_eq!(mode_label(ParseMode::Diet), "diet");
+    }
+
+    #[test]
+    fn compare_alternates_which_mode_runs_first() {
+        let modes = BenchMode::Compare.parse_modes();
+        assert_eq!(pass_order(modes, 0), [ParseMode::Full, ParseMode::Diet]);
+        assert_eq!(pass_order(modes, 1), [ParseMode::Diet, ParseMode::Full]);
+        assert_eq!(pass_order(modes, 2), [ParseMode::Full, ParseMode::Diet]);
+    }
+
+    #[test]
+    fn diet_speedup_is_full_over_diet() {
+        assert!((diet_speedup(&stats(300), &stats(100)) - 3.0).abs() < 1e-9);
+        assert!(diet_speedup(&stats(100), &stats(200)) < 1.0);
+    }
+
+    #[test]
+    fn run_passes_records_one_duration_per_mode_and_iteration() {
+        let sources = SourceFiles {
+            entries: vec![("A.java".into(), "class A { void f() { } }".into())],
+            total_bytes: 24,
+        };
+        let modes = BenchMode::Compare.parse_modes();
+        let durations = run_passes(&sources, &Language::Java, modes, 3, "iter");
+        assert_eq!(durations.len(), 2);
+        assert!(durations.iter().all(|d| d.len() == 3));
+    }
+
+    #[test]
+    fn run_rejects_zero_iterations() {
+        let args = ParseArgs {
+            lang: "java".into(),
+            dir: Some(PathBuf::from(".")),
+            iterations: 0,
+            warmup: 0,
+            mode: BenchMode::Compare,
+        };
+        let error = run(args).expect_err("zero iterations");
+        assert!(error.to_string().contains("--iterations"));
     }
 }

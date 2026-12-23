@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: parser
-revised: 2026-12-22
+revised: 2026-12-23
 ---
 
 # Parser requirements
@@ -1048,8 +1048,9 @@ Backtracking SHOULD account for less than 5% of Kotlin parse time.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/java/mod.rs, crates/vlie-parser/src/parser/kotlin/mod.rs]
 
 In diet parse mode, the parser MUST replace each skipped body with a block or expression-body stub node found by a brace-balanced skip.
 
@@ -1057,8 +1058,9 @@ In diet parse mode, the parser MUST replace each skipped body with a block or ex
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/java/mod.rs, crates/vlie-def/src/collector/mod.rs]
 
 In Java diet parse mode, the parser MUST skip method, constructor, and initializer bodies while keeping annotation arguments and static final field initializers.
 
@@ -1066,8 +1068,9 @@ In Java diet parse mode, the parser MUST skip method, constructor, and initializ
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/kotlin/mod.rs, crates/vlie-def/src/collector/mod.rs, crates/vlie-def/src/queries.rs]
 
 In Kotlin diet parse mode, the parser MUST keep the bodies of inline functions and the initializers of `const val` properties while skipping other function bodies and property initializers.
 
@@ -1075,9 +1078,9 @@ In Kotlin diet parse mode, the parser MUST keep the bodies of inline functions a
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/kotlin/mod.rs, crates/vlie-def/src/decl_queries.rs, tests/layers/items/kotlin/AnnotatedAccessor.kt]
+- tests: [crates/vlie-parser/src/parser/kotlin/mod.rs, crates/vlie-def/src/decl_queries.rs, tests/layers/items/kotlin/AnnotatedAccessor.kt, crates/vlie-def/src/collector/mod.rs]
 
 A diet parse MUST produce the same declaration structure as a full parse of the same file. Each Kotlin property accessor MUST retain its own declaration even when the preceding accessor has an expression body.
 
@@ -1085,8 +1088,9 @@ A diet parse MUST produce the same declaration structure as a full parse of the 
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: evaluation
+- tests: [crates/vlie-bench/src/bench/parse.rs]
 
 A diet parse SHOULD be measurably faster than a full parse on real files.
 

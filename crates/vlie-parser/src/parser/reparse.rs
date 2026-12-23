@@ -180,8 +180,13 @@ fn parse_body(
             // fresh parse ends it (ADR-0765).
             crate::parser::java::statements::parse_body(&mut p);
         }
-        (SyntaxKind::KT_BLOCK, ParseMode::Full | ParseMode::Diet) => {
+        (SyntaxKind::KT_BLOCK, ParseMode::Full) => {
             crate::parser::kotlin::statements::parse_block(&mut p);
+        }
+        // A diet tree holds a `KT_BLOCK` only for an `inline` function's body, which stays
+        // in full with every declaration inside it.
+        (SyntaxKind::KT_BLOCK, ParseMode::Diet) => {
+            p.with_full_bodies(crate::parser::kotlin::statements::parse_block);
         }
         _ => return None,
     }
@@ -394,6 +399,20 @@ mod tests {
             Language::Kotlin,
             ParseMode::Diet,
         );
+    }
+
+    /// The local properties of an `inline` body stay in full, so an edit to their
+    /// initializers and delegates reparses to the tree a fresh diet parse produces.
+    #[test]
+    fn diet_edit_inside_an_inline_body_local_property_matches_a_fresh_diet_parse() {
+        let old = "inline fun f(block: () -> Unit): Int {\n    val x = compute(1)\n    val d by lazy { 2 }\n    var v = x\n    return v + d\n}\nfun g() {}\n";
+        for (needle, replacement) in [
+            ("compute(1)", "compute(1, 2)"),
+            ("lazy { 2 }", "lazy { 3 }"),
+            ("v + d", "d + v"),
+        ] {
+            assert_matches_fresh_in(old, needle, replacement, Language::Kotlin, ParseMode::Diet);
+        }
     }
 
     /// An edit that unbalances a stub's braces would end the stub elsewhere in

@@ -527,6 +527,46 @@ mod tests {
         check(updated);
     }
 
+    /// REQ-8130: an edit inside a Kotlin property initializer, delegate or accessor
+    /// body leaves the item tree equal, so Salsa backdates it and its readers.
+    #[test]
+    fn kotlin_property_initializer_edits_backdate() {
+        let mut db = setup_db();
+        let file = vlie_common::FileId::new(1);
+        let source: Arc<str> = "class C {\n    val a = compute(1)\n    const val B = 1 + 2\n    val d by lazy { 1 }\n    var e: Int = 0\n        get() = field + 1\n}\n".into();
+        let sf = SourceFile::new(
+            &db,
+            file,
+            source.clone(),
+            ContentHash::of(&source),
+            Language::Kotlin,
+            smol_str::SmolStr::default(),
+        );
+        db.insert_file(file, sf);
+        let original = item_tree(&db, sf).clone();
+        let header = file_header(&db, sf);
+
+        for (from, to) in [
+            ("compute(1)", "compute(2, 3)"),
+            ("1 + 2", "40 + 2"),
+            ("lazy { 1 }", "lazy {\n        2\n    }"),
+            ("field + 1", "field + 2"),
+        ] {
+            let edited: Arc<str> = source.replace(from, to).into();
+            assert_ne!(edited, source, "{from}");
+            sf.set_content(&mut db).to(edited.clone());
+            sf.set_content_hash(&mut db).to(ContentHash::of(&edited));
+            assert_eq!(&original, item_tree(&db, sf), "{from}");
+            assert!(Arc::ptr_eq(&header, &file_header(&db, sf)), "{from}");
+        }
+
+        // A declaration edit does change the tree.
+        let changed: Arc<str> = source.replace("val a =", "val a: Int =").into();
+        sf.set_content(&mut db).to(changed.clone());
+        sf.set_content_hash(&mut db).to(ContentHash::of(&changed));
+        assert_ne!(&original, item_tree(&db, sf));
+    }
+
     /// Adds `text` as file `id` of `language` and returns its item tree and
     /// import spans.
     fn add(

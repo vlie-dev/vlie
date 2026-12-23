@@ -374,4 +374,328 @@ mod tests {
         );
         assert_eq!(diet.tree().syntax().text().to_string(), src);
     }
+
+    /// The text of every `EXPRESSION_BODY_STUB` in `src`, in source order.
+    fn expression_stubs(src: &str, mode: ParseMode) -> Vec<String> {
+        let parse = parse_kotlin(src, mode);
+        assert_eq!(parse.tree().syntax().text().to_string(), src);
+        parse
+            .tree()
+            .syntax()
+            .descendants()
+            .filter(|node| node.kind() == SyntaxKind::EXPRESSION_BODY_STUB)
+            .map(|node| node.text().to_string())
+            .collect()
+    }
+
+    /// Whether the only `=` of the first property is a direct child token, i.e. the
+    /// initializer is parsed rather than stubbed.
+    fn property_keeps_initializer(src: &str) -> bool {
+        let parse = parse_kotlin(src, ParseMode::Diet);
+        let tree = parse.tree();
+        let prop = tree
+            .syntax()
+            .descendants()
+            .find(|n| n.kind() == SyntaxKind::KT_PROPERTY_DECL)
+            .expect("property");
+        let has_eq = prop
+            .children_with_tokens()
+            .any(|e| e.kind() == SyntaxKind::EQ);
+        let has_stub = prop
+            .children()
+            .any(|n| n.kind() == SyntaxKind::EXPRESSION_BODY_STUB);
+        assert_ne!(has_eq, has_stub, "initializer is stubbed xor kept: {src}");
+        has_eq
+    }
+
+    #[test]
+    fn kotlin_diet_property_initializer_becomes_stub() {
+        let src = "val a: Int = 1 + 2\nvar b = listOf(1, 2)\nval c = \"x\"\n";
+        assert_eq!(
+            expression_stubs(src, ParseMode::Diet),
+            [" = 1 + 2", " = listOf(1, 2)", " = \"x\""]
+        );
+        assert!(expression_stubs(src, ParseMode::Full).is_empty());
+    }
+
+    #[test]
+    fn kotlin_diet_const_val_initializer_is_kept() {
+        for src in [
+            "const val A = 1 + 2",
+            "const val A: Int = 1",
+            "private const val A = \"x\"",
+            "@Suppress(\"x\") const val A = 1",
+            "@field:Ann const val A = 1",
+            "@[A B(1)] const val A = 1",
+            "context(c: Ctx) const val A = 1",
+            "companion object { const val A = 1 }",
+        ] {
+            let parse = parse_kotlin(src, ParseMode::Diet);
+            assert!(
+                !has_node_kind(parse.tree().syntax(), SyntaxKind::EXPRESSION_BODY_STUB),
+                "{src}"
+            );
+            assert_eq!(parse.tree().syntax().text().to_string(), src);
+        }
+        assert!(property_keeps_initializer("const val A = 1 + 2"));
+        assert!(!property_keeps_initializer("val A = 1 + 2"));
+        assert!(!property_keeps_initializer("@Ann(const) val A = 1"));
+    }
+
+    #[test]
+    fn kotlin_diet_property_initializer_object_literal_spans_lines() {
+        let src = "val a: Any =\n    object : Runnable {\n        override fun run() { val x = 1 }\n    }\nfun next() {}\n";
+        assert_eq!(
+            expression_stubs(src, ParseMode::Diet),
+            [" =\n    object : Runnable {\n        override fun run() { val x = 1 }\n    }"]
+        );
+        let parse = parse_kotlin(src, ParseMode::Diet);
+        assert!(has_node_kind(
+            parse.tree().syntax(),
+            SyntaxKind::KT_FUN_DECL
+        ));
+        assert!(parse.ok(), "{:?}", parse.errors());
+    }
+
+    #[test]
+    fn kotlin_diet_property_initializer_balances_delimiters_and_strings() {
+        let src = "val a = foo(\"}\", ')', mapOf(1 to listOf(2)), { it; it })[0]; val b = 2\nval c = \"\"\"\n  val ;\n\"\"\"\n";
+        assert_eq!(
+            expression_stubs(src, ParseMode::Diet),
+            [
+                " = foo(\"}\", ')', mapOf(1 to listOf(2)), { it; it })[0]",
+                " = 2",
+                " = \"\"\"\n  val ;\n\"\"\""
+            ]
+        );
+    }
+
+    #[test]
+    fn kotlin_diet_property_initializer_stops_before_accessor() {
+        let src = "class C {\n    var x: Int = compute()\n        get() = field + 1\n        set(v) { field = v }\n    val y = 1\n}\n";
+        let stubs = expression_stubs(src, ParseMode::Diet);
+        assert_eq!(stubs, [" = compute()", " = field + 1", " = 1"]);
+        let parse = parse_kotlin(src, ParseMode::Diet);
+        assert_eq!(
+            count_node_kind(parse.tree().syntax(), SyntaxKind::KT_GETTER),
+            1
+        );
+        assert_eq!(
+            count_node_kind(parse.tree().syntax(), SyntaxKind::KT_SETTER),
+            1
+        );
+        assert_eq!(
+            count_node_kind(parse.tree().syntax(), SyntaxKind::KT_PROPERTY_DECL),
+            2
+        );
+    }
+
+    #[test]
+    fn kotlin_diet_property_initializer_stops_before_following_declaration() {
+        for next in [
+            "fun f() {}",
+            "val v = 1",
+            "class K",
+            "private val p = 1",
+            "@Ann val p = 1",
+            "init {}",
+        ] {
+            let src = format!("class C {{\n    val a = 1 + 2\n    {next}\n}}\n");
+            let diet = expression_stubs(&src, ParseMode::Diet);
+            assert_eq!(diet[0], " = 1 + 2", "{next}");
+        }
+    }
+
+    #[test]
+    fn kotlin_diet_property_delegate_stays_a_stub() {
+        let src = "val a by lazy {\n    compute()\n}\nvar b: Int by Delegates.observable(0) { _, _, _ -> }\n    private set\n";
+        assert_eq!(
+            expression_stubs(src, ParseMode::Diet),
+            [
+                " lazy {\n    compute()\n}",
+                " Delegates.observable(0) { _, _, _ -> }"
+            ]
+        );
+        let parse = parse_kotlin(src, ParseMode::Diet);
+        assert_eq!(
+            count_node_kind(parse.tree().syntax(), SyntaxKind::KT_PROPERTY_DELEGATE),
+            2
+        );
+        assert_eq!(
+            count_node_kind(parse.tree().syntax(), SyntaxKind::KT_SETTER),
+            1
+        );
+    }
+
+    #[test]
+    fn kotlin_diet_property_initializer_malformed_input_makes_progress() {
+        for src in [
+            "val a =",
+            "val a = (1 +",
+            "val a = foo(\nfun f() {}",
+            "val a = {\nval b = 2",
+            "class C { val a = [1, 2 }\nval z = 1",
+            "val a = ;\nval b = 1",
+        ] {
+            let parse = parse_kotlin(src, ParseMode::Diet);
+            assert_eq!(parse.tree().syntax().text().to_string(), src);
+        }
+        // An empty initializer before a declaration keyword leaves the next declaration intact.
+        let src = "val a =\nval b = 1\n";
+        assert_eq!(expression_stubs(src, ParseMode::Diet), [" =", " = 1"]);
+    }
+
+    /// Kind and range of every declaration node the diet tree keeps: those reachable from
+    /// the root through declarations and class bodies only, never through a body.
+    fn member_declarations(src: &str, mode: ParseMode) -> Vec<(String, rowan::TextRange)> {
+        let parse = parse_kotlin(src, mode);
+        assert_eq!(parse.tree().syntax().text().to_string(), src);
+        parse
+            .tree()
+            .syntax()
+            .descendants()
+            .filter(|n| format!("{:?}", n.kind()).ends_with("_DECL"))
+            .filter(|n| {
+                n.ancestors().skip(1).all(|a| {
+                    matches!(
+                        a.kind(),
+                        SyntaxKind::KT_SOURCE_FILE
+                            | SyntaxKind::KT_CLASS_DECL
+                            | SyntaxKind::KT_CLASS_BODY
+                            | SyntaxKind::KT_OBJECT_DECL
+                    )
+                })
+            })
+            .map(|n| (format!("{:?}", n.kind()), n.text_range()))
+            .collect()
+    }
+
+    /// The diet tree declares the same members, over the same source ranges, as a full parse.
+    fn assert_declarations_match_full(src: &str) {
+        let diet = member_declarations(src, ParseMode::Diet);
+        assert!(!diet.is_empty(), "{src}");
+        assert_eq!(diet, member_declarations(src, ParseMode::Full), "{src}");
+    }
+
+    #[test]
+    fn kotlin_diet_initializer_continues_across_incomplete_operators() {
+        for src in [
+            "private val listener = existing ?:\n    object : Listener { override fun on() {} }\nfun after() {}\n",
+            "fun f() = a ?:\n    object : B {}\nfun g() {}\n",
+            "val x = if (c)\n    object : Foo {}\nelse null\nfun h() {}\n",
+            "val y = x as\n    value\nfun i() {}\n",
+            "val z = a and\n    b\nval w = 1\n",
+            "val v = foo\n    .bar()\n    ?.baz\n    ?: qux\nval u = 1\n",
+            "val t = a &&\n    b ||\n    c\nfun k() {}\n",
+            "val r = try {\n    1\n} catch (e: E) {\n    2\n} finally {\n    3\n}\nfun l() {}\n",
+            "val q = when (x) {\n    1 -> 2\n    else -> 3\n}\nfun m() {}\n",
+        ] {
+            assert_declarations_match_full(src);
+        }
+        let src = "val listener = existing ?:\n    object : Listener { override fun on() {} }\nfun after() {}\n";
+        assert_eq!(
+            expression_stubs(src, ParseMode::Diet),
+            [" = existing ?:\n    object : Listener { override fun on() {} }"]
+        );
+    }
+
+    #[test]
+    fn kotlin_diet_initializer_ends_where_the_full_parser_ends_it() {
+        let src = "val a = 1\nval b = foo(\n    1,\n    2\n)\nval c = x\n    .y\nfun f() = 1\n";
+        assert_eq!(
+            expression_stubs(src, ParseMode::Diet),
+            [" = 1", " = foo(\n    1,\n    2\n)", " = x\n    .y", " = 1"]
+        );
+        assert_declarations_match_full(src);
+    }
+
+    #[test]
+    fn kotlin_diet_script_statements_stay_outside_property_stubs() {
+        let src =
+            "val version = \"1\"\nprintln(version)\ndependencies { api(version) }\nval other = 2\n";
+        assert_eq!(expression_stubs(src, ParseMode::Diet), [" = \"1\"", " = 2"]);
+        assert_declarations_match_full(src);
+        let property_ranges = |mode| {
+            member_declarations(src, mode)
+                .into_iter()
+                .filter(|(kind, _)| kind == "KT_PROPERTY_DECL")
+                .map(|(_, range)| range)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(property_ranges(ParseMode::Diet).len(), 2);
+        assert_eq!(
+            property_ranges(ParseMode::Diet),
+            property_ranges(ParseMode::Full)
+        );
+    }
+
+    #[test]
+    fn kotlin_diet_initializer_stops_before_backing_field() {
+        let src = "class C {\n    val a: Int = 1\n    field = 2\n}\n";
+        let diet = parse_kotlin(src, ParseMode::Diet);
+        let full = parse_kotlin(src, ParseMode::Full);
+        for parse in [&diet, &full] {
+            assert_eq!(
+                count_node_kind(parse.tree().syntax(), SyntaxKind::KT_BACKING_FIELD),
+                1
+            );
+        }
+        assert_eq!(expression_stubs(src, ParseMode::Diet), [" = 1"]);
+    }
+
+    #[test]
+    fn kotlin_diet_initializer_recovery_matches_full() {
+        for src in [
+            "fun foo(x: Any?) {\n    x ?:\n    val foo = 1\n}\nclass A {\n    val z = null ?:\n    val x = 4\n    val y = null ?:\n    fun baz() = 5\n    val q = null ?:\n    fun String.() = 6\n}\n",
+            "val p = 1 < interface I {\n    fun f() {}\n}",
+            "val x = @Ann() class C annotation y\n",
+            "val a =\nval b = 1\nval c = (1 +\nfun d() {}\n",
+        ] {
+            assert_declarations_match_full(src);
+        }
+    }
+
+    #[test]
+    fn kotlin_diet_const_val_initializer_survives_every_annotation_form() {
+        for src in [
+            "@field:[A B] const val A = 1",
+            "@Ann<String>(\"x\") const val A = 1",
+            "@get:Ann @Ann2(1, 2) @pkg.Ann3<T>() private const val A = 1",
+            "context(c: Ctx) @Ann<String> const val A = 1",
+            "@[A B(1)] const val A = 1",
+        ] {
+            assert!(property_keeps_initializer(src), "{src}");
+        }
+    }
+
+    #[test]
+    fn kotlin_diet_inline_fun_keeps_local_declarations() {
+        for src in [
+            "inline fun f() = run {\n    val x = compute(1)\n    x\n}\nfun g() = 1\n",
+            "inline fun h(): Int {\n    var a = 1\n    val d by lazy { 1 }\n    val e = d\n    return a + e\n}\nfun g() {}\n",
+            "context(c: Ctx) inline fun k(): Int {\n    val x = 1\n    return x\n}\n",
+            "@Ann inline fun m(): Int {\n    val x = 1\n    val y by lazy { x }\n    return y\n}\n",
+            "inline fun n(): Int {\n    fun local() { val z = 1 }\n    class L { val w = 2 }\n    return 0\n}\n",
+        ] {
+            let diet = parse_kotlin(src, ParseMode::Diet);
+            let full = parse_kotlin(src, ParseMode::Full);
+            let function = |parse: &crate::Parse<crate::KotlinFile>| {
+                format!(
+                    "{:#?}",
+                    parse
+                        .tree()
+                        .syntax()
+                        .descendants()
+                        .find(|n| n.kind() == SyntaxKind::KT_FUN_DECL)
+                        .expect("function")
+                )
+            };
+            assert_eq!(function(&diet), function(&full), "{src}");
+            assert!(
+                !has_node_kind(diet.tree().syntax(), SyntaxKind::EXPRESSION_BODY_STUB)
+                    || src.contains("fun g() = 1"),
+                "{src}"
+            );
+        }
+    }
 }
