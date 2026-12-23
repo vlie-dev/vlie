@@ -258,7 +258,38 @@ pub fn inline_suggestion(found: Completions) -> Option<InlineSuggestion> {
 }
 
 /// The completions at `offset` in `file`.
+///
+/// A panic while gathering candidates is logged and answers an empty
+/// incomplete list; a Salsa cancellation still unwinds to the request.
 pub fn completion(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
+    guarded(db, offset, || gather(db, file, offset))
+}
+
+/// Run `work`, answering an empty incomplete list at `offset` when it
+/// panics. A `salsa::Cancelled` unwinds on: a `PropagatedPanic` is a panic on
+/// another thread unless the revision was cancelled, which the probe tells.
+fn guarded(db: &dyn Db, offset: TextSize, work: impl FnOnce() -> Completions) -> Completions {
+    // `AssertUnwindSafe`: `work` reads the database and builds a fresh value;
+    // Salsa releases a query an unwind leaves and re-executes it later.
+    match vlie_common::isolation::catch(std::panic::AssertUnwindSafe(work)) {
+        Ok(found) => found,
+        Err(payload) => {
+            match payload.downcast_ref::<salsa::Cancelled>() {
+                Some(salsa::Cancelled::PropagatedPanic) => db.unwind_if_revision_cancelled(),
+                Some(_) => std::panic::resume_unwind(payload),
+                None => {}
+            }
+            tracing::warn!("completion panicked and answered an empty list");
+            Completions {
+                items: Vec::new(),
+                replace: TextRange::empty(offset),
+                incomplete: true,
+            }
+        }
+    }
+}
+
+fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
     let level = db.availability();
     let partial = level < AvailabilityLevel::FullSemantic;
     if level == AvailabilityLevel::Lexical {
@@ -1849,6 +1880,28 @@ mod tests {
 
     pub(super) fn labels(found: &Completions) -> Vec<&str> {
         found.items.iter().map(|i| i.label.as_str()).collect()
+    }
+
+    #[test]
+    fn a_panic_while_completing_answers_an_empty_list() {
+        let db = TestDb::new();
+        let offset = TextSize::from(3);
+        let found = guarded(db.db(), offset, || panic!("provider broke"));
+        assert!(found.items.is_empty());
+        assert!(found.incomplete);
+        assert_eq!(found.replace, TextRange::empty(offset));
+    }
+
+    #[test]
+    fn a_cancellation_while_completing_still_unwinds() {
+        let db = TestDb::new();
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            guarded(db.db(), TextSize::from(0), || {
+                std::panic::resume_unwind(Box::new(salsa::Cancelled::PendingWrite))
+            })
+        }));
+        let payload = caught.expect_err("the cancellation unwinds");
+        assert!(payload.is::<salsa::Cancelled>());
     }
 
     #[test]

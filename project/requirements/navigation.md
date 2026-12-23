@@ -216,6 +216,8 @@ A completion request MUST return within 50 ms wall clock at p95, including on la
 
 When completion fails, it MUST return an empty list without crashing the server.
 
+- tests: [crates/vlie-service/src/completion.rs]
+
 ## REQ-1347
 
 - class: functional
