@@ -104,6 +104,11 @@
           "default": {},
           "description": "Environment variables the server starts with, read from your user settings only (for example VLIE_LOG or JAVA_HOME)."
         },
+        "vlie.captureBuildDiagnostics": {
+          "type": "boolean",
+          "default": true,
+          "description": "Capture the diagnostics the build's own javac reports, such as an annotation processor's messages, when a project sync compiles. Turn it off to sync the project model with no capture; the sync then compiles as the build defines it and reports no compiler diagnostics."
+        },
         "vlie.formatOnSave": {
           "type": "boolean",
           "default": false,

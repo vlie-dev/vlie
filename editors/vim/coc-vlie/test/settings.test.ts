@@ -36,6 +36,7 @@ describe("settings", () => {
       sync: "ask",
       inlayHints: { types: true, parameterNames: true },
       formatOnSave: false,
+      captureBuildDiagnostics: true,
     });
   });
 
